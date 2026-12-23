@@ -180,7 +180,8 @@ public sealed class CalendarSchedule
         {
             foreach (var holiday in list.Holidays)
             {
-                if (holiday.Status != HolidayStatus.Cancelled && Covers(holiday, date))
+                if (holiday.Status != HolidayStatus.Cancelled && Covers(holiday, date)
+                    && !_calendar.ExcludedHolidays.Contains(WorkCalendar.HolidayRef(list.Id, holiday.Key)))
                 {
                     found.Add(new HolidayOnDate(holiday.Name, holiday.Type, list.Code, holiday.ClosesDay));
                 }

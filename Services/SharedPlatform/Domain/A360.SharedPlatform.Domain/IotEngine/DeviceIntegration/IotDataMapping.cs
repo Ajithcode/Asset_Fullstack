@@ -68,7 +68,10 @@ public static class IotTransforms
     public const string FahrenheitToCelsius = "°F → °C";
     public const string Boolean = "Boolean";
 
-    public static readonly string[] All = [None, MillivoltsToPercent, Uppercase, Lowercase, Trim, EpochToIso, Lookup, Scale, FahrenheitToCelsius, Boolean];
+    /// <summary>Rounded to Options.Decimals places (2 when not given).</summary>
+    public const string Round = "Round";
+
+    public static readonly string[] All = [None, MillivoltsToPercent, Uppercase, Lowercase, Trim, EpochToIso, Lookup, Scale, FahrenheitToCelsius, Boolean, Round];
 }
 
 /// <summary>Integration Logs: what happened on an integration (set-up changes, onboarding, batches with problems). Kept a while (TTL).</summary>
@@ -179,4 +182,33 @@ public sealed class IotClientSettings : BaseEntity
     /// <summary>Write a log entry for each batch with rejected messages or newly registered devices.</summary>
     [BsonElement("log_ingest_warnings")]
     public bool LogIngestWarnings { get; set; } = true;
+
+    /// <summary>Seconds between a device's messages; with <see cref="MissedHeartbeats"/> it gives the default offline limit.</summary>
+    [BsonElement("heartbeat_seconds")]
+    [BsonIgnoreIfNull]
+    public int? HeartbeatSeconds { get; set; }
+
+    [BsonElement("missed_heartbeats")]
+    [BsonIgnoreIfNull]
+    public int? MissedHeartbeats { get; set; }
+
+    /// <summary>Messages set aside because their device was unknown or pending are processed once it is registered or approved.</summary>
+    [BsonElement("auto_retry")]
+    public bool AutoRetry { get; set; }
+
+    /// <summary>Device messages are refused unless they came over HTTPS.</summary>
+    [BsonElement("require_tls")]
+    public bool RequireTls { get; set; }
+
+    /// <summary>The least important entry Integration Logs keep: Info (all), Warning or Error.</summary>
+    [BsonElement("log_level")]
+    public string LogLevel { get; set; } = IotLogLevels.Info;
+
+    /// <summary>Data Processing screen.</summary>
+    [BsonElement("processing")]
+    public IotProcessingSettings Processing { get; set; } = new();
+
+    /// <summary>Event Management screen.</summary>
+    [BsonElement("events")]
+    public IotEventSettings Events { get; set; } = new();
 }

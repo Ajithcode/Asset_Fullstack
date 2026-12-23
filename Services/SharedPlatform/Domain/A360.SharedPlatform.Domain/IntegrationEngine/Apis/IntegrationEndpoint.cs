@@ -48,9 +48,9 @@ public sealed class IntegrationEndpoint : BaseEntity
     [BsonElement("timeout_seconds")]
     public int? TimeoutSeconds { get; set; }
 
-    /// <summary>Further tries after a timeout, 408, 429 or 5xx (at most 5).</summary>
+    /// <summary>Further tries after a timeout, 408, 429 or 5xx (none: the engine's setting).</summary>
     [BsonElement("max_retries")]
-    public int MaxRetries { get; set; } = 2;
+    public int? MaxRetries { get; set; }
 
     [BsonElement("last_called_at")]
     public DateTime? LastCalledAt { get; set; }

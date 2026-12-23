@@ -18,6 +18,9 @@ public static class DashboardEndpoints
         group.MapGet("/{idOrCode}", GetAsync).WithName("GetDashboard");
         group.MapGet("/{idOrCode}/data", DataAsync).WithName("GetDashboardData");
         group.MapGet("/{idOrCode}/widgets/{key}/data", WidgetDataAsync).WithName("GetDashboardWidgetData");
+        group.MapGet("/{idOrCode}/widgets/{key}/records", RecordsAsync).WithName("GetDashboardWidgetRecords");
+        group.MapGet("/{idOrCode}/access", AccessAsync).WithName("GetDashboardAccess");
+        group.MapPut("/{id}/access", SetAccessAsync).WithName("SetDashboardAccess");
         group.MapPost("", CreateAsync).WithName("CreateDashboard");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateDashboard");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteDashboard");
@@ -62,14 +65,49 @@ public static class DashboardEndpoints
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var dashboard = await service.GetAsync(idOrCode, caller, cancellationToken);
-            return Results.Ok(new DashboardSummary(dashboard, ReportService.CanEdit(dashboard, caller)));
+            return Results.Ok(new DashboardSummary(dashboard, DashboardService.CanEdit(dashboard, caller)));
         });
 
-    /// <summary>All widgets' data; report parameters in the query string apply to every widget (?from=today-30&amp;to=today).</summary>
-    private static Task<IResult> DataAsync(
-        string idOrCode, HttpContext context, DashboardService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+    /// <summary>The records behind one bar or slice: ?value=Maintenance (empty for those without a value).</summary>
+    private static Task<IResult> RecordsAsync(
+        string idOrCode, string key, string? value, HttpContext context, DashboardService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            Results.Ok(await service.DataAsync(idOrCode, ReportHttp.Parameters(context), null, caller, cancellationToken)));
+            Results.Ok(await service.DrillAsync(idOrCode, key, value, ReportHttp.Parameters(context, "value"), caller, cancellationToken)));
+
+    /// <summary>Access &amp; Sharing: each role's permission (the roles of User Management and those already on the dashboard).</summary>
+    private static Task<IResult> AccessAsync(
+        string idOrCode, HttpContext context, DashboardService service, PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(await AccessViewAsync(await service.GetAsync(idOrCode, caller, cancellationToken), users, caller, cancellationToken)));
+
+    private static Task<IResult> SetAccessAsync(
+        string id, SaveDashboardAccessRequest request, HttpContext context, DashboardService service, PlatformUsers users, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var dashboard = await service.SetAccessAsync(id, request, caller, cancellationToken);
+            await eventLogger.LogAsync(Entity, dashboard.Id, $"{dashboard.Code} {dashboard.Name}: shared as {dashboard.Visibility}", EventAction.Updated, cancellationToken);
+            return Results.Ok(await AccessViewAsync(dashboard, users, caller, cancellationToken));
+        });
+
+    private static async Task<object> AccessViewAsync(ReportDashboard dashboard, PlatformUsers users, PlatformCaller caller, CancellationToken cancellationToken) => new
+    {
+        dashboard.Id, dashboard.Visibility, CanChange = ReportService.CanEdit(dashboard, caller),
+        Roles = DashboardService.Access(dashboard, (await users.ActiveAsync(cancellationToken)).Select(u => u.Role).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase))
+    };
+
+    /// <summary>
+    /// All widgets' data; report parameters in the query string apply to every widget (?from=today-30&amp;to=today).
+    /// ?fresh=true reads the figures again even when some are kept (Query Cache).
+    /// </summary>
+    private static Task<IResult> DataAsync(
+        string idOrCode, bool? fresh, HttpContext context, DashboardService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(await service.DataAsync(idOrCode, ReportHttp.Parameters(context, "fresh"), null, caller, cancellationToken, fresh == true)));
 
     private static Task<IResult> WidgetDataAsync(
         string idOrCode, string key, HttpContext context, DashboardService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,

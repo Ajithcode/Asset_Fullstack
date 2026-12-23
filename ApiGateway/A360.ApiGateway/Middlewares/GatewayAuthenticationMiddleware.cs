@@ -25,9 +25,11 @@ public sealed class GatewayAuthenticationMiddleware
         "/api/iot-engine/ingest/raw",
         // Outside systems push sync records with an Integration Engine API key (X-Integration-Key), checked by the engine itself.
         "/api/integration-engine/inbound",
-        // People open their invitation link before they have a sign-in; the single-use token is checked by the RBAC & Security Engine.
+        // People open their invitation or password reset link before they have a sign-in; the single-use token is checked by the RBAC & Security Engine.
         "/api/rbac-engine/invitations/verify",
-        "/api/rbac-engine/invitations/accept"
+        "/api/rbac-engine/invitations/accept",
+        "/api/rbac-engine/password-resets/verify",
+        "/api/rbac-engine/password-resets/use"
     ];
 
     // Path prefixes open without a sign-in: other systems read reports with a report API key, checked by the Reporting Engine itself.

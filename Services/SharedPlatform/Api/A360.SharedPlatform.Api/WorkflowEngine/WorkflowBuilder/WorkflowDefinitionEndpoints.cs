@@ -12,13 +12,23 @@ public sealed record SaveWorkflowDefinitionRequest(
     string? Code, string? Name, string? Description, string? Module, string? RecordType, string? TriggerEvent, string? Priority, WorkflowGraph? Draft,
     string? WorkflowType = null);
 
+/// <param name="Data">Sample values for the conditions.</param>
+public sealed record TestWorkflowRequest(WorkflowGraph? Graph, Dictionary<string, System.Text.Json.JsonElement>? Data);
+
+public sealed record TestedStep(string Key, string Name, string Type, string? Outcome);
+
+/// <param name="Path">The steps passed, from Start; every approval approved and every task done.</param>
+/// <param name="Result">How the run ended; null when it didn't.</param>
+public sealed record TestWorkflowResult(bool Passed, IReadOnlyList<WorkflowValidationIssue> Issues, IReadOnlyList<TestedStep> Path, string? Result);
+
 public sealed record PublishWorkflowRequest(string? Notes);
 
 public sealed record CloneWorkflowRequest(string? Code, string? Name);
 
 public sealed record WorkflowDefinitionSummary(
     string Id, string Code, string Name, string? Description, string? Module, string? RecordType, string? TriggerEvent, string Status,
-    int? PublishedVersion, int LatestVersion, bool HasUnpublishedChanges, int StepCount, DateTime? UpdatedAt, string? UpdatedBy, string WorkflowType)
+    int? PublishedVersion, int LatestVersion, bool HasUnpublishedChanges, int StepCount, DateTime? UpdatedAt, string? UpdatedBy, string WorkflowType,
+    long Instances = 0)
 {
     public static WorkflowDefinitionSummary From(WorkflowDefinition d) => new(
         d.Id, d.Code, d.Name, d.Description, d.Module, d.RecordType, d.TriggerEvent, d.Status ?? WorkflowDefinitionStatus.Draft,
@@ -65,6 +75,8 @@ public static class WorkflowDefinitionEndpoints
             WorkflowTypes = WorkflowTypes.All,
             DefaultWorkflowType = WorkflowTypes.Approval,
             StepTypes = WorkflowStepTypes.All,
+            StepKinds = WorkflowStepKinds.All,
+            StepActions = WorkflowStepActions.All,
             AssigneeTypes = WorkflowAssigneeTypes.All,
             ApprovalModes = WorkflowApprovalModes.Values,
             ApprovalOutcomes = WorkflowOutcomes.ApprovalOutcomes,
@@ -77,6 +89,8 @@ public static class WorkflowDefinitionEndpoints
         })).WithName("GetWorkflowDefinitionOptions");
         group.MapPost("/validate", (WorkflowGraph? graph) => Results.Ok(WorkflowGraphValidator.Validate(Normalize(graph ?? new WorkflowGraph()))))
             .WithName("ValidateWorkflowGraph");
+        group.MapPost("/test-run", (TestWorkflowRequest request) => Results.Ok(TestRun(Normalize(request.Graph ?? new WorkflowGraph()), WorkflowEngineAccess.ToData(request.Data))))
+            .WithName("TestWorkflowGraph");
         group.MapGet("/{id}", GetAsync).WithName("GetWorkflowDefinition");
         group.MapGet("/{id}/versions", VersionsAsync).WithName("GetWorkflowDefinitionVersions");
         group.MapGet("/{id}/versions/{version:int}", VersionAsync).WithName("GetWorkflowDefinitionVersion");
@@ -94,11 +108,40 @@ public static class WorkflowDefinitionEndpoints
     /// <param name="type">Approval Workflow or Process Workflow.</param>
     private static Task<IResult> SearchAsync(
         string? module, string? status, string? type, string? search, HttpContext context, WorkflowDefinitionRepository repository,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        WorkflowInstanceRepository instances, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            Results.Ok((await repository.SearchAsync(caller.ClientId, module, status, search, cancellationToken))
+        {
+            var runs = await instances.CountByDefinitionAsync(caller.ClientId, cancellationToken);
+            return Results.Ok((await repository.SearchAsync(caller.ClientId, module, status, search, cancellationToken))
                 .Where(d => string.IsNullOrWhiteSpace(type) || WorkflowTypes.Of(d.WorkflowType).Equals(type.Trim(), StringComparison.OrdinalIgnoreCase))
-                .Select(WorkflowDefinitionSummary.From)));
+                .Select(d => WorkflowDefinitionSummary.From(d) with { Instances = runs.GetValueOrDefault(d.Id) }));
+        });
+
+    /// <summary>Checks a design and walks it once with sample data, without starting anything.</summary>
+    public static TestWorkflowResult TestRun(WorkflowGraph graph, IReadOnlyDictionary<string, string?>? data)
+    {
+        var issues = WorkflowGraphValidator.Validate(graph);
+        var path = new List<TestedStep>();
+        if (issues.Any(i => i.Severity == WorkflowValidationIssue.Error))
+        {
+            return new TestWorkflowResult(false, issues, path, null);
+        }
+
+        var step = graph.StartStep;
+        while (step is not null && path.Count < WorkflowGraphValidator.MaxSteps)
+        {
+            var outcome = step.AllowedOutcomes.FirstOrDefault();
+            path.Add(new TestedStep(step.Key, step.Name, step.Type, outcome));
+            if (step.Type == WorkflowStepTypes.End)
+            {
+                return new TestWorkflowResult(true, issues, path, step.EndResult ?? WorkflowInstanceStatus.Completed);
+            }
+
+            step = graph.Step(WorkflowRunner.PickTransition(graph, step, outcome, data ?? new Dictionary<string, string?>())?.To);
+        }
+
+        return new TestWorkflowResult(false, issues, path, null);
+    }
 
     private static Task<IResult> GetAsync(
         string id, HttpContext context, WorkflowDefinitionRepository repository, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
@@ -135,7 +178,7 @@ public static class WorkflowDefinitionEndpoints
             {
                 Status = WorkflowDefinitionStatus.Draft, ClientId = caller.ClientId, TenantId = caller.TenantId,
                 CreatedAt = now, CreatedBy = caller.Actor.Name, UpdatedAt = now, UpdatedBy = caller.Actor.Name, DraftUpdatedAt = now,
-                Draft = request.Draft is null ? Starter() : new WorkflowGraph()
+                Draft = request.Draft is null ? Starter(request.WorkflowType) : new WorkflowGraph()
             };
             if (await ApplyAsync(definition, request, repository, caller, cancellationToken) is { Count: > 0 } errors)
             {
@@ -383,19 +426,39 @@ public static class WorkflowDefinitionEndpoints
         return errors;
     }
 
-    /// <summary>A new workflow's canvas: Start → Approval (role Approver) → End (Completed), rejection → End (Rejected).</summary>
-    private static WorkflowGraph Starter() => new()
+    /// <summary>
+    /// A new workflow's canvas (x is a step's centre, y its top): Start → Approval (role Approver) → End (Completed),
+    /// rejection → End (Rejected); notification and integration workflows start with a step of their kind instead.
+    /// </summary>
+    public static WorkflowGraph Starter(string? type = null)
+    {
+        if (WorkflowTypes.Notification.Equals(type?.Trim(), StringComparison.OrdinalIgnoreCase)) return Line("notification", "Notify Requester");
+        return WorkflowTypes.Integration.Equals(type?.Trim(), StringComparison.OrdinalIgnoreCase) ? Line("integration", "Integration") : Approval();
+    }
+
+    private static WorkflowGraph Line(string kind, string name) => new()
     {
         Steps =
         [
-            new WorkflowStep { Key = "start", Name = "Start", Type = WorkflowStepTypes.Start, X = 80, Y = 200 },
+            new WorkflowStep { Key = "start", Name = "Start", Type = WorkflowStepTypes.Start, X = 360, Y = 10 },
+            new WorkflowStep { Key = "step", Name = name, Type = WorkflowStepTypes.Automatic, Kind = kind, X = 360, Y = 100 },
+            new WorkflowStep { Key = "end", Name = "End", Type = WorkflowStepTypes.End, EndResult = WorkflowInstanceStatus.Completed, X = 360, Y = 190 }
+        ],
+        Transitions = [new WorkflowTransition { From = "start", To = "step" }, new WorkflowTransition { From = "step", To = "end" }]
+    };
+
+    private static WorkflowGraph Approval() => new()
+    {
+        Steps =
+        [
+            new WorkflowStep { Key = "start", Name = "Start", Type = WorkflowStepTypes.Start, X = 360, Y = 10 },
             new WorkflowStep
             {
                 Key = "approval", Name = "Approval", Type = WorkflowStepTypes.Approval, ApprovalMode = WorkflowApprovalModes.Any, SlaHours = 24,
-                Assignees = [new WorkflowAssignee { Type = WorkflowAssigneeTypes.Role, Value = "Approver" }], X = 320, Y = 200
+                Assignees = [new WorkflowAssignee { Type = WorkflowAssigneeTypes.Role, Value = "Approver" }], X = 360, Y = 100
             },
-            new WorkflowStep { Key = "approved", Name = "Approved", Type = WorkflowStepTypes.End, EndResult = WorkflowInstanceStatus.Completed, X = 560, Y = 120 },
-            new WorkflowStep { Key = "rejected", Name = "Rejected", Type = WorkflowStepTypes.End, EndResult = WorkflowInstanceStatus.Rejected, X = 560, Y = 280 }
+            new WorkflowStep { Key = "approved", Name = "Approved", Type = WorkflowStepTypes.End, EndResult = WorkflowInstanceStatus.Completed, X = 360, Y = 190 },
+            new WorkflowStep { Key = "rejected", Name = "Rejected", Type = WorkflowStepTypes.End, EndResult = WorkflowInstanceStatus.Rejected, X = 640, Y = 190 }
         ],
         Transitions =
         [
@@ -422,7 +485,13 @@ public static class WorkflowDefinitionEndpoints
             step.ApprovalMode = step.Type == WorkflowStepTypes.Approval ? Canonical(step.ApprovalMode, WorkflowApprovalModes.Values) ?? WorkflowApprovalModes.Any : null;
             step.EndResult = step.Type == WorkflowStepTypes.End ? Canonical(step.EndResult, WorkflowInstanceStatus.EndResults) ?? WorkflowInstanceStatus.Completed : null;
             step.Outcomes = step.Type == WorkflowStepTypes.Task ? (step.Outcomes ?? []).Select(o => o?.Trim() ?? "").ToList() : [];
-            step.Assignees = WorkflowStepTypes.IsHuman(step.Type) ? Assignees(step.Assignees) : [];
+            step.Assignees = WorkflowStepTypes.IsHuman(step.Type) || step.Type == WorkflowStepTypes.Automatic ? Assignees(step.Assignees) : [];
+            step.Kind = Clean(step.Kind)?.ToLowerInvariant();
+            step.Sub = Clean(step.Sub);
+            step.DueIn = Clean(step.DueIn);
+            step.Priority = Clean(step.Priority) is { } priority ? Canonical(priority, WorkflowTaskInstancePriorities.All) : null;
+            step.Actions = WorkflowStepTypes.IsHuman(step.Type) ? (step.Actions ?? []).Select(a => Canonical(a, WorkflowStepActions.All) ?? "").Distinct().ToList() : [];
+            step.ReminderHours = WorkflowStepTypes.IsHuman(step.Type) ? step.ReminderHours : null;
             step.Escalations = WorkflowStepTypes.IsHuman(step.Type)
                 ? (step.Escalations ?? []).Select(e => new WorkflowEscalationLevel
                 {
@@ -430,7 +499,7 @@ public static class WorkflowDefinitionEndpoints
                 }).ToList()
                 : [];
             step.SlaCalendarCode = Clean(step.SlaCalendarCode);
-            if (!WorkflowStepTypes.IsHuman(step.Type))
+            if (!WorkflowStepTypes.IsHuman(step.Type) && step.Type != WorkflowStepTypes.Timer)
             {
                 step.SlaHours = null;
                 step.SlaCalendarCode = null;
@@ -442,6 +511,8 @@ public static class WorkflowDefinitionEndpoints
             transition.From = transition.From?.Trim()!;
             transition.To = transition.To?.Trim()!;
             transition.Label = Clean(transition.Label);
+            transition.FromSide = Clean(transition.FromSide);
+            transition.ToSide = Clean(transition.ToSide);
             var from = graph.Step(transition.From);
             transition.Outcome = Clean(transition.Outcome) is { } outcome
                 ? from?.AllowedOutcomes.FirstOrDefault(o => o.Equals(outcome, StringComparison.OrdinalIgnoreCase)) ?? outcome

@@ -32,6 +32,14 @@ public sealed class ElectronicSignatureRepository(IMongoDatabase database)
     public async Task<ElectronicSignature?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
         MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
 
+    /// <summary>Signatures made (revoked ones left out).</summary>
+    public Task<long> CountAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var query = Builders<ElectronicSignature>.Filter.Eq(x => x.IsDeleted, false) & Builders<ElectronicSignature>.Filter.Ne(x => x.Status, SignatureStatus.Revoked);
+        if (!string.IsNullOrWhiteSpace(clientId)) query &= Builders<ElectronicSignature>.Filter.Eq(x => x.ClientId, clientId);
+        return Collection.CountDocumentsAsync(query, cancellationToken: cancellationToken);
+    }
+
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateManyAsync(
         [

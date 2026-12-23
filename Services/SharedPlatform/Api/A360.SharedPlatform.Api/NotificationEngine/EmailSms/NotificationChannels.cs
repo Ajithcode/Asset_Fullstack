@@ -27,7 +27,15 @@ public sealed class SmtpEmailSender(IServiceScopeFactory scopes, SmtpSettings? s
     public async Task SendAsync(NotificationDelivery delivery, CancellationToken cancellationToken)
     {
         using var scope = scopes.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<IEmailService>()
+        // The client's own sender name / address (Channels & Settings); the mail server and its sign-in stay the configured ones.
+        var service = smtp is null || (delivery.SenderName is null && delivery.SenderAddress is null)
+            ? scope.ServiceProvider.GetRequiredService<IEmailService>()
+            : new EmailService(new SmtpSettings
+            {
+                Host = smtp.Host, Port = smtp.Port, Username = smtp.Username, Password = smtp.Password,
+                FromAddress = delivery.SenderAddress ?? smtp.FromAddress, FromName = delivery.SenderName ?? smtp.FromName
+            });
+        await service
             .SendEmailAsync(delivery.To, delivery.Subject ?? "", delivery.Body, cancellationToken, isHtml: true);
     }
 
@@ -79,7 +87,7 @@ public sealed class SmsGatewaySender(IHttpClientFactory httpClientFactory, Notif
 
         using var request = new HttpRequestMessage(HttpMethod.Post, settings.Sms.Url)
         {
-            Content = JsonContent.Create(new { to = delivery.To, from = settings.Sms.From, text = delivery.Body })
+            Content = JsonContent.Create(new { to = delivery.To, from = delivery.SenderAddress ?? settings.Sms.From, text = delivery.Body })
         };
         if (!string.IsNullOrWhiteSpace(settings.Sms.ApiKey))
         {

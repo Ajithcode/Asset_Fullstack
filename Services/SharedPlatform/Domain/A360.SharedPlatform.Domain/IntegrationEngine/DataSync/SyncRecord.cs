@@ -70,6 +70,17 @@ public sealed class SyncRecord
     /// <summary>The hash of the data last sent successfully.</summary>
     [BsonElement("sent_hash")]
     public string? SentHash { get; set; }
+
+    /// <summary>Conflict: the outside system's version, waiting for a person to choose.</summary>
+    [BsonElement("conflict_data")]
+    public BsonDocument? ConflictData { get; set; }
+
+    [BsonElement("conflict_at")]
+    public DateTime? ConflictAt { get; set; }
+
+    /// <summary>The hash of the outside version a person decided against: it doesn't raise the conflict again.</summary>
+    [BsonElement("dismissed_hash")]
+    public string? DismissedHash { get; set; }
 }
 
 public static class SyncOutboundStatus
@@ -78,5 +89,8 @@ public static class SyncOutboundStatus
     public const string Sent = "Sent";
     public const string Failed = "Failed";
 
-    public static readonly string[] All = [Pending, Sent, Failed];
+    /// <summary>Changed on both sides; held until a person chooses which stays.</summary>
+    public const string Conflict = "Conflict";
+
+    public static readonly string[] All = [Pending, Sent, Failed, Conflict];
 }

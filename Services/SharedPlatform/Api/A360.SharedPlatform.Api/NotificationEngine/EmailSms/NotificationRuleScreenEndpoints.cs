@@ -18,7 +18,7 @@ public sealed record NotificationRuleFormRequest(
 public sealed record NotificationRuleScreenResponse(
     string Id, string Name, string? Event, string? EventLabel, string? Module, IReadOnlyList<string> Channels, IReadOnlyList<string> ChannelLabels, string? Template,
     IReadOnlyList<string> Recipients, string Execution, string ExecutionLabel, string RetryPolicy, IReadOnlyList<int>? RetryDelaysMinutes, string Status,
-    DateTime? LastExecutedAt, long ExecutionCount, string? Description, DateTime? CreatedAt, string? CreatedBy, DateTime? UpdatedAt, string? UpdatedBy)
+    DateTime? LastExecutedAt, long ExecutionCount, string? Description, DateTime? CreatedAt, string? CreatedBy, DateTime? UpdatedAt, string? UpdatedBy, string? Number)
 {
     public static NotificationRuleScreenResponse From(NotificationRule r)
     {
@@ -30,7 +30,8 @@ public sealed record NotificationRuleScreenResponse(
             r.Module ?? NotificationCatalog.Events.FirstOrDefault(e => e.Code.Equals(eventType, StringComparison.OrdinalIgnoreCase))?.Module,
             r.Channels, r.Channels.Select(NotificationCatalog.ChannelLabel).ToList(), r.TemplateCode, recipients, r.Execution.Mode,
             NotificationExecutionLabels.Label(r.Execution.Mode), NotificationRetryPresets.Label(r.RetryPolicy), r.RetryPolicy?.DelaysMinutes,
-            r.Status ?? NotificationRuleStatus.Active, r.LastExecutedAt, r.ExecutionCount, r.Description, r.CreatedAt, r.CreatedBy, r.UpdatedAt, r.UpdatedBy);
+            r.Status ?? NotificationRuleStatus.Active, r.LastExecutedAt, r.ExecutionCount, r.Description, r.CreatedAt, r.CreatedBy, r.UpdatedAt, r.UpdatedBy,
+            r.Number);
     }
 }
 
@@ -53,6 +54,8 @@ public static class NotificationRuleScreenEndpoints
         group.MapPost("", CreateAsync).WithName("CreateNotificationRuleForm");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateNotificationRuleForm");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteNotificationRuleForm");
+        group.MapPost("/{id}/status", StatusAsync).WithName("SetNotificationRuleStatus");
+        group.MapPost("/{id}/test", TestAsync).WithName("TestNotificationRuleForm");
     }
 
     /// <summary>The list: search (name, event, template), channel (Email, SMS, In-App) and status; paged.</summary>
@@ -73,14 +76,17 @@ public static class NotificationRuleScreenEndpoints
         }, A360Actions.View);
 
     /// <summary>
-    /// Tiles over the last <c>days</c> (30 by default): Total Notifications (emails and SMS), Delivered and Failed with their
-    /// share, Pending (queued or waiting for a retry), Skipped; and the rules by status.
+    /// Tiles over the last <c>days</c> (30 by default): Total Notifications (emails, SMS and in-app), Delivered and Failed with their
+    /// share, Pending (queued, held or waiting for a retry), Skipped; Scheduled (held messages and schedules that
+    /// are on), templates; and the rules by status.
     /// </summary>
     private static Task<IResult> SummaryAsync(
-        int? days, HttpContext context, NotificationDeliveryRepository deliveries, NotificationRuleRepository rules, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        int? days, HttpContext context, NotificationDeliveryRepository deliveries, NotificationRuleRepository rules, NotificationScheduleRepository schedules,
+        NotificationTemplateRepository templates, NotificationSender sender, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
+            await sender.SyncInAppAsync(cancellationToken);
             var since = DateTime.UtcNow.AddDays(-Math.Clamp(days ?? 30, 1, 365));
             var counts = await deliveries.CountsAsync(caller.ClientId, since, cancellationToken);
             int Count(params string[] statuses) => counts.Where(c => statuses.Contains(c.Status)).Sum(c => c.Count);
@@ -92,8 +98,11 @@ public static class NotificationRuleScreenEndpoints
             return Results.Ok(new
             {
                 Since = since, TotalNotifications = total, Delivered = delivered, DeliveredPercent = Share(delivered), Failed = failed, FailedPercent = Share(failed),
-                Pending = Count(NotificationDeliveryStatus.Queued, NotificationDeliveryStatus.Retrying), Skipped = Count(NotificationDeliveryStatus.Skipped),
-                ByChannel = new[] { NotificationChannelNames.Email, NotificationChannelNames.Sms }.ToDictionary(
+                Pending = Count(NotificationDeliveryStatus.Held, NotificationDeliveryStatus.Queued, NotificationDeliveryStatus.Retrying), Skipped = Count(NotificationDeliveryStatus.Skipped),
+                Scheduled = Count(NotificationDeliveryStatus.Held)
+                            + (await schedules.SearchAsync(caller.ClientId, cancellationToken)).Count(s => s.Status == NotificationScheduleStatus.Active),
+                Templates = (await templates.SearchAsync(caller.ClientId, null, null, null, null, cancellationToken)).Count,
+                ByChannel = NotificationChannelNames.All.ToDictionary(
                     NotificationCatalog.ChannelLabel, ch => counts.Where(c => c.Channel == ch).Sum(c => c.Count)),
                 TotalRules = all.Count, ActiveRules = all.Count(r => r.Status == NotificationRuleStatus.Active)
             });
@@ -106,7 +115,7 @@ public static class NotificationRuleScreenEndpoints
         {
             Events = NotificationCatalog.Events,
             Templates = (await templates.SearchAsync(caller.ClientId, null, null, null, null, cancellationToken))
-                .Where(t => t.Status != NotificationTemplateStatus.Inactive)
+                .Where(t => t.Status is not (NotificationTemplateStatus.Inactive or NotificationTemplateStatus.Archived))
                 .Select(t => new { t.Code, t.Name, Channels = t.Channels(), t.Category, Status = t.Status ?? NotificationTemplateStatus.Active }),
             Channels = NotificationChannelNames.All.Select(c => new { Value = c, Label = NotificationCatalog.ChannelLabel(c) }),
             RecipientGroups = NotificationRecipientGroups.All,
@@ -123,15 +132,27 @@ public static class NotificationRuleScreenEndpoints
                 ? Results.Ok(NotificationRuleScreenResponse.From(rule))
                 : Results.NotFound(), A360Actions.View);
 
+    private static Task<IResult> StatusAsync(
+        string id, NotificationRuleStatusRequest request, HttpContext context, NotificationRuleRepository rules, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, caller => NotificationRuleScreen.StatusAsync(
+            id, NotificationRuleKinds.Notification, request, NotificationRuleScreenResponse.From, rules, caller, eventLogger, cancellationToken), A360Actions.Edit);
+
+    private static Task<IResult> TestAsync(
+        string id, HttpContext context, NotificationRuleRepository rules, NotificationTemplateRepository templates, NotificationTester tester,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, caller =>
+            NotificationRuleScreen.TestAsync(id, NotificationRuleKinds.Notification, rules, templates, tester, caller, cancellationToken), A360Actions.Edit);
+
     private static Task<IResult> CreateAsync(
         NotificationRuleFormRequest request, HttpContext context, NotificationRuleRepository rules, NotificationTemplateRepository templates,
-        EscalationPolicyRepository policies, PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        EscalationPolicyRepository policies, PlatformUsers users, NotificationNumbers numbers, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var (save, errors) = await FormAsync(request, new NotificationRule(), users, cancellationToken);
             return await NotificationRuleScreen.CreateAsync(NotificationRuleKinds.Notification, save, errors, NotificationRuleScreenResponse.From, Route, rules, templates,
-                policies, users, caller, eventLogger, cancellationToken);
+                policies, users, caller, numbers, eventLogger, cancellationToken);
         }, A360Actions.Create);
 
     private static Task<IResult> UpdateAsync(

@@ -43,8 +43,8 @@ public static class SigningRequestEndpoints
                 ICallerAccessProvider a, CancellationToken t) =>
             ExportAsync(SignatureRequestKinds.Signing, status, module, search, c, r, u, a, t)).WithName("ExportSigningRequests");
         signing.MapGet("/{id}", (string id, HttpContext c, ScreenRequestService s, SignatureRequestService core, ElectronicSignatureRepository sig,
-                StampImpressionRepository imp, StampDesignRepository st, ICurrentUserAccessor u, ICallerAccessProvider a, CancellationToken t) =>
-            DetailsAsync(SignatureRequestKinds.Signing, id, c, s, core, sig, imp, st, u, a, t)).WithName("GetSigningRequest");
+                StampImpressionRepository imp, StampDesignRepository st, DocumentVersionRepository v, ICurrentUserAccessor u, ICallerAccessProvider a, CancellationToken t) =>
+            DetailsAsync(SignatureRequestKinds.Signing, id, c, s, core, sig, imp, st, v, u, a, t)).WithName("GetSigningRequest");
         signing.MapPost("", CreateSigningAsync).WithName("CreateSigningRequest");
         signing.MapPut("/{id}", UpdateSigningAsync).WithName("UpdateSigningRequest");
         signing.MapPost("/{id}/send", (string id, HttpContext c, ScreenRequestService s, ICurrentUserAccessor u, ICallerAccessProvider a, IEventLogger log, CancellationToken t) =>
@@ -75,10 +75,24 @@ public static class SigningRequestEndpoints
                 ICallerAccessProvider a, CancellationToken t) =>
             ExportAsync(SignatureRequestKinds.Approval, status, module, search, c, r, u, a, t)).WithName("ExportSignatureApprovalRequests");
         approval.MapGet("/{id}", (string id, HttpContext c, ScreenRequestService s, SignatureRequestService core, ElectronicSignatureRepository sig,
-                StampImpressionRepository imp, StampDesignRepository st, ICurrentUserAccessor u, ICallerAccessProvider a, CancellationToken t) =>
-            DetailsAsync(SignatureRequestKinds.Approval, id, c, s, core, sig, imp, st, u, a, t)).WithName("GetSignatureApprovalRequest");
+                StampImpressionRepository imp, StampDesignRepository st, DocumentVersionRepository v, ICurrentUserAccessor u, ICallerAccessProvider a, CancellationToken t) =>
+            DetailsAsync(SignatureRequestKinds.Approval, id, c, s, core, sig, imp, st, v, u, a, t)).WithName("GetSignatureApprovalRequest");
         approval.MapPost("", CreateApprovalAsync).WithName("CreateSignatureApprovalRequest");
         MapActions(approval, SignatureRequestKinds.Approval, "approve", "reject", "cancel");
+        MapAction(approval, SignatureRequestKinds.Approval, "send-back", (core, id, r, caller, t) => core.SendBackAsync(id, r?.Comment ?? r?.Reason, caller, t));
+        MapAction(approval, SignatureRequestKinds.Approval, "resubmit", (core, id, r, caller, t) => core.ResubmitAsync(id, r?.Comment, caller, t));
+        foreach (var (group, kind) in new[] { (signing, SignatureRequestKinds.Signing), (approval, SignatureRequestKinds.Approval) })
+        {
+            group.MapGet("/{id}/signed-copy", (string id, HttpContext c, ScreenRequestService s, SignatureRequestService core, SignedCopyService copies, ICurrentUserAccessor u,
+                    ICallerAccessProvider a, CancellationToken t) =>
+                PlatformAccess.RunAsync(c, u, a, t, async caller =>
+                {
+                    var copy = await copies.SignedAsync(await s.GetAsync(id, kind, core, caller, t), core, caller, t);
+                    c.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                    c.Response.Headers["Cache-Control"] = "private, no-store";
+                    return Results.File(copy.Content, "application/pdf", copy.FileName);
+                })).WithName("Get" + kind + "RequestSignedCopy");
+        }
     }
 
     /// <summary>Sign / approve, decline / reject, void / cancel, remind — on requests of this kind.</summary>
@@ -101,6 +115,13 @@ public static class SigningRequestEndpoints
             ActAsync(kind, id, c, s, core, u, a, log, t, "remind", caller => core.RemindAsync(id, caller, t)))
             .WithName("Signature" + kind + "RequestRemind");
     }
+
+    private static void MapAction(
+        RouteGroupBuilder group, string kind, string what, Func<SignatureRequestService, string, RequestDecision?, PlatformCaller, CancellationToken, Task<SignatureRequest>> action) =>
+        group.MapPost($"/{{id}}/{what}", (string id, RequestDecision? r, HttpContext c, ScreenRequestService s, SignatureRequestService core, ICurrentUserAccessor u,
+                ICallerAccessProvider a, IEventLogger log, CancellationToken t) =>
+            ActAsync(kind, id, c, s, core, u, a, log, t, what, caller => action(core, id, r, caller, t)))
+            .WithName("Signature" + kind + "Request" + Pascal(what).Replace("-", ""));
 
     private static string Pascal(string word) => char.ToUpperInvariant(word[0]) + word[1..];
 
@@ -166,8 +187,8 @@ public static class SigningRequestEndpoints
         {
             Modules = Modules(context, documents),
             Workflows = (await workflows.SearchAsync(caller.ClientId, kind, null, SigningWorkflowStatus.Active, null, cancellationToken))
-                .Select(w => new { w.Id, w.Code, w.Name, w.Modules, Steps = w.Steps.Select(s => new { s.Order, s.Label, FilledBy = s.Principal is null ? "form" : s.Principal }), w.DueDays, w.CompletionStampCode }),
-            Statuses = kind == SignatureRequestKinds.Approval ? new[] { "Pending", "Approved", "Rejected", "Cancelled" } : new[] { "Draft", "In Progress", "Completed", "Declined", "Voided" },
+                .Select(w => new { w.Id, w.Code, w.Name, w.Modules, Steps = w.Steps.Select(s => new { s.Order, s.Label, FilledBy = s.Principal is null ? "form" : s.Principal }), w.DueDays, w.CompletionStampCode, Mode = w.Mode ?? SigningModes.Sequential }),
+            Statuses = kind == SignatureRequestKinds.Approval ? new[] { "Pending", "Approved", "Rejected", "Sent Back", "Cancelled" } : new[] { "Draft", "In Progress", "Completed", "Declined", "Voided" },
             Meanings = SignatureMeanings.All,
             SignerTypes = SignerTypes.All
         }));
@@ -187,6 +208,7 @@ public static class SigningRequestEndpoints
             var counts = await requests.StatusCountsAsync(caller.ClientId, kind, SignatureText.Clean(module, 80), cancellationToken);
             long Of(params string[] statuses) => statuses.Sum(s => counts.GetValueOrDefault(s));
             var overdue = await requests.OverdueAsync(caller.ClientId, kind, cancellationToken);
+            var hours = await requests.AverageHoursAsync(caller.ClientId, kind, SignatureText.Clean(module, 80), cancellationToken);
             return kind == SignatureRequestKinds.Approval
                 ? Results.Ok(new
                 {
@@ -194,8 +216,10 @@ public static class SigningRequestEndpoints
                     Approved = Of(SignatureRequestStatus.Completed),
                     Rejected = Of(SignatureRequestStatus.Declined),
                     Pending = Of(SignatureRequestStatus.Pending, SignatureRequestStatus.InProgress),
+                    SentBack = Of(SignatureRequestStatus.SentBack),
                     Cancelled = Of(SignatureRequestStatus.Cancelled),
-                    Overdue = overdue
+                    Overdue = overdue,
+                    AverageHours = hours
                 })
                 : Results.Ok(new
                 {
@@ -205,7 +229,8 @@ public static class SigningRequestEndpoints
                     Declined = Of(SignatureRequestStatus.Declined),
                     Voided = Of(SignatureRequestStatus.Cancelled),
                     Drafts = Of(SignatureRequestStatus.Draft),
-                    Overdue = overdue
+                    Overdue = overdue,
+                    AverageHours = hours
                 });
         }, A360Actions.View);
 
@@ -243,7 +268,8 @@ public static class SigningRequestEndpoints
     /// <summary>The details panel: request, signers in order, signatures (the "Signed by" blocks), the stamp, the document preview link and history.</summary>
     private static Task<IResult> DetailsAsync(
         string kind, string id, HttpContext context, ScreenRequestService screens, SignatureRequestService core, ElectronicSignatureRepository signatures,
-        StampImpressionRepository impressions, StampDesignRepository stamps, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        StampImpressionRepository impressions, StampDesignRepository stamps, DocumentVersionRepository versions, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var request = await screens.GetAsync(id, kind, core, caller, cancellationToken);
@@ -251,14 +277,19 @@ public static class SigningRequestEndpoints
             var signed = ids.Count == 0 ? [] : (await signatures.ForSubjectAsync(request.ClientId, SignatureSubjects.Query(request.Subject), cancellationToken)).Where(s => ids.Contains(s.Id)).ToList();
             var impression = request.CompletionImpressionId is { } impressionId ? await impressions.GetVisibleAsync(impressionId, request.ClientId, cancellationToken) : null;
             var stamp = request.CompletionStampCode is { } code ? await stamps.GetByCodeAsync(code, request.ClientId, cancellationToken) : null;
+            var file = request.Subject is { Kind: SignatureSubjectKinds.Document, DocumentId: { } documentId }
+                ? await versions.GetAsync(documentId, request.Subject.DocumentVersion ?? 0, cancellationToken) : null;
             var keys = caller.Actor.AssigneeKeys;
+            var mine = SignatureRequestService.IsRequester(request, caller);
+            var open = SignatureRequestStatus.Open.Contains(request.Status);
             return Results.Ok(new
             {
                 Details = Row(request),
                 Request = request,
                 Signers = request.Signers.OrderBy(s => s.Order).Select(s => new
                 {
-                    s.Order, s.Name, s.Email, s.Type, s.RoleLabel, s.Meaning, s.Status, s.ActedBy, s.ActedAt, s.Reason,
+                    s.Order, s.Name, s.Email, s.Type, s.RoleLabel, s.Meaning, s.Status, s.ActedBy, s.ActedAt, s.Reason, s.FromWorkflow,
+                    MyTurn = open && s.Status == RequestSignerStatus.Pending && s.Keys.Intersect(keys, StringComparer.OrdinalIgnoreCase).Any(),
                     Signature = signed.FirstOrDefault(x => x.Id == s.SignatureId) is { } sig
                         ? new { sig.Id, sig.Number, sig.Signer, sig.SignedAt, sig.Meaning, ImageUrl = $"/api/signature-engine/signatures/{sig.Id}/image" }
                         : null
@@ -266,8 +297,13 @@ public static class SigningRequestEndpoints
                 MyTurn = request.Signers.Any(s => s.Status == RequestSignerStatus.Pending && s.Keys.Intersect(keys, StringComparer.OrdinalIgnoreCase).Any()),
                 DocumentPreviewUrl = request.Subject.Kind == SignatureSubjectKinds.Document ? $"/api/signature-engine/approvals/{request.Id}/document?inline=true" : null,
                 // The faded stamp of the preview (before completion) and the stamp put on (after).
-                Stamp = stamp is null ? null : new { stamp.Id, stamp.Code, stamp.Name, PreviewUrl = $"/api/signature-engine/stamps/{stamp.Id}/preview" },
+                Stamp = stamp is null ? null : new { stamp.Id, stamp.Code, stamp.Name, stamp.Text, stamp.Color, stamp.BorderColor, stamp.BorderStyle, stamp.Font, stamp.FontSize, stamp.StampKind, PreviewUrl = $"/api/signature-engine/stamps/{stamp.Id}/preview" },
                 AppliedStamp = impression is null ? null : new { impression.Id, impression.Number, impression.AppliedAt, SvgUrl = $"/api/signature-engine/stamp-impressions/{impression.Id}/svg" },
+                File = file is null ? null : new { Name = file.FileName, file.Size },
+                CanRemind = open && (mine || caller.Actor.FullAccess),
+                CanCancel = (open || request.Status == SignatureRequestStatus.SentBack) && (mine || caller.Allows(A360Actions.Delete)),
+                CanResubmit = request.Status == SignatureRequestStatus.SentBack && mine,
+                CanSendDraft = request.Status == SignatureRequestStatus.Draft && caller.Allows(A360Actions.Create) && (mine || caller.Allows(A360Actions.Delete) || caller.Actor.FullAccess),
                 request.History
             });
         });
@@ -296,6 +332,7 @@ public static class SigningRequestEndpoints
             "draft" => [SignatureRequestStatus.Draft],
             "inprogress" or "pending" or "sent" or "open" => [SignatureRequestStatus.Pending, SignatureRequestStatus.InProgress],
             "completed" or "approved" => [SignatureRequestStatus.Completed],
+            "sentback" => [SignatureRequestStatus.SentBack],
             "declined" or "rejected" => [SignatureRequestStatus.Declined],
             "voided" or "cancelled" or "canceled" => [SignatureRequestStatus.Cancelled],
             _ => throw PlatformException.Invalid($"Unknown status {status}")
@@ -309,6 +346,7 @@ public static class SigningRequestEndpoints
             SignatureRequestStatus.Completed => "Approved",
             SignatureRequestStatus.Declined => "Rejected",
             SignatureRequestStatus.Cancelled => "Cancelled",
+            SignatureRequestStatus.SentBack => "Sent Back",
             SignatureRequestStatus.Draft => "Draft",
             _ => "Pending"
         }

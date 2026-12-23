@@ -215,6 +215,10 @@ public sealed class ReportDistributionList : BaseEntity
     [BsonElement("members")]
     public List<ReportRecipient> Members { get; set; } = [];
 
+    /// <summary>When a report was last sent to the list.</summary>
+    [BsonElement("last_sent_at")]
+    public DateTime? LastSentAt { get; set; }
+
     [BsonElement("owner")]
     public string? Owner { get; set; }
 

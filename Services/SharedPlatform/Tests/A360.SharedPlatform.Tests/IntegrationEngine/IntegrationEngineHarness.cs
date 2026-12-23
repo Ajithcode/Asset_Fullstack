@@ -70,6 +70,8 @@ public sealed class IntegrationEngineHarness
     public required ApiCatalogueRepository Catalogue { get; init; }
     public required ApiConsumerRepository Consumers { get; init; }
     public required ApiUsageRepository Usage { get; init; }
+    public required IntegrationOptionsRepository Options { get; init; }
+    public required IntegrationBroker Broker { get; init; }
 
     public static async Task<IntegrationEngineHarness> CreateAsync(MongoFixture mongo, IHttpClientFactory? transport = null, IntegrationEngineSettings? settings = null)
     {
@@ -90,7 +92,8 @@ public sealed class IntegrationEngineHarness
         var catalogue = new ApiCatalogueRepository(database);
         var consumers = new ApiConsumerRepository(database);
         var usage = new ApiUsageRepository(database);
-        foreach (IMongoIndexConfigurator configurator in new IMongoIndexConfigurator[] { systems, endpoints, keys, logs, connectors, postings, jobs, records, runs, catalogue, consumers, usage })
+        var options = new IntegrationOptionsRepository(database);
+        foreach (IMongoIndexConfigurator configurator in new IMongoIndexConfigurator[] { systems, endpoints, keys, logs, connectors, postings, jobs, records, runs, catalogue, consumers, usage, options })
         {
             await configurator.CreateIndexesAsync();
         }
@@ -102,14 +105,15 @@ public sealed class IntegrationEngineHarness
 
         var numbers = new IntegrationNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
         var notifier = new IntegrationNotifier(new MongoOutbox(database, "SharedPlatform", clock), settings);
-        var http = new IntegrationHttp(transport ?? fake, secrets, logs, endpoints, settings, clock);
-        var sync = new SyncService(jobs, records, runs, systems, endpoints, http, numbers, notifier, settings, clock);
+        var http = new IntegrationHttp(transport ?? fake, secrets, logs, endpoints, settings, clock, options);
+        var sync = new SyncService(jobs, records, runs, systems, endpoints, http, numbers, notifier, settings, clock, options);
+        var erp = new ErpPostingService(connectors, postings, systems, endpoints, http, numbers, notifier, settings, clock);
         return new IntegrationEngineHarness
         {
             Database = database, Clock = clock, Settings = settings, Secrets = secrets, Fake = fake, Systems = systems, Endpoints = endpoints, Keys = keys, Logs = logs,
             Connectors = connectors, Postings = postings, Jobs = jobs, Records = records, Runs = runs, Http = http,
             Health = new IntegrationHealthMonitor(systems, http, notifier, settings, clock),
-            Erp = new ErpPostingService(connectors, postings, systems, endpoints, http, numbers, notifier, settings, clock),
+            Erp = erp, Options = options, Broker = new IntegrationBroker(database, connectors, postings, erp, jobs, records, sync, notifier, settings, clock),
             Sync = sync,
             Inbound = new SyncInboundService(keys, jobs, sync, logs, settings, clock),
             Activity = new IntegrationActivity(jobs, runs, connectors, postings), Catalogue = catalogue, Consumers = consumers, Usage = usage

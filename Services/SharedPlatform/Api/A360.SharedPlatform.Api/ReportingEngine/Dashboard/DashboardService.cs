@@ -16,7 +16,45 @@ public sealed record SaveDashboardCommand(
     long? Revision = null,
     string? Module = null,
     List<string>? TeamRoles = null,
-    List<string>? LibraryWidgets = null);
+    List<string>? LibraryWidgets = null,
+    bool? Arrange = null);
+
+/// <summary>Access &amp; Sharing: a role's permission on a dashboard, None / View / Edit.</summary>
+public sealed record DashboardRoleAccess(string Role, string Permission);
+
+public sealed record SaveDashboardAccessRequest(List<DashboardRoleAccess>? Roles);
+
+/// <summary>
+/// A dashboard's figures, kept a short while for the same person with the same permissions (Refresh Settings › Query Cache).
+/// In this instance's memory only.
+/// </summary>
+public sealed class DashboardCache
+{
+    private const int Most = 1000;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DashboardData Data, DateTime Until)> _kept = new();
+
+    /// <summary>Everything the figures depend on: the dashboard as saved, the parameters, and who asks with which permissions.</summary>
+    public static string Key(ReportDashboard dashboard, IReadOnlyDictionary<string, string?> parameters, string? widget, PlatformCaller caller)
+    {
+        var access = ReportAccess.Snapshot(caller);
+        access.TakenAt = default;
+        var text = System.Text.Json.JsonSerializer.Serialize(new { dashboard.Id, dashboard.Revision, caller.ClientId, widget, Values = parameters.OrderBy(p => p.Key), access });
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
+
+    public DashboardData? Get(string key) => _kept.TryGetValue(key, out var kept) && kept.Until > DateTime.UtcNow ? kept.Data : null;
+
+    public void Put(string key, DashboardData data, int seconds)
+    {
+        if (_kept.Count >= Most)
+        {
+            foreach (var (old, entry) in _kept) if (entry.Until <= DateTime.UtcNow) _kept.TryRemove(old, out _);
+            if (_kept.Count >= Most) return;
+        }
+
+        _kept[key] = (data, DateTime.UtcNow.AddSeconds(seconds));
+    }
+}
 
 public sealed record DashboardSummary(ReportDashboard Dashboard, bool CanEdit);
 
@@ -40,7 +78,9 @@ public sealed class DashboardService(
     ReportDefinitionRepository reports,
     ReportRunner runner,
     ReportingNumbers numbers,
-    DashboardLibraryService? library = null)
+    DashboardLibraryService? library = null,
+    DashboardCache? cache = null,
+    ReportingClientSettingsService? clientSettings = null)
 {
     public const int MaxWidgets = 24;
 
@@ -51,7 +91,40 @@ public sealed class DashboardService(
         .Where(d => !mine || ReportHttp.Owns(d, caller))
         .Where(d => string.IsNullOrWhiteSpace(module) || module.Equals("All Modules", StringComparison.OrdinalIgnoreCase) || d.Module is null
                     || d.Module.Equals(module.Trim(), StringComparison.OrdinalIgnoreCase))
-        .Select(d => new DashboardSummary(d, ReportService.CanEdit(d, caller))).ToList();
+        .Select(d => new DashboardSummary(d, CanEdit(d, caller))).ToList();
+
+    /// <summary>Its owner, people allowed to edit shared ones, and roles given Edit under Access &amp; Sharing.</summary>
+    public static bool CanEdit(ReportDashboard dashboard, PlatformCaller caller) =>
+        ReportService.CanEdit(dashboard, caller)
+        || (dashboard.Kind == ReportKinds.Custom && dashboard.EditRoles.Intersect(caller.Actor.Roles, StringComparer.OrdinalIgnoreCase).Any());
+
+    /// <summary>What each role may do with a dashboard: the roles named on it, and those given (User Management).</summary>
+    public static IReadOnlyList<DashboardRoleAccess> Access(ReportDashboard dashboard, IEnumerable<string> roles) =>
+        roles.Concat(dashboard.EditRoles).Concat(dashboard.TeamRoles).Distinct(StringComparer.OrdinalIgnoreCase).Select(role => new DashboardRoleAccess(role,
+            dashboard.Kind == ReportKinds.Custom && dashboard.Visibility != ReportVisibility.Private && dashboard.EditRoles.Contains(role, StringComparer.OrdinalIgnoreCase) ? "Edit"
+            : dashboard.Visibility == ReportVisibility.Shared || (dashboard.Visibility == ReportVisibility.Team && dashboard.TeamRoles.Contains(role, StringComparer.OrdinalIgnoreCase)) ? "View"
+            : "None")).ToList();
+
+    /// <summary>
+    /// Saves the Access &amp; Sharing grid. Nobody left: private. Someone left out: shared with the roles that may view.
+    /// Everyone may view: as it was if open to the whole organization, else shared with those roles.
+    /// </summary>
+    public async Task<ReportDashboard> SetAccessAsync(string id, SaveDashboardAccessRequest request, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var dashboard = await GetAsync(id, caller, cancellationToken);
+        if (dashboard.Kind == ReportKinds.Standard) throw PlatformException.Conflict($"{dashboard.Code} is a standard dashboard, open to everyone; copy it to share your own");
+        if (!ReportService.CanEdit(dashboard, caller)) throw PlatformException.Forbidden($"Only the owner of {dashboard.Code}, or someone allowed to edit in {PlatformAccess.PermissionModule}, can share it");
+        var given = (request.Roles ?? []).Select(r => (Role: ReportText.Clean(r.Role, 80)?.ToLowerInvariant() ?? throw PlatformException.Invalid("Name the role"),
+            Permission: ReportText.Pick(r.Permission, ["None", "View", "Edit"]) ?? throw PlatformException.Invalid("A permission is None, View or Edit"))).DistinctBy(r => r.Role).ToList();
+        if (given.Count is 0 or > 100) throw PlatformException.Invalid("Give each role's permission (1 to 100 roles)");
+        var viewers = given.Where(r => r.Permission != "None").Select(r => r.Role).ToList();
+        var open = dashboard.Visibility == ReportVisibility.Shared && viewers.Count == given.Count;
+        if (viewers.Count > 20 && !open) throw PlatformException.Invalid("Share with at most 20 roles, or make the dashboard public");
+        dashboard.EditRoles = given.Where(r => r.Permission == "Edit").Select(r => r.Role).ToList();
+        await ApplyAsync(dashboard, new SaveDashboardCommand(Visibility: open ? ReportVisibility.Shared : viewers.Count == 0 ? ReportVisibility.Private : ReportVisibility.Team,
+            TeamRoles: viewers.Count == 0 || open ? null : viewers), caller, isNew: false, cancellationToken);
+        return await SaveAsync(dashboard, caller, cancellationToken);
+    }
 
     public async Task<ReportDashboard> GetAsync(string idOrCode, PlatformCaller caller, CancellationToken cancellationToken) =>
         await dashboards.FindAsync(idOrCode, ReportHttp.Viewer(caller), cancellationToken) ?? throw PlatformException.NotFound($"Dashboard {idOrCode} not found");
@@ -74,9 +147,14 @@ public sealed class DashboardService(
     {
         var dashboard = await GetAsync(id, caller, cancellationToken);
         if (dashboard.Kind == ReportKinds.Standard) throw PlatformException.Conflict($"{dashboard.Code} is a standard dashboard; copy it to change it");
-        if (!ReportService.CanEdit(dashboard, caller))
+        if (!CanEdit(dashboard, caller))
         {
             throw PlatformException.Forbidden($"Only the owner of {dashboard.Code}, or someone allowed to edit in {PlatformAccess.PermissionModule}, can change it");
+        }
+
+        if (!ReportService.CanEdit(dashboard, caller) && ((command.Visibility is not null && ReportVisibility.Parse(command.Visibility) != dashboard.Visibility) || command.TeamRoles is not null))
+        {
+            throw PlatformException.Forbidden($"Your role may change {dashboard.Code}, but not whom it is shared with");
         }
 
         if (command.Revision is { } revision && revision != dashboard.Revision)
@@ -118,15 +196,16 @@ public sealed class DashboardService(
     /// Every widget's data. Parameter values: the dashboard's, then those given (a filter bar), then the widget's own.
     /// </summary>
     public async Task<DashboardData> DataAsync(
-        string idOrCode, IReadOnlyDictionary<string, string?> given, string? onlyWidget, PlatformCaller caller, CancellationToken cancellationToken)
+        string idOrCode, IReadOnlyDictionary<string, string?> given, string? onlyWidget, PlatformCaller caller, CancellationToken cancellationToken, bool fresh = true)
     {
         var dashboard = await GetAsync(idOrCode, caller, cancellationToken);
         var widgets = dashboard.Widgets.Where(w => onlyWidget is null || w.Key.Equals(onlyWidget, StringComparison.OrdinalIgnoreCase)).ToList();
         if (onlyWidget is not null && widgets.Count == 0) throw PlatformException.NotFound($"{dashboard.Code} has no widget {onlyWidget}");
 
-        var common = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (key, value) in dashboard.Parameters) common[key] = value;
-        foreach (var (key, value) in given.Where(g => !string.IsNullOrWhiteSpace(g.Value))) common[key] = value;
+        var common = Common(dashboard, given);
+        var seconds = cache is null || clientSettings is null ? 0 : (await clientSettings.GetAsync(caller.ClientId, cancellationToken)).CacheSeconds;
+        var cached = seconds > 0 ? DashboardCache.Key(dashboard, common, onlyWidget, caller) : "";
+        if (seconds > 0 && !fresh && cache!.Get(cached) is { } kept) return kept;
 
         var data = new List<WidgetData>();
         foreach (var widget in widgets)
@@ -134,8 +213,52 @@ public sealed class DashboardService(
             data.Add(await WidgetAsync(widget, common, caller, cancellationToken));
         }
 
-        return new DashboardData(dashboard, common, data, DateTime.UtcNow);
+        var answer = new DashboardData(dashboard, common, data, DateTime.UtcNow);
+        if (seconds > 0 && data.All(w => w.Error is null)) cache!.Put(cached, answer, seconds);
+        return answer;
     }
+
+    private static Dictionary<string, string?> Common(ReportDashboard dashboard, IReadOnlyDictionary<string, string?> given)
+    {
+        var common = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in dashboard.Parameters) common[key] = value;
+        foreach (var (key, value) in given.Where(g => !string.IsNullOrWhiteSpace(g.Value))) common[key] = value;
+        return common;
+    }
+
+    /// <summary>A Widget Library entry's data, for its preview on the builder's canvas.</summary>
+    public async Task<WidgetData> LibraryDataAsync(string idOrCode, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        if (library is null) throw PlatformException.Invalid("The Widget Library isn't available");
+        var entry = await library.WidgetAsync(idOrCode, caller, cancellationToken);
+        return await WidgetAsync(FromLibrary(entry, entry.Code), new Dictionary<string, string?>(), caller, cancellationToken);
+    }
+
+    /// <summary>Drill-down: the records behind one bar or slice (<paramref name="value"/> of the widget's first grouping; empty for those without one).</summary>
+    public async Task<ReportResult> DrillAsync(
+        string idOrCode, string widgetKey, string? value, IReadOnlyDictionary<string, string?> given, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var dashboard = await GetAsync(idOrCode, caller, cancellationToken);
+        var widget = dashboard.Widgets.FirstOrDefault(w => w.Key.Equals(widgetKey, StringComparison.OrdinalIgnoreCase)) ?? throw PlatformException.NotFound($"{dashboard.Code} has no widget {widgetKey}");
+        var saved = await reports.GetByCodeAsync(widget.ReportCode ?? "", ReportHttp.Viewer(caller), cancellationToken) ?? throw PlatformException.Invalid($"{widget.Title ?? widget.Key} has no records to list");
+        var report = BsonSerializer.Deserialize<ReportDefinition>(saved.ToBson());
+        var plan = runner.Plan(report);
+        if (plan.Groups.FirstOrDefault() is not { Bucket: null } group) throw PlatformException.Invalid($"{widget.Title ?? report.Name} isn't split into groups whose records can be listed");
+        var values = new Dictionary<string, string?>(Common(dashboard, given), StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, fixedValue) in widget.Parameters) values[name] = fixedValue;
+        report.Filters.Add(string.IsNullOrWhiteSpace(value)
+            ? new ReportFilter { Field = group.Field.Key, Operator = ReportOperators.IsEmpty }
+            : new ReportFilter { Field = group.Field.Key, Operator = ReportOperators.Equal, Value = value });
+        ExportService.Detail(report, plan.Source);
+        report.Columns = report.Columns.Where(c => !c.Field.Equals(group.Field.Key, StringComparison.OrdinalIgnoreCase)).Take(6).ToList();
+        return await runner.RunAsync(report, values, caller, new RunOptions(Take: 20, IncludeTotal: true), cancellationToken);
+    }
+
+    private static DashboardWidget FromLibrary(LibraryWidget entry, string key) => new()
+    {
+        Key = key, Title = entry.Name, Type = entry.Type, ReportCode = entry.ReportCode, LibraryCode = entry.Code, KpiCodes = [.. entry.KpiCodes], Measure = entry.Measure,
+        Parameters = new Dictionary<string, string>(entry.Parameters), MaxRows = entry.MaxRows, W = entry.W, H = entry.H
+    };
 
     private async Task<WidgetData> WidgetAsync(DashboardWidget widget, IReadOnlyDictionary<string, string?> common, PlatformCaller caller, CancellationToken cancellationToken)
     {
@@ -221,17 +344,31 @@ public sealed class DashboardService(
             foreach (var name in picked)
             {
                 var entry = await library.WidgetAsync(name, caller, cancellationToken);
-                widgets.Add(new DashboardWidget
-                {
-                    Key = UniqueKey(entry.Code, widgets), Title = entry.Name, Type = entry.Type, ReportCode = entry.ReportCode, LibraryCode = entry.Code,
-                    KpiCodes = [.. entry.KpiCodes], Measure = entry.Measure, Parameters = new Dictionary<string, string>(entry.Parameters), MaxRows = entry.MaxRows,
-                    W = entry.W, H = entry.H
-                });
+                widgets.Add(FromLibrary(entry, UniqueKey(entry.Code, widgets)));
             }
 
             Layout(widgets);
         }
 
+        // A widget that names only its library entry (picked in the builder) is filled in from it, where it stands in the list.
+        if (library is not null && widgets.Any(w => w is { LibraryCode: not null, ReportCode: null } && w.KpiCodes is not { Count: > 0 }))
+        {
+            var filled = new List<DashboardWidget>();
+            var others = widgets.Where(w => w.ReportCode is not null || w.KpiCodes is { Count: > 0 }).ToList();
+            foreach (var widget in widgets)
+            {
+                if (others.Contains(widget)) filled.Add(widget);
+                else
+                {
+                    var entry = await library.WidgetAsync(widget.LibraryCode ?? "", caller, cancellationToken);
+                    filled.Add(FromLibrary(entry, UniqueKey(entry.Code, [.. filled, .. others])));
+                }
+            }
+
+            widgets = filled;
+        }
+
+        if (command.Arrange == true) Layout(widgets);
         if (isNew && widgets.Count == 0) throw PlatformException.Invalid("Choose at least one widget");
         if (widgets.Count > MaxWidgets) throw PlatformException.Invalid($"At most {MaxWidgets} widgets");
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

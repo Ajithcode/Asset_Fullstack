@@ -32,7 +32,7 @@ public sealed class RbacAccessService(
         var rules = await policies.EnabledAsync(clientId, cancellationToken);
 
         var active = user is null ? [] : RbacAccessEvaluator.ActiveRoles(user, held);
-        var filter = RbacPolicyEvaluator.FilterRoles(active, rules, new RbacRequestContext(RbacText.Clean(request.IpAddress), at, security.BusinessHours), user, site);
+        var filter = RbacPolicyEvaluator.FilterRoles(active, rules, RbacRequestContext.Of(request.IpAddress, at, security), user, site);
         var kept = filter.Kept.ToDictionary(r => r.Code.ToUpperInvariant());
         var decision = RbacAccessEvaluator.Decide(user, kept, module, enabled, action, site, RbacText.Clean(request.OwnerKey), at);
 
@@ -46,12 +46,13 @@ public sealed class RbacAccessService(
         if (user is not null)
         {
             var granting = filter.Kept.Where(r => decision.GrantedBy.Contains(r.Code, StringComparer.OrdinalIgnoreCase)).ToList();
-            var fields = module is null || !decision.Allowed ? [] : RbacPolicyEvaluator.FieldAccess(module, filter.Kept, rules);
+            var fields = module is null || !decision.Allowed ? [] : RbacPolicyEvaluator.FieldAccess(module, filter.Kept, rules, security.MaskPersonalData);
             decision = decision with
             {
                 MfaRequired = MfaRequired(user, active, security),
                 DataScope = granting.Count == 0 ? null : WidestDataScope(granting),
                 HiddenFields = fields.Where(f => f.Value == RbacFieldAccess.Hidden).Select(f => f.Key).ToList(),
+                MaskedFields = fields.Where(f => f.Value == RbacFieldAccess.Masked).Select(f => f.Key).ToList(),
                 ReadOnlyFields = fields.Where(f => f.Value == RbacFieldAccess.ReadOnly).Select(f => f.Key).ToList(),
                 AppliedPolicies = filter.AppliedPolicies,
                 NotEvaluated = filter.Unevaluated,
@@ -82,7 +83,8 @@ public sealed class RbacAccessService(
         var kept = await RolesNowAsync(user, clientId, ipAddress, null, cancellationToken);
         var rules = await policies.EnabledAsync(clientId, cancellationToken);
         var enabled = await IsEnabledAsync(module, clientId, cancellationToken);
-        return RbacPolicyEvaluator.FieldAccess(module, enabled ? kept : [], rules);
+        var security = await securitySettings.GetAsync(clientId, cancellationToken);
+        return RbacPolicyEvaluator.FieldAccess(module, enabled ? kept : [], rules, security.MaskPersonalData);
     }
 
     /// <summary>What the user may do on every module right now (time rules and Data Access applied; IP rules only with an address).</summary>
@@ -101,7 +103,7 @@ public sealed class RbacAccessService(
         var held = RbacAccessEvaluator.ActiveRoles(user, await roles.GetByCodesAsync(user.RoleCodes, clientId, cancellationToken));
         var security = await securitySettings.GetAsync(clientId, cancellationToken);
         return RbacPolicyEvaluator.FilterRoles(held, await policies.EnabledAsync(clientId, cancellationToken),
-            new RbacRequestContext(RbacText.Clean(ipAddress), now, security.BusinessHours), user, siteId).Kept;
+            RbacRequestContext.Of(ipAddress, now, security), user, siteId).Kept;
     }
 
     public Task<IReadOnlyList<RbacAccessPolicy>> EnabledPoliciesAsync(string? clientId, CancellationToken cancellationToken) =>

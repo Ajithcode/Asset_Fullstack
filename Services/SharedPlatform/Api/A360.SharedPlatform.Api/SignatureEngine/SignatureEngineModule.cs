@@ -13,7 +13,7 @@ namespace A360.SharedPlatform.Api.SignatureEngine;
 /// notices: /api/signature-engine/approvals</item>
 /// </list>
 /// The screens: /signing-requests (Digital Signature, DSR-), /approval-requests (Approval, APR-), /workflows, /templates,
-/// /signers, and /stamps/summary|export|bulk. Default stamps and workflows are seeded (SignatureEngine:SeedDefaults).
+/// /signers, /settings, /providers, /people, and /stamps/summary|export|bulk. Default stamps and workflows are seeded (SignatureEngine:SeedDefaults).
 /// These are electronic signatures sealed by this service, not certificate (PKI / PAdES) signatures inside PDF files.
 /// </summary>
 public static class SignatureEngineModule
@@ -40,6 +40,10 @@ public static class SignatureEngineModule
         services.AddScoped<SignatureTemplateRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SignatureTemplateRepository>());
         services.AddScoped<StampImageRepository>();
+        services.AddScoped<SignerContactRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SignerContactRepository>());
+        services.AddScoped<SignatureOptionsRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SignatureOptionsRepository>());
 
         services.AddSingleton<SignatureNumbers>();
         services.AddSingleton<SignatureSeal>();
@@ -49,6 +53,10 @@ public static class SignatureEngineModule
         services.AddScoped<StampService>();
         services.AddScoped<SignatureRequestService>();
         services.AddScoped<ScreenRequestService>();
+        services.AddScoped<SignedCopyService>();
+        services.AddScoped<SignatureCareService>();
+        services.AddHostedService<SignatureCareWorker>();
+        QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;  // signed copies
         if (configuration.GetValue(SignatureEngineSettings.SectionName + ":SeedDefaults", true))
         {
             services.AddHostedService<SignatureSeeder>();
@@ -64,6 +72,7 @@ public static class SignatureEngineModule
         app.MapApprovalEndpoints();          // Approval
         app.MapSigningRequestEndpoints();    // Digital Signature signing requests, Approval requests (the screens)
         app.MapSigningWorkflowEndpoints();   // Signing Workflows, Signature Templates, Signer Management
+        app.MapSignatureComplianceEndpoints();  // Compliance & Settings, Certificates & Providers, signer directory, stamped copies
         return app;
     }
 }

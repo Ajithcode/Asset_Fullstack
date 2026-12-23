@@ -4,14 +4,22 @@ namespace A360.SharedPlatform.Api.RbacSecurityEngine.Security;
 
 /// <summary>Security Settings tab: lockout, session, business hours, invitations and the default time zone.</summary>
 public sealed record SaveRbacSecuritySettingsRequest(
-    RbacLockoutPolicy? Lockout, RbacSessionPolicy? Session, RbacBusinessHours? BusinessHours, RbacInvitationPolicy? Invitations, string? DefaultTimeZone);
+    RbacLockoutPolicy? Lockout, RbacSessionPolicy? Session, RbacBusinessHours? BusinessHours, RbacInvitationPolicy? Invitations, string? DefaultTimeZone,
+    List<string>? TrustedNetworks = null, bool? ApproveNewDevices = null, bool? NotifyPrivilegeChange = null, bool? MaskPersonalData = null, int? AuditRetentionDays = null);
 
-/// <summary>Authentication tab: password policy, multi-factor authentication and single sign-on.</summary>
-public sealed record SaveRbacAuthenticationSettingsRequest(RbacPasswordPolicy? Password, RbacMfaPolicy? Mfa, RbacSsoSettings? Sso);
+/// <summary>Authentication tab: password policy, multi-factor authentication, single sign-on, session and lockout.</summary>
+public sealed record SaveRbacAuthenticationSettingsRequest(
+    RbacPasswordPolicy? Password, RbacMfaPolicy? Mfa, RbacSsoSettings? Sso, RbacSessionPolicy? Session = null, RbacLockoutPolicy? Lockout = null);
 
-public sealed record SaveRbacRetentionRequest(bool? Enabled, int? RetentionDays);
+public sealed record SaveRbacRetentionRequest(bool? Enabled, int? RetentionDays, bool? ArchiveEnabled = null, int? ArchiveAfterDays = null);
 
-public sealed record RbacRetentionResult(long Removed, long? ThroughSequence, DateTime Cutoff);
+/// <param name="Removed">Entries taken out of the log (moved to the archive when that is on).</param>
+public sealed record RbacRetentionResult(long Removed, long? ThroughSequence, DateTime Cutoff)
+{
+    public long Archived { get; init; }
+
+    public long RemovedFromArchive { get; init; }
+}
 
 /// <summary>
 /// The client's security settings: validated, saved and written to the audit trail with the sections changed; and the
@@ -40,21 +48,22 @@ public sealed class RbacSecurityService(
         var before = Snapshot(settings);
         var errors = new RbacErrors();
 
-        if (request.Lockout is { } lockout)
+        ApplySignIn(settings, request.Session, request.Lockout, errors);
+
+        if (request.TrustedNetworks is not null)
         {
-            if (lockout.MaxFailedAttempts is < 1 or > 50) errors.Add("Lockout.MaxFailedAttempts", "1 to 50 failed sign-ins");
-            if (lockout.ResetAfterMinutes is < 1 or > 1440) errors.Add("Lockout.ResetAfterMinutes", "1 to 1440 minutes");
-            if (lockout.LockoutMinutes is < 0 or > 43200) errors.Add("Lockout.LockoutMinutes", "0 (until unlocked) to 43200 minutes");
-            settings.Lockout = lockout;
+            settings.TrustedNetworks = RbacText.List(request.TrustedNetworks);
+            if (settings.TrustedNetworks.Count > 100) errors.Add("TrustedNetworks", "At most 100 addresses or ranges");
+            foreach (var bad in settings.TrustedNetworks.Where(r => !RbacNetwork.TryParseRange(r, out _)))
+                errors.Add("TrustedNetworks", $"\"{bad}\" isn't an address or CIDR range (e.g. 10.20.0.0/16)");
         }
 
-        if (request.Session is { } session)
+        settings.ApproveNewDevices = request.ApproveNewDevices ?? settings.ApproveNewDevices;
+        settings.NotifyPrivilegeChange = request.NotifyPrivilegeChange ?? settings.NotifyPrivilegeChange;
+        settings.MaskPersonalData = request.MaskPersonalData ?? settings.MaskPersonalData;
+        if (request.AuditRetentionDays is { } keep)
         {
-            if (session.IdleTimeoutMinutes is < 1 or > 1440) errors.Add("Session.IdleTimeoutMinutes", "1 to 1440 minutes");
-            if (session.AbsoluteTimeoutHours is < 1 or > 720) errors.Add("Session.AbsoluteTimeoutHours", "1 to 720 hours");
-            else if (session.AbsoluteTimeoutHours * 60 < session.IdleTimeoutMinutes) errors.Add("Session.AbsoluteTimeoutHours", "Can't be shorter than the idle timeout");
-            if (session.MaxConcurrentSessions is < 0 or > 100) errors.Add("Session.MaxConcurrentSessions", "0 (no limit) to 100");
-            settings.Session = session;
+            ApplyRetentionPolicy(settings.AuditRetention, new SaveRbacRetentionRequest(keep > 0, keep > 0 ? keep : null), errors, "AuditRetentionDays");
         }
 
         if (request.BusinessHours is { } hours)
@@ -131,7 +140,43 @@ public sealed class RbacSecurityService(
             settings.Sso = sso;
         }
 
+        ApplySignIn(settings, request.Session, request.Lockout, errors);
         return await SaveAsync(settings, before, errors, "AuthenticationSettingsChanged", context, cancellationToken);
+    }
+
+    /// <summary>Session and lockout, on both tabs.</summary>
+    private static void ApplySignIn(RbacSecuritySettings settings, RbacSessionPolicy? session, RbacLockoutPolicy? lockout, RbacErrors errors)
+    {
+        if (lockout is not null)
+        {
+            if (lockout.MaxFailedAttempts is < 1 or > 50) errors.Add("Lockout.MaxFailedAttempts", "1 to 50 failed sign-ins");
+            if (lockout.ResetAfterMinutes is < 1 or > 1440) errors.Add("Lockout.ResetAfterMinutes", "1 to 1440 minutes");
+            if (lockout.LockoutMinutes is < 0 or > 43200) errors.Add("Lockout.LockoutMinutes", "0 (until unlocked) to 43200 minutes");
+            settings.Lockout = lockout;
+        }
+
+        if (session is not null)
+        {
+            if (session.IdleTimeoutMinutes is < 1 or > 1440) errors.Add("Session.IdleTimeoutMinutes", "1 to 1440 minutes");
+            if (session.AbsoluteTimeoutHours is < 1 or > 720) errors.Add("Session.AbsoluteTimeoutHours", "1 to 720 hours");
+            else if (session.AbsoluteTimeoutHours * 60 < session.IdleTimeoutMinutes) errors.Add("Session.AbsoluteTimeoutHours", "Can't be shorter than the idle timeout");
+            if (session.MaxConcurrentSessions is < 0 or > 100) errors.Add("Session.MaxConcurrentSessions", "0 (no limit) to 100");
+            settings.Session = session;
+        }
+    }
+
+    private void ApplyRetentionPolicy(RbacAuditRetention retention, SaveRbacRetentionRequest request, RbacErrors errors, string field = "RetentionDays")
+    {
+        var days = request.RetentionDays ?? retention.RetentionDays;
+        if (days < engine.MinRetentionDays || days > 3650) errors.Add(field, $"{engine.MinRetentionDays} to 3650 days");
+        retention.RetentionDays = days;
+        retention.Enabled = request.Enabled ?? retention.Enabled;
+        retention.ArchiveEnabled = request.ArchiveEnabled ?? retention.ArchiveEnabled;
+        retention.ArchiveAfterDays = request.ArchiveAfterDays ?? retention.ArchiveAfterDays;
+        if (!retention.ArchiveEnabled) return;
+        if (retention.ArchiveAfterDays < engine.MinRetentionDays || retention.ArchiveAfterDays > 3650)
+            errors.Add("ArchiveAfterDays", $"Archive after {engine.MinRetentionDays} to 3650 days");
+        else if (retention.Enabled && retention.ArchiveAfterDays >= days) errors.Add("ArchiveAfterDays", $"Archive entries before they are removed ({days} days)");
     }
 
     public async Task<RbacSecuritySettings> SaveRetentionAsync(SaveRbacRetentionRequest request, string? clientId, RbacAuditContext context, CancellationToken cancellationToken)
@@ -139,20 +184,23 @@ public sealed class RbacSecurityService(
         var settings = await repository.GetAsync(clientId, cancellationToken);
         var before = Snapshot(settings);
         var errors = new RbacErrors();
-        var days = request.RetentionDays ?? settings.AuditRetention.RetentionDays;
-        if (days < engine.MinRetentionDays || days > 3650) errors.Add("RetentionDays", $"{engine.MinRetentionDays} to 3650 days");
-        settings.AuditRetention.RetentionDays = days;
-        settings.AuditRetention.Enabled = request.Enabled ?? settings.AuditRetention.Enabled;
+        ApplyRetentionPolicy(settings.AuditRetention, request, errors);
         return await SaveAsync(settings, before, errors, "RetentionPolicyChanged", context, cancellationToken);
     }
 
-    /// <summary>Removes the client's audit entries older than the retention days (when <paramref name="force"/> or retention is on).</summary>
+    /// <summary>
+    /// Removes the client's audit entries older than the retention days (when <paramref name="force"/> or retention is on).
+    /// With the archive on, entries leave the log earlier, for the archive, and are removed from there.
+    /// </summary>
     public async Task<RbacRetentionResult> ApplyRetentionAsync(string? clientId, RbacAuditContext context, bool force, CancellationToken cancellationToken)
     {
         var settings = await repository.GetAsync(clientId, cancellationToken);
         var now = Now();
-        var cutoff = now.AddDays(-Math.Max(engine.MinRetentionDays, settings.AuditRetention.RetentionDays));
-        if (!force && !settings.AuditRetention.Enabled)
+        var retention = settings.AuditRetention;
+        var archive = retention.ArchiveEnabled;
+        var keepUntil = now.AddDays(-Math.Max(engine.MinRetentionDays, retention.RetentionDays));
+        var cutoff = archive ? now.AddDays(-Math.Max(engine.MinRetentionDays, retention.ArchiveAfterDays)) : keepUntil;
+        if (!force && !retention.Enabled && !archive)
         {
             return new RbacRetentionResult(0, null, cutoff);
         }
@@ -169,21 +217,30 @@ public sealed class RbacSecurityService(
             var anchor = target == last.Sequence ? last : (await auditLog.ChainPageAsync(chain, target - 1, 1, cancellationToken)).FirstOrDefault();
             if (target > 0 && anchor is not null && anchor.Sequence == target)
             {
-                removed = await auditLog.PurgeThroughAsync(chain, target, anchor.Hash, context.Actor, now, cancellationToken);
+                removed = await auditLog.PurgeThroughAsync(chain, target, anchor.Hash, context.Actor, now, cancellationToken, archive);
                 through = target;
             }
         }
 
-        settings.AuditRetention.LastAppliedAt = now;
-        settings.AuditRetention.LastRemoved = removed;
+        // The archive also empties when nothing new goes into it any more.
+        var fromArchive = retention.Enabled || (force && !archive) ? await auditLog.PurgeArchiveAsync(chain, keepUntil, cancellationToken) : 0;
+        retention.LastAppliedAt = now;
+        retention.LastRemoved = archive ? fromArchive : removed + fromArchive;
+        retention.LastArchived = archive ? removed : 0;
         await repository.SaveAsync(settings, cancellationToken);
-        if (removed > 0)
+        if (fromArchive > 0 || (archive && removed > 0))
+        {
+            await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.Settings, "RetentionApplied", Entity, RbacSecuritySettingsRepository.KeyOf(clientId),
+                "Audit retention", $"Moved {(archive ? removed : 0)} entries to the archive; removed {fromArchive} archived entries older than {keepUntil:dd MMM yyyy}."), cancellationToken);
+        }
+
+        if (!archive && removed > 0)
         {
             await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.Settings, "RetentionApplied", Entity, RbacSecuritySettingsRepository.KeyOf(clientId),
                 "Audit retention", $"Removed {removed} entries older than {cutoff:dd MMM yyyy} (through #{through})."), cancellationToken);
         }
 
-        return new RbacRetentionResult(removed, through, cutoff);
+        return new RbacRetentionResult(removed, through, cutoff) { Archived = archive ? removed : 0, RemovedFromArchive = fromArchive };
     }
 
     private async Task<RbacSecuritySettings> SaveAsync(
@@ -221,7 +278,10 @@ public sealed class RbacSecurityService(
         ["Password"] = JsonSerializer.Serialize(s.Password, Json), ["Mfa"] = JsonSerializer.Serialize(s.Mfa, Json), ["Sso"] = JsonSerializer.Serialize(s.Sso, Json),
         ["Session"] = JsonSerializer.Serialize(s.Session, Json), ["Lockout"] = JsonSerializer.Serialize(s.Lockout, Json),
         ["BusinessHours"] = JsonSerializer.Serialize(s.BusinessHours, Json), ["Invitations"] = JsonSerializer.Serialize(s.Invitations, Json),
-        ["AuditRetention"] = $"{(s.AuditRetention.Enabled ? "On" : "Off")}, {s.AuditRetention.RetentionDays} days", ["DefaultTimeZone"] = s.DefaultTimeZone
+        ["AuditRetention"] = $"{(s.AuditRetention.Enabled ? "On" : "Off")}, {s.AuditRetention.RetentionDays} days"
+            + (s.AuditRetention.ArchiveEnabled ? $", archived after {s.AuditRetention.ArchiveAfterDays} days" : ""), ["DefaultTimeZone"] = s.DefaultTimeZone,
+        ["TrustedNetworks"] = RbacChanges.Text(s.TrustedNetworks), ["ApproveNewDevices"] = RbacChanges.Text(s.ApproveNewDevices),
+        ["NotifyPrivilegeChange"] = RbacChanges.Text(s.NotifyPrivilegeChange), ["MaskPersonalData"] = RbacChanges.Text(s.MaskPersonalData)
     };
 }
 

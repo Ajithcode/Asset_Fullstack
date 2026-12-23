@@ -113,12 +113,32 @@ public sealed class NotificationAlertRepository(IMongoDatabase database)
         await Find(F.Eq(x => x.ClientId, clientId) & F.Eq(x => x.EventId, eventId)
                    & F.In(x => x.Status, new[] { NotificationAlertStatus.Open, NotificationAlertStatus.Acknowledged })).ToListAsync(cancellationToken);
 
+    /// <summary>Alerts with a level (or repeat) due; acknowledged ones only when their policy goes on until they are resolved.</summary>
     public async Task<IReadOnlyList<NotificationAlert>> DueAsync(DateTime now, int limit, CancellationToken cancellationToken = default) =>
-        await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.Status, NotificationAlertStatus.Open) & F.Lte(x => x.NextEscalationAt, now))
+        await Find(F.Eq(x => x.IsDeleted, false) & F.In(x => x.Status, new[] { NotificationAlertStatus.Open, NotificationAlertStatus.Acknowledged }) & F.Lte(x => x.NextEscalationAt, now))
             .SortBy(x => x.NextEscalationAt).Limit(limit).ToListAsync(cancellationToken);
 
+    /// <summary>Alerts of the policy that are open, or acknowledged but still escalating until resolved.</summary>
     public async Task<long> CountOpenForPolicyAsync(string policyCode, CancellationToken cancellationToken = default) =>
-        await Collection.CountDocumentsAsync(F.Eq(x => x.PolicyCode, policyCode) & F.Eq(x => x.Status, NotificationAlertStatus.Open), cancellationToken: cancellationToken);
+        await Collection.CountDocumentsAsync(F.Eq(x => x.PolicyCode, policyCode)
+            & (F.Eq(x => x.Status, NotificationAlertStatus.Open) | (F.Eq(x => x.Status, NotificationAlertStatus.Acknowledged) & F.Ne(x => x.NextEscalationAt, null))),
+            cancellationToken: cancellationToken);
+
+    /// <summary>The latest unresolved alert a policy raised for a record (its reference, else its asset).</summary>
+    public async Task<NotificationAlert?> UnresolvedForRecordAsync(
+        string policyId, string? clientId, string? reference, string? assetId, CancellationToken cancellationToken = default) =>
+        reference is null && assetId is null ? null
+        : await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.ClientId, clientId) & F.Eq(x => x.RuleId, policyId)
+                     & F.In(x => x.Status, new[] { NotificationAlertStatus.Open, NotificationAlertStatus.Acknowledged })
+                     & (reference is not null ? F.Eq(x => x.Reference, reference) : F.Eq(x => x.AssetId, assetId)))
+            .SortByDescending(x => x.RaisedAt).FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>Alerts raised since then, only what the figures need.</summary>
+    public async Task<IReadOnlyList<(DateTime RaisedAt, DateTime? AcknowledgedAt, DateTime? ResolvedAt, bool AutoResolved)>> OutcomesAsync(
+        string? clientId, DateTime since, CancellationToken cancellationToken = default) =>
+        (await Find(Visible(clientId) & F.Gte(x => x.RaisedAt, since))
+            .Project(x => new { x.RaisedAt, x.AcknowledgedAt, x.ResolvedAt, x.AutoResolved }).ToListAsync(cancellationToken))
+        .Select(x => (x.RaisedAt, x.AcknowledgedAt, x.ResolvedAt, x.AutoResolved)).ToList();
 
     /// <summary>
     /// Alerts raised since <paramref name="since"/> that were not acknowledged in time: they went past their first level

@@ -45,6 +45,9 @@ public static class ThirdPartyScreenEndpoints
             CategoryOfType = IntegrationSystemTypes.All.ToDictionary(t => t, IntegrationSystemTypes.CategoryOf)
         })).WithName("GetThirdPartyIntegrationOptions");
         group.MapGet("/export", ExportAsync).WithName("ExportThirdPartyIntegrations");
+        group.MapGet("/sync-jobs", RunsAsync).WithName("GetThirdPartySyncJobs");
+        group.MapPost("/{id}/sync", SyncAsync).WithName("SyncThirdPartyIntegration");
+        group.MapPut("/{id}/status", IntegrationSystemEndpoints.StatusAsync).WithName("SetThirdPartyIntegrationStatus");
         group.MapGet("/{id}", GetAsync).WithName("GetThirdPartyIntegration");
         group.MapPost("", CreateAsync).WithName("CreateThirdPartyIntegration");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateThirdPartyIntegration");
@@ -71,7 +74,7 @@ public static class ThirdPartyScreenEndpoints
     private static IEnumerable<ThirdPartyRow> Filter(IEnumerable<ThirdPartyRow> rows, string? search, string? category, string? systemType, string? group, string? status) =>
         rows.Where(r =>
             (string.IsNullOrWhiteSpace(category) || category.Equals("All Categories", StringComparison.OrdinalIgnoreCase) || r.Category.Equals(category.Trim(), StringComparison.OrdinalIgnoreCase))
-            && (string.IsNullOrWhiteSpace(systemType) || string.Equals(r.SystemType, systemType.Trim(), StringComparison.OrdinalIgnoreCase))
+            && (string.IsNullOrWhiteSpace(systemType) || IntegrationText.List(systemType.Split(',')).Contains(r.SystemType ?? IntegrationSystemTypes.Other, StringComparer.OrdinalIgnoreCase))
             && (string.IsNullOrWhiteSpace(group) || r.Group.Equals(group.Trim(), StringComparison.OrdinalIgnoreCase))
             && (string.IsNullOrWhiteSpace(status) || r.Status.Equals(status.Trim(), StringComparison.OrdinalIgnoreCase))
             && (string.IsNullOrWhiteSpace(search) || new[] { r.Name, r.Code, r.Category, r.SystemType, r.IntegrationType, r.DataExchanged }
@@ -88,18 +91,22 @@ public static class ThirdPartyScreenEndpoints
 
     /// <summary>Tiles (Total, Active, In Progress, Failed, Data Exchanged 30 days), the architecture groups and the "Common Third-Party Systems" cards.</summary>
     private static Task<IResult> SummaryAsync(
-        bool? includeErp, HttpContext context, IntegrationSystemRepository systems, IntegrationActivity activity, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        bool? includeErp, HttpContext context, IntegrationSystemRepository systems, IntegrationActivity activity, IntegrationCallLogRepository logs,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var rows = await RowsAsync(caller.ClientId, includeErp ?? false, systems, activity, cancellationToken);
             var exchanged = rows.Sum(r => r.Records30Days);
+            var codes = rows.Select(r => r.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var calls = (await logs.FiguresAsync(caller.ClientId, DateTime.UtcNow.AddDays(-30), cancellationToken)).Where(c => c.SystemCode is not null && codes.Contains(c.SystemCode)).ToList();
+            var made = calls.Sum(c => c.Calls);
             int Count(string status) => rows.Count(r => r.Status == status);
             return Results.Ok(new
             {
                 Total = rows.Count, Active = Count(IntegrationSystemStatus.Active), InProgress = Count(IntegrationSystemStatus.InProgress),
                 Failed = Count(IntegrationSystemStatus.Failed), Inactive = Count(IntegrationSystemStatus.Inactive),
-                DataExchanged30Days = exchanged, DataExchanged30DaysLabel = IntegrationLabels.Compact(exchanged),
+                Calls30Days = made, AvgLatencyMs = made == 0 ? (double?)null : Math.Round(calls.Sum(c => c.AverageMs * c.Calls) / made),
+                SuccessRate = IntegrationLabels.Percent(made - calls.Sum(c => c.Failures), made), DataExchanged30Days = exchanged, DataExchanged30DaysLabel = IntegrationLabels.Compact(exchanged),
                 Architecture = IntegrationSystemTypes.Groups.Select(g => new
                 {
                     Group = g, Systems = rows.Where(r => r.Group == g).Select(r => new { r.Id, r.Name, r.Status }).ToList()
@@ -109,16 +116,17 @@ public static class ThirdPartyScreenEndpoints
                     SystemType = t, Total = rows.Count(r => r.SystemType == t),
                     Connected = rows.Count(r => r.SystemType == t && r.Status == IntegrationSystemStatus.Active)
                 }).Where(c => c.Total > 0 || c.SystemType is IntegrationSystemTypes.Vms or IntegrationSystemTypes.Acs or IntegrationSystemTypes.Bms
-                    or IntegrationSystemTypes.Nms or IntegrationSystemTypes.Gis or IntegrationSystemTypes.Hris).ToList()
+                    or IntegrationSystemTypes.Nms or IntegrationSystemTypes.Gis or IntegrationSystemTypes.Hris or IntegrationSystemTypes.Itsm or IntegrationSystemTypes.Cmms).ToList()
             });
         }, A360Actions.View);
 
     private static Task<IResult> ExportAsync(
-        string? format, string? search, string? category, string? systemType, string? group, string? status, bool? includeErp, HttpContext context,
+        string? format, string? ids, string? search, string? category, string? systemType, string? group, string? status, bool? includeErp, HttpContext context,
         IntegrationSystemRepository systems, IntegrationActivity activity, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var rows = Filter(await RowsAsync(caller.ClientId, includeErp ?? false, systems, activity, cancellationToken), search, category, systemType, group, status);
+            var rows = Filter(await RowsAsync(caller.ClientId, includeErp ?? false, systems, activity, cancellationToken), search, category, systemType, group, status)
+                .Where(r => IntegrationText.List(ids?.Split(',')) is var chosen && (chosen.Count == 0 || chosen.Contains(r.Id)));
             return RbacExport.File(format, "third-party-integrations",
                 ["Code", "System / Application", "Category", "System Type", "Integration Type", "Direction", "Data Exchanged", "Status", "Last Sync (UTC)", "Records (30 days)"],
                 rows.Select(r => new[]
@@ -127,6 +135,31 @@ public static class ThirdPartyScreenEndpoints
                     r.Records30Days.ToString()
                 }));
         }, A360Actions.View);
+
+    /// <summary>Recent Sync Jobs: the latest runs of the non-ERP systems' jobs.</summary>
+    private static Task<IResult> RunsAsync(
+        DateTime? from, DateTime? to, int? limit, HttpContext context, IntegrationSystemRepository systems, ErpConnectorRepository connectors, SyncJobRepository jobs,
+        SyncRunRepository runs, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var erp = (await connectors.SearchAsync(caller.ClientId, null, null, cancellationToken)).Select(c => c.SystemId)
+                .Concat((await systems.SearchAsync(caller.ClientId, null, IntegrationCategories.Erp, null, cancellationToken)).Select(s => s.Id)).ToHashSet();
+            var own = (await jobs.SearchAsync(caller.ClientId, null, null, null, null, cancellationToken)).Where(j => !erp.Contains(j.SystemId)).ToList();
+            var (items, total) = await runs.ListAsync(new SyncRunQuery(caller.ClientId, own.Select(j => j.Id).ToList(), from?.ToUniversalTime(), to?.ToUniversalTime()),
+                Math.Clamp(limit ?? 10, 1, 200), cancellationToken);
+            return Results.Ok(new { Items = SyncScreenEndpoints.RunRows(items, own), Total = total });
+        }, A360Actions.View);
+
+    /// <summary>Sync now (or retry): runs every job of the system that is active and set up.</summary>
+    private static Task<IResult> SyncAsync(
+        string id, HttpContext context, IntegrationSystemRepository systems, SyncService sync, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await systems.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } system) return Results.NotFound();
+            if (system.Status != IntegrationSystemStatus.Active) return Results.Conflict(new { message = $"{system.Name} is {system.Status?.ToLowerInvariant()}: activate it before syncing." });
+            return Results.Ok(SyncScreenEndpoints.SystemSync(await sync.RunForSystemAsync(system.Id, system.Name, caller.ClientId, caller.Actor.Name, cancellationToken)));
+        }, A360Actions.Edit);
 
     private static Task<IResult> GetAsync(
         string id, HttpContext context, IntegrationSystemRepository systems, IntegrationActivity activity, ICurrentUserAccessor currentUser, ICallerAccessProvider access,

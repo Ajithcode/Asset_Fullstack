@@ -24,6 +24,7 @@ public sealed class SlaEngineHarness
     public required WorkCalendarRepository Calendars { get; init; }
     public required SlaBreachService BreachService { get; init; }
     public required SlaTrackerService Service { get; init; }
+    public required SlaSetupRepository Setups { get; init; }
 
     public static async Task<SlaEngineHarness> CreateAsync(MongoFixture mongo)
     {
@@ -37,7 +38,9 @@ public sealed class SlaEngineHarness
         await trackers.CreateIndexesAsync();
         await breaches.CreateIndexesAsync();
         var calendars = new WorkCalendarRepository(database);
-        var times = new SlaTimeSource(new CalendarService(calendars, new HolidayListRepository(database)));
+        var setups = new SlaSetupRepository(database);
+        await setups.CreateIndexesAsync();
+        var times = new SlaTimeSource(new CalendarService(calendars, new HolidayListRepository(database)), setups);
         foreach (var name in new[] { MongoOutbox.CollectionName, MongoSequenceGenerator.CollectionName })
         {
             await database.CreateCollectionAsync(name);
@@ -45,12 +48,12 @@ public sealed class SlaEngineHarness
 
         var numbers = new SlaNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
         var notifier = new SlaNotifier(new MongoOutbox(database, "SharedPlatform", clock), settings);
-        var breachService = new SlaBreachService(mongo.Client, breaches, trackers, numbers, notifier, clock);
+        var breachService = new SlaBreachService(mongo.Client, breaches, trackers, numbers, notifier, setups, times, settings, clock);
         return new SlaEngineHarness
         {
             Database = database, Clock = clock, Settings = settings, Definitions = definitions, Trackers = trackers, Breaches = breaches,
-            Reports = new SlaReportRepository(database), BreachService = breachService, Calendars = calendars,
-            Service = new SlaTrackerService(mongo.Client, definitions, trackers, breachService, numbers, times, settings, clock)
+            Reports = new SlaReportRepository(database), BreachService = breachService, Calendars = calendars, Setups = setups,
+            Service = new SlaTrackerService(mongo.Client, definitions, trackers, breachService, numbers, times, settings, setups, clock)
         };
     }
 

@@ -43,6 +43,11 @@ public sealed class PlatformUsers(IMongoDatabase database)
         return documents.Select(From).ToList();
     }
 
+    /// <summary>Every active user (at most 10000), by name.</summary>
+    public async Task<IReadOnlyList<PlatformUser>> ActiveAsync(CancellationToken cancellationToken) =>
+        (await database.GetCollection<BsonDocument>(Collection).Find(Active).Sort(Builders<BsonDocument>.Sort.Ascending("name")).Limit(10_000).ToListAsync(cancellationToken))
+        .Select(From).ToList();
+
     /// <summary>Display names of these users (by user id or user name, any case); unknown ones are left out.</summary>
     public async Task<Dictionary<string, string>> NamesAsync(IEnumerable<string?> keys, CancellationToken cancellationToken)
     {

@@ -4,6 +4,9 @@ using MongoDB.Driver;
 namespace A360.SharedPlatform.Api.IntegrationEngine.DataSync;
 
 /// <summary>What handing records to a job did.</summary>
+/// <summary>Running every job of a system at once: the runs, and jobs that couldn't run with the reason.</summary>
+public sealed record SyncSystemResult(List<SyncRun> Runs, List<string> NotRun);
+
 public sealed record SyncBatchResult(int Read, int Created, int Updated, int Unchanged, int Failed, List<SyncRunError> Errors);
 
 /// <summary>
@@ -19,7 +22,8 @@ public sealed record SyncBatchResult(int Read, int Created, int Updated, int Unc
 /// </summary>
 public sealed class SyncService(
     SyncJobRepository jobs, SyncRecordRepository records, SyncRunRepository runs, IntegrationSystemRepository systems, IntegrationEndpointRepository endpoints,
-    IntegrationHttp http, IntegrationNumbers numbers, IntegrationNotifier notifier, IntegrationEngineSettings settings, TimeProvider? clock = null)
+    IntegrationHttp http, IntegrationNumbers numbers, IntegrationNotifier notifier, IntegrationEngineSettings settings, TimeProvider? clock = null,
+    IntegrationOptionsRepository? options = null)
 {
     public const int MaxErrorsKept = 100;
     private const int OutboundTriesBeforeFailed = 3;
@@ -53,6 +57,61 @@ public sealed class SyncService(
         var claimed = await jobs.ClaimAsync(job.Id, now, now.AddMinutes(settings.LeaseMinutes), cancellationToken)
                       ?? throw PlatformException.Conflict($"{job.Code} is running already.");
         return await RunClaimedAsync(claimed, IntegrationTriggers.Manual, actor, cancellationToken);
+    }
+
+    /// <summary>Runs every active job of a system that is set up, one after the other.</summary>
+    public async Task<SyncSystemResult> RunForSystemAsync(string systemId, string name, string? clientId, string actor, CancellationToken cancellationToken)
+    {
+        var all = await jobs.ForSystemsAsync(clientId, [systemId], cancellationToken);
+        if (all.Count == 0) throw PlatformException.Conflict($"{name} has no sync jobs yet: create one on the Data Sync page.");
+        var result = new SyncSystemResult([], []);
+        foreach (var job in all)
+        {
+            if (job.Status != SyncJobStatus.Active) result.NotRun.Add($"{job.Name} is paused");
+            else if (SyncJobSetup.Missing(job) is { Count: > 0 } missing) result.NotRun.Add($"{job.Name} needs {IntegrationText.Join(missing)}");
+            else if (!SyncJobSetup.Runnable(job)) result.NotRun.Add($"{job.Name} waits for the system to push records in");
+            else
+            {
+                try
+                {
+                    result.Runs.Add(await RunNowAsync(job.Id, clientId, actor, cancellationToken));
+                }
+                catch (PlatformException busy) when (busy.StatusCode == StatusCodes.Status409Conflict)
+                {
+                    result.NotRun.Add(busy.Message);
+                }
+            }
+        }
+
+        return result.Runs.Count > 0 ? result : throw PlatformException.Conflict($"Nothing to run for {name}: {string.Join("; ", result.NotRun)}.");
+    }
+
+    /// <summary>Settles a record changed on both sides: Asset360's version goes out, or the outside one is taken.</summary>
+    public async Task<SyncRecord> ResolveAsync(SyncJob job, string recordId, bool keepAsset360, CancellationToken cancellationToken)
+    {
+        var record = await records.GetAsync(job.Id, recordId, cancellationToken) ?? throw PlatformException.NotFound("Record not found.");
+        if (record.OutboundStatus != SyncOutboundStatus.Conflict || record.ConflictData is null) throw PlatformException.Conflict($"{record.Key} has been settled already.");
+        var outside = IntegrationJson.FromBson(record.ConflictData);
+        if (keepAsset360)
+        {
+            record.DismissedHash = IntegrationJson.Hash(outside);
+            record.OutboundStatus = SyncOutboundStatus.Pending;
+            record.OutboundAttempts = 0;
+        }
+        else
+        {
+            record.Data = record.ConflictData;
+            record.Hash = IntegrationJson.Hash(outside);
+            record.Version++;
+            record.LastChangedAt = Now();
+            record.OutboundStatus = null;
+        }
+
+        record.OutboundError = null;
+        record.ConflictData = null;
+        record.ConflictAt = null;
+        await records.ReplaceAsync(record, cancellationToken);
+        return record;
     }
 
     /// <summary>One run of a job this worker holds; always lets the job go and records the run.</summary>
@@ -118,7 +177,8 @@ public sealed class SyncService(
     {
         if (!IntegrationDirections.SendsOut(job.Direction)) throw PlatformException.Conflict($"{job.Code} takes records in; hand records only to outbound or bi-directional jobs.");
         if (SyncJobSetup.Missing(job) is { Count: > 0 } missing) throw PlatformException.Conflict($"{job.Name} isn't set up yet: add {IntegrationText.Join(missing)}.");
-        var (mapped, errors, skipped) = MapAll(job, items, SyncJobSetup.StageFields(job));
+        var stageFields = SyncJobSetup.StageFields(job);
+        var (mapped, errors, skipped) = MapAll(job, items, stageFields, await LookupAsync(job, stageFields, items, cancellationToken));
         var now = Now();
         var existing = await records.GetManyAsync(job.Id, mapped.Keys, cancellationToken);
         var inserts = new List<SyncRecord>();
@@ -129,7 +189,7 @@ public sealed class SyncService(
             if (existing.TryGetValue(key, out var record))
             {
                 // Unchanged: already waiting, already sent, or (bi-directional) just as the outside system last gave it.
-                var alreadyThere = record.Hash == hash && (record.OutboundStatus is null or SyncOutboundStatus.Pending || record.SentHash == hash);
+                var alreadyThere = record.Hash == hash && (record.OutboundStatus is null or SyncOutboundStatus.Pending or SyncOutboundStatus.Conflict || record.SentHash == hash);
                 if (alreadyThere)
                 {
                     unchanged++;
@@ -140,7 +200,7 @@ public sealed class SyncService(
                 record.Hash = hash;
                 record.Version++;
                 record.LastSyncedAt = record.LastChangedAt = now;
-                record.OutboundStatus = SyncOutboundStatus.Pending;
+                if (record.OutboundStatus != SyncOutboundStatus.Conflict) record.OutboundStatus = SyncOutboundStatus.Pending;   // a conflict still waits for a person
                 record.OutboundAttempts = 0;
                 record.OutboundError = null;
                 replaces.Add(record);
@@ -224,12 +284,11 @@ public sealed class SyncService(
     /// <summary>Maps and keeps inbound records; returns the highest watermark (incremental jobs).</summary>
     private async Task<string?> KeepAsync(SyncJob job, SyncRun run, IReadOnlyList<JsonNode?> items, CancellationToken cancellationToken)
     {
-        var (mapped, errors, skipped) = MapAll(job, items, job.Fields);
+        var (mapped, errors, skipped) = MapAll(job, items, job.Fields, await LookupAsync(job, job.Fields, items, cancellationToken));
         run.Read += items.Count;
         run.Skipped += skipped;
         foreach (var error in errors) AddError(run, error.Key, error.Message);
         run.Failed += errors.Count;
-        var assetWins = job.Direction == IntegrationDirections.BiDirectional && job.ConflictRule == SyncConflictRules.Asset360;
 
         var now = Now();
         var watermark = job.Watermark;
@@ -238,6 +297,7 @@ public sealed class SyncService(
             var existing = await records.GetManyAsync(job.Id, chunk.Select(c => c.Key).ToList(), cancellationToken);
             var inserts = new List<SyncRecord>();
             var replaces = new List<SyncRecord>();
+            var held = new List<SyncRecord>();   // kept as they are, but noted on
             var touched = new List<string>();
             foreach (var (key, (data, hash)) in chunk)
             {
@@ -254,21 +314,46 @@ public sealed class SyncService(
                 }
                 else if (record.Hash == hash && !record.Deleted)
                 {
-                    touched.Add(record.Id);
+                    if (record.OutboundStatus == SyncOutboundStatus.Conflict)
+                    {
+                        Settle(record, null);   // both sides say the same now
+                        held.Add(record);
+                    }
+                    else touched.Add(record.Id);
                 }
-                else if (record.OutboundStatus == SyncOutboundStatus.Pending && assetWins)
+                else if (record.OutboundStatus is SyncOutboundStatus.Pending or SyncOutboundStatus.Conflict && Winner(job, record, data, hash, now) is var winner
+                         && winner != SyncConflictRules.SourceSystem)
                 {
-                    // Changed in Asset360 too, and Asset360 wins: its values stay and are sent on.
-                    run.Conflicts++;
-                    touched.Add(record.Id);
+                    // Changed in Asset360 too: its values stay, and are sent on or held until a person chooses.
+                    if (winner == SyncConflictRules.Asset360)
+                    {
+                        if (record.DismissedHash != hash) run.Conflicts++;
+                        if (record.OutboundStatus == SyncOutboundStatus.Conflict)
+                        {
+                            Settle(record, SyncOutboundStatus.Pending);
+                            held.Add(record);
+                        }
+                        else touched.Add(record.Id);
+                    }
+                    else
+                    {
+                        if (record.ConflictData is null || IntegrationJson.Hash(IntegrationJson.FromBson(record.ConflictData)) != hash)
+                        {
+                            run.Conflicts++;
+                            record.ConflictAt = now;
+                            record.ConflictData = IntegrationJson.ToBson(data);
+                        }
+
+                        record.OutboundStatus = SyncOutboundStatus.Conflict;
+                        held.Add(record);
+                    }
                 }
                 else
                 {
-                    if (record.OutboundStatus == SyncOutboundStatus.Pending)
+                    if (record.OutboundStatus is SyncOutboundStatus.Pending or SyncOutboundStatus.Conflict)
                     {
                         run.Conflicts++;   // the outside system wins: the Asset360 change waiting to go out is dropped
-                        record.OutboundStatus = null;
-                        record.OutboundError = null;
+                        Settle(record, null);
                     }
 
                     record.Data = IntegrationJson.ToBson(data);
@@ -282,12 +367,13 @@ public sealed class SyncService(
                 }
             }
 
+            foreach (var record in held) (record.LastSyncedAt, record.LastRunNumber) = (now, run.Number);
             try
             {
-                await records.SaveAsync(inserts, replaces, touched, now, run.Number, cancellationToken);
+                await records.SaveAsync(inserts, [.. replaces, .. held], touched, now, run.Number, cancellationToken);
                 run.Created += inserts.Count;
                 run.Updated += replaces.Count;
-                run.Unchanged += touched.Count;
+                run.Unchanged += touched.Count + held.Count;
             }
             catch (MongoBulkWriteException<SyncRecord> clash)
             {
@@ -297,11 +383,50 @@ public sealed class SyncService(
                 foreach (var error in clash.WriteErrors.Take(10)) AddError(run, null, $"Changed at the same time by another sync; send it again ({error.Category}).");
                 run.Created += Math.Max(0, inserts.Count - failed);
                 run.Updated += replaces.Count;
-                run.Unchanged += touched.Count;
+                run.Unchanged += touched.Count + held.Count;
             }
         }
 
         return watermark;
+    }
+
+    private static void Settle(SyncRecord record, string? outboundStatus)
+    {
+        record.OutboundStatus = outboundStatus;
+        record.OutboundError = null;
+        record.ConflictData = null;
+        record.ConflictAt = null;
+    }
+
+    /// <summary>Which side a record changed on both sides follows: SourceSystem, Asset360, or ManualReview (nobody yet).</summary>
+    private static string Winner(SyncJob job, SyncRecord record, JsonObject outside, string hash, DateTime now)
+    {
+        if (job.Direction != IntegrationDirections.BiDirectional) return SyncConflictRules.SourceSystem;
+        if (job.ConflictRule == SyncConflictRules.ManualReview) return record.DismissedHash == hash ? SyncConflictRules.Asset360 : SyncConflictRules.ManualReview;
+        if (job.ConflictRule != SyncConflictRules.LatestUpdate) return job.ConflictRule;
+        var text = job.WatermarkField is null ? null : IntegrationJson.Text(IntegrationJson.Get(outside, job.WatermarkField));
+        var changed = DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at.UtcDateTime : now;
+        return changed >= record.LastChangedAt ? SyncConflictRules.SourceSystem : SyncConflictRules.Asset360;
+    }
+
+    /// <summary>Reads the records the job's Lookup rows point at (other sync jobs' records, by key) before mapping.</summary>
+    private async Task<Func<IntegrationFieldMapping, string, JsonNode?>?> LookupAsync(
+        SyncJob job, IReadOnlyCollection<IntegrationFieldMapping> fields, IReadOnlyList<JsonNode?> items, CancellationToken cancellationToken)
+    {
+        var tables = new Dictionary<string, Dictionary<string, SyncRecord>>(StringComparer.OrdinalIgnoreCase);
+        var rows = fields.Where(f => f.Transform == IntegrationTransforms.Lookup).Select(f => (Field: f, Target: IntegrationMapper.LookupTarget(f.Value))).Where(r => r.Target is not null).ToList();
+        foreach (var group in rows.GroupBy(r => r.Target!.Value.Job, StringComparer.OrdinalIgnoreCase))
+        {
+            var table = tables[group.Key] = new Dictionary<string, SyncRecord>(StringComparer.Ordinal);
+            if (await jobs.GetByCodeAsync(group.Key, job.ClientId, cancellationToken) is not { } other) continue;
+            var keys = group.SelectMany(r => items.Select(i => IntegrationJson.Text(IntegrationJson.Get(i, r.Field.Source))?.Trim())).OfType<string>().Where(k => k.Length > 0).Distinct();
+            foreach (var chunk in keys.Chunk(1000))
+                foreach (var (key, record) in await records.GetManyAsync(other.Id, chunk, cancellationToken))
+                    if (!record.Deleted) table[key] = record;
+        }
+
+        return rows.Count == 0 ? null : (field, key) => IntegrationMapper.LookupTarget(field.Value) is { } target && tables[target.Job].TryGetValue(key, out var record)
+            ? IntegrationJson.Get(IntegrationJson.FromBson(record.Data), target.Field)?.DeepClone() : null;
     }
 
     /// <summary>Outbound: sends the queued records, one call each.</summary>
@@ -314,8 +439,16 @@ public sealed class SyncService(
         var sendFields = bi ? SyncJobSetup.SendFields(job) : null;
         if (!bi) run.Read = pending.Count;
         var failuresInARow = 0;
+        var setAside = options is null || (await options.InForceAsync(job.ClientId, cancellationToken)).DeadLetter;
+        var holdAgain = Now().AddMinutes(1);
         foreach (var record in pending)
         {
+            if (Now() >= holdAgain)
+            {
+                await jobs.ExtendAsync(job.Id, Now().AddMinutes(settings.LeaseMinutes), cancellationToken);   // a long queue: keep hold of the job
+                holdAgain = Now().AddMinutes(1);
+            }
+
             var data = IntegrationJson.FromBson(record.Data);
             if (sendFields is not null) data = IntegrationMapper.Map(data, sendFields).Output;   // Asset360 record → the outside system's fields
             var response = await http.CallAsync(system, endpoint, data, data, null, new IntegrationCall(IntegrationTriggers.Sync, run.Number, job.ClientId), cancellationToken);
@@ -333,7 +466,7 @@ public sealed class SyncService(
             else
             {
                 record.OutboundError = IntegrationText.Cut(response.Error, 1000);
-                record.OutboundStatus = response.Retryable && record.OutboundAttempts < OutboundTriesBeforeFailed ? SyncOutboundStatus.Pending : SyncOutboundStatus.Failed;
+                record.OutboundStatus = !setAside || (response.Retryable && record.OutboundAttempts < OutboundTriesBeforeFailed) ? SyncOutboundStatus.Pending : SyncOutboundStatus.Failed;
                 run.Failed++;
                 AddError(run, record.Key, response.Error ?? "Failed");
                 failuresInARow = response.Retryable ? failuresInARow + 1 : 0;
@@ -349,14 +482,14 @@ public sealed class SyncService(
     }
 
     private static (Dictionary<string, (JsonObject Data, string Hash)> Mapped, List<SyncRunError> Errors, int Skipped) MapAll(
-        SyncJob job, IReadOnlyList<JsonNode?> items, IReadOnlyCollection<IntegrationFieldMapping> fields)
+        SyncJob job, IReadOnlyList<JsonNode?> items, IReadOnlyCollection<IntegrationFieldMapping> fields, Func<IntegrationFieldMapping, string, JsonNode?>? lookup)
     {
         var mapped = new Dictionary<string, (JsonObject, string)>(StringComparer.Ordinal);
         var errors = new List<SyncRunError>();
         var skipped = 0;
         for (var i = 0; i < items.Count; i++)
         {
-            var result = IntegrationMapper.Map(items[i], fields);
+            var result = IntegrationMapper.Map(items[i], fields, lookup);
             var key = IntegrationJson.Text(IntegrationJson.Get(result.Output, job.KeyField))?.Trim();
             if (!result.Ok)
             {

@@ -10,6 +10,8 @@ namespace A360.SharedPlatform.Domain.RbacSecurityEngine.AccessPolicy;
 /// <item>IP restriction — Allow: the roles work only from these networks. Deny: never from them.</item>
 /// <item>Time access — Allow: the roles work only in this window. Deny: never in it.</item>
 /// <item>Data scope — on fields of a module. Allow: only holders of the roles see them. Deny: holders don't.</item>
+/// <item>Session — holders have at most <see cref="MaxSessions"/> sessions at once (told to the sign-in service).</item>
+/// <item>Device — the roles don't work from a device nobody approved.</item>
 /// </list>
 /// A role a rule stops grants nothing for that request; the user's other roles still count. Disabled rules do nothing.
 /// Status (BaseEntity) is unused: <see cref="Enabled"/> switches a rule.
@@ -59,6 +61,10 @@ public sealed class RbacAccessPolicy : BaseEntity
     /// <summary>Data scope: field keys of the module.</summary>
     [BsonElement("fields")]
     public List<string> Fields { get; set; } = [];
+
+    /// <summary>Session: sessions a holder may have at once.</summary>
+    [BsonElement("max_sessions")]
+    public int? MaxSessions { get; set; }
 }
 
 public static class RbacPolicyTypes
@@ -66,8 +72,10 @@ public static class RbacPolicyTypes
     public const string IpRestriction = "IpRestriction";
     public const string TimeAccess = "TimeAccess";
     public const string DataScope = "DataScope";
+    public const string Session = "Session";
+    public const string Device = "Device";
 
-    public static readonly string[] All = [IpRestriction, TimeAccess, DataScope];
+    public static readonly string[] All = [IpRestriction, TimeAccess, DataScope, Session, Device];
 
     public static string Label(string type) => type switch
     {

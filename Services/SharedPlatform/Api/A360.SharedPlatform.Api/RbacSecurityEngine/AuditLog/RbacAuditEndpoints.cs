@@ -20,6 +20,7 @@ public static class RbacAuditEndpoints
         group.MapGet("", SearchAsync).WithName("GetRbacAuditLog");
         group.MapGet("/options", OptionsAsync).WithName("GetRbacAuditOptions");
         group.MapGet("/summary", SummaryAsync).WithName("GetRbacAuditSummary");
+        group.MapGet("/insights", InsightsAsync).WithName("GetRbacAuditInsights");
         group.MapGet("/export", ExportAsync).WithName("ExportRbacAuditLog");
         group.MapGet("/verify", VerifyAsync).WithName("VerifyRbacAuditLog");
         group.MapGet("/retention", RetentionAsync).WithName("GetRbacAuditRetention");
@@ -35,7 +36,8 @@ public static class RbacAuditEndpoints
     /// </summary>
     private static RbacAuditQuery Query(
         string? clientId, string? category, string? action, string? outcome, string? actor, string? module, string? area, string? entityType, string? entityId,
-        string? search, string? range, DateTime? from, DateTime? to, int limit, int skip = 0, string? sort = null, bool descending = true)
+        string? search, string? range, DateTime? from, DateTime? to, int limit, int skip = 0, string? sort = null, bool descending = true,
+        string? @event = null, bool archived = false)
     {
         if (RbacText.Clean(area) is { } picked)
         {
@@ -53,30 +55,33 @@ public static class RbacAuditEndpoints
             "90d" => DateTime.UtcNow.AddDays(-90),
             _ => (DateTime?)null
         });
-        return new(clientId, category, action, outcome, actor, module, entityType, entityId, search, start, to?.ToUniversalTime(), limit, skip, sort, descending);
+        return new(clientId, category, action, outcome, actor, module, entityType, entityId, search, start, to?.ToUniversalTime(), limit, skip, sort, descending)
+        {
+            Event = @event, Archived = archived
+        };
     }
 
     /// <summary>An entry with its Module / Area as the log shows it (module keys turned into names).</summary>
-    private static object Row(RbacAuditEntry e, IReadOnlyDictionary<string, string> moduleNames) => new
+    public static object Row(RbacAuditEntry e, IReadOnlyDictionary<string, string> moduleNames) => new
     {
         e.Id, e.Sequence, Timestamp = e.At, User = e.Actor, e.ActorIsService, e.Category, e.Action, e.Outcome, e.Module,
         Area = RbacAuditCategories.AreaOf(e.Category, e.Module is { } key ? moduleNames.GetValueOrDefault(key, key) : null),
         e.EntityType, e.EntityId, e.EntityName, e.Details, e.Changes, e.IpAddress, e.UserAgent, e.Hash
     };
 
-    private static async Task<Dictionary<string, string>> ModuleNamesAsync(RbacModuleRepository modules, string? clientId, CancellationToken cancellationToken) =>
+    public static async Task<Dictionary<string, string>> ModuleNamesAsync(RbacModuleRepository modules, string? clientId, CancellationToken cancellationToken) =>
         (await modules.SearchAsync(clientId, null, null, cancellationToken)).GroupBy(m => m.Key).ToDictionary(g => g.Key, g => g.First().Name);
 
     /// <summary>A page of the log (newest first unless sorted by another column: at, actor, action, ip_address, outcome).</summary>
     private static Task<IResult> SearchAsync(
         string? category, string? action, string? outcome, string? actor, string? module, string? area, string? entityType, string? entityId, string? search,
-        string? range, DateTime? from, DateTime? to, int? page, int? pageSize, int? limit, string? sort, bool? descending, HttpContext context, RbacAuditRepository audit,
-        RbacModuleRepository modules, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        string? range, DateTime? from, DateTime? to, int? page, int? pageSize, int? limit, string? sort, bool? descending, string? @event, bool? archived,
+        HttpContext context, RbacAuditRepository audit, RbacModuleRepository modules, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var (number, size, skip) = RbacPage<object>.Of(page, pageSize ?? limit, 25, 1000);
             var (items, total) = await audit.PageAsync(Query(caller.ClientId, category, action, outcome, actor, module, area, entityType, entityId, search, range, from, to,
-                size, skip, sort, descending ?? true), cancellationToken);
+                size, skip, sort, descending ?? true, @event, archived ?? false), cancellationToken);
             var names = await ModuleNamesAsync(modules, caller.ClientId, cancellationToken);
             return Results.Ok(new RbacPage<object>(items.Select(e => Row(e, names)).ToList(), total, number, size));
         }, A360Actions.View);
@@ -94,7 +99,8 @@ public static class RbacAuditEndpoints
                 Areas = RbacAuditCategories.All.Where(c => c is not RbacAuditCategories.Access and not RbacAuditCategories.External).Select(c => RbacAuditCategories.AreaOf(c, null))
                     .Concat(used.Select(m => names.GetValueOrDefault(m, m))).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
                 Modules = used.Select(m => new { Key = m, Name = names.GetValueOrDefault(m, m) }),
-                Ranges = new[] { "today", "7d", "30d", "90d", "all" }, SortFields = RbacAuditRepository.SortFields, ExportFormats = RbacExport.Formats
+                Ranges = new[] { "today", "7d", "30d", "90d", "all" }, SortFields = RbacAuditRepository.SortFields, ExportFormats = RbacExport.Formats,
+                Events = RbacSecurityEventKinds.All, Archived = await audit.CountArchivedAsync(RbacAuditRepository.ChainOf(caller.ClientId), cancellationToken)
             });
         }, A360Actions.View);
 
@@ -136,15 +142,47 @@ public static class RbacAuditEndpoints
             });
         }, A360Actions.View);
 
+    /// <summary>
+    /// Log Insights, Top Activities and Security Events of the last <c>days</c> (default 7): entries and how many more or
+    /// fewer than in the period before (null without one), the five most frequent actions, and the events by kind — "failed"
+    /// counts people with three or more failed sign-ins, the others entries.
+    /// </summary>
+    private static Task<IResult> InsightsAsync(
+        int? days, HttpContext context, RbacAuditRepository audit, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var span = Math.Clamp(days ?? 7, 1, 365);
+            var since = DateTime.UtcNow.AddDays(-span);
+            var query = new RbacAuditQuery(caller.ClientId, From: since);
+            var total = await audit.CountAsync(query, cancellationToken);
+            var success = await audit.CountAsync(query with { Outcome = RbacAuditOutcomes.Success }, cancellationToken);
+            var before = await audit.CountAsync(query with { From = since.AddDays(-span), To = since }, cancellationToken);
+            var actions = await audit.CountByAsync(caller.ClientId, since, "action", cancellationToken);
+            return Results.Ok(new
+            {
+                Days = span, Since = since, Total = total, Success = success, Failed = total - success,
+                SuccessPercent = total == 0 ? (double?)null : Math.Round(success * 100.0 / total, 1),
+                ChangePercent = before == 0 ? (double?)null : Math.Round((total - before) * 100.0 / before, 1),
+                TopActivities = actions.OrderByDescending(a => a.Value).ThenBy(a => a.Key).Take(5).Select(a => new { Action = a.Key, Count = a.Value, Percent = Math.Round(a.Value * 100.0 / total, 1) }),
+                SecurityEvents = new[]
+                {
+                    new { Key = RbacSecurityEventKinds.Failed, Count = await audit.RepeatedFailuresAsync(query, 3, cancellationToken) },
+                    new { Key = RbacSecurityEventKinds.Denied, Count = await audit.CountAsync(query with { Event = RbacSecurityEventKinds.Denied }, cancellationToken) },
+                    new { Key = RbacSecurityEventKinds.Privilege, Count = await audit.CountAsync(query with { Event = RbacSecurityEventKinds.Privilege }, cancellationToken) },
+                    new { Key = RbacSecurityEventKinds.Device, Count = await audit.CountAsync(query with { Event = RbacSecurityEventKinds.Device }, cancellationToken) }
+                }
+            });
+        }, A360Actions.View);
+
     /// <summary>The entries matching the filters as CSV (default) or Excel (format=xlsx). The export itself is audited.</summary>
     private static Task<IResult> ExportAsync(
         string? category, string? action, string? outcome, string? actor, string? module, string? area, string? entityType, string? entityId, string? search,
-        string? range, DateTime? from, DateTime? to, string? format, HttpContext context, RbacAuditRepository audit, RbacAuditTrail trail, RbacModuleRepository modules,
+        string? range, DateTime? from, DateTime? to, string? format, string? @event, bool? archived, HttpContext context, RbacAuditRepository audit, RbacAuditTrail trail, RbacModuleRepository modules,
         RbacEngineSettings settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var entries = await audit.SearchAsync(Query(caller.ClientId, category, action, outcome, actor, module, area, entityType, entityId, search, range, from, to,
-                settings.MaxExportRows), cancellationToken);
+                settings.MaxExportRows, @event: @event, archived: archived ?? false), cancellationToken);
             var names = await ModuleNamesAsync(modules, caller.ClientId, cancellationToken);
             await trail.RecordAsync(RbacAuditContext.Of(caller, context), caller.ClientId, new RbacAuditRecord(RbacAuditCategories.Settings, "Exported", "RbacAuditLog", null,
                 "Audit log", $"Exported {entries.Count} audit entries ({(string.Equals(format, "xlsx", StringComparison.OrdinalIgnoreCase) ? "Excel" : "CSV")})"), cancellationToken);
@@ -163,7 +201,8 @@ public static class RbacAuditEndpoints
             return Results.Ok(new
             {
                 retention.Enabled, retention.RetentionDays, MinimumDays = settings.MinRetentionDays, retention.LastAppliedAt, retention.LastRemoved,
-                OldestEntryAt = oldest?.At, RemovedInAll = checkpoint?.PurgedTotal ?? 0
+                OldestEntryAt = oldest?.At, RemovedInAll = checkpoint?.PurgedTotal ?? 0, retention.ArchiveEnabled, retention.ArchiveAfterDays, retention.LastArchived,
+                Archived = await audit.CountArchivedAsync(chain, cancellationToken)
             });
         }, A360Actions.View);
 

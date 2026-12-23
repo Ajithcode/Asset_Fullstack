@@ -94,7 +94,8 @@ public static class SlaReportFormats
 {
     public const string Csv = "CSV";
     public const string Excel = "Excel";
-    public static readonly string[] All = [Csv, Excel];
+    public const string Pdf = "PDF";
+    public static readonly string[] All = [Csv, Excel, Pdf];
 }
 
 /// <summary>The standard reports of the Reporting screen.</summary>

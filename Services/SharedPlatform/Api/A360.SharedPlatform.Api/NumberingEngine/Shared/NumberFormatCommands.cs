@@ -14,7 +14,7 @@ public sealed record NumberFormatSave(NumberFormat? Format, Dictionary<string, s
 /// Rules, Configurable Format, All Modules): they are the same records, read by the shared numbering service.
 /// On a change, a field left out (null) keeps its value; "" clears text, 0 clears the padding length.
 /// </summary>
-public sealed class NumberFormatCommands(NumberFormatRepository formats, NumberingNumbers numbers, IEventLogger eventLogger)
+public sealed class NumberFormatCommands(NumberFormatRepository formats, NumberingNumbers numbers, IEventLogger eventLogger, NumberingAudit audit)
 {
     public const string Entity = "NumberFormat";
 
@@ -49,6 +49,7 @@ public sealed class NumberFormatCommands(NumberFormatRepository formats, Numberi
         format.Code ??= await numbers.FormatAsync(caller.ClientId, cancellationToken);
         format = await formats.CreateAsync(format, cancellationToken);
         await eventLogger.LogAsync(Entity, format.Id, $"{format.Code} {format.Module} · {format.RecordType}: {format.Pattern}", EventAction.Created, cancellationToken);
+        await audit.AddAsync(caller, "Rule Created", format.Name, format.Pattern, cancellationToken);
         return new NumberFormatSave(format, []);
     }
 
@@ -59,6 +60,7 @@ public sealed class NumberFormatCommands(NumberFormatRepository formats, Numberi
             return new NumberFormatSave(null, []);
         }
 
+        var before = Describe(format);
         if (await ConfigurableFormatEndpoints.ApplyAsync(format, Merge(request, format), formats, cancellationToken) is { Count: > 0 } errors)
         {
             return new NumberFormatSave(null, errors);
@@ -68,6 +70,9 @@ public sealed class NumberFormatCommands(NumberFormatRepository formats, Numberi
         format.UpdatedBy = caller.Actor.Name;
         await formats.UpdateAsync(format.Id, format, cancellationToken);
         await eventLogger.LogAsync(Entity, format.Id, $"{format.Code} {format.Module} · {format.RecordType}: {format.Pattern} ({format.Status})", EventAction.Updated, cancellationToken);
+        var changes = before.Zip(Describe(format)).Where(p => p.First.Value != p.Second.Value)
+            .Select(p => $"{p.First.Name} {Shown(p.First.Value)} → {Shown(p.Second.Value)}").ToList();
+        if (changes.Count > 0) await audit.AddAsync(caller, "Format Updated", format.Name, string.Join("; ", changes), cancellationToken);
         return new NumberFormatSave(format, []);
     }
 
@@ -89,11 +94,13 @@ public sealed class NumberFormatCommands(NumberFormatRepository formats, Numberi
             throw PlatformException.Conflict($"{other.Name} ({other.Code}) already numbers {format.Module} · {format.RecordType}; deactivate it first");
         }
 
+        var was = format.Status;
         format.Status = status;
         format.UpdatedAt = DateTime.UtcNow;
         format.UpdatedBy = caller.Actor.Name;
         await formats.UpdateAsync(format.Id, format, cancellationToken);
         await eventLogger.LogAsync(Entity, format.Id, $"{format.Code} {format.Module} · {format.RecordType} {status.ToLowerInvariant()}", EventAction.Updated, cancellationToken);
+        await audit.AddAsync(caller, status == NumberFormatStatus.Active ? "Rule Activated" : "Rule Deactivated", format.Name, $"Status {was} → {status}", cancellationToken);
         return format;
     }
 
@@ -102,7 +109,8 @@ public sealed class NumberFormatCommands(NumberFormatRepository formats, Numberi
     /// already numbers the record type (always so for a copy of an active format for the same record type).
     /// </summary>
     public async Task<NumberFormatSave> DuplicateAsync(
-        string id, string? name, string? module, string? recordType, PlatformCaller caller, CancellationToken cancellationToken)
+        string id, string? name, string? module, string? recordType, PlatformCaller caller, CancellationToken cancellationToken,
+        string? status = null)
     {
         if (await formats.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } source)
         {
@@ -111,9 +119,10 @@ public sealed class NumberFormatCommands(NumberFormatRepository formats, Numberi
 
         var copyName = NumberingText.Clean(name) ?? $"{source.Name} (Copy)";
         return await CreateAsync(new SaveNumberFormatRequest(
-            null, copyName.Length > 120 ? copyName[..120] : copyName, source.Description, null, NumberingText.Clean(module) ?? source.Module,
+            null, copyName.Length > 120 ? copyName[..120] : copyName, source.Description, status, NumberingText.Clean(module) ?? source.Module,
             NumberingText.Clean(recordType) ?? source.RecordType, source.Pattern, source.Prefix, source.StartNumber, source.IncrementBy, source.ResetFrequency,
-            source.TimeZone, new Dictionary<string, string>(source.ContextDefaults), source.SharedCounter, source.PaddingLength, source.SequenceScope), caller, cancellationToken);
+            source.TimeZone, new Dictionary<string, string>(source.ContextDefaults), source.SharedCounter, source.PaddingLength, source.SequenceScope,
+            LeadingZeros: source.LeadingZeros, AllowManualOverride: source.AllowManualOverride, LockAfterGeneration: source.LockAfterGeneration), caller, cancellationToken);
     }
 
     /// <summary>Soft delete: the counters stay. The record type goes back to the Administration sequence or the module's default.</summary>
@@ -130,6 +139,7 @@ public sealed class NumberFormatCommands(NumberFormatRepository formats, Numberi
         format.UpdatedBy = caller.Actor.Name;
         await formats.UpdateAsync(format.Id, format, cancellationToken);
         await eventLogger.LogAsync(Entity, format.Id, $"{format.Code} {format.Module} · {format.RecordType}", EventAction.Deleted, cancellationToken);
+        await audit.AddAsync(caller, "Rule Deleted", format.Name, format.Pattern, cancellationToken);
         return format;
     }
 
@@ -172,7 +182,10 @@ public sealed class NumberFormatCommands(NumberFormatRepository formats, Numberi
             ContextDefaults = request.ContextDefaults ?? new Dictionary<string, string>(template.ContextDefaults),
             SharedCounter = request.SharedCounter ?? template.SharedCounter,
             PaddingLength = request.PaddingLength ?? template.PaddingLength,
-            SequenceScope = request.SequenceScope ?? template.SequenceScope
+            SequenceScope = request.SequenceScope ?? template.SequenceScope,
+            LeadingZeros = request.LeadingZeros ?? template.LeadingZeros,
+            AllowManualOverride = request.AllowManualOverride ?? template.AllowManualOverride,
+            LockAfterGeneration = request.LockAfterGeneration ?? template.LockAfterGeneration
         };
     }
 
@@ -195,6 +208,22 @@ public sealed class NumberFormatCommands(NumberFormatRepository formats, Numberi
         SharedCounter = request.SharedCounter ?? format.SharedCounter,
         PaddingLength = request.PaddingLength ?? format.PaddingLength,
         SequenceScope = request.SequenceScope ?? format.SequenceScope,
-        SiteCode = request.SiteCode ?? format.ContextDefaults.GetValueOrDefault("site")
+        SiteCode = request.SiteCode ?? format.ContextDefaults.GetValueOrDefault("site"),
+        LeadingZeros = request.LeadingZeros ?? format.LeadingZeros,
+        AllowManualOverride = request.AllowManualOverride ?? format.AllowManualOverride,
+        LockAfterGeneration = request.LockAfterGeneration ?? format.LockAfterGeneration
     };
+
+    /// <summary>What the audit log compares before and after a change.</summary>
+    private static List<(string Name, string? Value)> Describe(NumberFormat f) =>
+    [
+        ("Name", f.Name), ("Module", f.Module), ("Entity", f.RecordType), ("Description", f.Description), ("Status", f.Status), ("Format", f.Pattern),
+        ("Prefix", f.Prefix), ("Start", f.StartNumber.ToString()), ("Step", f.IncrementBy.ToString()), ("Padding", f.PaddingLength?.ToString()),
+        ("Reset", f.ResetFrequency), ("Scope", f.SequenceScope), ("Time zone", f.TimeZone),
+        ("Codes", string.Join(", ", f.ContextDefaults.OrderBy(c => c.Key).Select(c => $"{c.Key}={c.Value}"))),
+        ("Leading zeros", f.LeadingZeros ? "On" : "Off"), ("Manual override", f.AllowManualOverride ? "On" : "Off"),
+        ("Lock after generation", f.LockAfterGeneration ? "On" : "Off")
+    ];
+
+    private static string Shown(string? value) => string.IsNullOrEmpty(value) ? "none" : value;
 }

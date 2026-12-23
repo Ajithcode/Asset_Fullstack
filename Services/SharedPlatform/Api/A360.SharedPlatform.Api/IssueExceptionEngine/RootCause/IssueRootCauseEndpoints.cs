@@ -6,13 +6,16 @@ namespace A360.SharedPlatform.Api.IssueExceptionEngine.RootCause;
 
 public sealed record IssueFishboneBranchRequest(string? Category, List<string>? Causes);
 
+public sealed record IssueWhyRequest(string? Question, string? Answer);
+
 /// <summary>The New RCA form plus the RCA Analysis, 5 Whys and Contributing Factors tabs. On update, fields left out keep their value.</summary>
 /// <param name="RelatedRecord">Record id or number.</param>
 /// <param name="Owner">RCA Owner: an active user.</param>
+/// <param name="Whys">The 5 whys as question and answer (instead of <see cref="FiveWhys"/>).</param>
 /// <param name="Status">Open, In Progress (default), Under Review or Completed.</param>
 public sealed record SaveIssueRootCauseRequest(
     string? RelatedRecord, string? Owner, string? Status, string? RootCause, List<string>? FiveWhys = null, List<IssueFishboneBranchRequest>? Fishbone = null,
-    List<string>? ContributingFactors = null);
+    List<string>? ContributingFactors = null, List<IssueWhyRequest>? Whys = null, string? Downtime = null, string? ProductionImpact = null, string? RecurrenceRisk = null);
 
 public sealed record IssueRootCauseSummary(
     string Id, string Number, IssueRecordRef Record, IssuePerson Owner, string Status, string RootCause, DateTime? CreatedAt, DateTime? CompletedAt,
@@ -25,7 +28,7 @@ public sealed record IssueRootCauseSummary(
 /// <param name="Capas">CAPAs raised from this RCA.</param>
 public sealed record IssueRootCauseResponse(
     IssueRootCauseSummary RootCause, IReadOnlyList<string> FiveWhys, IReadOnlyList<IssueFishboneBranch> Fishbone, IReadOnlyList<string> ContributingFactors,
-    IReadOnlyList<IssueCapa> Capas);
+    IReadOnlyList<IssueCapa> Capas, IReadOnlyList<IssueWhy> Whys, string? Downtime, string? ProductionImpact, string? RecurrenceRisk);
 
 public sealed record IssueRootCauseCards(int TotalRcas, int Completed, int InProgress, int UnderReview, int Open);
 
@@ -186,7 +189,8 @@ public static class IssueRootCauseEndpoints
 
     private static async Task<IssueRootCauseResponse> ResponseAsync(IssueRootCause rca, IssueCapaRepository capas, CancellationToken cancellationToken) =>
         new(IssueRootCauseSummary.From(rca), rca.FiveWhys, rca.Fishbone, rca.ContributingFactors,
-            (await capas.ForRecordAsync(rca.Record.RecordId, cancellationToken)).Where(c => c.RootCauseId == rca.Id).ToList());
+            (await capas.ForRecordAsync(rca.Record.RecordId, cancellationToken)).Where(c => c.RootCauseId == rca.Id).ToList(),
+            rca.Whys, rca.Downtime, rca.ProductionImpact, rca.RecurrenceRisk);
 
     public static async Task<Dictionary<string, string[]>> ApplyAsync(
         IssueRootCause rca, SaveIssueRootCauseRequest request, bool isNew, IssuePeople people, DateTime now, CancellationToken cancellationToken)
@@ -214,15 +218,34 @@ public static class IssueRootCauseEndpoints
             }
         }
 
+        var whys = request.Whys?.Where(w => !string.IsNullOrWhiteSpace(w.Question) || !string.IsNullOrWhiteSpace(w.Answer)).Take(10)
+            .Select(w => new IssueWhy { Question = w.Question?.Trim() ?? "", Answer = w.Answer?.Trim() ?? "" }).ToList();
+        if (whys?.Any(w => w.Question.Length == 0 || w.Answer.Length == 0) == true) errors["Whys"] = ["Every why needs a question and an answer"];
+        else if (whys?.Any(w => w.Question.Length > 500 || w.Answer.Length > 500) == true) errors["Whys"] = ["A question and an answer are at most 500 characters each"];
+        var downtime = IssueText.Clean(request.Downtime, 100, "Downtime", "Downtime", false, errors);
+        var impact = IssueText.Clean(request.ProductionImpact, 200, "ProductionImpact", "Production Impact", false, errors);
+        var risk = IssueText.Clean(request.RecurrenceRisk, 100, "RecurrenceRisk", "Recurrence Risk", false, errors);
         if (errors.Count > 0)
         {
             return errors;
         }
 
+        if (request.Downtime is not null) rca.Downtime = downtime;
+        if (request.ProductionImpact is not null) rca.ProductionImpact = impact;
+        if (request.RecurrenceRisk is not null) rca.RecurrenceRisk = risk;
         rca.Owner = owner!;
         rca.Status = status;
         rca.RootCauseText = text!;
-        if (isNew || request.FiveWhys is not null) rca.FiveWhys = IssueText.Lines(request.FiveWhys, 10, 500);
+        if (whys is not null)
+        {
+            rca.Whys = whys;
+            rca.FiveWhys = whys.Select(w => $"{w.Question} {w.Answer}").ToList();
+        }
+        else if (isNew || request.FiveWhys is not null)
+        {
+            rca.FiveWhys = IssueText.Lines(request.FiveWhys, 10, 500);
+            rca.Whys = [];
+        }
         if (fishbone is not null) rca.Fishbone = fishbone.Where(b => b.Causes.Count > 0).ToList();
         if (isNew || request.ContributingFactors is not null) rca.ContributingFactors = IssueText.Lines(request.ContributingFactors, 30, 300);
         rca.CompletedAt = rca.Status == IssueRootCauseStatus.Completed ? rca.CompletedAt ?? now : null;

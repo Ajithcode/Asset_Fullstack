@@ -88,6 +88,10 @@ public sealed class IotClientSettingsRepository(IMongoDatabase database)
     public async Task<IotClientSettings?> GetAsync(string? clientId, CancellationToken cancellationToken = default) =>
         await Find(Of(clientId)).FirstOrDefaultAsync(cancellationToken);
 
+    /// <summary>Every client that saved settings.</summary>
+    public async Task<IReadOnlyList<IotClientSettings>> AllAsync(CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false)).ToListAsync(cancellationToken);
+
     /// <summary>Saves the client's settings (one document per client).</summary>
     public async Task<IotClientSettings> SaveAsync(IotClientSettings settings, CancellationToken cancellationToken = default)
     {

@@ -50,6 +50,19 @@ public sealed class WorkCalendar : BaseEntity
     /// <summary>Breaks within the working hours (Breaks tab); unpaid ones are not working time.</summary>
     [BsonElement("breaks")]
     public List<WorkingBreak> Breaks { get; set; } = [];
+
+    /// <summary>
+    /// Holidays of its holiday calendars that are not days off here (Linked Calendars unticked), as
+    /// "{holiday calendar id}:{holiday key}": see <see cref="HolidayRef"/>.
+    /// </summary>
+    [BsonElement("excluded_holidays")]
+    public List<string> ExcludedHolidays { get; set; } = [];
+
+    /// <summary>Audit History tab, oldest first; kept by the engine, not the caller.</summary>
+    [BsonElement("history")]
+    public List<CalendarAuditEntry> History { get; set; } = [];
+
+    public static string HolidayRef(string holidayCalendarId, string holidayKey) => $"{holidayCalendarId}:{holidayKey}";
 }
 
 /// <summary>A site, department, team … a calendar or holiday applies to; without an id, all of that kind.</summary>

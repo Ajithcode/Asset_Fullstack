@@ -3,3 +3,4 @@ global using A360.SharedPlatform.Domain.SignatureEngine.DigitalSignature;
 global using A360.SharedPlatform.Domain.SignatureEngine.Stamp;
 global using A360.SharedPlatform.Domain.SignatureEngine.Approval;
 global using A360.SharedPlatform.Domain.SignatureEngine.Workflows;
+global using A360.SharedPlatform.Domain.SignatureEngine.Compliance;

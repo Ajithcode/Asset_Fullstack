@@ -15,7 +15,9 @@ public sealed record SaveSyncJobRequest(
     List<IntegrationFieldMapping>? Fields, string? Mode, string? WatermarkField, string? WatermarkParam, bool? ResetWatermark, bool? DeleteMissing, int? IntervalMinutes,
     int? MaxRecordsPerRun, string? Status, string? OutboundEndpointCode = null, string? TargetModule = null, string? RecordType = null, string? ConflictRule = null,
     List<SyncFilter>? Filters = null, string? Schedule = null, string? DailyAt = null, string? ScheduleTimeZone = null, string? DataScope = null,
-    string? RetryPolicy = null, int? RetryAttempts = null, List<int>? RetryDelaysMinutes = null, bool? Enabled = null);
+    string? RetryPolicy = null, int? RetryAttempts = null, List<int>? RetryDelaysMinutes = null, bool? Enabled = null, string? FilterText = null);
+
+public sealed record SyncJobEnabledRequest(bool Enabled);
 
 /// <summary>Records handed to a job: kept (inbound) or queued to send (outbound); outbound may send at once.</summary>
 public sealed record SyncRecordsRequest(List<JsonNode?>? Records, bool? SendNow);
@@ -49,6 +51,7 @@ public static class SyncJobEndpoints
         group.MapGet("/{id}", GetAsync).WithName("GetSyncJob");
         group.MapPost("", CreateAsync).WithName("CreateSyncJob");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateSyncJob");
+        group.MapPut("/{id}/enabled", EnableAsync).WithName("EnableSyncJob");
         group.MapPost("/{id}/run", RunAsync).WithName("RunSyncJob");
         group.MapGet("/{id}/records", RecordsAsync).WithName("GetSyncRecords");
         group.MapGet("/{id}/records/{key}", RecordAsync).WithName("GetSyncRecord");
@@ -109,6 +112,23 @@ public static class SyncJobEndpoints
             return Results.Ok(job);
         }, A360Actions.Edit);
 
+    /// <summary>Pauses or resumes a job; its schedule starts again from now.</summary>
+    private static Task<IResult> EnableAsync(
+        string id, SyncJobEnabledRequest request, HttpContext context, SyncJobRepository jobs, IntegrationSystemRepository systems, IntegrationEndpointRepository endpoints,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        IntegrationAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await jobs.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } job) return Results.NotFound();
+            var now = DateTime.UtcNow;
+            if (job.LeaseUntil > now) return Results.Conflict(new { message = $"{job.Name} is running. Change it when the run has finished." });
+            await ApplyAsync(job, RequestFrom(job) with { Enabled = request.Enabled }, jobs, systems, endpoints, caller.ClientId, now, cancellationToken);
+            job.UpdatedAt = now;
+            job.UpdatedBy = caller.Actor.Name;
+            await jobs.UpdateAsync(job.Id, job, cancellationToken);
+            await eventLogger.LogAsync(Entity, job.Id, $"{job.Code} {job.Name} {(request.Enabled ? "enabled" : "paused")}", EventAction.Updated, cancellationToken);
+            return Results.Ok(new { job.Id, job.Status, job.NextRunAt });
+        }, A360Actions.Edit);
+
     private static Task<IResult> RunAsync(
         string id, HttpContext context, SyncService sync, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -152,7 +172,7 @@ public static class SyncJobEndpoints
 
             var staged = await sync.StageAsync(job, items, cancellationToken);
             SyncRun? run = null;
-            if (request.SendNow == true && staged.Created + staged.Updated > 0)
+            if ((request.SendNow == true || job.RealTime) && staged.Created + staged.Updated > 0)
             {
                 try
                 {
@@ -252,7 +272,7 @@ public static class SyncJobEndpoints
         if (sendEndpoint is not null && !IntegrationMethods.HasBody(sendEndpoint.Method))
             errors.Add("OutboundEndpointCode", $"API {sendEndpoint.Code} is a {sendEndpoint.Method}; records are sent with POST, PUT or PATCH");
 
-        var fields = IntegrationMapper.Check(request.Fields ?? job.Fields, errors, "Fields");
+        var fields = IntegrationMapper.Check(request.Fields ?? job.Fields, errors, "Fields", lookups: true);
         var keyField = IntegrationText.Clean(request.KeyField) ?? (request.KeyField is null && request.Fields is null ? IntegrationText.Clean(job.KeyField) : null);
         if (keyField is not null && !IntegrationText.IsTargetPath(keyField)) errors.Add("KeyField", "Choose the field that identifies a record (a mapped target)");
         else if (keyField is not null && fields.Count > 0 && !fields.Any(f => f.Target == keyField)) errors.Add("KeyField", $"{keyField} isn't one of the mapped fields");
@@ -276,9 +296,15 @@ public static class SyncJobEndpoints
         // Schedule: a label from the form, or the interval / daily time.
         var interval = request.IntervalMinutes;
         var dailyAt = IntegrationText.Clean(request.DailyAt);
+        var plan = new SyncSchedule.Parts();
         if (request.Schedule is not null)
         {
-            if (!SyncSchedule.TryParse(request.Schedule, out interval, out dailyAt)) errors.Add("Schedule", $"Schedule is one of {IntegrationText.Join(SyncSchedule.Presets)}");
+            if (SyncSchedule.Parse(request.Schedule) is { } parsed) (plan, interval, dailyAt) = (parsed, parsed.IntervalMinutes, parsed.DailyAt);
+            else
+            {
+                (interval, dailyAt) = (null, null);
+                errors.Add("Schedule", $"Schedule is one of {IntegrationText.Join(SyncSchedule.Presets)}");
+            }
         }
         else if (dailyAt is not null)
         {
@@ -291,8 +317,11 @@ public static class SyncJobEndpoints
         if (zone is not null && !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _)) errors.Add("ScheduleTimeZone", $"Unknown time zone {zone}");
 
         var conflictRule = IntegrationText.Pick(request.ConflictRule is null ? null : ConflictRuleOf(request.ConflictRule), SyncConflictRules.All, job.ConflictRule);
-        if (conflictRule.Length == 0) errors.Add("ConflictRule", "Conflict rule is SourceSystem (the outside system wins) or Asset360 (Asset360 wins)");
-        var filters = SyncFilters.Check(request.Filters ?? job.Filters, errors, "Filters");
+        if (conflictRule.Length == 0) errors.Add("ConflictRule", "Conflict rule is SourceSystem (the outside system wins), Asset360 (Asset360 wins), LatestUpdate or ManualReview");
+        if (watermarkField is not null && conflictRule == SyncConflictRules.LatestUpdate && !IntegrationText.IsTargetPath(watermarkField))
+            errors.Add("WatermarkField", "Choose the mapped field that holds when a record last changed");
+        var filters = SyncFilters.Check(request.FilterText is null ? request.Filters ?? job.Filters
+            : SyncFilters.Parse(request.FilterText, IntegrationDataObjects.Find(recordType) ?? IntegrationDataObjects.Find(entity), errors, "Filters"), errors, "Filters");
 
         var retryAttempts = request.RetryAttempts ?? job.RetryAttempts;
         var retryDelays = request.RetryDelaysMinutes ?? job.RetryDelaysMinutes;
@@ -308,7 +337,8 @@ public static class SyncJobEndpoints
         if (status.Length == 0) errors.Add("Status", "Status is Active or Inactive");
         if (errors.Count > 0) throw new IntegrationValidationException(errors);
 
-        var scheduleChanged = interval != job.IntervalMinutes || dailyAt != job.DailyAt || zone != job.ScheduleTimeZone;
+        var scheduleChanged = interval != job.IntervalMinutes || dailyAt != job.DailyAt || zone != job.ScheduleTimeZone
+                              || plan.WeeklyOn != job.WeeklyOn || plan.MonthlyOn != job.MonthlyOn || plan.RealTime != job.RealTime;
         var wasRunnable = job.Id is not null && SyncJobSetup.Runnable(job) && job.Status == SyncJobStatus.Active;
         job.Code = code ?? job.Code!;
         job.Name = request.Name!.Trim();
@@ -324,12 +354,15 @@ public static class SyncJobEndpoints
         job.Fields = fields;
         job.KeyField = keyField ?? "";
         job.Mode = mode;
-        job.WatermarkField = mode == SyncModes.Incremental ? watermarkField : null;
+        job.WatermarkField = mode == SyncModes.Incremental || conflictRule == SyncConflictRules.LatestUpdate ? watermarkField : null;
         job.WatermarkParam = mode == SyncModes.Incremental ? watermarkParam : null;
         if (request.ResetWatermark == true || mode != SyncModes.Incremental) job.Watermark = null;
         job.DeleteMissing = deleteMissing;
         job.IntervalMinutes = interval;
         job.DailyAt = dailyAt;
+        job.WeeklyOn = plan.WeeklyOn;
+        job.MonthlyOn = plan.MonthlyOn;
+        job.RealTime = plan.RealTime;
         job.ScheduleTimeZone = zone;
         job.ConflictRule = conflictRule;
         job.Filters = filters;
@@ -338,7 +371,7 @@ public static class SyncJobEndpoints
         job.MaxRecordsPerRun = maxRecords;
         job.Status = status;
         var runnable = status == SyncJobStatus.Active && SyncJobSetup.Runnable(job);
-        if (!runnable || (interval is null && dailyAt is null)) job.NextRunAt = null;
+        if (!runnable || (interval is null && dailyAt is null && !plan.RealTime)) job.NextRunAt = null;
         else if (job.NextRunAt is null || scheduleChanged || !wasRunnable) job.NextRunAt = dailyAt is null ? now : SyncSchedule.Next(job, now);
     }
 
@@ -346,13 +379,15 @@ public static class SyncJobEndpoints
     public static SaveSyncJobRequest RequestFrom(SyncJob job) => new(
         job.Code, job.Name, job.Description, job.SystemId, job.Direction, job.Entity, job.EndpointCode, job.KeyField, job.Fields, job.Mode, job.WatermarkField,
         job.WatermarkParam, false, job.DeleteMissing, job.IntervalMinutes, job.MaxRecordsPerRun, job.Status, job.OutboundEndpointCode, job.TargetModule, job.RecordType,
-        job.ConflictRule, job.Filters, null, job.DailyAt, job.ScheduleTimeZone, null, null, job.RetryAttempts, job.RetryDelaysMinutes);
+        job.ConflictRule, job.Filters, job.RealTime || job.WeeklyOn is not null || job.MonthlyOn is not null ? SyncSchedule.Label(job) : null, job.DailyAt, job.ScheduleTimeZone, null, null, job.RetryAttempts, job.RetryDelaysMinutes);
 
     /// <summary>"Source of Truth – SAP" → SourceSystem, "Source of Truth – Asset360" → Asset360.</summary>
     public static string ConflictRuleOf(string value)
     {
         var text = value.Trim();
         if (SyncConflictRules.All.Contains(text, StringComparer.OrdinalIgnoreCase)) return text;
+        if (text.Equals("Latest Update Wins", StringComparison.OrdinalIgnoreCase)) return SyncConflictRules.LatestUpdate;
+        if (text.Equals("Manual Review", StringComparison.OrdinalIgnoreCase)) return SyncConflictRules.ManualReview;
         return text.EndsWith("Asset360", StringComparison.OrdinalIgnoreCase) ? SyncConflictRules.Asset360
             : text.StartsWith("Source of Truth", StringComparison.OrdinalIgnoreCase) ? SyncConflictRules.SourceSystem : text;
     }

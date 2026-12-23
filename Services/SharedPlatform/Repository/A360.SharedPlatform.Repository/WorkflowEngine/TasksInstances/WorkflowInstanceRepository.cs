@@ -8,6 +8,8 @@ namespace A360.SharedPlatform.Repository.WorkflowEngine.TasksInstances;
 /// <param name="StartedByKeys">With <paramref name="InstanceIds"/>: runs started by one of these keys OR with one of those ids.</param>
 /// <param name="WorkflowType">Approval Workflow also matches runs from before the type existed.</param>
 /// <param name="OnlyInstanceIds">Only these runs (ANDed with everything else).</param>
+/// <param name="SentBack">Only runs that do (or don't) wait for the requester's changes.</param>
+/// <param name="ArchivedBefore">Leave out runs that finished before this.</param>
 /// <param name="CompletedFrom">Finished at or after (with <paramref name="CompletedTo"/>: before).</param>
 public sealed record WorkflowInstanceQuery(
     string? ClientId,
@@ -24,7 +26,9 @@ public sealed record WorkflowInstanceQuery(
     string? Priority = null,
     IReadOnlyCollection<string>? OnlyInstanceIds = null,
     DateTime? CompletedFrom = null,
-    DateTime? CompletedTo = null);
+    DateTime? CompletedTo = null,
+    bool? SentBack = null,
+    DateTime? ArchivedBefore = null);
 
 public sealed class WorkflowInstanceRepository(IMongoDatabase database)
     : MongoRepository<WorkflowInstance>(database.GetCollection<WorkflowInstance>(CollectionName)), IMongoIndexConfigurator
@@ -67,6 +71,8 @@ public sealed class WorkflowInstanceRepository(IMongoDatabase database)
         if (query.OnlyInstanceIds is not null) filter &= F.In(x => x.Id, query.OnlyInstanceIds);
         if (query.CompletedFrom is { } from) filter &= F.Gte(x => x.CompletedAt, from);
         if (query.CompletedTo is { } to) filter &= F.Lt(x => x.CompletedAt, to);
+        if (query.SentBack is { } sentBack) filter &= sentBack ? F.Eq(x => x.SentBack, true) : F.Ne(x => x.SentBack, true);
+        if (query.ArchivedBefore is { } archived) filter &= F.Eq(x => x.CompletedAt, null) | F.Gte(x => x.CompletedAt, archived);
         if (!string.IsNullOrWhiteSpace(query.Status)) filter &= F.Regex(x => x.Status, WorkflowDefinitionRepository.Exactly(query.Status));
         if (!string.IsNullOrWhiteSpace(query.DefinitionCode)) filter &= F.Regex(x => x.DefinitionCode, WorkflowDefinitionRepository.Exactly(query.DefinitionCode));
         if (!string.IsNullOrWhiteSpace(query.SourceModule)) filter &= F.Regex(x => x.SourceModule, WorkflowDefinitionRepository.Exactly(query.SourceModule));
@@ -96,6 +102,28 @@ public sealed class WorkflowInstanceRepository(IMongoDatabase database)
             ? await Collection.ReplaceOneAsync(session, filter, instance, cancellationToken: cancellationToken)
             : await Collection.ReplaceOneAsync(filter, instance, cancellationToken: cancellationToken);
         return result.MatchedCount == 1;
+    }
+
+    /// <summary>
+    /// Adds a comment or file (or takes a file off) without touching the rest. The revision goes up, so a decision made
+    /// from an older copy is refused instead of undoing this.
+    /// </summary>
+    public async Task<bool> ChangeNotesAsync(
+        string id, UpdateDefinition<WorkflowInstance> change, CancellationToken cancellationToken = default) =>
+        (await Collection.UpdateOneAsync(F.Eq(x => x.Id, id) & F.Eq(x => x.IsDeleted, false), change.Inc(x => x.Revision, 1), cancellationToken: cancellationToken))
+        .MatchedCount == 1;
+
+    /// <summary>Runs whose Timer step is over.</summary>
+    public async Task<IReadOnlyList<string>> DueToResumeAsync(DateTime now, int limit, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.Status, WorkflowInstanceStatus.Running) & F.Eq(x => x.IsDeleted, false) & F.Lte(x => x.ResumeAt, now))
+            .SortBy(x => x.ResumeAt).Limit(limit).Project(x => x.Id).ToListAsync(cancellationToken);
+
+    /// <summary>How many runs each workflow has had (definition id → runs).</summary>
+    public async Task<Dictionary<string, long>> CountByDefinitionAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var groups = await Collection.Aggregate().Match(Visible(clientId))
+            .Group(new BsonDocument { { "_id", "$definition_id" }, { "runs", new BsonDocument("$sum", 1L) } }).ToListAsync(cancellationToken);
+        return groups.Where(g => g["_id"].IsString || g["_id"].IsObjectId).ToDictionary(g => g["_id"].ToString()!, g => g["runs"].ToInt64());
     }
 
     public async Task<long> CountRunningAsync(string definitionId, CancellationToken cancellationToken = default) =>
@@ -131,6 +159,9 @@ public sealed class WorkflowInstanceRepository(IMongoDatabase database)
                 new CreateIndexOptions { Name = "ix_platform_workflow_instance_definition" }),
             new CreateIndexModel<WorkflowInstance>(
                 Builders<WorkflowInstance>.IndexKeys.Ascending(x => x.Number),
-                new CreateIndexOptions { Name = "ix_platform_workflow_instance_number" })
+                new CreateIndexOptions { Name = "ix_platform_workflow_instance_number" }),
+            new CreateIndexModel<WorkflowInstance>(
+                Builders<WorkflowInstance>.IndexKeys.Ascending(x => x.Status).Ascending(x => x.ResumeAt),
+                new CreateIndexOptions { Name = "ix_platform_workflow_instance_resume" })
         ], cancellationToken);
 }

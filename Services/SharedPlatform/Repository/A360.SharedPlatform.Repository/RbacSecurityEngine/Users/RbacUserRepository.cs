@@ -10,7 +10,7 @@ public sealed record RbacUserQuery(
     int Skip = 0, string? Sort = null, bool Descending = false, IReadOnlyCollection<string>? Ids = null, bool? MfaRequired = null, string? Invitation = null);
 
 /// <summary>The Users tiles.</summary>
-public sealed record RbacUserStats(long Total, long Active, long Inactive, long Locked, long PendingInvitations, long MfaRequired);
+public sealed record RbacUserStats(long Total, long Active, long Inactive, long Locked, long PendingInvitations, long MfaRequired, long NewLast30Days = 0);
 
 public sealed class RbacUserRepository(IMongoDatabase database)
     : MongoRepository<RbacUser>(database.GetCollection<RbacUser>(CollectionName)), IMongoIndexConfigurator
@@ -70,18 +70,21 @@ public sealed class RbacUserRepository(IMongoDatabase database)
         return values.OfType<string>().Where(v => v.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public async Task<RbacUserStats> StatsAsync(string? clientId, CancellationToken cancellationToken = default)
+    public async Task<RbacUserStats> StatsAsync(string? clientId, CancellationToken cancellationToken = default, DateTime? now = null)
     {
         Task<long> Count(FilterDefinition<RbacUser> extra) => Collection.CountDocumentsAsync(Visible(clientId) & extra, cancellationToken: cancellationToken);
         return new RbacUserStats(
             await Count(F.Empty), await Count(F.Eq(x => x.Status, RbacUserStatus.Active)), await Count(F.Eq(x => x.Status, RbacUserStatus.Inactive)),
             await Count(F.Eq(x => x.Status, RbacUserStatus.Locked)), await Count(F.Eq(x => x.Invitation!.Status, RbacInvitationStatus.Pending)),
-            await Count(F.Eq(x => x.MfaRequired, true)));
+            await Count(F.Eq(x => x.MfaRequired, true)), await Count(F.Gte(x => x.CreatedAt, (now ?? DateTime.UtcNow).AddDays(-30))));
     }
 
     /// <summary>The user an invitation token (its hash) was sent to, in any client.</summary>
     public async Task<RbacUser?> ByInvitationAsync(string tokenHash, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.Invitation!.TokenHash, tokenHash)).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<RbacUser?> ByPasswordResetAsync(string tokenHash, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.PasswordReset!.TokenHash, tokenHash)).FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>Role assignments in all (a user with three roles counts three).</summary>
     public async Task<long> CountAssignmentsAsync(string? clientId, CancellationToken cancellationToken = default)
@@ -150,7 +153,9 @@ public sealed class RbacUserRepository(IMongoDatabase database)
             Unique("ux_platform_rbac_user_email", Builders<RbacUser>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Email)),
             new CreateIndexModel<RbacUser>(Builders<RbacUser>.IndexKeys.Ascending(x => x.RoleCodes), new CreateIndexOptions { Name = "ix_platform_rbac_user_roles" }),
             new CreateIndexModel<RbacUser>(Builders<RbacUser>.IndexKeys.Ascending("invitation.token_hash"),
-                new CreateIndexOptions<RbacUser> { Name = "ix_platform_rbac_user_invitation", Sparse = true })
+                new CreateIndexOptions<RbacUser> { Name = "ix_platform_rbac_user_invitation", Sparse = true }),
+            new CreateIndexModel<RbacUser>(Builders<RbacUser>.IndexKeys.Ascending("password_reset.token_hash"),
+                new CreateIndexOptions<RbacUser> { Name = "ix_platform_rbac_user_password_reset", Sparse = true })
         ], cancellationToken);
     }
 }

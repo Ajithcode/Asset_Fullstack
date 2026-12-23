@@ -16,7 +16,7 @@ namespace A360.SharedPlatform.Api.RbacSecurityEngine;
 /// <item>Authentication — password, MFA and SSO settings; sign-in check, sign-in events with lockout:
 /// /api/rbac-engine/authentication</item>
 /// <item>Security — lockout, session, business hours, invitations: /api/rbac-engine/security-settings; invitation links:
-/// /api/rbac-engine/invitations</item>
+/// /api/rbac-engine/invitations; password reset links: /api/rbac-engine/password-resets</item>
 /// </list>
 /// The engine keeps its own users and roles: it is separate from Administration › User Management / Role &amp; Access
 /// Control, which still sign people in and guard every service. Shared holds settings, numbering, diffs and the audit trail.
@@ -24,6 +24,13 @@ namespace A360.SharedPlatform.Api.RbacSecurityEngine;
 public static class RbacSecurityEngineModule
 {
     public const string Name = "RBAC & Security Engine";
+
+    /// <summary>Paths opened from a link in an email: the token in the link counts, not a sign-in. The gateway lists the same.</summary>
+    public static readonly string[] PublicPaths =
+    [
+        "/api/rbac-engine/invitations/verify", "/api/rbac-engine/invitations/accept",
+        "/api/rbac-engine/password-resets/verify", "/api/rbac-engine/password-resets/use"
+    ];
 
     public static IServiceCollection AddRbacSecurityEngineModule(this IServiceCollection services, IConfiguration configuration)
     {
@@ -48,6 +55,9 @@ public static class RbacSecurityEngineModule
         services.AddScoped<RbacUserService>();
         services.AddScoped<RbacRoleService>();
         services.AddScoped<RbacInvitationService>();
+        services.AddScoped<RbacPasswordResetService>();
+        services.AddScoped<IRbacPrivilegeNotifier, RbacPrivilegeNotifier>();
+        services.AddScoped<RbacSites>();
         services.AddScoped<RbacSecurityService>();
         services.AddScoped<RbacAuthenticationService>();
         services.AddHostedService<RbacSeedHostedService>();
@@ -65,6 +75,7 @@ public static class RbacSecurityEngineModule
         app.MapRbacAuthenticationEndpoints();   // Authentication
         app.MapRbacSecurityEndpoints();         // Security Settings
         app.MapRbacInvitationEndpoints();       // Invitation links (no sign-in)
+        app.MapRbacPasswordResetEndpoints();    // Password reset links (no sign-in)
         return app;
     }
 }

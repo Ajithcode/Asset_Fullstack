@@ -31,6 +31,10 @@ public sealed class SigningWorkflow : BaseEntity
     [BsonElement("steps")]
     public List<SigningWorkflowStep> Steps { get; set; } = [];
 
+    /// <summary>Sequential (one step after another; also when empty) or Parallel (everyone is asked at once).</summary>
+    [BsonElement("mode")]
+    public string? Mode { get; set; }
+
     [BsonElement("completion_stamp_code")]
     public string? CompletionStampCode { get; set; }
 
@@ -97,6 +101,14 @@ public sealed class SignatureTemplate : BaseEntity
     [BsonElement("signers")]
     public List<TemplateSigner> Signers { get; set; } = [];
 
+    /// <summary>What kind of document it is ("Contract", "Permit").</summary>
+    [BsonElement("document_type")]
+    public string? DocumentType { get; set; }
+
+    /// <summary>Places to fill in or sign in the document.</summary>
+    [BsonElement("fields")]
+    public int? Fields { get; set; }
+
     [BsonElement("use_count")]
     public int UseCount { get; set; }
 }
@@ -121,6 +133,14 @@ public sealed class TemplateSigner
 
     [BsonElement("role_label")]
     public string? RoleLabel { get; set; }
+}
+
+public static class SigningModes
+{
+    public const string Sequential = "Sequential";
+    public const string Parallel = "Parallel";
+
+    public static readonly string[] All = [Sequential, Parallel];
 }
 
 public static class SigningWorkflowStatus

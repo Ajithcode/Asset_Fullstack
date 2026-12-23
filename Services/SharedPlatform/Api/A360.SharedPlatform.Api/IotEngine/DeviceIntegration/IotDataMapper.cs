@@ -61,7 +61,8 @@ public static partial class IotDataMapper
         [IotTransforms.Lookup] = "Replaced from Table (value sent → value kept), else Default; People360.Employee ID without a table is checked in the employee master",
         [IotTransforms.Scale] = "Number × Factor + Offset",
         [IotTransforms.FahrenheitToCelsius] = "°F to °C",
-        [IotTransforms.Boolean] = "true / false from on, off, yes, no, 1, 0, open, closed …"
+        [IotTransforms.Boolean] = "true / false from on, off, yes, no, 1, 0, open, closed …",
+        [IotTransforms.Round] = "Rounded to Decimals places (default 2)"
     };
 
     private static readonly string[] TrueWords = ["true", "on", "yes", "1", "open", "high", "y"];
@@ -154,6 +155,7 @@ public static partial class IotDataMapper
             "epoch" or "epochtoiso" or "epochtoiso8601" or "unixtoiso" => IotTransforms.EpochToIso,
             "ftoc" or "fahrenheittocelsius" => IotTransforms.FahrenheitToCelsius,
             "bool" => IotTransforms.Boolean,
+            "round2dp" => IotTransforms.Round,
             _ => ""
         };
     }
@@ -207,7 +209,7 @@ public static partial class IotDataMapper
             if (target is { Role: IotTargetRole.Timestamp } && transform is not (IotTransforms.None or IotTransforms.EpochToIso or IotTransforms.Trim))
                 errors.Add(row, "Telemetry.Timestamp takes None or Epoch → ISO 8601");
             if (target is { Role: IotTargetRole.DeviceKey or IotTargetRole.SerialNumber or IotTargetRole.MessageId }
-                && transform is IotTransforms.MillivoltsToPercent or IotTransforms.Scale or IotTransforms.FahrenheitToCelsius or IotTransforms.Boolean or IotTransforms.EpochToIso)
+                && transform is IotTransforms.MillivoltsToPercent or IotTransforms.Scale or IotTransforms.Round or IotTransforms.FahrenheitToCelsius or IotTransforms.Boolean or IotTransforms.EpochToIso)
                 errors.Add(row, $"{target.Field} is text: use None, Uppercase, Lowercase, Trim or Lookup");
 
             mapping.Id = mapping.Id is { Length: > 0 and <= 20 } id && ids.Add(id) ? id : NewId(ids);
@@ -301,6 +303,9 @@ public static partial class IotDataMapper
             case IotTransforms.Scale:
                 if (NumberOf(value) is not { } raw) break;
                 return Element(Round(raw * (options?.Factor ?? 1) + (options?.Offset ?? 0), 6));
+            case IotTransforms.Round:
+                if (NumberOf(value) is not { } exact) break;
+                return Element(Round(exact, options?.Decimals ?? 2));
             case IotTransforms.FahrenheitToCelsius:
                 if (NumberOf(value) is not { } f) break;
                 return Element(Round((f - 32) * 5 / 9, 2));
@@ -419,7 +424,7 @@ public static partial class IotDataMapper
             {
                 IotTransforms.Boolean => IotDataTypes.Boolean,
                 IotTransforms.Uppercase or IotTransforms.Lowercase or IotTransforms.Trim or IotTransforms.Lookup or IotTransforms.EpochToIso => IotDataTypes.Text,
-                IotTransforms.MillivoltsToPercent or IotTransforms.Scale or IotTransforms.FahrenheitToCelsius => IotDataTypes.Number,
+                IotTransforms.MillivoltsToPercent or IotTransforms.Scale or IotTransforms.Round or IotTransforms.FahrenheitToCelsius => IotDataTypes.Number,
                 _ when target.Unit is not null => IotDataTypes.Number,
                 _ => null
             };
@@ -451,6 +456,12 @@ public static class IotConnectors
         new(IotProtocols.LoRaWan, "Long-range, low-power radio through a network server", "The network server's HTTP webhook posts uplinks (map them with Data Mapping)", "Battery sensors, meters, asset tags"),
         new(IotProtocols.OpcUa, "Industrial machine data (PLCs, SCADA)", "An OPC UA client / edge gateway reads node values and posts them over HTTPS", "PLCs, CNC machines, production lines"),
         new(IotProtocols.Modbus, "Register-based industrial fieldbus (RTU / TCP)", "An edge gateway polls the registers and posts values over HTTPS", "Energy meters, drives, HVAC controllers"),
+        new(IotProtocols.ModbusTcp, "Modbus over Ethernet", "An edge gateway polls the registers over TCP and posts values over HTTPS", "Energy meters, drives, HVAC controllers"),
+        new(IotProtocols.ModbusRtu, "Modbus over a serial line (RS-485)", "A serial gateway polls the registers and posts values over HTTPS", "Meters, sensors, older controllers"),
+        new(IotProtocols.Onvif, "Network cameras: device events over ONVIF, video over RTSP", "A camera gateway or VMS posts the cameras' events over HTTPS", "CCTV cameras, NVRs"),
+        new(IotProtocols.Osdp, "Door readers and controllers", "The access control system posts door and card events over HTTPS", "Card readers, door controllers"),
+        new(IotProtocols.BacNet, "Building automation over IP", "A BACnet gateway reads object values and posts them over HTTPS", "HVAC, lighting, fire panels"),
+        new(IotProtocols.Snmp, "Status of network equipment", "A poller reads the OIDs and posts values over HTTPS", "UPS, PDUs, switches"),
         new(IotProtocols.Ble, "Bluetooth Low Energy beacons and wearables", "A BLE gateway collects advertisements and posts them over HTTPS", "Asset tags, badges, wearables"),
         new(IotProtocols.Other, "Anything else", "Post JSON over HTTPS from any bridge", "—")
     ];

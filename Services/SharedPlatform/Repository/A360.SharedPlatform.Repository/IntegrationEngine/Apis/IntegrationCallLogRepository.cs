@@ -43,6 +43,26 @@ public sealed class IntegrationCallLogRepository(IMongoDatabase database, int re
         return await Collection.Find(query).SortByDescending(x => x.At).Limit(Math.Clamp(q.Limit, 1, 1000)).ToListAsync(cancellationToken);
     }
 
+    /// <summary>Calls newest first, with how many there are in all. <paramref name="failed"/>: only failed (true) or successful (false) ones; <paramref name="busy"/>: failed because the system was busy (408, 429).</summary>
+    public async Task<(IReadOnlyList<IntegrationCallLog> Items, long Total)> ListAsync(
+        string? clientId, DateTime? from, DateTime? to, string? search, bool? failed, bool? busy, int limit, CancellationToken cancellationToken = default)
+    {
+        var query = Of(clientId);
+        if (from is { } f) query &= F.Gte(x => x.At, f);
+        if (to is { } t) query &= F.Lt(x => x.At, t);
+        if (failed is { } bad) query &= F.Eq(x => x.Success, !bad);
+        if (busy is { } waiting) query &= waiting ? F.In(x => x.StatusCode, new int?[] { 408, 429 }) : F.Nin(x => x.StatusCode, new int?[] { 408, 429 });
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = MongoText.Containing(search);
+            query &= F.Regex(x => x.Url, pattern) | F.Regex(x => x.SystemCode, pattern) | F.Regex(x => x.EndpointCode, pattern) | F.Regex(x => x.Error, pattern)
+                     | F.Regex(x => x.Reference, pattern);
+        }
+
+        var total = await Collection.CountDocumentsAsync(query, cancellationToken: cancellationToken);
+        return (limit <= 0 ? [] : await Collection.Find(query).SortByDescending(x => x.At).Limit(limit).ToListAsync(cancellationToken), total);
+    }
+
     public async Task<IntegrationCallLog?> GetAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
         MongoObjectId.IsValid(id) ? await Collection.Find(Of(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
 

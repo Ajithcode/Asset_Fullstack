@@ -92,6 +92,11 @@ public sealed record ChecklistRunQuery(
     IReadOnlyCollection<string>? ParticipantKeys = null,
     int Limit = 200);
 
+/// <summary>Checklists of one template started in one month (UTC) for one module.</summary>
+public sealed record ChecklistRunCount(string TemplateId, string? Module, int Year, int Month, int Count);
+
+public sealed record ChecklistRunDue(string? Module, string? Context, string? AssetCategory, DateTime DueAt);
+
 public sealed class ChecklistRunRepository(IMongoDatabase database)
     : MongoRepository<ChecklistRun>(database.GetCollection<ChecklistRun>(CollectionName)), IMongoIndexConfigurator
 {
@@ -149,6 +154,22 @@ public sealed class ChecklistRunRepository(IMongoDatabase database)
     public async Task<long> CountOpenForTemplateAsync(string templateId, CancellationToken cancellationToken = default) =>
         await Collection.CountDocumentsAsync(F.Eq(x => x.TemplateId, templateId) & F.Eq(x => x.Status, ChecklistRunStatus.InProgress) & F.Eq(x => x.IsDeleted, false),
             cancellationToken: cancellationToken);
+
+    /// <summary>Checklists per template, module and month, without the cancelled ones.</summary>
+    public async Task<IReadOnlyList<ChecklistRunCount>> CountByModuleAndMonthAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var groups = await Collection.Aggregate()
+            .Match(Visible(clientId) & F.Ne(x => x.Status, ChecklistRunStatus.Cancelled))
+            .Group(x => new { x.TemplateId, x.SourceModule, x.StartedAt.Year, x.StartedAt.Month }, g => new { g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+        return groups.Select(g => new ChecklistRunCount(g.Key.TemplateId, g.Key.SourceModule, g.Key.Year, g.Key.Month, g.Count)).ToList();
+    }
+
+    /// <summary>Where and when the template's checklists in progress are due (those with a due date).</summary>
+    public async Task<IReadOnlyList<ChecklistRunDue>> OpenDueAsync(string templateId, string? clientId, CancellationToken cancellationToken = default) =>
+        (await Find(Visible(clientId) & F.Eq(x => x.TemplateId, templateId) & F.Eq(x => x.Status, ChecklistRunStatus.InProgress) & F.Ne(x => x.DueAt, null))
+            .Project(x => new { x.SourceModule, x.Context, x.AssetCategory, x.DueAt }).ToListAsync(cancellationToken))
+        .Select(x => new ChecklistRunDue(x.SourceModule, x.Context, x.AssetCategory, x.DueAt!.Value)).ToList();
 
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateManyAsync(

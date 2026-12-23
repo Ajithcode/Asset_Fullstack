@@ -2,7 +2,10 @@ using System.Globalization;
 using A360.Domain.Notifications;
 using A360.Repository.Outbox;
 using A360.Repository.Sequences;
+using A360.SharedPlatform.Api.NotificationEngine.EmailSms;
 using A360.SharedPlatform.Api.NotificationEngine.EventBased;
+using A360.SharedPlatform.Domain.NotificationEngine.EmailSms;
+using A360.SharedPlatform.Domain.NotificationEngine.Templates;
 
 namespace A360.SharedPlatform.Api.SlaEngine.Shared;
 
@@ -35,6 +38,12 @@ public sealed class SlaEngineSettings
 
     /// <summary>Suggested kinds of record for Applicable To (any other record type is allowed too).</summary>
     public List<string> RecordTypes { get; set; } = ["Incident", "Defect", "Service Request", "Maintenance"];
+
+    /// <summary>Usual roles for the Escalation Matrix, offered next to the roles people have.</summary>
+    public List<string> EscalationRoles { get; set; } = ["Team Lead", "Service Manager", "Head of Operations", "Client Account Manager"];
+
+    /// <summary>The compliance the business aims for (the SLA Met (Target) card).</summary>
+    public int ComplianceTargetPercent { get; set; } = 95;
 
     /// <summary>The most clocks one chart or report reads (the newest ones; the answer says when there were more).</summary>
     public int MaxStatisticsRecords { get; set; } = 50000;
@@ -164,6 +173,20 @@ public sealed class SlaNotifier(IOutbox outbox, SlaEngineSettings settings)
         }
     }
 
+    /// <summary>
+    /// Tells a level of the escalation matrix, on its channels, once per <paramref name="key"/> (queued in the caller's
+    /// transaction; see <see cref="SlaEscalationHandler"/>).
+    /// </summary>
+    public async Task EscalatedAsync(
+        string key, SlaEscalationLevel level, IReadOnlyList<string> users, IReadOnlyList<string> roles, string title, string message, string eventType, string severity,
+        string? reference, string? assetId, string link, string? clientId, string? tenantId, CancellationToken cancellationToken)
+    {
+        if (users.Count + roles.Count == 0) return;
+        await outbox.EnqueueAsync(SlaEscalationHandler.MessageType, key, new SlaEscalationMessage(
+            key, level.Level, level.Channel, [.. users], [.. roles], $"[Level {level.Level}] {title}", $"{message} {level.Action}", eventType, severity, reference, assetId,
+            link, clientId, tenantId), cancellationToken);
+    }
+
     public static string EventIdOf(SlaBreach breach) => $"sla-breach:{breach.Id}";
 
     public static string EventTypeOf(SlaBreach breach) =>
@@ -178,6 +201,44 @@ public sealed class SlaNotifier(IOutbox outbox, SlaEngineSettings settings)
         + (breach.Kind == SlaBreachKinds.AtRisk ? "is due" : "was due") + $" {breach.DueAt:dd MMM yyyy HH:mm} UTC. {breach.Number}";
 
     public static string LinkOf(SlaBreach breach, SlaEngineSettings settings) => breach.Link ?? settings.BreachLink.Replace("{id}", breach.Id);
+}
+
+/// <summary>A level of the escalation matrix to tell (outbox payload).</summary>
+public sealed record SlaEscalationMessage(
+    string Key, int Level, string Channel, List<string> Users, List<string> Roles, string Title, string Message, string EventType, string Severity,
+    string? Reference, string? AssetId, string Link, string? ClientId, string? TenantId);
+
+/// <summary>Sends an escalation in-app, by email and / or SMS through the Notification Engine's sender (each address once).</summary>
+public sealed class SlaEscalationHandler(IServiceScopeFactory scopes, SlaEngineSettings settings) : IOutboxHandler
+{
+    public const string MessageType = "sla-engine.escalation";
+
+    public string Type => MessageType;
+
+    public static IReadOnlyList<string> ChannelsOf(string channel) => channel switch
+    {
+        SlaEscalationChannels.EmailInApp => [NotificationChannelNames.Email, NotificationChannelNames.InApp],
+        SlaEscalationChannels.EmailSms => [NotificationChannelNames.Email, NotificationChannelNames.Sms],
+        SlaEscalationChannels.Sms => [NotificationChannelNames.Sms],
+        SlaEscalationChannels.InApp => [NotificationChannelNames.InApp],
+        _ => [NotificationChannelNames.Email]
+    };
+
+    public async Task HandleAsync(OutboxMessage message, CancellationToken cancellationToken)
+    {
+        var item = message.PayloadAs<SlaEscalationMessage>();
+        var channels = ChannelsOf(item.Channel).Where(c => c != NotificationChannelNames.InApp || settings.NotificationsEnabled).ToList();
+        if (channels.Count == 0) return;
+        var values = new Dictionary<string, string>
+        {
+            ["title"] = item.Title, ["message"] = item.Message, ["severity"] = item.Severity, ["sourceModule"] = SlaNotifier.SourceModule, ["link"] = item.Link
+        };
+        if (item.Reference is not null) values["reference"] = item.Reference;
+        using var scope = scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<NotificationSender>().SendAsync(new NotificationSendRequest(
+            item.Key, NotificationDeliveryOrigins.Escalation, channels, null, values, item.Users, item.Roles, [], item.EventType, SlaNotifier.SourceModule,
+            item.Severity, item.Reference, item.AssetId, item.Link, null, item.ClientId, item.TenantId, EscalationLevel: item.Level), cancellationToken);
+    }
 }
 
 /// <summary>An alert to hand to the Notification Engine (outbox payload).</summary>

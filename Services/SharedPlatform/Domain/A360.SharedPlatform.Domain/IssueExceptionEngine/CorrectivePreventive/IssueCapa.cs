@@ -41,6 +41,9 @@ public sealed class IssueCapa : BaseEntity
     [BsonElement("description")]
     public string? Description { get; set; }
 
+    [BsonElement("tasks")]
+    public List<IssueCapaTask> Tasks { get; set; } = [];
+
     [BsonElement("completion_notes")]
     public string? CompletionNotes { get; set; }
 
@@ -49,6 +52,28 @@ public sealed class IssueCapa : BaseEntity
 
     [BsonElement("completed_by")]
     public string? CompletedBy { get; set; }
+}
+
+/// <summary>One step of a CAPA (Actions &amp; Tasks).</summary>
+public sealed class IssueCapaTask
+{
+    [BsonElement("id")]
+    public string Id { get; set; } = null!;
+
+    [BsonElement("label")]
+    public string Label { get; set; } = null!;
+
+    [BsonElement("owner")]
+    public IssuePerson Owner { get; set; } = new();
+
+    [BsonElement("done")]
+    public bool Done { get; set; }
+
+    [BsonElement("done_at")]
+    public DateTime? DoneAt { get; set; }
+
+    [BsonElement("done_by")]
+    public string? DoneBy { get; set; }
 }
 
 public static class IssueCapaTypes

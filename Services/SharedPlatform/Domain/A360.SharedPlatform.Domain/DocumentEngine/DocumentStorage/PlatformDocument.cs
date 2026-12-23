@@ -6,7 +6,7 @@ namespace A360.SharedPlatform.Domain.DocumentEngine.DocumentStorage;
 /// <summary>
 /// A stored document (manual, certificate, drawing, invoice …) of a client: its details, its current file version, who
 /// may see it and how many records it is linked to. The files themselves are in GridFS (platform_document_files), one per
-/// version. Named PlatformDocument because DocumentStorage is the namespace. Status (BaseEntity) Active / Archived.
+/// version. Named PlatformDocument because DocumentStorage is the namespace. Status (BaseEntity) Active / Draft / Archived.
 /// </summary>
 public sealed class PlatformDocument : BaseEntity
 {
@@ -124,6 +124,21 @@ public sealed class PlatformDocument : BaseEntity
     [BsonElement("approval_status")]
     public string? ApprovalStatus { get; set; }
 
+    /// <summary>Values of the client's metadata fields.</summary>
+    [BsonElement("metadata")]
+    public List<DocumentMetadataValue> Metadata { get; set; } = [];
+
+    /// <summary>The values of the indexed fields together, for the search.</summary>
+    [BsonElement("index_text")]
+    public string? IndexText { get; set; }
+
+    [BsonElement("indexed_at")]
+    public DateTime? IndexedAt { get; set; }
+
+    /// <summary>The retention policy that already asked for a review, so it asks once.</summary>
+    [BsonElement("review_policy_id")]
+    public string? ReviewPolicyId { get; set; }
+
     [BsonElement("revision")]
     public long Revision { get; set; } = 1;
 }
@@ -133,5 +148,8 @@ public static class PlatformDocumentStatus
     public const string Active = "Active";
     public const string Archived = "Archived";
 
-    public static readonly string[] All = [Active, Archived];
+    /// <summary>Not in force yet; otherwise like Active.</summary>
+    public const string Draft = "Draft";
+
+    public static readonly string[] All = [Active, Draft, Archived];
 }

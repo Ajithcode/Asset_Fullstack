@@ -52,6 +52,12 @@ public sealed class WorkCalendarRepository(IMongoDatabase database)
         await Find(F.Eq(x => x.IsDeleted, false) & F.Regex(x => x.HolidayCalendarCodes, MongoText.Exactly(holidayCode)))
             .Project(x => x.Code).ToListAsync(cancellationToken);
 
+    /// <summary>Codes of the calendars that take this one holiday (<see cref="WorkCalendar.HolidayRef"/>) of the holiday calendar as a day off.</summary>
+    public async Task<IReadOnlyList<string>> CodesTakingHolidayAsync(string holidayCode, string holidayRef, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false) & F.Regex(x => x.HolidayCalendarCodes, MongoText.Exactly(holidayCode))
+                   & F.Not(F.AnyEq(x => x.ExcludedHolidays, holidayRef)))
+            .Project(x => x.Code).ToListAsync(cancellationToken);
+
     /// <summary>Makes the calendar the client's only default.</summary>
     public async Task SetDefaultAsync(WorkCalendar calendar, CancellationToken cancellationToken = default)
     {

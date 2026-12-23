@@ -35,7 +35,7 @@ public sealed class RbacInvitationService(
 
         var now = Now();
         var policy = (await securitySettings.GetAsync(user.ClientId, cancellationToken)).Invitations;
-        var token = WebEncoders(RandomNumberGenerator.GetBytes(32));
+        var token = RbacLinks.NewToken();
         var times = (user.Invitation?.TimesSent ?? 0) + 1;
         user.Invitation = new RbacInvitation
         {
@@ -46,7 +46,7 @@ public sealed class RbacInvitationService(
         user.UpdatedBy = context.Actor;
         await users.UpdateAsync(user.Id, user, cancellationToken);
 
-        var link = Link(token);
+        var link = RbacLinks.Url(settings, settings.InvitationLink, token);
         await sender.SendAsync(new NotificationSendRequest(
             $"rbac-invite:{user.Id}:{times}", "RBAC & Security Engine", [A360.SharedPlatform.Domain.NotificationEngine.Templates.NotificationChannelNames.Email], null,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -125,12 +125,24 @@ public sealed class RbacInvitationService(
     public static string StatusOf(RbacInvitation invitation, DateTime now) =>
         invitation.Status == RbacInvitationStatus.Pending && invitation.ExpiresAt <= now ? RbacInvitationStatus.Expired : invitation.Status;
 
+    public static string HashOf(string token) => RbacLinks.HashOf(token);
+}
+
+/// <summary>Single-use links in emails: only the hash of their token is kept.</summary>
+public static partial class RbacLinks
+{
+    [System.Text.RegularExpressions.GeneratedRegex(@"token=[A-Za-z0-9_%\-]{20,}")]
+    private static partial System.Text.RegularExpressions.Regex TokenInUrl();
+
+    public static string NewToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     public static string HashOf(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
-    private string Link(string token) =>
-        settings.AppBaseUrl.TrimEnd('/') + "/" + settings.InvitationLink.TrimStart('/').Replace("{token}", Uri.EscapeDataString(token));
+    public static string Url(RbacEngineSettings settings, string path, string token) =>
+        settings.AppBaseUrl.TrimEnd('/') + "/" + path.TrimStart('/').Replace("{token}", Uri.EscapeDataString(token));
 
-    private static string WebEncoders(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    /// <summary>A sent message for the log: whoever reads the log must not be able to use the link.</summary>
+    public static string Hide(string? text) => TokenInUrl().Replace(text ?? "", "token=•••");
 }
 
 /// <summary>

@@ -199,6 +199,8 @@ public sealed class ReportScheduleService(
                     $"report-delivery:{schedule.ClientId}:{delivery.Number}", NotificationEventTypes.ReportDelivered, SourceModule, title, message, NotificationSeverities.Info,
                     null, export.Number, settings.DownloadLink.Replace("{id}", export.Id), userIds, roles, schedule.ClientId, now), cancellationToken);
                 delivery.Outcome = "Sent";
+                var sentTo = schedule.Recipients.Where(r => r.Type == ReportRecipientTypes.List).Select(r => r.Key).ToList();
+                if (sentTo.Count > 0) await lists.MarkSentAsync(sentTo, schedule.ClientId, now, cancellationToken);
             }
         }
         catch (PlatformException refusal)
@@ -528,6 +530,32 @@ public sealed class ReportScheduleService(
         return list;
     }
 
+    /// <summary>How many active schedules send to each list (by code).</summary>
+    public async Task<IReadOnlyDictionary<string, int>> ReportsOfListsAsync(PlatformCaller caller, CancellationToken cancellationToken) =>
+        (await schedules.SearchAsync(new ScheduleQuery(caller.ClientId, null, ReportScheduleStatus.Active, null, null, null, null, 0, 1000), cancellationToken))
+        .SelectMany(s => s.Recipients.Where(r => r.Type == ReportRecipientTypes.List).Select(r => r.Key).Distinct(StringComparer.OrdinalIgnoreCase))
+        .GroupBy(k => k, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
+    public static bool CanChange(ReportDistributionList list, PlatformCaller caller, string action) =>
+        caller.Actor.FullAccess || caller.Allows(action) || list.OwnerKeys.Intersect(caller.Actor.Keys, StringComparer.OrdinalIgnoreCase).Any();
+
+    /// <summary>"Send Now" on a list: every active schedule that sends to it runs at once, for this list only.</summary>
+    public async Task<(ReportDistributionList List, IReadOnlyList<ReportDelivery> Deliveries)> SendToListAsync(string id, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var list = await ListAsync(id, caller, cancellationToken);
+        if (!CanChange(list, caller, A360Actions.Edit)) throw PlatformException.Forbidden($"Only the owner of {list.Code}, or someone allowed to edit in {PlatformAccess.PermissionModule}, can send to it");
+        var using_ = (await schedules.UsingListAsync(list.Code, caller.ClientId, cancellationToken)).Where(s => s.Status == ReportScheduleStatus.Active).ToList();
+        if (using_.Count == 0) throw PlatformException.Conflict($"No active schedule sends a report to {list.Name}; add it to one under Scheduled Reports first");
+        var sent = new List<ReportDelivery>();
+        foreach (var schedule in using_)
+        {
+            schedule.Recipients = [new ReportRecipient { Type = ReportRecipientTypes.List, Key = list.Code, Name = list.Name }];   // not saved
+            sent.Add(await RunAsync(schedule, "Manual", cancellationToken));
+        }
+
+        return (await ListAsync(list.Id, caller, cancellationToken), sent);
+    }
+
     /// <summary>Distribution history: every delivery with the view permission, else those sent to the caller.</summary>
     public async Task<(IReadOnlyList<ReportDelivery> Items, long Total)> DeliveriesAsync(
         string? schedule, string? outcome, int skip, int take, PlatformCaller caller, CancellationToken cancellationToken)
@@ -563,7 +591,7 @@ public sealed class ReportScheduleWorker(IServiceScopeFactory scopes, ReportingE
         }
     }
 
-    /// <summary>Runs every schedule due now (at most 50 per pass).</summary>
+    /// <summary>Runs every schedule and data feed due now (at most 50 of each per pass).</summary>
     public async Task<int> RunDueAsync(CancellationToken cancellationToken)
     {
         using var scope = scopes.CreateScope();
@@ -591,6 +619,6 @@ public sealed class ReportScheduleWorker(IServiceScopeFactory scopes, ReportingE
             await repository.FinishRunAsync(schedule.Id, now, outcome, error, next, next is null ? ReportScheduleStatus.Paused : ReportScheduleStatus.Active, cancellationToken);
         }
 
-        return ran;
+        return ran + await scope.ServiceProvider.GetRequiredService<ReportDataFeedService>().RunDueAsync(cancellationToken);
     }
 }

@@ -89,6 +89,18 @@ public sealed class DocumentActivity : BaseEntity
 
     [BsonElement("detail")]
     public string? Detail { get; set; }
+
+    /// <summary>What it was done to, as shown in the audit trail: the file, or the group, policy or setting (no document id then).</summary>
+    [BsonElement("subject")]
+    public string? Subject { get; set; }
+
+    /// <summary>The record a link was made to, changed or removed (see <see cref="RecordKey"/>); outlives the link.</summary>
+    [BsonElement("record")]
+    [BsonIgnoreIfNull]
+    public string? Record { get; set; }
+
+    public static string RecordKey(string module, string recordType, string recordId) =>
+        $"{module.Trim().ToLowerInvariant()}|{recordType.Trim().ToLowerInvariant()}|{recordId.Trim()}";
 }
 
 public static class DocumentActions
@@ -112,4 +124,29 @@ public static class DocumentActions
     public const string Archived = "Archived";
     public const string Reactivated = "Reactivated";
     public const string Deleted = "Deleted";
+    public const string Viewed = "Viewed";
+    public const string Published = "Published";
+    public const string VersionArchived = "VersionArchived";
+    public const string VersionDeleted = "VersionDeleted";
+    public const string LinkActivated = "LinkActivated";
+    public const string LinkDeactivated = "LinkDeactivated";
+    public const string ReviewDue = "ReviewDue";
+
+    // Of the engine, not of one document.
+    public const string GroupCreated = "GroupCreated";
+    public const string GroupChanged = "GroupChanged";
+    public const string GroupDeleted = "GroupDeleted";
+    public const string PermissionsChanged = "PermissionsChanged";
+    public const string PolicyCreated = "PolicyCreated";
+    public const string PolicyChanged = "PolicyChanged";
+    public const string PolicyDeleted = "PolicyDeleted";
+    public const string FieldAdded = "FieldAdded";
+    public const string FieldChanged = "FieldChanged";
+    public const string FieldRemoved = "FieldRemoved";
+    public const string Reindexed = "Reindexed";
+    public const string RetentionAdded = "RetentionAdded";
+    public const string RetentionChanged = "RetentionChanged";
+    public const string RetentionRemoved = "RetentionRemoved";
+    public const string RetentionRun = "RetentionRun";
+    public const string SettingsChanged = "SettingsChanged";
 }

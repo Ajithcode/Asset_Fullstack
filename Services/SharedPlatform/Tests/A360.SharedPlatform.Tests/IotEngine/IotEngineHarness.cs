@@ -27,6 +27,24 @@ public sealed class IotEngineHarness
     public required IotEventService EventService { get; init; }
     public required IotIngestService Ingest { get; init; }
     public required IotConnectivityMonitor Monitor { get; init; }
+    public required IotClientSettingsRepository Clients { get; init; }
+    public required IotSettingsService Options { get; init; }
+    public required IotPipelineRepository Pipeline { get; init; }
+    public required IotRollupRepository Rollups { get; init; }
+
+    public IotDataKeeper Keeper => new(Clients, Readings, Rollups, Events, Settings, Clock);
+
+    public IotEscalationService Escalation => new(Clients, Events, EventService, Clock);
+
+    public IotProcessingService Processing => new(Options, Settings, Pipeline, Rollups, Readings, Devices, Events, Clock);
+
+    /// <summary>Changes the settings of the (only) client.</summary>
+    public async Task SetAsync(Action<IotClientSettings> change)
+    {
+        var settings = await Options.GetAsync(null, default);
+        change(settings);
+        await Options.SaveAsync(settings, default);
+    }
 
     public static async Task<IotEngineHarness> CreateAsync(MongoFixture mongo)
     {
@@ -40,7 +58,11 @@ public sealed class IotEngineHarness
         var rules = new IotEventRuleRepository(database);
         var states = new IotRuleStateRepository(database);
         var events = new IotEventRepository(database);
-        foreach (IMongoIndexConfigurator configurator in new IMongoIndexConfigurator[] { connections, devices, readings, rejections, rules, states, events })
+        var clients = new IotClientSettingsRepository(database);
+        var options = new IotSettingsService(clients, settings);
+        var pipeline = new IotPipelineRepository(database);
+        var rollups = new IotRollupRepository(database);
+        foreach (IMongoIndexConfigurator configurator in new IMongoIndexConfigurator[] { connections, devices, readings, rejections, rules, states, events, clients, pipeline, rollups })
         {
             await configurator.CreateIndexesAsync();
         }
@@ -52,12 +74,12 @@ public sealed class IotEngineHarness
 
         var numbers = new IotNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
         var notifier = new IotNotifier(new MongoOutbox(database, "SharedPlatform", clock), settings);
-        var eventService = new IotEventService(mongo.Client, events, rules, states, numbers, notifier, clock);
+        var eventService = new IotEventService(mongo.Client, events, rules, states, numbers, notifier, clock, options);
         return new IotEngineHarness
         {
             Database = database, Clock = clock, Settings = settings, Connections = connections, Devices = devices, Readings = readings, Rejections = rejections,
-            Rules = rules, States = states, Events = events, EventService = eventService,
-            Ingest = new IotIngestService(connections, devices, readings, rejections, rules, eventService, numbers, settings, null, clock),
+            Clients = clients, Options = options, Pipeline = pipeline, Rollups = rollups, Rules = rules, States = states, Events = events, EventService = eventService,
+            Ingest = new IotIngestService(connections, devices, readings, rejections, rules, eventService, numbers, settings, null, clock, null, options, pipeline),
             Monitor = new IotConnectivityMonitor(devices, eventService, clock)
         };
     }

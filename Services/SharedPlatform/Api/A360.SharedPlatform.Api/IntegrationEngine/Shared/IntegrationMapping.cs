@@ -110,7 +110,9 @@ public static class IntegrationMapper
     private static readonly string[] Falsy = ["false", "0", "no", "n", "off"];
 
     /// <summary>The mapped record; with no mappings, a copy of the source object.</summary>
-    public static IntegrationMapResult Map(JsonNode? source, IReadOnlyCollection<IntegrationFieldMapping> fields)
+    /// <param name="lookup">Finds a Lookup row's value for a key (sync jobs only).</param>
+    public static IntegrationMapResult Map(
+        JsonNode? source, IReadOnlyCollection<IntegrationFieldMapping> fields, Func<IntegrationFieldMapping, string, JsonNode?>? lookup = null)
     {
         var errors = new List<string>();
         if (fields.Count == 0)
@@ -121,10 +123,17 @@ public static class IntegrationMapper
         var output = new JsonObject();
         foreach (var field in fields)
         {
-            var value = field.Transform == IntegrationTransforms.Constant ? null : IntegrationJson.Get(source, field.Source);
+            var value = field.Transform == IntegrationTransforms.Constant || field.Source is null ? null : IntegrationJson.Get(source, field.Source);
             try
             {
-                value = Apply(field, value);
+                value = field.Transform switch
+                {
+                    IntegrationTransforms.Formula => IntegrationFormula.Run(field.Value ?? "", source, value),
+                    IntegrationTransforms.Lookup => IntegrationJson.IsEmpty(value) ? null
+                        : lookup is null ? throw new FormatException("Lookups work in sync jobs only")
+                        : lookup(field, IntegrationJson.Text(value)!.Trim()) ?? throw new FormatException($"{field.Value}: nothing found for \"{IntegrationText.Cut(IntegrationJson.Text(value), 50)}\""),
+                    _ => Apply(field, value)
+                };
             }
             catch (FormatException problem)
             {
@@ -134,7 +143,7 @@ public static class IntegrationMapper
 
             if (IntegrationJson.IsEmpty(value))
             {
-                if (field.Required) errors.Add($"{field.Target} is required (from {field.Source ?? "a constant"})");
+                if (field.Required) errors.Add($"{field.Target} is required (from {field.Source ?? (field.Transform == IntegrationTransforms.Formula ? "a formula" : "a constant")})");
                 if (value is null) continue;
             }
 
@@ -154,6 +163,12 @@ public static class IntegrationMapper
             case IntegrationTransforms.Trim: return text is null ? null : JsonValue.Create(text.Trim());
             case IntegrationTransforms.Upper: return text is null ? null : JsonValue.Create(text.Trim().ToUpperInvariant());
             case IntegrationTransforms.Lower: return text is null ? null : JsonValue.Create(text.Trim().ToLowerInvariant());
+            case IntegrationTransforms.ValueMap or IntegrationTransforms.CodeMap:
+                if (string.IsNullOrWhiteSpace(text)) return null;
+                var pairs = Pairs(field.Value);
+                var hit = pairs.FirstOrDefault(p => p.From.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)) ?? pairs.FirstOrDefault(p => p.From == "*");
+                return hit is not null ? JsonValue.Create(hit.To)
+                    : field.Transform == IntegrationTransforms.ValueMap ? value!.DeepClone() : throw new FormatException($"\"{IntegrationText.Cut(text, 50)}\" isn't in the code map");
             case IntegrationTransforms.Text: return text is null ? null : JsonValue.Create(text);
             case IntegrationTransforms.Number:
                 if (string.IsNullOrWhiteSpace(text)) return null;
@@ -179,6 +194,17 @@ public static class IntegrationMapper
         }
     }
 
+    public sealed record MapPair(string From, string To);
+
+    /// <summary>"In Service=ACTIVE; Retired=INACTIVE" → pairs; entries without "=" are left out.</summary>
+    public static List<MapPair> Pairs(string? text) =>
+        (text ?? "").Split([';', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => (Text: p, At: p.IndexOf('='))).Where(p => p.At > 0).Select(p => new MapPair(p.Text[..p.At].Trim(), p.Text[(p.At + 1)..].Trim())).ToList();
+
+    /// <summary>"VENDORS.name" → job VENDORS, field name.</summary>
+    public static (string Job, string Field)? LookupTarget(string? value) =>
+        value?.Trim() is { } v && v.IndexOf('.') is > 0 and var dot && IntegrationText.IsCode(v[..dot]) && IntegrationText.IsTargetPath(v[(dot + 1)..]) ? (v[..dot], v[(dot + 1)..]) : null;
+
     /// <summary>The template with each {path} replaced by that value of <paramref name="data"/> (URL-escaped when <paramref name="escape"/>); missing values listed.</summary>
     public static (string Text, List<string> Missing) Fill(string template, JsonNode? data, bool escape = true)
     {
@@ -198,7 +224,7 @@ public static class IntegrationMapper
     }
 
     /// <summary>Checks a list of mappings; problems added to <paramref name="errors"/> under <paramref name="field"/>.</summary>
-    public static List<IntegrationFieldMapping> Check(IEnumerable<IntegrationFieldMapping>? mappings, IntegrationErrors errors, string field)
+    public static List<IntegrationFieldMapping> Check(IEnumerable<IntegrationFieldMapping>? mappings, IntegrationErrors errors, string field, bool lookups = false)
     {
         var list = new List<IntegrationFieldMapping>();
         foreach (var mapping in mappings ?? [])
@@ -208,8 +234,14 @@ public static class IntegrationMapper
             var transform = IntegrationText.Pick(mapping.Transform ?? IntegrationTransforms.None, IntegrationTransforms.All, IntegrationTransforms.None);
             if (!IntegrationText.IsTargetPath(target)) errors.Add(field, $"\"{target}\": a target is names separated by '.' (letters, digits, '_' or '-')");
             if (transform.Length == 0) errors.Add(field, $"{target}: transform is one of {IntegrationText.Join(IntegrationTransforms.All)}");
-            if (transform != IntegrationTransforms.Constant && !IntegrationText.IsSourcePath(source)) errors.Add(field, $"{target}: choose the source field (a dotted path)");
+            if (transform != IntegrationTransforms.Constant && !(transform == IntegrationTransforms.Formula && source is null) && !IntegrationText.IsSourcePath(source)) errors.Add(field, $"{target}: choose the source field (a dotted path)");
             if (transform is IntegrationTransforms.Constant && mapping.Value is null) errors.Add(field, $"{target}: give the constant value");
+            if (transform is IntegrationTransforms.ValueMap or IntegrationTransforms.CodeMap
+                && (Pairs(mapping.Value) is not { Count: > 0 } pairs || pairs.Count != mapping.Value!.Split([';', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Length))
+                errors.Add(field, $"{target}: list the values as In Service=ACTIVE; Retired=INACTIVE");
+            if (transform == IntegrationTransforms.Formula && IntegrationFormula.Problem(mapping.Value) is { } wrong) errors.Add(field, $"{target}: {wrong}");
+            if (transform == IntegrationTransforms.Lookup && !lookups) errors.Add(field, $"{target}: lookups work in sync jobs only");
+            else if (transform == IntegrationTransforms.Lookup && LookupTarget(mapping.Value) is null) errors.Add(field, $"{target}: say which sync job and field to look in, e.g. VENDORS.name");
             if (mapping.Value?.Length > 500) errors.Add(field, $"{target}: value is at most 500 characters");
             if (transform == IntegrationTransforms.Date && mapping.Value is { } format)
             {

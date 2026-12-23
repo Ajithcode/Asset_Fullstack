@@ -55,6 +55,10 @@ public sealed class Notification : BaseEntity
     /// <summary>User ids (or names) that have read it.</summary>
     [BsonElement("read_by")]
     public List<string> ReadBy { get; set; } = [];
+
+    /// <summary>When it is removed from the inbox (a TTL index does it); none: kept.</summary>
+    [BsonElement("expires_at")]
+    public DateTime? ExpiresAt { get; set; }
 }
 
 public static class NotificationRecipientTypes

@@ -3,3 +3,4 @@ global using A360.SharedPlatform.Domain.DocumentEngine.DocumentStorage;
 global using A360.SharedPlatform.Domain.DocumentEngine.VersionControl;
 global using A360.SharedPlatform.Domain.DocumentEngine.AccessControl;
 global using A360.SharedPlatform.Domain.DocumentEngine.LinkToRecords;
+global using A360.SharedPlatform.Domain.DocumentEngine.Governance;

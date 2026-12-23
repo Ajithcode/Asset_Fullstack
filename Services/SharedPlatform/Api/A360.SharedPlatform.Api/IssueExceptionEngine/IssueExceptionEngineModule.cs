@@ -1,3 +1,4 @@
+using A360.Repository.Outbox;
 using A360.Repository.Repositories;
 
 namespace A360.SharedPlatform.Api.IssueExceptionEngine;
@@ -25,11 +26,17 @@ public static class IssueExceptionEngineModule
 
         services.AddSingleton<IssueNumbers>();
         services.AddSingleton<IssuePeople>();
+        services.AddSingleton<IssueLocations>();
+        services.AddScoped<IssueNotifier>();
+        services.AddScoped<IssueEscalationService>();
+        services.AddSingleton<IOutboxHandler, IssueNotificationEngineHandler>();
+        services.AddHostedService<IssueEscalationWorker>();
         return services;
     }
 
     public static WebApplication MapIssueExceptionEngineModule(this WebApplication app)
     {
+        app.MapIssueBoardEndpoints();          // Everything the five screens show
         app.MapIssueRecordEndpoints();         // Incident / Defect / Issue
         app.MapIssueInvestigationEndpoints();  // Investigation
         app.MapIssueRootCauseEndpoints();      // Root Cause (RCA)

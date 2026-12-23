@@ -95,9 +95,59 @@ public static class IntegrationNetworkGuard
 /// </summary>
 public sealed class IntegrationHttp(
     IHttpClientFactory httpClients, IntegrationSecrets secrets, IntegrationCallLogRepository logs, IntegrationEndpointRepository endpoints,
-    IntegrationEngineSettings settings, TimeProvider? clock = null)
+    IntegrationEngineSettings settings, TimeProvider? clock = null, IntegrationOptionsRepository? options = null)
 {
     public const string ClientName = "IntegrationEngine";
+
+    private sealed class RateWindow
+    {
+        public long Minute;
+        public int Calls;
+    }
+
+    private static readonly ConcurrentDictionary<string, RateWindow> Rates = new();
+
+    private readonly ConcurrentDictionary<string, (IntegrationOptions Options, DateTime Until)> _options = new();
+
+    /// <summary>The client's engine settings (read again after ten seconds).</summary>
+    private async Task<IntegrationOptions> OptionsAsync(string? clientId, CancellationToken cancellationToken)
+    {
+        var now = Now();
+        if (_options.TryGetValue(clientId ?? "", out var known) && known.Until > now) return known.Options;
+        var found = options is null ? new IntegrationOptions() : await options.InForceAsync(clientId, cancellationToken);
+        _options[clientId ?? ""] = (found, now.AddSeconds(10));
+        return found;
+    }
+
+    /// <summary>Waits for the next minute when a system had its calls for this one (counted per running service).</summary>
+    private static async Task ThrottleAsync(string systemId, int limit, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var now = DateTime.UtcNow.Ticks;
+            var minute = now / TimeSpan.TicksPerMinute;
+            var window = Rates.GetOrAdd(systemId, _ => new RateWindow());
+            lock (window)
+            {
+                if (window.Minute != minute) (window.Minute, window.Calls) = (minute, 0);
+                if (window.Calls < Math.Max(1, limit))
+                {
+                    window.Calls++;
+                    return;
+                }
+            }
+
+            await Task.Delay(TimeSpan.FromTicks((minute + 1) * TimeSpan.TicksPerMinute - now) + TimeSpan.FromMilliseconds(5), cancellationToken);
+        }
+    }
+
+    /// <summary>Wait before the next try: always the same, growing by the same step, or doubling; at most 30 seconds.</summary>
+    public static TimeSpan RetryWait(string backoff, int milliseconds, int attempt) => TimeSpan.FromMilliseconds(Math.Min(30_000, backoff switch
+    {
+        IntegrationBackoffs.Fixed => milliseconds,
+        IntegrationBackoffs.Linear => (double)milliseconds * attempt,
+        _ => milliseconds * Math.Pow(2, attempt - 1)
+    }));
 
     private static readonly ConcurrentDictionary<string, (string Token, DateTime Until)> Tokens = new();
 
@@ -126,12 +176,14 @@ public sealed class IntegrationHttp(
         if (endpoint.Status != IntegrationEndpointStatus.Active) return await RefuseAsync(system, endpoint, url, call, $"API {endpoint.Code} is inactive", cancellationToken);
 
         var json = body is not null && IntegrationMethods.HasBody(endpoint.Method) ? body.ToJsonString() : null;
-        var timeout = TimeSpan.FromSeconds(Math.Clamp(endpoint.TimeoutSeconds ?? system.TimeoutSeconds, 1, 300));
-        var tries = 1 + Math.Clamp(endpoint.MaxRetries, 0, 5);
+        var engine = await OptionsAsync(call.ClientId ?? system.ClientId, cancellationToken);
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(endpoint.TimeoutSeconds ?? system.TimeoutSeconds ?? engine.TimeoutSeconds, 1, 300));
+        var tries = 1 + Math.Clamp(endpoint.MaxRetries ?? engine.Retries, 0, 10);
         IntegrationResponse? response = null;
         var renewedToken = false;
         for (var attempt = 1; attempt <= tries; attempt++)
         {
+            await ThrottleAsync(system.Id, engine.RateLimitPerMinute, cancellationToken);
             response = await SendAsync(system, endpoint.Method, url, endpoint.Headers, json, timeout, call, endpoint.Code, attempt, cancellationToken);
             if (response.StatusCode == 401 && system.AuthType == IntegrationAuthTypes.OAuth2 && !renewedToken)
             {
@@ -142,7 +194,7 @@ public sealed class IntegrationHttp(
             }
 
             if (response.Success || !response.Retryable || attempt == tries) break;
-            if (settings.RetryDelayMilliseconds > 0) await Task.Delay(settings.RetryDelayMilliseconds * attempt, cancellationToken);
+            if (settings.RetryDelayMilliseconds > 0) await Task.Delay(RetryWait(engine.Backoff, settings.RetryDelayMilliseconds, attempt), cancellationToken);
         }
 
         await endpoints.RecordCallAsync(endpoint.Id, Now(), response!.StatusCode, response.Success, cancellationToken);
@@ -150,9 +202,9 @@ public sealed class IntegrationHttp(
     }
 
     /// <summary>GETs the system's health path once (no retries): healthy on 2xx / 3xx.</summary>
-    public Task<IntegrationResponse> CheckAsync(IntegrationSystem system, IntegrationCall call, CancellationToken cancellationToken) =>
-        SendAsync(system, IntegrationMethods.Get, Url(system.BaseUrl, system.HealthPath ?? "", []), new Dictionary<string, string>(), null,
-            TimeSpan.FromSeconds(Math.Clamp(system.TimeoutSeconds, 1, 60)), call, null, 1, cancellationToken, healthy: code => code is >= 200 and < 400);
+    public async Task<IntegrationResponse> CheckAsync(IntegrationSystem system, IntegrationCall call, CancellationToken cancellationToken) =>
+        await SendAsync(system, IntegrationMethods.Get, Url(system.BaseUrl, system.HealthPath ?? "", []), new Dictionary<string, string>(), null,
+            TimeSpan.FromSeconds(Math.Clamp(system.TimeoutSeconds ?? (await OptionsAsync(call.ClientId ?? system.ClientId, cancellationToken)).TimeoutSeconds, 1, 60)), call, null, 1, cancellationToken, healthy: code => code is >= 200 and < 400);
 
     public static string Url(string? baseUrl, string path, IEnumerable<KeyValuePair<string, string>> query)
     {
@@ -343,14 +395,18 @@ public sealed class IntegrationHttp(
         return (null, error);
     }
 
-    private Task LogAsync(
+    private async Task LogAsync(
         IntegrationSystem system, string? endpointCode, string method, string url, IntegrationCall call, int attempt, int? status, bool success, long ms, string? error,
-        string? request, string? response, CancellationToken cancellationToken) =>
-        logs.AddAsync(new IntegrationCallLog
+        string? request, string? response, CancellationToken cancellationToken)
+    {
+        var engine = await OptionsAsync(call.ClientId ?? system.ClientId, CancellationToken.None);
+        if (success && !engine.AuditLogging) return;
+        await logs.AddAsync(new IntegrationCallLog
         {
             ClientId = call.ClientId ?? system.ClientId, At = Now(), Direction = IntegrationDirections.Outbound, Trigger = call.Trigger, Reference = call.Reference,
             SystemCode = system.Code, EndpointCode = endpointCode, Method = method, Url = IntegrationText.Cut(url, 1000)!, Attempt = attempt, StatusCode = status,
-            Success = success, DurationMs = ms, Error = IntegrationText.Cut(error, 1000), RequestExcerpt = IntegrationText.Cut(request, settings.ExcerptLength),
-            ResponseExcerpt = IntegrationText.Cut(response, settings.ExcerptLength)
+            Success = success, DurationMs = ms, Error = IntegrationText.Cut(error, 1000), RequestExcerpt = engine.PayloadLogging ? IntegrationText.Cut(request, settings.ExcerptLength) : null,
+            ResponseExcerpt = engine.PayloadLogging ? IntegrationText.Cut(response, settings.ExcerptLength) : null
         }, CancellationToken.None);
+    }
 }

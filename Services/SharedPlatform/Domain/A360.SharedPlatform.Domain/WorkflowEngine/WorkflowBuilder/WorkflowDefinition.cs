@@ -117,7 +117,10 @@ public static class WorkflowTypes
     public const string Approval = "Approval Workflow";
     public const string Process = "Process Workflow";
 
-    public static readonly string[] All = [Approval, Process];
+    public const string Notification = "Notification Workflow";
+    public const string Integration = "Integration Workflow";
+
+    public static readonly string[] All = [Approval, Process, Notification, Integration];
 
     /// <summary>Workflows saved before the type existed count as approval workflows.</summary>
     public static string Of(string? type) => type ?? Approval;

@@ -74,6 +74,10 @@ public sealed class SyncJobRepository(IMongoDatabase database)
         await Collection.FindOneAndUpdateAsync(F.Eq(x => x.Id, id) & F.Eq(x => x.IsDeleted, false) & Free(now),
             Builders<SyncJob>.Update.Set(x => x.LeaseUntil, leaseUntil), new FindOneAndUpdateOptions<SyncJob> { ReturnDocument = ReturnDocument.After }, cancellationToken);
 
+    /// <summary>Keeps hold of a job through a long run.</summary>
+    public Task ExtendAsync(string id, DateTime leaseUntil, CancellationToken cancellationToken = default) =>
+        Collection.UpdateOneAsync(F.Eq(x => x.Id, id), Builders<SyncJob>.Update.Set(x => x.LeaseUntil, leaseUntil), cancellationToken: cancellationToken);
+
     /// <summary>Lets the job go after a run, with its outcome, next time and watermark.</summary>
     public Task ReleaseAsync(string id, SyncJobRunResult result, CancellationToken cancellationToken = default) =>
         Collection.UpdateOneAsync(F.Eq(x => x.Id, id), Builders<SyncJob>.Update

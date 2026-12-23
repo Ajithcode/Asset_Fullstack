@@ -43,7 +43,7 @@ public static class ReportDocumentWriter
     }
 
     /// <summary>A landscape A4 PDF; with <paramref name="password"/> it opens only with that password.</summary>
-    public static byte[] Pdf(ReportDocument document, string? password = null)
+    public static byte[] Pdf(ReportDocument document, string? password = null, string? watermark = null)
     {
         var pages = new List<StringBuilder>();
         StringBuilder page = null!;
@@ -153,6 +153,7 @@ public static class ReportDocumentWriter
         for (var i = 0; i < pages.Count; i++)
         {
             Text(pages[i], PageWidth - Margin - 60, 18, 7.5, $"Page {i + 1} of {pages.Count}", false, 0.45);
+            if (watermark is { Length: > 0 }) Watermark(pages[i], watermark);
         }
 
         return PdfFile.Build(pages.Select(p => WinAnsi.GetBytes(p.ToString())).ToList(), password);
@@ -162,6 +163,17 @@ public static class ReportDocumentWriter
     {
         var color = white ? "1 1 1" : Inv($"{gray:0.##} {gray:0.##} {gray:0.##}");
         page.Append(Inv($"BT {color} rg /{(bold ? "F2" : "F1")} {size:0.##} Tf {x:0.##} {y:0.##} Td ({Escape(text)}) Tj ET\n"));
+    }
+
+    /// <summary>Faint capitals from corner to corner, over the page's content.</summary>
+    private static void Watermark(StringBuilder page, string text)
+    {
+        const double angle = Math.PI / 6, em = 0.62;   // Helvetica-Bold capitals are about 0.62 em wide
+        var size = Math.Min(90, 680 / (text.Length * em));
+        var half = text.Length * em * size / 2;
+        var (cos, sin) = (Math.Cos(angle), Math.Sin(angle));
+        var (x, y) = (PageWidth / 2 - half * cos + size * 0.36 * sin, PageHeight / 2 - half * sin - size * 0.36 * cos);
+        page.Append(Inv($"q /G0 gs 0.4 0.4 0.45 rg BT /F2 {size:0.##} Tf {cos:0.####} {sin:0.####} {-sin:0.####} {cos:0.####} {x:0.##} {y:0.##} Tm ({Escape(text)}) Tj ET Q\n"));
     }
 
     private static string Inv(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
@@ -234,7 +246,7 @@ public static class ReportDocumentWriter
                 var content = contents[i];
                 var contentNumber = 6 + i * 2;
                 objects.Add(_ => Ascii(
-                    $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PageWidth} {PageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {contentNumber} 0 R >>"));
+                    $"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PageWidth} {PageHeight}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /ExtGState << /G0 << /ca 0.16 >> >> >> /Contents {contentNumber} 0 R >>"));
                 objects.Add(number =>
                 {
                     var data = key is null ? content : Encrypt(key, number, content);

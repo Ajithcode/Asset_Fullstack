@@ -2,7 +2,18 @@ namespace A360.SharedPlatform.Api.RbacSecurityEngine.AccessPolicy;
 
 /// <summary>Where and when a request is made.</summary>
 /// <param name="IpAddress">The user's address; IP rules are not judged without it (they are reported as not evaluated).</param>
-public sealed record RbacRequestContext(string? IpAddress, DateTime At, RbacBusinessHours BusinessHours);
+/// <param name="TrustedNetworks">The client's trusted IP ranges; roles count only from them when there are any.</param>
+/// <param name="DeviceApproved">Whether somebody approved the device; device rules are not judged without it.</param>
+public sealed record RbacRequestContext(
+    string? IpAddress, DateTime At, RbacBusinessHours BusinessHours, IReadOnlyCollection<string>? TrustedNetworks = null, bool? DeviceApproved = null)
+{
+    public static RbacRequestContext Of(string? ipAddress, DateTime at, RbacSecuritySettings security, bool? deviceApproved = null) =>
+        new(RbacText.Clean(ipAddress), at, security.BusinessHours, security.TrustedNetworks, deviceApproved);
+
+    /// <summary>False: outside the trusted networks; null: there are some, but no address was given.</summary>
+    public bool? FromTrustedNetwork =>
+        TrustedNetworks is not { Count: > 0 } ? true : IpAddress is null ? null : RbacNetwork.InAny(IpAddress, TrustedNetworks);
+}
 
 /// <summary>The roles that still count for a request, those stopped (code → why), and the rules looked at.</summary>
 public sealed record RbacRoleFilter(
@@ -26,18 +37,21 @@ public static class RbacPolicyEvaluator
         var applied = new List<string>();
         var unevaluated = new List<string>();
         var site = RbacText.Clean(siteId);
+        var trusted = context.FromTrustedNetwork;
+        if (trusted is null) unevaluated.Add("Trusted networks");
 
         foreach (var role in roles)
         {
-            var reason = RoleLimit(role, context, user, site, unevaluated);
+            var reason = trusted == false ? "outside the trusted networks" : RoleLimit(role, context, user, site, unevaluated);
             if (reason is null)
             {
-                foreach (var policy in policies.Where(p => p.Enabled && p.Type != RbacPolicyTypes.DataScope && AppliesTo(p, role)))
+                foreach (var policy in policies.Where(p => p.Enabled && p.Type is not (RbacPolicyTypes.DataScope or RbacPolicyTypes.Session) && AppliesTo(p, role)))
                 {
                     bool? inside = policy.Type switch
                     {
                         RbacPolicyTypes.IpRestriction => context.IpAddress is null ? null : RbacNetwork.InAny(context.IpAddress, policy.IpRanges),
                         RbacPolicyTypes.TimeAccess => RbacTime.Within(policy.TimeWindow, context.At, context.BusinessHours),
+                        RbacPolicyTypes.Device => context.DeviceApproved,
                         _ => true
                     };
                     if (inside is null)
@@ -47,7 +61,8 @@ public static class RbacPolicyEvaluator
                     }
 
                     if (!applied.Contains(policy.Code)) applied.Add(policy.Code);
-                    var allowed = policy.Effect == RbacPolicyEffects.Allow ? inside.Value : !inside.Value;
+                    // Device rules read the same either way: only approved devices.
+                    var allowed = policy.Effect == RbacPolicyEffects.Allow || policy.Type == RbacPolicyTypes.Device ? inside.Value : !inside.Value;
                     if (!allowed)
                     {
                         reason = $"{policy.Code} \"{policy.Name}\"";
@@ -62,6 +77,15 @@ public static class RbacPolicyEvaluator
 
         return new RbacRoleFilter(kept, blocked, applied, unevaluated);
     }
+
+    /// <summary>Whether a device must have been approved for these roles to work.</summary>
+    public static bool NeedsApprovedDevice(IReadOnlyCollection<RbacRole> roles, IEnumerable<RbacAccessPolicy> policies) =>
+        policies.Any(p => p.Enabled && p.Type == RbacPolicyTypes.Device && roles.Any(r => AppliesTo(p, r)));
+
+    /// <summary>Sessions at once: the lowest of the client's limit and the session rules for the user's roles; 0: no limit.</summary>
+    public static int MaxSessions(int clientLimit, IReadOnlyCollection<RbacRole> roles, IEnumerable<RbacAccessPolicy> policies) =>
+        policies.Where(p => p.Enabled && p.Type == RbacPolicyTypes.Session && (p.AllRoles || roles.Any(r => AppliesTo(p, r)))).Select(p => p.MaxSessions ?? 0)
+            .Append(clientLimit).Where(n => n > 0).DefaultIfEmpty(0).Min();
 
     /// <summary>The role's own Data Access limits; null when they are met.</summary>
     private static string? RoleLimit(RbacRole role, RbacRequestContext context, RbacUser? user, string? site, List<string> unevaluated)
@@ -92,9 +116,11 @@ public static class RbacPolicyEvaluator
     /// How each field of the module shows for holders of these roles (already filtered and active). A role sees a field
     /// editable when it may create or edit records, read-only with view, hidden without; a field rule narrows that (never
     /// widens it). Across roles the widest wins. Data Scope rules then hide fields: Deny for holders of its roles, Allow
-    /// for everyone else.
+    /// for everyone else. With <paramref name="maskPersonal"/> a role that isn't for HR work sees personal fields masked,
+    /// unless a field rule of the role says otherwise.
     /// </summary>
-    public static Dictionary<string, string> FieldAccess(RbacModule module, IReadOnlyCollection<RbacRole> roles, IReadOnlyCollection<RbacAccessPolicy> policies)
+    public static Dictionary<string, string> FieldAccess(
+        RbacModule module, IReadOnlyCollection<RbacRole> roles, IReadOnlyCollection<RbacAccessPolicy> policies, bool maskPersonal = false)
     {
         var scoped = policies.Where(p => p.Enabled && p.Type == RbacPolicyTypes.DataScope && p.ModuleKey == module.Key).ToList();
         var fields = module.Fields.Select(f => f.Key)
@@ -109,9 +135,13 @@ public static class RbacPolicyEvaluator
             foreach (var role in roles)
             {
                 var actions = role.FullAccess ? module.Actions : RbacAccessEvaluator.PermissionFor(role, module)?.Actions ?? [];
-                var baseRank = actions.Contains(RbacActions.Edit) || actions.Contains(RbacActions.Create) ? 2 : actions.Contains(RbacActions.View) ? 1 : 0;
+                var baseRank = RbacFieldAccess.Rank(actions.Contains(RbacActions.Edit) || actions.Contains(RbacActions.Create) ? RbacFieldAccess.Editable
+                    : actions.Contains(RbacActions.View) ? RbacFieldAccess.ReadOnly : RbacFieldAccess.Hidden);
                 var rule = role.FullAccess ? null : role.FieldRules.FirstOrDefault(f => f.ModuleKey == module.Key && f.Field.Equals(field, StringComparison.OrdinalIgnoreCase));
-                best = Math.Max(best, rule is null ? baseRank : Math.Min(baseRank, RbacFieldAccess.Rank(rule.Access)));
+                var limit = rule is not null ? RbacFieldAccess.Rank(rule.Access)
+                    : maskPersonal && !role.FullAccess && !RbacDataScopes.SeesPersonalData(role.DataAccess?.DataScope) && RbacStandardCatalogue.IsPersonal(module, field)
+                        ? RbacFieldAccess.Rank(RbacFieldAccess.Masked) : baseRank;
+                best = Math.Max(best, Math.Min(baseRank, limit));
             }
 
             foreach (var policy in scoped.Where(p => p.Fields.Contains(field, StringComparer.OrdinalIgnoreCase)))

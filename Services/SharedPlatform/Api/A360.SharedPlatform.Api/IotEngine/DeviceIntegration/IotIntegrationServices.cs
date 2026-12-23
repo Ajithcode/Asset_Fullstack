@@ -12,6 +12,7 @@ public sealed class IotIntegrationLogger(IotIntegrationLogRepository logs, IotCl
     {
         try
         {
+            if (!Keeps((await settings.GetAsync(entry.ClientId, cancellationToken))?.LogLevel, entry.Level)) return;
             entry.At = entry.At == default ? DateTime.UtcNow : entry.At;
             entry.Message = entry.Message.Length > 500 ? entry.Message[..500] : entry.Message;
             entry.Detail = entry.Detail is { Length: > 4000 } detail ? detail[..4000] : entry.Detail;
@@ -22,6 +23,9 @@ public sealed class IotIntegrationLogger(IotIntegrationLogRepository logs, IotCl
             logger?.LogWarning(exception, "IoT integration log not written: {Message}", entry.Message);
         }
     }
+
+    /// <summary>Whether a client that keeps entries from <paramref name="lowest"/> up keeps this one.</summary>
+    public static bool Keeps(string? lowest, string level) => Array.IndexOf(IotLogLevels.All, level) >= Array.IndexOf(IotLogLevels.All, lowest ?? IotLogLevels.Info);
 
     public Task ConnectionAsync(IotConnection connection, string action, string? actor, CancellationToken cancellationToken, string level = IotLogLevels.Info,
         string? detail = null) =>
@@ -157,6 +161,17 @@ public sealed class IotSettingsService(IotClientSettingsRepository repository, I
         return settings;
     }
 
+    /// <summary>Saves a client's settings, changed by the caller.</summary>
+    public Task<IotClientSettings> SaveForAsync(IotClientSettings settings, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        settings.ClientId = caller.ClientId;
+        settings.TenantId ??= caller.TenantId;
+        settings.CreatedAt ??= DateTime.UtcNow;
+        settings.UpdatedAt = DateTime.UtcNow;
+        settings.UpdatedBy = caller.Actor.Name;
+        return repository.SaveAsync(settings, cancellationToken);
+    }
+
     public Task<IotClientSettings> SaveAsync(IotClientSettings settings, CancellationToken cancellationToken) => repository.SaveAsync(settings, cancellationToken);
 }
 
@@ -196,7 +211,7 @@ public sealed class IotMappingService(IotPeopleDirectory people)
 public sealed record IotIntegrationRow(
     string Id, string Code, string Name, string Protocol, string Status, string? Connector, string? SiteId, string KeyPrefix, bool AutoRegister, int Mappings,
     long Devices, long Online, long Offline, long Pending, long DevicesWithIssues, long Accepted24h, long Rejected24h, double? HealthPercent, string Health,
-    DateTime? LastMessageAt);
+    DateTime? LastMessageAt, string? DeviceType, string? Manufacturer, string? SyncMode, string? SiteName, int? PlannedDevices, string? Description);
 
 /// <summary>The cards: Total Integrations, Connected Devices, Offline Devices, Devices with Issues, Data Ingestion (24h), Integration Health.</summary>
 public sealed record IotIntegrationSummary(
@@ -236,7 +251,8 @@ public sealed class IotOverviewService(
                 : health < options.HealthTargetPercent || (n.Active > 0 && 100.0 * n.Offline / n.Active > options.OfflineWarningPercent) ? "Degraded"
                 : "Healthy";
             return new IotIntegrationRow(c.Id, c.Code, c.Name, c.Protocol, c.Status ?? IotConnectionStatus.Active, c.Connector, c.SiteId, c.KeyPrefix, c.AutoRegister,
-                c.Mappings.Count, n.Total, n.Online, n.Offline, n.Pending, withIssues, ok, bad, health, label, c.LastMessageAt);
+                c.Mappings.Count, n.Total, n.Online, n.Offline, n.Pending, withIssues, ok, bad, health, label, c.LastMessageAt,
+                c.DefaultDeviceType, c.Manufacturer, c.SyncMode, c.SiteName, c.PlannedDevices, c.Description);
         }).ToList();
 
         var totalAccepted = accepted.Values.Sum();

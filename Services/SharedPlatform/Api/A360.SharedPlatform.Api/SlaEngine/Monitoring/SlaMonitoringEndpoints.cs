@@ -15,7 +15,8 @@ public sealed record SlaTrackerSummary(
     string Id, string Number, string SourceModule, string RecordType, string RecordId, string? Reference, string? Title, string? Link, string DefinitionCode,
     string DefinitionName, string? CalendarCode, string Status, string State, DateTime StartedAt, DateTime? PausedAt, DateTime? NextDueAt, double? MinutesToNextDue,
     IReadOnlyList<string> AssignedUsers, IReadOnlyList<string> AssignedRoles, IReadOnlyList<SlaTimerView> Timers, DateTime? CompletedAt, long Revision,
-    string BusinessService, string? Priority, string SlaStatus, string? TimeLeft, string? Owner, string? OwnerName = null)
+    string BusinessService, string? Priority, string SlaStatus, string? TimeLeft, string? Owner, string? OwnerName = null,
+    string? AssetId = null, int EscalationLevel = 0)
 {
     /// <summary>Minutes (elapsed, remaining) are working minutes when the clock counts in a calendar.</summary>
     public static SlaTrackerSummary From(SlaTracker t, DateTime now, SlaTime time)
@@ -26,7 +27,8 @@ public sealed record SlaTrackerSummary(
             t.Id, t.Number, t.SourceModule, t.RecordType, t.RecordId, t.Reference, t.Title, t.Link, t.DefinitionCode, t.DefinitionName, t.CalendarCode,
             t.Status ?? SlaTrackerStatus.Running, t.State, t.StartedAt, t.PausedAt, next?.DueAt, next is null ? null : SlaClock.RemainingMinutes(t, next, now, time),
             t.AssignedUsers, t.AssignedRoles, timers, t.CompletedAt, t.Revision, SlaStatistics.ServiceOf(t), t.PriorityLevel, SlaStatistics.StatusOf(t),
-            next is null ? null : SlaText.Duration(SlaClock.RemainingMinutes(t, next, now, time)), t.AssignedUsers.FirstOrDefault());
+            next is null ? null : SlaText.Duration(SlaClock.RemainingMinutes(t, next, now, time)), t.AssignedUsers.FirstOrDefault(),
+            AssetId: t.AssetId, EscalationLevel: t.EscalationLevel);
     }
 
     /// <summary>The same rows with their owners' names.</summary>
@@ -74,6 +76,7 @@ public static class SlaMonitoringEndpoints
         group.MapPost("", StartAsync).WithName("StartSlaTracker");
         group.MapPost("/record-action", RecordActionAsync).WithName("ActOnSlaTrackerByRecord");
         group.MapGet("/{id}", GetAsync).WithName("GetSlaTracker");
+        group.MapPost("/{id}/escalate", EscalateAsync).WithName("EscalateSlaTracker");
         group.MapPost("/{id}/pause", (string id, SlaActionRequest? r, HttpContext c, SlaTrackerService s, ICurrentUserAccessor u, ICallerAccessProvider a, IEventLogger l, CancellationToken t) =>
             ActAsync(id, SlaTrackerActions.Paused, r, c, s, u, a, l, t)).WithName("PauseSlaTracker");
         group.MapPost("/{id}/resume", (string id, SlaActionRequest? r, HttpContext c, SlaTrackerService s, ICurrentUserAccessor u, ICallerAccessProvider a, IEventLogger l, CancellationToken t) =>
@@ -94,22 +97,24 @@ public static class SlaMonitoringEndpoints
     /// </summary>
     internal static Task<IResult> SearchAsync(
         string? status, string? state, string? sourceModule, string? recordType, string? definitionCode, string? search, bool? open, int? limit,
-        string? businessService, string? priority, HttpContext context, SlaTrackerRepository trackers, SlaTimeSource times, PlatformUsers users,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        string? businessService, string? priority, HttpContext context, SlaTrackerRepository trackers, SlaBreachRepository breaches, SlaTimeSource times,
+        PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var now = DateTime.UtcNow;
             var list = await trackers.SearchAsync(new SlaTrackerQuery(caller.ClientId, status, state, sourceModule, recordType, null, definitionCode, search, open,
                 Limit: limit ?? 200, BusinessService: businessService, PriorityLevel: priority), cancellationToken);
             var timeOf = await times.ForTrackersAsync(list, cancellationToken);
-            var rows = list.Select(t => SlaTrackerSummary.From(t, now, timeOf(t)))
+            var levels = await breaches.EscalationLevelsAsync(list.Select(t => t.Id), cancellationToken);
+            var rows = list.Select(t => SlaTrackerSummary.From(t, now, timeOf(t)) with { EscalationLevel = Math.Max(t.EscalationLevel, levels.GetValueOrDefault(t.Id)) })
                 .OrderByDescending(r => r.Status is SlaTrackerStatus.Running or SlaTrackerStatus.Paused).ThenBy(r => r.NextDueAt ?? DateTime.MaxValue);
             return Results.Ok(await SlaTrackerSummary.WithOwnersAsync(rows, users, cancellationToken));
         }, A360Actions.View);
 
     /// <summary>
     /// The Monitoring charts over the records started in the period (default the last 30 days): SLA status (within / at
-    /// risk / breached), SLA by business service, compliance by priority; and the aging of the open records.
+    /// risk / breached), its trend and the period before to compare with, SLA by business service, compliance by priority;
+    /// and the aging of the open records. The other SLA pages draw their figures from this too.
     /// </summary>
     internal static Task<IResult> OverviewAsync(
         DateTime? from, DateTime? to, string? businessService, string? priority, string? recordType, HttpContext context, SlaTrackerRepository trackers,
@@ -120,12 +125,16 @@ public static class SlaMonitoringEndpoints
             var period = SlaPeriod.Of(from, to, now);
             var query = new SlaTrackerQuery(caller.ClientId, RecordType: recordType, BusinessService: businessService, PriorityLevel: priority);
             var list = await trackers.ForStatisticsAsync(query with { StartedFrom = period.From, StartedTo = period.To }, settings.MaxStatisticsRecords, cancellationToken);
+            var before = await trackers.ForStatisticsAsync(query with { StartedFrom = period.Previous.From, StartedTo = period.Previous.To }, settings.MaxStatisticsRecords,
+                cancellationToken);
             var open = await trackers.ForStatisticsAsync(query with { OpenOnly = true }, settings.MaxStatisticsRecords, cancellationToken);
             return Results.Ok(new
             {
                 period.From,
                 To = period.LastDay,
                 Status = SlaStatistics.Count("all", "All", list),
+                Previous = SlaStatistics.Count("previous", "Previous period", before),
+                Trend = SlaStatistics.Trend(list, period, now),
                 ByBusinessService = SlaStatistics.ByService(list),
                 ByPriority = SlaStatistics.ByPriority(list),
                 Aging = SlaStatistics.Aging(open, now),
@@ -218,6 +227,17 @@ public static class SlaMonitoringEndpoints
                 caller.Actor, caller.ClientId, cancellationToken);
             await eventLogger.LogAsync(Entity, tracker.Id, $"{tracker.Number} {tracker.Reference ?? tracker.RecordId}", action, cancellationToken);
             return Results.Ok(SlaTrackerSummary.From(tracker, DateTime.UtcNow, await context.RequestServices.GetRequiredService<SlaTimeSource>().ForTrackerAsync(tracker, cancellationToken)));
+        }, A360Actions.Edit);
+
+    /// <summary>Tells the next level of the escalation matrix about the record (through its open alert when it has one).</summary>
+    internal static Task<IResult> EscalateAsync(
+        string id, HttpContext context, SlaTrackerService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var (tracker, level) = await service.EscalateAsync(id, caller.Actor, caller.ClientId, cancellationToken);
+            await eventLogger.LogAsync(Entity, tracker.Id, $"{tracker.Number} {tracker.Reference ?? tracker.RecordId}", "Escalated", cancellationToken);
+            return Results.Ok(new { level.Level, level.Notify });
         }, A360Actions.Edit);
 
     private static async Task<object> AnswerAsync(SlaStartResult result, SlaTimeSource times, CancellationToken cancellationToken) => new

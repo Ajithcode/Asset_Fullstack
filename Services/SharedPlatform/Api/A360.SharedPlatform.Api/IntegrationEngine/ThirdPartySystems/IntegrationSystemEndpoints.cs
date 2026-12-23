@@ -8,12 +8,15 @@ public sealed record SaveIntegrationSystemRequest(
     string? Code, string? Name, string? Description, string? Category, string? Vendor, string? Environment, string? BaseUrl, string? AuthType, string? AuthUserName,
     string? ApiKeyHeader, string? TokenUrl, string? TokenScope, string? Secret, Dictionary<string, string>? Headers, int? TimeoutSeconds, string? HealthPath,
     string? ContactName, string? ContactEmail, string? Status, string? SystemType = null, string? IntegrationType = null, string? Direction = null,
-    string? DataExchanged = null);
+    string? DataExchanged = null, string? ConnectorVersion = null);
+
+/// <summary>Active, Inactive or In Progress.</summary>
+public sealed record IntegrationStatusRequest(string? Status);
 
 /// <summary>A system as shown: the secret is never returned, only whether one is set and its last characters.</summary>
 public sealed record IntegrationSystemView(
     string Id, string Code, string Name, string? Description, string Category, string? Vendor, string Environment, string? BaseUrl, string AuthType, string? AuthUserName,
-    string? ApiKeyHeader, string? TokenUrl, string? TokenScope, bool HasSecret, string? SecretHint, Dictionary<string, string> Headers, int TimeoutSeconds,
+    string? ApiKeyHeader, string? TokenUrl, string? TokenScope, bool HasSecret, string? SecretHint, Dictionary<string, string> Headers, int? TimeoutSeconds,
     string? HealthPath, string? ContactName, string? ContactEmail, string? Status, DateTime? LastCheckAt, bool? LastCheckOk, string? LastCheckMessage,
     long? LastLatencyMs, int ConsecutiveFailures, DateTime? DownSince, DateTime? CreatedAt, DateTime? UpdatedAt, string? UpdatedBy)
 {
@@ -21,13 +24,14 @@ public sealed record IntegrationSystemView(
     public string? IntegrationType { get; init; }
     public string? Direction { get; init; }
     public string? DataExchanged { get; init; }
+    public string? ConnectorVersion { get; init; }
 
     public static IntegrationSystemView From(IntegrationSystem s) => new(
         s.Id, s.Code, s.Name, s.Description, s.Category, s.Vendor, s.Environment, s.BaseUrl, s.AuthType, s.AuthUserName, s.ApiKeyHeader, s.TokenUrl, s.TokenScope,
         s.SecretProtected is not null, s.SecretHint, s.Headers, s.TimeoutSeconds, s.HealthPath, s.ContactName, s.ContactEmail, s.Status, s.LastCheckAt, s.LastCheckOk,
         s.LastCheckMessage, s.LastLatencyMs, s.ConsecutiveFailures, s.DownSince, s.CreatedAt, s.UpdatedAt, s.UpdatedBy)
     {
-        SystemType = s.SystemType, IntegrationType = s.IntegrationType, Direction = s.Direction, DataExchanged = s.DataExchanged
+        SystemType = s.SystemType, IntegrationType = s.IntegrationType, Direction = s.Direction, DataExchanged = s.DataExchanged, ConnectorVersion = s.ConnectorVersion
     };
 }
 
@@ -52,8 +56,26 @@ public static class IntegrationSystemEndpoints
         group.MapPost("", CreateAsync).WithName("CreateIntegrationSystem");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateIntegrationSystem");
         group.MapPost("/{id}/check", CheckAsync).WithName("CheckIntegrationSystem");
+        group.MapPut("/{id}/status", StatusAsync).WithName("SetIntegrationSystemStatus");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteIntegrationSystem");
     }
+
+    /// <summary>Switches a system on, off or back to being set up, leaving everything else as it is.</summary>
+    internal static Task<IResult> StatusAsync(
+        string id, IntegrationStatusRequest request, HttpContext context, IntegrationSystemRepository systems, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        IntegrationAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await systems.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } system) return Results.NotFound();
+            var status = IntegrationText.Pick(request.Status, IntegrationSystemStatus.All, "");
+            if (status.Length == 0) throw new IntegrationValidationException(new IntegrationErrors { { "Status", "Status is Active, Inactive or In Progress" } });
+            system.Status = status;
+            system.UpdatedAt = DateTime.UtcNow;
+            system.UpdatedBy = caller.Actor.Name;
+            await systems.UpdateAsync(system.Id, system, cancellationToken);
+            await eventLogger.LogAsync(Entity, system.Id, $"{system.Code} {system.Name}: {status}", EventAction.Updated, cancellationToken);
+            return Results.Ok(IntegrationSystemView.From(system));
+        }, A360Actions.Edit);
 
     private static Task<IResult> SearchAsync(
         string? status, string? category, string? search, HttpContext context, IntegrationSystemRepository systems, ICurrentUserAccessor currentUser,
@@ -170,6 +192,9 @@ public static class IntegrationSystemEndpoints
         var dataExchanged = IntegrationText.Clean(request.DataExchanged);
         if (dataExchanged?.Length > 500) errors.Add("DataExchanged", "At most 500 characters");
 
+        var version = IntegrationText.Clean(request.ConnectorVersion);
+        if (version?.Length > 30) errors.Add("ConnectorVersion", "Version is at most 30 characters, e.g. 1.4.0");
+
         var authType = IntegrationText.Pick(request.AuthType, IntegrationAuthTypes.All, system.AuthType);
         if (authType.Length == 0) errors.Add("AuthType", $"Sign-in is one of {IntegrationText.Join(IntegrationAuthTypes.All)}");
         var user = IntegrationText.Clean(request.AuthUserName);
@@ -235,6 +260,7 @@ public static class IntegrationSystemEndpoints
 
         system.Headers = headers;
         system.TimeoutSeconds = timeout;
+        system.ConnectorVersion = version ?? (request.ConnectorVersion is null ? system.ConnectorVersion : null);
         system.HealthPath = healthPath;
         system.ContactName = IntegrationText.Clean(request.ContactName);
         system.ContactEmail = contactEmail;

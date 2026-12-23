@@ -36,6 +36,9 @@ public static class BuiltInRecordTypes
         new(Platform, "Checklist", "Checklist Engine › checklists run", "CLR-000001", "platform_checklist_run"),
         new(Platform, "Notification Template", "Notification Engine › templates", "NTT-0001", "platform_notification_template"),
         new(Platform, "Escalation Policy", "Notification Engine › escalation policies", "ESC-001", "platform_notification_escalation_policy"),
+        new(Platform, "Notification Rule", "Notification Engine › notification rules", "NR-001", "platform_notification_rule"),
+        new(Platform, "Event Rule", "Notification Engine › event rules", "ER-001", "platform_notification_event_rule"),
+        new(Platform, "Notification Schedule", "Notification Engine › schedule-based notifications", "SCH-001", "platform_notification_schedule"),
         new(Platform, "Notification Alert", "Notification Engine › alerts", "NTA-000001", "platform_notification_alert"),
         new(Platform, "SLA Definition", "SLA Engine › SLA definitions", "SLA-001", "platform_sla_definition"),
         new(Platform, "SLA Tracker", "SLA Engine › clocks", "SLT-000001", "platform_sla_tracker"),
@@ -132,6 +135,17 @@ public static partial class NumberingText
     public static Dictionary<string, string> Context(Dictionary<string, string>? context) =>
         (context ?? []).Where(c => Regex.IsMatch(c.Key ?? "", "^[A-Za-z0-9_]{1,30}$") && !string.IsNullOrWhiteSpace(c.Value)).Take(10)
             .ToDictionary(c => c.Key, c => c.Value.Trim().Length > 100 ? c.Value.Trim()[..100] : c.Value.Trim(), StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>Writes the Reset &amp; Audit tab's lines.</summary>
+public sealed class NumberingAudit(NumberingAuditRepository entries)
+{
+    public Task AddAsync(PlatformCaller caller, string action, string target, string detail, CancellationToken cancellationToken) =>
+        entries.CreateAsync(new NumberingAuditEntry
+        {
+            Action = action, Target = target, Detail = detail.Length > 1000 ? detail[..1000] : detail, ClientId = caller.ClientId, TenantId = caller.TenantId,
+            CreatedAt = DateTime.UtcNow, CreatedBy = caller.Actor.Name
+        }, cancellationToken);
 }
 
 /// <summary>The engine's own record numbers (formats: NF-001), through the same numbering as every module.</summary>

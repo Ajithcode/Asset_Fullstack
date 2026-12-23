@@ -14,7 +14,7 @@ namespace A360.SharedPlatform.Tests.ReportingEngine;
 
 /// <summary>The Standard &amp; Custom, Dashboards and Export / API screens: built-in content, templates, schedules, exports, KPIs, library widgets and API keys.</summary>
 [Collection(MongoCollection.Name)]
-public sealed class ReportingScreensTests(MongoFixture mongo)
+public sealed partial class ReportingScreensTests(MongoFixture mongo)
 {
     private static readonly string[] Modules = ["Assets", "Maintenance", "Inspection", "Master Data Management", "Movement & Custody"];
 
@@ -40,6 +40,11 @@ public sealed class ReportingScreensTests(MongoFixture mongo)
         public required DashboardLibraryService Library { get; init; }
         public required DashboardService Dashboards { get; init; }
         public required ReportApiKeyService ApiKeys { get; init; }
+        public required ReportingClientSettingsService Settings { get; init; }
+        public required ReportApiUsageService Usage { get; init; }
+        public required ReportDataFeedService Feeds { get; init; }
+        public required ReportDataFeedRepository FeedRows { get; init; }
+        public required IntegrationEngine.FakeSystem Fake { get; init; }
     }
 
     private async Task<Harness> HarnessAsync()
@@ -59,15 +64,20 @@ public sealed class ReportingScreensTests(MongoFixture mongo)
         var lists = new ReportDistributionListRepository(database);
         var deliveries = new ReportDeliveryRepository(database);
         var exportLog = new ReportExportRepository(database);
-        foreach (var configurator in new A360.Repository.Repositories.IMongoIndexConfigurator[] { reports, dashboards, templates, kpis, widgets, snapshots, files, keys, schedules, lists, deliveries, exportLog })
+        var runs = new ReportRunCountRepository(database);
+        var calls = new ReportApiCallRepository(database);
+        var own = new ReportingClientSettingsRepository(database);
+        var feeds = new ReportDataFeedRepository(database);
+        foreach (var configurator in new A360.Repository.Repositories.IMongoIndexConfigurator[] { runs, calls, own, feeds, reports, dashboards, templates, kpis, widgets, snapshots, files, keys, schedules, lists, deliveries, exportLog })
         {
             await configurator.CreateIndexesAsync();
         }
 
         await database.CreateCollectionAsync(MongoOutbox.CollectionName);
         var numbers = new ReportingNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
-        var service = new ReportService(reports, dashboards, runner, numbers, settings);
-        var exports = new ExportService(service, runner, exportLog, settings, numbers, files);
+        var service = new ReportService(reports, dashboards, runner, numbers, settings, runs);
+        var clientSettings = new ReportingClientSettingsService(own, settings);
+        var exports = new ExportService(service, runner, exportLog, settings, numbers, files, clientSettings);
         var library = new DashboardLibraryService(kpis, snapshots, widgets, reports, runner, numbers, settings);
 
         using var provider = new ServiceCollection().AddSingleton(reports).AddSingleton(dashboards).AddSingleton(runner).AddSingleton(templates)
@@ -75,13 +85,18 @@ public sealed class ReportingScreensTests(MongoFixture mongo)
         await StandardReportingSeeder.SeedAsync(provider, default);
         await StandardReportingSeeder.SeedAsync(provider, default);   // twice: replaces, no duplicates
         await SeedDataAsync(database);
+        var fake = new IntegrationEngine.FakeSystem();
         return new Harness
         {
             Database = database, Reports = service, Templates = new ReportTemplateService(templates, service, runner, numbers),
             Schedules = new ReportScheduleService(schedules, lists, deliveries, service, runner, exports, numbers, new PlatformUsers(database), settings,
                 new MongoOutbox(database, "SharedPlatform")),
-            Exports = exports, Library = library, Dashboards = new DashboardService(dashboards, reports, runner, numbers, library),
-            ApiKeys = new ReportApiKeyService(keys, settings)
+            Exports = exports, Library = library, Dashboards = new DashboardService(dashboards, reports, runner, numbers, library, new DashboardCache(), clientSettings),
+            ApiKeys = new ReportApiKeyService(keys, settings), Settings = clientSettings, Usage = new ReportApiUsageService(calls, exportLog, keys, clientSettings, settings),
+            Fake = fake, FeedRows = feeds,
+            Feeds = new ReportDataFeedService(feeds, service, runner, exports, numbers, settings,
+                new Api.IntegrationEngine.Shared.IntegrationSecrets(Convert.ToBase64String(new byte[32])), new Api.IntegrationEngine.Shared.IntegrationEngineSettings(), fake,
+                new MongoOutbox(database, "SharedPlatform"))
         };
     }
 

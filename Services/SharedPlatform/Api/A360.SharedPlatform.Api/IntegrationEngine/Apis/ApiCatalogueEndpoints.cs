@@ -23,7 +23,11 @@ public sealed record ReportApiUsageRequest(List<ApiUsageReport>? Items);
 public sealed record ApiUsageReport(string? ApiCode, string? Method, string? Path, DateTime? Day, string? Consumer, long Calls, long Failures, long TotalDurationMs);
 
 /// <summary>Read an OpenAPI (or Swagger 2) document in JSON; existing APIs (same method, path and version) are kept unless Overwrite.</summary>
-public sealed record ImportCatalogueRequest(JsonNode? Document, string? Module, string? Status, bool? Overwrite);
+/// <remarks>Or Rows: APIs one by one, as read from a CSV file.</remarks>
+public sealed record ImportCatalogueRequest(JsonNode? Document, string? Module, string? Status, bool? Overwrite, List<SaveCatalogueApiRequest>? Rows = null);
+
+/// <summary>Only the status (and what replaces a deprecated API).</summary>
+public sealed record CatalogueStatusRequest(string? Status, string? ReplacedBy = null);
 
 public sealed record SaveApiConsumerRequest(
     string? Code, string? Name, string? Type, string? Organization, string? ContactName, string? ContactEmail, string? ClientIdentifier, List<string>? ApiCodes,
@@ -62,6 +66,7 @@ public static class ApiCatalogueEndpoints
         group.MapGet("/{id}/example", ExampleAsync).WithName("GetCatalogueApiExample");
         group.MapPost("", CreateAsync).WithName("CreateCatalogueApi");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateCatalogueApi");
+        group.MapPut("/{id}/status", StatusAsync).WithName("SetCatalogueApiStatus");
         group.MapPost("/{id}/test", TestAsync).WithName("TestCatalogueApi");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteCatalogueApi");
 
@@ -211,6 +216,34 @@ public static class ApiCatalogueEndpoints
             return Results.Ok(api);
         }, A360Actions.Edit);
 
+    private static Task<IResult> StatusAsync(
+        string id, CatalogueStatusRequest request, HttpContext context, ApiCatalogueRepository catalogue, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        IntegrationAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await catalogue.FindAsync(id, caller.ClientId, cancellationToken) is not { } api) return Results.NotFound();
+            var errors = new IntegrationErrors();
+            var status = IntegrationText.Pick(request.Status, ApiCatalogueStatus.All, "");
+            if (status.Length == 0) errors.Add("Status", $"Status is one of {IntegrationText.Join(ApiCatalogueStatus.All)}");
+            if (request.ReplacedBy?.Trim().Length > 150) errors.Add("ReplacedBy", "At most 150 characters");
+            if (errors.Count > 0) throw new IntegrationValidationException(errors);
+            var now = DateTime.UtcNow;
+            SetStatus(api, status, IntegrationText.Clean(request.ReplacedBy) ?? api.ReplacedBy, now);
+            api.UpdatedAt = now;
+            api.UpdatedBy = caller.Actor.Name;
+            await catalogue.UpdateAsync(api.Id, api, cancellationToken);
+            await eventLogger.LogAsync(Entity, api.Id, $"{api.Code} {api.Name}: {status}", EventAction.Updated, cancellationToken);
+            return Results.Ok(api);
+        }, A360Actions.Edit);
+
+    private static void SetStatus(ApiCatalogueEntry api, string status, string? replacedBy, DateTime now)
+    {
+        if (status == ApiCatalogueStatus.Deprecated && api.Status != ApiCatalogueStatus.Deprecated) api.DeprecatedAt = now;
+        if (status is not (ApiCatalogueStatus.Deprecated or ApiCatalogueStatus.Retired)) api.DeprecatedAt = null;
+        api.ReplacedBy = status is ApiCatalogueStatus.Deprecated or ApiCatalogueStatus.Retired ? replacedBy : null;
+        api.Status = status;
+    }
+
     private static Task<IResult> DeleteAsync(
         string id, HttpContext context, ApiCatalogueRepository catalogue, ApiConsumerRepository consumers, ApiUsageRepository usage, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
@@ -299,10 +332,7 @@ public static class ApiCatalogueEndpoints
         api.SampleResponse = IntegrationText.Clean(request.SampleResponse);
         api.SampleValues = samples;
         api.DocumentationUrl = docs;
-        if (status == ApiCatalogueStatus.Deprecated && api.Status != ApiCatalogueStatus.Deprecated) api.DeprecatedAt = now;
-        if (status is not (ApiCatalogueStatus.Deprecated or ApiCatalogueStatus.Retired)) api.DeprecatedAt = null;
-        api.ReplacedBy = status is ApiCatalogueStatus.Deprecated or ApiCatalogueStatus.Retired ? replacedBy : null;
-        api.Status = status;
+        SetStatus(api, status, replacedBy, now);
     }
 
     /// <summary>"OAuth2 (Client Credentials / Authorization Code)" → OAuth2; "OAuth 2.0" → OAuth2; "Bearer" → Bearer (JWT).</summary>
@@ -393,12 +423,13 @@ public static class ApiCatalogueEndpoints
 
     /// <summary>Export: csv / xlsx (the list), openapi (OpenAPI 3 JSON) or postman (collection v2.1); retired APIs are left out of openapi / postman.</summary>
     private static Task<IResult> ExportAsync(
-        string? format, string? module, string? status, HttpContext context, ApiCatalogueRepository catalogue, IntegrationEngineSettings settings,
+        string? format, string? ids, string? search, string? module, string? method, string? status, HttpContext context, ApiCatalogueRepository catalogue, IntegrationEngineSettings settings,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var apis = (await catalogue.AllAsync(caller.ClientId, cancellationToken))
-                .Where(a => (module is null || a.Module.Equals(module, StringComparison.OrdinalIgnoreCase)) && (status is null || a.Status == status)).ToList();
+            var chosen = IntegrationText.List(ids?.Split(','));
+            var (found, _) = await catalogue.PageAsync(new ApiCatalogueQuery(caller.ClientId, module, method, status, search, 0, 5000), cancellationToken);
+            var apis = found.Where(a => chosen.Count == 0 || chosen.Contains(a.Id)).ToList();
             var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm");
             switch (format?.Trim().ToLowerInvariant())
             {
@@ -425,26 +456,39 @@ public static class ApiCatalogueEndpoints
         ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         IntegrationAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var (operations, problems) = ApiCatalogueDocs.ReadOpenApi(request.Document, MaxImport);
-            if (operations.Count == 0) throw new IntegrationValidationException(new IntegrationErrors { { "Document", problems.FirstOrDefault() ?? "The document has no operations" } });
+            List<SaveCatalogueApiRequest> saves;
+            List<string> problems = [];
+            if (request.Rows is { } rows)
+            {
+                if (rows.Count is 0 or > MaxImport) throw new IntegrationValidationException(new IntegrationErrors { { "Rows", $"Import 1 to {MaxImport} APIs at a time" } });
+                saves = rows.Select(r => r with { Code = null, Module = IntegrationText.Clean(r.Module) ?? IntegrationText.Clean(request.Module), Status = IntegrationText.Clean(r.Status) ?? request.Status,
+                    Method = IntegrationText.Clean(r.Method), Auth = IntegrationText.Clean(r.Auth), Version = IntegrationText.Clean(r.Version) }).ToList();
+            }
+            else
+            {
+                (var operations, problems) = ApiCatalogueDocs.ReadOpenApi(request.Document, MaxImport);
+                if (operations.Count == 0) throw new IntegrationValidationException(new IntegrationErrors { { "Document", problems.FirstOrDefault() ?? "The document has no operations" } });
+                saves = operations.Select(op => new SaveCatalogueApiRequest(null, op.Name, op.Description, IntegrationText.Clean(request.Module) ?? op.Tag ?? "Imported", op.Method, op.Path,
+                    op.Auth, null, null, op.Version, ApiDataFormats.Json, op.Deprecated ? ApiCatalogueStatus.Deprecated : request.Status ?? ApiCatalogueStatus.Active, null, op.SampleRequest,
+                    op.SampleResponse)).ToList();
+            }
 
             var created = new List<string>();
             var updated = new List<string>();
             var skipped = new List<string>();
-            foreach (var op in operations)
+            foreach (var save in saves)
             {
                 var now = DateTime.UtcNow;
-                var save = new SaveCatalogueApiRequest(null, op.Name, op.Description, IntegrationText.Clean(request.Module) ?? op.Tag ?? "Imported", op.Method, op.Path, op.Auth, null,
-                    null, op.Version, ApiDataFormats.Json, op.Deprecated ? ApiCatalogueStatus.Deprecated : request.Status ?? ApiCatalogueStatus.Active, null, op.SampleRequest,
-                    op.SampleResponse);
-                var twin = await catalogue.SameRouteAsync(op.Method, op.Path, op.Version, caller.ClientId, null, cancellationToken);
+                var blank = new ApiCatalogueEntry();
+                var (method, path) = ((save.Method ?? blank.Method).ToUpperInvariant(), IntegrationText.Clean(save.Path) ?? "");
+                var twin = path.Length == 0 ? null : await catalogue.SameRouteAsync(method, path, save.Version ?? blank.Version, caller.ClientId, null, cancellationToken);
                 try
                 {
                     if (twin is not null)
                     {
                         if (request.Overwrite != true)
                         {
-                            skipped.Add($"{op.Method} {op.Path}: already {twin.Code}");
+                            skipped.Add($"{method} {path}: already {twin.Code}");
                             continue;
                         }
 
@@ -468,7 +512,7 @@ public static class ApiCatalogueEndpoints
                 }
                 catch (IntegrationValidationException invalid)
                 {
-                    skipped.Add($"{op.Method} {op.Path}: {string.Join("; ", invalid.Errors.SelectMany(e => e.Value))}");
+                    skipped.Add($"{(path.Length > 0 ? $"{method} {path}" : save.Name ?? "A row without a name")}: {string.Join("; ", invalid.Errors.SelectMany(e => e.Value))}");
                 }
             }
 

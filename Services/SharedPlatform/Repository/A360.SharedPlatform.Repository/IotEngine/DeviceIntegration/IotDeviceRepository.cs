@@ -23,6 +23,9 @@ public sealed record IotDeviceCounts(long Total, long Active, long Pending, long
 /// <summary>An integration's devices: all (not deleted), active, pending, online and offline (active only).</summary>
 public sealed record IotConnectionDeviceCounts(string ConnectionId, long Total, long Active, long Pending, long Online, long Offline);
 
+/// <summary>A metric the client's devices report.</summary>
+public sealed record IotKnownMetric(string Key, string Name, string? Unit, long Devices);
+
 /// <summary>What a batch of messages did to a device: one atomic update.</summary>
 public sealed record IotDeviceTraffic(string DeviceId, DateTime SeenAt, DateTime OfflineDueAt, long Messages, IReadOnlyDictionary<string, IotLatestValue> NewValues);
 
@@ -182,6 +185,39 @@ public sealed class IotDeviceRepository(IMongoDatabase database)
             F.Eq(x => x.Id, deviceId) & F.Eq(x => x.Connectivity, IotConnectivity.Online) & F.Eq(x => x.OfflineDueAt, offlineDueAt),
             Builders<IotDevice>.Update.Set(x => x.Connectivity, IotConnectivity.Offline).Set(x => x.WentOfflineAt, at), cancellationToken: cancellationToken);
         return result.ModifiedCount == 1;
+    }
+
+    /// <summary>Devices that follow the default offline limit get the new one.</summary>
+    public async Task<long> ChangeOfflineLimitAsync(string? clientId, int from, int to, CancellationToken cancellationToken = default) =>
+        (await Collection.UpdateManyAsync(Visible(clientId) & F.Eq(x => x.ClientId, clientId) & F.Eq(x => x.OfflineAfterMinutes, from),
+            Builders<IotDevice>.Update.Set(x => x.OfflineAfterMinutes, to), cancellationToken: cancellationToken)).ModifiedCount;
+
+    /// <summary>What the client's devices measure: declared metrics and keys seen in their latest values, with how many devices have each.</summary>
+    public async Task<IReadOnlyList<IotKnownMetric>> MetricsAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var rows = await Collection.Aggregate().Match(Visible(clientId)).AppendStage<BsonDocument>(new BsonDocument("$project", new BsonDocument
+        {
+            ["found"] = new BsonDocument("$setUnion", new BsonArray
+            {
+                new BsonDocument("$map", new BsonDocument { ["input"] = new BsonDocument("$ifNull", new BsonArray { "$metrics", new BsonArray() }), ["in"] = new BsonDocument
+                    { ["key"] = "$$this.key", ["name"] = "$$this.name", ["unit"] = "$$this.unit" } }),
+                new BsonDocument("$map", new BsonDocument
+                {
+                    ["input"] = new BsonDocument("$filter", new BsonDocument
+                    {
+                        ["input"] = new BsonDocument("$objectToArray", new BsonDocument("$ifNull", new BsonArray { "$last_values", new BsonDocument() })),
+                        ["as"] = "v",
+                        ["cond"] = new BsonDocument("$not", new BsonDocument("$in", new BsonArray { "$$v.k", new BsonDocument("$ifNull", new BsonArray { "$metrics.key", new BsonArray() }) }))
+                    }),
+                    ["in"] = new BsonDocument { ["key"] = "$$this.k", ["name"] = "$$this.k", ["unit"] = "$$this.v.unit" }
+                })
+            })
+        })).AppendStage<BsonDocument>(new BsonDocument("$unwind", "$found")).AppendStage<BsonDocument>(new BsonDocument("$group", new BsonDocument
+        {
+            ["_id"] = "$found.key", ["name"] = new BsonDocument("$max", "$found.name"), ["unit"] = new BsonDocument("$max", "$found.unit"), ["devices"] = new BsonDocument("$sum", 1)
+        })).AppendStage<BsonDocument>(new BsonDocument("$sort", new BsonDocument { ["devices"] = -1, ["_id"] = 1 })).Limit(500).ToListAsync(cancellationToken);
+        return rows.Where(r => r["_id"].IsString).Select(r => new IotKnownMetric(r["_id"].AsString, r["name"].IsString ? r["name"].AsString : r["_id"].AsString,
+            r["unit"].IsString ? r["unit"].AsString : null, r["devices"].ToInt64())).ToList();
     }
 
     public async Task<IReadOnlyList<string>> DeviceTypesAsync(string? clientId, CancellationToken cancellationToken = default)

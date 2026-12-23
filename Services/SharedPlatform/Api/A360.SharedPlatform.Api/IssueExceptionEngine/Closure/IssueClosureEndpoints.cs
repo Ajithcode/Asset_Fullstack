@@ -11,7 +11,10 @@ namespace A360.SharedPlatform.Api.IssueExceptionEngine.Closure;
 public sealed record SaveIssueClosureRequest(
     string? ResolutionSummary, string? VerificationMethod = null, string? VerifiedBy = null, DateTime? VerificationDate = null, string? ClosureRemarks = null);
 
-public sealed record IssueClosureDecisionRequest(string? Comment);
+/// <param name="Role">What the caller signs off as (Asset Owner …); none = every sign-off still open.</param>
+public sealed record IssueClosureDecisionRequest(string? Comment, string? Role = null);
+
+public sealed record IssueSignOffState(string Role, string State, string? By, DateTime? At);
 
 /// <param name="CapaStatus">None, Open, In Progress or Completed (all done).</param>
 /// <param name="ResolutionStatus">Not Started, Under Validation or Resolved.</param>
@@ -27,7 +30,8 @@ public sealed record IssueClosureFigures(DateTime? OpenedOn, DateTime? ClosedOn,
 /// <param name="Blockers">Why it can't be closed yet (empty = it can).</param>
 public sealed record IssueClosureResponse(
     IssueRecordSummary Record, IssueClosure? Closure, IReadOnlyList<IssueClosureStepState> Workflow, IssueClosureFigures Summary,
-    IReadOnlyList<IssueCapaSummary> Capas, IReadOnlyList<string> Blockers, IReadOnlyList<IssueHistoryEntry> History, DateTime? ClosedAt, string? ClosedBy);
+    IReadOnlyList<IssueCapaSummary> Capas, IReadOnlyList<string> Blockers, IReadOnlyList<IssueHistoryEntry> History, DateTime? ClosedAt, string? ClosedBy,
+    IReadOnlyList<IssueSignOffState> SignOffs);
 
 public sealed record IssueClosureCards(int ToClose, int AwaitingVerification, int AwaitingApproval, int ReadyToClose, int Closed, int ClosedWithinSla);
 
@@ -50,7 +54,7 @@ public static class IssueClosureEndpoints
         group.MapGet("/options", (IssueExceptionEngineSettings settings) => Results.Ok(new
         {
             settings.VerificationMethods, Steps = IssueClosureSteps.All, Views = new[] { "To Close", "Closed", "All" }, settings.RequireClosureApproval,
-            settings.RequireCapasDone
+            settings.RequireCapasDone, ApprovalRoles = settings.SignOffRoles
         })).WithName("GetIssueClosureOptions");
         group.MapGet("/{recordId}", GetAsync).WithName("GetIssueClosure");
         group.MapPut("/{recordId}", SaveAsync).WithName("SaveIssueClosure");
@@ -83,7 +87,7 @@ public static class IssueClosureEndpoints
             var query = normalized switch
             {
                 "closed" => new IssueRecordQuery(caller.ClientId, type, null, priority, [IssueStatus.Closed], Search: search),
-                "all" => new IssueRecordQuery(caller.ClientId, type, null, priority, [IssueStatus.Open, IssueStatus.InProgress, IssueStatus.Resolved, IssueStatus.Closed], Search: search),
+                "all" => new IssueRecordQuery(caller.ClientId, type, null, priority, [IssueStatus.Open, IssueStatus.InProgress, IssueStatus.PendingAction, IssueStatus.Resolved, IssueStatus.Closed], Search: search),
                 _ => new IssueRecordQuery(caller.ClientId, type, null, priority, Search: search, ToClose: true)
             };
             var (found, total) = await records.PageAsync(query, number, size, cancellationToken);
@@ -158,6 +162,7 @@ public static class IssueClosureEndpoints
             var now = IssueTimes.Now();
             var read = record.UpdatedAt;
             record.Closure = null;
+            record.ResolvedAt = null;
             record.Status = IssueStatus.InProgress;
             record.Stage = (await capas.ForRecordAsync(record.Id, cancellationToken)).Count > 0 ? IssueStages.Capa
                 : await rootCauses.ForRecordAsync(record.Id, cancellationToken) is not null ? IssueStages.RootCause
@@ -197,7 +202,26 @@ public static class IssueClosureEndpoints
             var now = IssueTimes.Now();
             var read = record.UpdatedAt;
             var decision = approve ? IssueApprovalStatus.Approved : IssueApprovalStatus.Rejected;
-            closure.Approvals.Add(new IssueClosureApproval { Decision = decision, By = caller.Actor.Name, At = now, Comment = comment });
+            var role = string.IsNullOrWhiteSpace(request?.Role) ? null : request.Role.Trim();
+            var open = settings.SignOffRoles.Where(r => closure.SignOffs.All(s => s.Role != r)).ToList();
+            if (role is not null)
+            {
+                role = settings.SignOffRoles.FirstOrDefault(r => r.Equals(role, StringComparison.OrdinalIgnoreCase));
+                if (role is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["Role"] = [$"Role must be one of {string.Join(", ", settings.SignOffRoles)}"] });
+            }
+
+            if (approve && (role is null ? closure.ApprovalStatus == IssueApprovalStatus.Approved : !open.Contains(role)))
+            {
+                return Results.Conflict(new { message = $"{record.Number} is already approved{(role is null ? "" : $" as {role}")}." });
+            }
+
+            closure.Approvals.Add(new IssueClosureApproval { Decision = decision, By = caller.Actor.Name, At = now, Role = role, Comment = comment });
+            if (approve)
+            {
+                closure.SignOffs.AddRange((role is null ? open : [role]).Select(r => new IssueClosureSignOff { Role = r, By = caller.Actor.Name, At = now }));
+                if (settings.SignOffRoles.Any(r => closure.SignOffs.All(s => s.Role != r))) decision = IssueApprovalStatus.Pending;
+            }
+
             closure.ApprovalStatus = decision;
             if (!approve)
             {
@@ -206,10 +230,12 @@ public static class IssueClosureEndpoints
                 closure.VerifiedBy = null;
                 closure.VerificationDate = null;
                 closure.ResolvedAt = null;
+                closure.SignOffs.Clear();
+                record.ResolvedAt = null;
                 record.Status = IssueStatus.InProgress;
             }
 
-            IssueHistory.Add(record, caller, now, approve ? "Closure approved" : "Closure rejected", comment);
+            IssueHistory.Add(record, caller, now, approve ? "Closure approved" : "Closure rejected", string.Join(": ", new[] { role, comment }.Where(t => t is not null)) is { Length: > 0 } note ? note : null);
             await IssueRecordStore.SaveAsync(record, read, caller, now, records, cancellationToken);
             if (approve) await eventLogger.LogAsync(EntityName, record.Id, $"{record.Number} {record.Title}", "Closure approved", cancellationToken);
             else await eventLogger.LogWithReasonAsync(EntityName, record.Id, $"{record.Number} {record.Title}", "Closure rejected", comment, cancellationToken: cancellationToken);
@@ -234,6 +260,7 @@ public static class IssueClosureEndpoints
             var read = record.UpdatedAt;
             record.Status = IssueStatus.Closed;
             record.Stage = IssueStages.Closed;
+            record.ResolvedAt ??= record.Closure?.ResolvedAt ?? now;
             record.ClosedAt = now;
             record.ClosedBy = caller.Actor.Name;
             IssueHistory.Add(record, caller, now, "Closed", record.Closure?.ClosureRemarks);
@@ -300,7 +327,9 @@ public static class IssueClosureEndpoints
         if (verifying)
         {
             method = IssueText.OneOf(request.VerificationMethod, settings.VerificationMethods, "VerificationMethod", "Verification Method", true, errors);
-            verifier = await people.ResolveAsync(request.VerifiedBy, "VerifiedBy", "Verified By", errors, cancellationToken);
+            // Who verified it stays valid when that person has left since.
+            verifier = record.Closure?.VerifiedBy is { } known && known.Key.Equals(request.VerifiedBy?.Trim(), StringComparison.OrdinalIgnoreCase) ? known
+                : await people.ResolveAsync(request.VerifiedBy, "VerifiedBy", "Verified By", errors, cancellationToken);
             if (request.VerificationDate is not { } given) errors["VerificationDate"] = ["Verification Date is required"];
             else
             {
@@ -329,6 +358,8 @@ public static class IssueClosureEndpoints
         {
             closure.ResolutionStatus = IssueResolutionStatus.Resolved;
             closure.ResolvedAt ??= date;
+            record.ResolvedAt ??= date;
+            if (changed) closure.SignOffs.Clear();
             // A changed resolution needs approving again.
             if (changed || closure.ApprovalStatus is null or IssueApprovalStatus.Rejected)
                 closure.ApprovalStatus = settings.RequireClosureApproval ? IssueApprovalStatus.Pending : IssueApprovalStatus.Approved;
@@ -339,6 +370,8 @@ public static class IssueClosureEndpoints
             closure.ResolutionStatus = IssueResolutionStatus.UnderValidation;
             closure.ResolvedAt = null;
             closure.ApprovalStatus = null;
+            closure.SignOffs.Clear();
+            record.ResolvedAt = null;
             record.Status = IssueStatus.InProgress;
         }
 
@@ -351,21 +384,35 @@ public static class IssueClosureEndpoints
     /// <summary>Why the record can't be closed yet.</summary>
     public static async Task<List<string>> BlockersAsync(
         IssueRecord record, IssueInvestigationRepository investigations, IssueRootCauseRepository rootCauses, IssueCapaRepository capas,
-        IssueExceptionEngineSettings settings, CancellationToken cancellationToken)
+        IssueExceptionEngineSettings settings, CancellationToken cancellationToken) =>
+        Blockers(record, await investigations.ForRecordAsync(record.Id, cancellationToken), await rootCauses.ForRecordAsync(record.Id, cancellationToken),
+            await capas.ForRecordAsync(record.Id, cancellationToken), settings);
+
+    public static List<string> Blockers(
+        IssueRecord record, IEnumerable<IssueInvestigation> investigations, IssueRootCause? rootCause, IEnumerable<IssueCapa> capas, IssueExceptionEngineSettings settings)
     {
         var blockers = new List<string>();
         if (record.Closure?.ResolutionSummary is null) blockers.Add("Write the resolution summary.");
         else if (record.Closure.VerifiedBy is null) blockers.Add("Verify the resolution (method, verifier and date).");
         else if (settings.RequireClosureApproval && record.Closure.ApprovalStatus != IssueApprovalStatus.Approved)
-            blockers.Add(record.Closure.ApprovalStatus == IssueApprovalStatus.Rejected ? "The closure was rejected; verify it again." : "The closure is waiting for approval.");
-        if ((await investigations.ForRecordAsync(record.Id, cancellationToken)).FirstOrDefault(i => i.IsOpen) is { } open)
+            blockers.Add(record.Closure.ApprovalStatus == IssueApprovalStatus.Rejected ? "The closure was rejected; verify it again." : $"The closure is waiting for approval by {string.Join(", ", SignOffs(record.Closure, settings).Where(s => s.State != IssueApprovalStatus.Approved).Select(s => s.Role))}.");
+        if (investigations.FirstOrDefault(i => i.IsOpen) is { } open)
             blockers.Add($"Investigation {open.Number} is still {open.Status?.ToLowerInvariant()}.");
-        if (await rootCauses.ForRecordAsync(record.Id, cancellationToken) is { Status: not IssueRootCauseStatus.Completed } rca)
+        if (rootCause is { Status: not IssueRootCauseStatus.Completed } rca)
             blockers.Add($"{rca.Number} isn't completed.");
-        if (settings.RequireCapasDone && (await capas.ForRecordAsync(record.Id, cancellationToken)).Where(c => !IssueCapaStatus.IsDone(c.Status)).ToList() is { Count: > 0 } pending)
+        if (settings.RequireCapasDone && capas.Where(c => !IssueCapaStatus.IsDone(c.Status)).ToList() is { Count: > 0 } pending)
             blockers.Add($"CAPA {string.Join(", ", pending.Select(c => c.Number))} not completed.");
         return blockers;
     }
+
+    /// <summary>Every sign-off the closure needs, and who gave it. One approved before roles were asked counts for all.</summary>
+    public static IReadOnlyList<IssueSignOffState> SignOffs(IssueClosure? closure, IssueExceptionEngineSettings settings) =>
+        settings.SignOffRoles.Select(role =>
+        {
+            if (closure?.SignOffs.FirstOrDefault(s => s.Role == role) is { } signed) return new IssueSignOffState(role, IssueApprovalStatus.Approved, signed.By, signed.At);
+            var earlier = closure is { ApprovalStatus: IssueApprovalStatus.Approved } ? closure.Approvals.LastOrDefault(a => a.Decision == IssueApprovalStatus.Approved) : null;
+            return new IssueSignOffState(role, earlier is null ? IssueApprovalStatus.Pending : IssueApprovalStatus.Approved, earlier?.By, earlier?.At);
+        }).ToList();
 
     public static IssueClosureRow Row(IssueRecord record, IReadOnlyCollection<string> capaStatuses, DateTime now, IssueExceptionEngineSettings settings) => new(
         IssueRecordSummary.From(record, now, settings), CapaStatusOf(capaStatuses),
@@ -404,6 +451,6 @@ public static class IssueClosureEndpoints
             new IssueClosureFigures(opened, record.ClosedAt, opened is { } start ? IssueTimes.Duration(end - start) : "", IssueTimes.SlaStatus(record, now, settings), record.DueAt),
             recordCapas.Select(c => IssueCapaSummary.From(c, now)).ToList(),
             IssueStatus.IsActive(record.Status) ? await BlockersAsync(record, investigations, rootCauses, capas, settings, cancellationToken) : [],
-            record.History, record.ClosedAt, record.ClosedBy);
+            record.History, record.ClosedAt, record.ClosedBy, SignOffs(record.Closure, settings));
     }
 }

@@ -31,7 +31,8 @@ public sealed class RbacRoleService(
     RbacAccessPolicyRepository policies,
     RbacNumbers numbers,
     RbacAuditTrail audit,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    IRbacPrivilegeNotifier? notifier = null)
 {
     public const string Entity = "RbacRole";
 
@@ -70,15 +71,42 @@ public sealed class RbacRoleService(
                 : changes.All(c => c.Field.StartsWith("DataAccess", StringComparison.Ordinal)) ? "DataAccessChanged" : "Updated";
             await audit.RecordAsync(actor.Audit, actor.ClientId, new RbacAuditRecord(RbacAuditCategories.Role, action, Entity, role.Id, $"{role.Code} {role.Name}",
                 $"Modified role '{role.Name}' ({changes.Count} change{(changes.Count == 1 ? "" : "s")})", changes), cancellationToken);
+            if (notifier is not null && (action != "Updated" || changes.Any(c => c.Field == "Status" || c.Field.StartsWith("DataAccess", StringComparison.Ordinal))))
+            {
+                await notifier.ChangedAsync(actor.ClientId, actor.TenantId, $"Role {role.Name} changed",
+                    $"{actor.Audit.Actor} changed what the role {role.Name} allows ({string.Join(", ", changes.Select(c => c.Field).Take(10))}{(changes.Count > 10 ? ", …" : "")}).",
+                    role.Code, cancellationToken);
+            }
         }
 
         return role;
     }
 
-    public async Task<RbacRole> CloneAsync(string id, string? code, string? name, RbacRoleActor actor, CancellationToken cancellationToken)
+    /// <summary>Changes the role's permissions with rows of one of its grids (see <see cref="RbacRoleGrid"/>).</summary>
+    public async Task<RbacRole> UpdateGridAsync(
+        string id, Func<RbacRoleGrid, SaveRbacRoleRequest> change, RbacRoleActor actor, CancellationToken cancellationToken)
+    {
+        var known = (await modules.SearchAsync(actor.ClientId, null, null, cancellationToken)).GroupBy(m => m.Key)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(m => m.ClientId is not null).First());
+        return await UpdateAsync(id, role =>
+        {
+            if (role.FullAccess) throw PlatformException.Conflict($"{role.Name} has full access to everything; take full access away to choose permissions.");
+            return change(new RbacRoleGrid(role, known));
+        }, actor, cancellationToken);
+    }
+
+    public async Task<RbacRole> CloneAsync(
+        string id, string? code, string? name, RbacRoleActor actor, CancellationToken cancellationToken, string? description = null, string? status = null)
     {
         var source = await roles.GetVisibleAsync(id, actor.ClientId, cancellationToken) ?? throw PlatformException.NotFound("Role not found.");
-        var copy = SaveRbacRoleRequest.From(source) with { Code = code, Name = name ?? $"{source.Name} (copy)", Status = RbacRoleStatus.Active };
+        if (RbacText.Clean(name) is null)
+        {
+            // "Store user (copy)", "Store user (copy 2)", …
+            name = $"{source.Name} (copy)";
+            for (var i = 2; await roles.NameTakenAsync(name, actor.ClientId, null, cancellationToken); i++) name = $"{source.Name} (copy {i})";
+        }
+
+        var copy = SaveRbacRoleRequest.From(source) with { Code = code, Name = name, Status = status ?? RbacRoleStatus.Active, Description = description ?? source.Description };
         return await CreateAsync(copy, actor, cancellationToken);
     }
 
@@ -107,6 +135,8 @@ public sealed class RbacRoleService(
     {
         var errors = new RbacErrors();
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 100) errors.Add("Name", "Name is required (at most 100 characters)");
+        else if (!request.Name.Trim().Equals(role.Name, StringComparison.OrdinalIgnoreCase) && await roles.NameTakenAsync(request.Name.Trim(), clientId, role.Id, cancellationToken))
+            errors.Add("Name", $"There is already a role named {request.Name.Trim()}");
         if (request.Description?.Length > 1000) errors.Add("Description", "Description is at most 1000 characters");
 
         var code = RbacText.Clean(request.Code)?.ToUpperInvariant();
@@ -131,13 +161,17 @@ public sealed class RbacRoleService(
             permission.Actions = RbacText.List(permission.Actions).Select(a => a.ToLowerInvariant()).Distinct().ToList();
             permission.Scope = RbacText.Pick(permission.Scope, RbacScopes.Ordered, RbacScopes.All);
             if (!known.TryGetValue(permission.ModuleKey, out var module)) { errors.Add("Permissions", $"There is no module \"{permission.ModuleKey}\""); continue; }
-            if (permission.Actions.Count == 0) errors.Add("Permissions", $"{module.Name}: choose at least one action");
+            if (permission.Actions.Count == 0 && module.ParentKey is null) errors.Add("Permissions", $"{module.Name}: choose at least one action");
             foreach (var unknown in permission.Actions.Where(a => !module.Actions.Contains(a))) errors.Add("Permissions", $"{module.Name} has no action \"{unknown}\" ({RbacText.Join(module.Actions)})");
             if (permission.Scope.Length == 0) errors.Add("Permissions", $"{module.Name}: scope is one of {RbacText.Join(RbacScopes.Ordered)}");
         }
 
         foreach (var duplicate in permissions.GroupBy(p => p.ModuleKey).Where(g => g.Key.Length > 0 && g.Count() > 1))
             errors.Add("Permissions", $"Module \"{duplicate.Key}\" is listed more than once");
+
+        // A sub-module closed under a module that isn't open says nothing.
+        permissions.RemoveAll(p => p.Actions.Count == 0 && known.GetValueOrDefault(p.ModuleKey) is { ParentKey: { } parent }
+            && !permissions.Any(o => o.ModuleKey == parent && o.Actions.Count > 0));
 
         var rules = CheckFieldRules(fieldRules, known, errors);
         var dataAccess = CheckDataAccess(request.DataAccess ?? role.DataAccess ?? new RbacDataAccess(), errors);
@@ -228,7 +262,7 @@ public sealed class RbacRoleService(
         };
         foreach (var permission in r.Permissions)
         {
-            snapshot[$"Permission:{permission.ModuleKey}"] = $"{RbacChanges.Text(permission.Actions)} ({permission.Scope})";
+            snapshot[$"Permission:{permission.ModuleKey}"] = permission.Actions.Count == 0 ? "Closed" : $"{RbacChanges.Text(permission.Actions)} ({permission.Scope})";
         }
 
         foreach (var rule in r.FieldRules)

@@ -397,6 +397,8 @@ public static class DashboardLibraryEndpoints
         var widgets = routes.MapGroup("/api/reporting-engine/widgets").WithTags("Reporting Engine · Dashboard");
         widgets.MapGet("", WidgetsAsync).WithName("GetLibraryWidgets");
         widgets.MapGet("/{idOrCode}", WidgetAsync).WithName("GetLibraryWidget");
+        widgets.MapGet("/{idOrCode}/data", (string idOrCode, HttpContext c, DashboardService s, ICurrentUserAccessor u, ICallerAccessProvider a, CancellationToken t) =>
+            PlatformAccess.RunAsync(c, u, a, t, async caller => Results.Ok(await s.LibraryDataAsync(idOrCode, caller, t)))).WithName("GetLibraryWidgetData");
         widgets.MapPost("", (SaveLibraryWidgetCommand command, HttpContext c, DashboardLibraryService s, IEventLogger e, ICurrentUserAccessor u, ICallerAccessProvider a,
             CancellationToken t) => SaveWidgetAsync(null, command, c, s, e, u, a, t)).WithName("CreateLibraryWidget");
         widgets.MapPut("/{id}", (string id, SaveLibraryWidgetCommand command, HttpContext c, DashboardLibraryService s, IEventLogger e, ICurrentUserAccessor u,

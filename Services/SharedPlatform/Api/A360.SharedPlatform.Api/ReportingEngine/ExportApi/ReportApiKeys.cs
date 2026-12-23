@@ -4,6 +4,7 @@ using System.Text;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Security;
+using A360.SharedPlatform.Api.IntegrationEngine.DataSync;
 
 namespace A360.SharedPlatform.Api.ReportingEngine.ExportApi;
 
@@ -86,7 +87,11 @@ public sealed class ReportApiKeyService(ReportApiKeyRepository keys, ReportingEn
     }
 
     /// <summary>The caller behind a key from the request (X-Report-Key, or Authorization: Bearer a360r_…), with the key; a 401 / 403 refusal otherwise.</summary>
-    public async Task<(PlatformCaller Caller, ReportApiKey Key)> AuthenticateAsync(HttpContext context, string scope, CancellationToken cancellationToken)
+    public async Task<(PlatformCaller Caller, ReportApiKey Key)> AuthenticateAsync(HttpContext context, string scope, CancellationToken cancellationToken) =>
+        await AuthenticateAsync(await FindAsync(context, cancellationToken), context, scope, cancellationToken);
+
+    /// <summary>The key a request carries, whether it may still be used or not; null for none or an unknown one.</summary>
+    public async Task<ReportApiKey?> FindAsync(HttpContext context, CancellationToken cancellationToken)
     {
         var raw = context.Request.Headers[Header].ToString();
         if (string.IsNullOrWhiteSpace(raw))
@@ -95,7 +100,11 @@ public sealed class ReportApiKeyService(ReportApiKeyRepository keys, ReportingEn
             if (authorization.StartsWith("Bearer " + Prefix, StringComparison.Ordinal)) raw = authorization["Bearer ".Length..];
         }
 
-        var key = string.IsNullOrWhiteSpace(raw) || !raw.Trim().StartsWith(Prefix, StringComparison.Ordinal) ? null : await keys.GetByHashAsync(Hash(raw), cancellationToken);
+        return string.IsNullOrWhiteSpace(raw) || !raw.Trim().StartsWith(Prefix, StringComparison.Ordinal) ? null : await keys.GetByHashAsync(Hash(raw), cancellationToken);
+    }
+
+    public async Task<(PlatformCaller Caller, ReportApiKey Key)> AuthenticateAsync(ReportApiKey? key, HttpContext context, string scope, CancellationToken cancellationToken)
+    {
         var now = DateTime.UtcNow;
         if (key is null || key.Status != ReportApiKeyStatus.Active || key.ExpiresAt <= now)
         {
@@ -304,14 +313,27 @@ public static class ReportApiEndpoints
     private static async Task<IResult> ExternalAsync(HttpContext context, ReportApiKeyService keys, string scope, CancellationToken cancellationToken,
         Func<PlatformCaller, ReportApiKey, Task<IResult>> body)
     {
+        var watch = Stopwatch.StartNew();
+        var usage = context.RequestServices.GetRequiredService<ReportApiUsageService>();
+        var address = context.RequestServices.GetRequiredService<SyncInboundService>().CallerIp(context);
+        var key = await keys.FindAsync(context, cancellationToken);
+        var (status, error) = (StatusCodes.Status500InternalServerError, (string?)"The call failed");
         try
         {
-            var (caller, key) = await keys.AuthenticateAsync(context, scope, cancellationToken);
-            return await body(caller, key);
+            var (caller, known) = await keys.AuthenticateAsync(key, context, scope, cancellationToken);
+            await usage.CheckAsync(known, address, context, cancellationToken);
+            var result = await body(caller, known);
+            (status, error) = (result is IStatusCodeHttpResult { StatusCode: { } code } ? code : StatusCodes.Status200OK, null);
+            return result;
         }
         catch (PlatformException refusal)
         {
+            (status, error) = (refusal.StatusCode, refusal.Message);
             return Results.Json(new { message = refusal.Message }, statusCode: refusal.StatusCode);
+        }
+        finally
+        {
+            if (key is not null) await usage.LogAsync(key, context, address, status, watch.ElapsedMilliseconds, error);
         }
     }
 

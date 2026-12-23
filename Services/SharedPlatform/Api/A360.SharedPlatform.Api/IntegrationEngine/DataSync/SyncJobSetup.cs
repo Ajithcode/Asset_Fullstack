@@ -36,11 +36,14 @@ public static class SyncJobSetup
             Source = target, Target = target, Required = job.Fields.Any(f => f.Target == target && f.Required) || target == job.KeyField
         }).ToList();
 
-    /// <summary>Bi-directional: the mapping turned round, Asset360 field → outside field (constants and defaults stay behind).</summary>
+    /// <summary>Bi-directional: the mapping turned round, Asset360 field → outside field (constants, defaults, formulas and lookups stay behind; value and code maps are read backwards).</summary>
     public static List<IntegrationFieldMapping> SendFields(SyncJob job) =>
-        job.Fields.Where(f => f.Source is not null && IntegrationText.IsTargetPath(f.Source) && f.Transform is not (IntegrationTransforms.Constant or IntegrationTransforms.Default))
+        job.Fields.Where(f => f.Source is not null && IntegrationText.IsTargetPath(f.Source) && f.Transform is not (IntegrationTransforms.Constant or IntegrationTransforms.Default or IntegrationTransforms.Formula or IntegrationTransforms.Lookup))
             .Select(f => new IntegrationFieldMapping
             {
-                Source = f.Target, Target = f.Source!, Transform = f.Transform == IntegrationTransforms.Trim ? IntegrationTransforms.Trim : IntegrationTransforms.None
+                Source = f.Target, Target = f.Source!,
+                Transform = f.Transform is IntegrationTransforms.Trim or IntegrationTransforms.ValueMap or IntegrationTransforms.CodeMap ? f.Transform : IntegrationTransforms.None,
+                Value = f.Transform is IntegrationTransforms.ValueMap or IntegrationTransforms.CodeMap
+                    ? string.Join("; ", IntegrationMapper.Pairs(f.Value).Where(p => p.From != "*" && p.To.Length > 0).Select(p => $"{p.To}={p.From}")) : null
             }).ToList();
 }

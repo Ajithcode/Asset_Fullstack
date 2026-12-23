@@ -10,9 +10,10 @@ public sealed record RecordRef(
     string? Module, string? RecordType, string? RecordId, string? Reference = null, string? Title = null, string? Purpose = null, string? LinkedFrom = null,
     IReadOnlyDictionary<string, string>? Info = null);
 
-/// <summary>Details of the Document Storage screens: folder, department, pages, effective and review dates, status (Active or Archived).</summary>
+/// <summary>Details of the Document Storage screens: folder, department, pages, effective and review dates, status (Active, Draft or Archived), and metadata by field name.</summary>
 public sealed record DocumentExtras(
-    string? FolderId = null, string? Department = null, int? Pages = null, DateTime? EffectiveDate = null, DateTime? NextReviewDate = null, string? Status = null);
+    string? FolderId = null, string? Department = null, int? Pages = null, DateTime? EffectiveDate = null, DateTime? NextReviewDate = null, string? Status = null,
+    IReadOnlyDictionary<string, string?>? Metadata = null);
 
 public sealed record UploadDocumentCommand(
     Stream Content,
@@ -30,7 +31,7 @@ public sealed record UploadDocumentCommand(
 /// <summary>A change of details; FolderId moves the document. Null keeps a value.</summary>
 public sealed record UpdateDocumentCommand(
     string? Title, string? Description, string? Category, IEnumerable<string>? Tags, DateTime? ExpiresOn, bool ClearExpiry, string? FolderId = null,
-    string? Department = null, int? Pages = null, DateTime? EffectiveDate = null, DateTime? NextReviewDate = null);
+    string? Department = null, int? Pages = null, DateTime? EffectiveDate = null, DateTime? NextReviewDate = null, IReadOnlyDictionary<string, string?>? Metadata = null);
 
 public sealed record UploadedDocument(PlatformDocument Document, DocumentVersion Version, DocumentLink? Link);
 
@@ -46,8 +47,11 @@ public sealed class DocumentStorageService(
     DocumentFileStore files,
     DocumentNumbers numbers,
     DocumentEngineSettings settings,
-    DocumentFolderRepository? folders = null)
+    DocumentFolderRepository? folders = null,
+    DocumentGovernanceService? governance = null)
 {
+    public DocumentGovernanceService? Governance => governance;
+
     public async Task<UploadedDocument> UploadAsync(UploadDocumentCommand command, PlatformCaller caller, CancellationToken cancellationToken)
     {
         var clientId = caller.Actor.IsService ? DocumentText.Clean(command.ClientId, 100) : caller.ClientId;
@@ -61,13 +65,17 @@ public sealed class DocumentStorageService(
         }
 
         var status = PlatformDocumentStatus.All.FirstOrDefault(s => s.Equals(DocumentText.Clean(extras.Status) ?? PlatformDocumentStatus.Active, StringComparison.OrdinalIgnoreCase))
-                     ?? throw PlatformException.Invalid($"Status is {string.Join(" or ", PlatformDocumentStatus.All)}");
+                     ?? throw PlatformException.Invalid($"Status is {string.Join(", ", PlatformDocumentStatus.All)}");
         var (department, pages) = CheckExtras(extras.Department, extras.Pages);
         var fileName = DocumentText.FileName(command.FileName);
         var details = CheckDetails(command.Title ?? Path.GetFileNameWithoutExtension(fileName), command.Description, command.Category, command.ExpiresOn);
         var visibility = DocumentVisibility.All.FirstOrDefault(v => v.Equals(DocumentText.Clean(command.Visibility) ?? DocumentVisibility.Everyone, StringComparison.OrdinalIgnoreCase))
                          ?? throw PlatformException.Invalid($"Visibility is {string.Join(" or ", DocumentVisibility.All)}");
         var link = command.Link is null ? null : DocumentLinkService.CheckRecord(command.Link);
+        // Required fields are asked for by the upload form (which sends its fields, even when empty), not of files other modules attach.
+        var metadata = governance is null || extras.Metadata is null
+            ? []
+            : await governance.CheckAsync(clientId, extras.Metadata, [], folder?.Path, details.Category, true, cancellationToken);
 
         var stored = await StoreAsync(command.Content, fileName, clientId, cancellationToken);
         var now = DateTime.UtcNow;
@@ -84,6 +92,7 @@ public sealed class DocumentStorageService(
             CurrentVersionLabel = "v1.0", LatestVersion = 1, LatestVersionLabel = "v1.0", ApprovalStatus = DocumentApprovalStatus.Approved
         };
         PlaceIn(document, folder);
+        if (governance is not null) await governance.IndexAsync(document, metadata, cancellationToken);
         DocumentAccessPolicy.RefreshKeys(document);
         var version = DocumentVersionService.NewVersion(document, 1, stored, fileName, "First version", caller, now);
         version.Id = document.CurrentVersionId;
@@ -120,19 +129,21 @@ public sealed class DocumentStorageService(
     public async Task<StoredFile> StoreAsync(Stream content, string fileName, string? clientId, CancellationToken cancellationToken)
     {
         var extension = DocumentText.Extension(fileName);
-        if (!settings.AllowedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+        var rules = governance is null ? null : await governance.SettingsAsync(clientId, cancellationToken);
+        var accepted = rules?.Extensions ?? settings.AllowedExtensions;
+        if (!accepted.Contains(extension, StringComparer.OrdinalIgnoreCase))
         {
-            throw PlatformException.Invalid($"{(extension.Length == 0 ? "Files without a type" : extension + " files")} aren't accepted. Accepted: {string.Join(" ", settings.AllowedExtensions)}");
+            throw PlatformException.Invalid($"{(extension.Length == 0 ? "Files without a type" : extension + " files")} aren't accepted. Accepted: {string.Join(" ", accepted)}");
         }
 
         StoredFile stored;
         try
         {
-            stored = await files.UploadAsync(content, fileName, DocumentText.ContentType(fileName), clientId, settings.MaxBytes, cancellationToken);
+            stored = await files.UploadAsync(content, fileName, DocumentText.ContentType(fileName), clientId, rules?.MaxBytes ?? settings.MaxBytes, cancellationToken);
         }
         catch (DocumentFileTooLargeException)
         {
-            throw PlatformException.Invalid($"The file is larger than {settings.MaxFileSizeMb} MB");
+            throw PlatformException.Invalid($"The file is larger than {rules?.MaxFileSizeMb ?? settings.MaxFileSizeMb} MB");
         }
 
         if (stored.Size == 0)
@@ -168,6 +179,12 @@ public sealed class DocumentStorageService(
             PlaceIn(document, await FolderAsync(command.FolderId, document.ClientId, cancellationToken));
         }
 
+        if (governance is not null && command.Metadata is not null)
+        {
+            await governance.IndexAsync(document,
+                await governance.CheckAsync(document.ClientId, command.Metadata, document.Metadata, document.FolderPath, document.Category, true, cancellationToken), cancellationToken);
+        }
+
         await records.SaveAsync(document, caller, cancellationToken);
         await records.LogAsync(document, DocumentActions.DetailsChanged, caller, cancellationToken);
         if (moved)
@@ -178,15 +195,15 @@ public sealed class DocumentStorageService(
         return document;
     }
 
-    /// <summary>Opens the current (or a given) version for the caller (View) and notes the download.</summary>
-    public async Task<DocumentDownload> OpenAsync(string id, int? number, PlatformCaller caller, CancellationToken cancellationToken)
+    /// <summary>Opens the current (or a given) version for the caller (View) and notes the download, or that it was viewed.</summary>
+    public async Task<DocumentDownload> OpenAsync(string id, int? number, PlatformCaller caller, CancellationToken cancellationToken, bool viewing = false)
     {
         var (document, _) = await records.GetAsync(id, caller, DocumentAccessLevels.View, cancellationToken);
         var version = await versions.GetAsync(document.Id, number ?? document.CurrentVersion, cancellationToken)
                       ?? throw PlatformException.NotFound($"{document.Code} has no version {number}");
         var content = await files.OpenAsync(version.FileId, cancellationToken)
                       ?? throw PlatformException.NotFound($"The file of {document.Code} version {version.Number} is missing from storage");
-        await records.LogAsync(document, DocumentActions.Downloaded, caller, cancellationToken, version.Number);
+        await records.LogAsync(document, viewing ? DocumentActions.Viewed : DocumentActions.Downloaded, caller, cancellationToken, version.Number);
         return new DocumentDownload(document, version, content);
     }
 
@@ -200,12 +217,13 @@ public sealed class DocumentStorageService(
             return document;
         }
 
+        var draft = document.Status == PlatformDocumentStatus.Draft;
         document.Status = status;
         document.CheckedOutBy = null;
         document.CheckedOutKeys = [];
         document.CheckedOutAt = null;
         await records.SaveAsync(document, caller, cancellationToken);
-        await records.LogAsync(document, archived ? DocumentActions.Archived : DocumentActions.Reactivated, caller, cancellationToken);
+        await records.LogAsync(document, archived ? DocumentActions.Archived : draft ? DocumentActions.Published : DocumentActions.Reactivated, caller, cancellationToken);
         return document;
     }
 
@@ -213,9 +231,10 @@ public sealed class DocumentStorageService(
     /// Deletes the document (Manage, and not while linked to records unless <paramref name="unlink"/>). Its versions and
     /// files are kept, so it can be brought back from the database if needed.
     /// </summary>
-    public async Task DeleteAsync(string id, bool unlink, PlatformCaller caller, CancellationToken cancellationToken)
+    public async Task DeleteAsync(string id, bool unlink, PlatformCaller caller, CancellationToken cancellationToken, string? reason = null)
     {
         var (document, _) = await records.GetAsync(id, caller, DocumentAccessLevels.Manage, cancellationToken);
+        if (governance is not null) await governance.RequireNoHoldAsync(document, cancellationToken);
         var linked = await links.ForDocumentAsync(document.Id, cancellationToken);
         if (linked.Count > 0 && !unlink)
         {
@@ -234,8 +253,34 @@ public sealed class DocumentStorageService(
             document.IsDeleted = true;
             document.LinkCount = 0;
             await records.SaveAsync(document, caller, token);
-            await records.LogAsync(document, DocumentActions.Deleted, caller, token, detail: linked.Count > 0 ? $"Unlinked from {linked.Count} record(s)" : null);
+            await records.LogAsync(document, DocumentActions.Deleted, caller, token, detail: reason ?? (linked.Count > 0 ? $"Unlinked from {linked.Count} record(s)" : null));
         }, cancellationToken);
+    }
+
+    /// <summary>Does what the retention policy asks for with a document past its time (Manage).</summary>
+    public async Task RetireAsync(DocumentGovernanceService.Due due, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var why = due.Policy is null ? "Default retention" : $"Retention policy {due.Policy.Name}";
+        if (due.Action == DocumentRetentionActions.Delete)
+        {
+            await DeleteAsync(due.Document.Id, false, caller, cancellationToken, why);
+            return;
+        }
+
+        var (document, _) = await records.GetAsync(due.Document.Id, caller, DocumentAccessLevels.Manage, cancellationToken);
+        if (document.CheckedOutBy is not null) throw PlatformException.Conflict($"{document.Code} is checked out by {document.CheckedOutBy}");
+        if (due.Action == DocumentRetentionActions.Review)
+        {
+            document.ReviewPolicyId = due.Policy?.Id;
+            document.NextReviewDate = DateTime.UtcNow.Date;
+        }
+        else
+        {
+            document.Status = PlatformDocumentStatus.Archived;
+        }
+
+        await records.SaveAsync(document, caller, cancellationToken);
+        await records.LogAsync(document, due.Action == DocumentRetentionActions.Review ? DocumentActions.ReviewDue : DocumentActions.Archived, caller, cancellationToken, detail: why);
     }
 
     /// <summary>The folder to upload to or move into: one the client sees and that is active ("" or none: no folder).</summary>

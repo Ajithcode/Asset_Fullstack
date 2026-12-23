@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using A360.Domain.Notifications;
 using A360.Repository.Outbox;
 using A360.Repository.Sequences;
+using A360.SharedPlatform.Api.NotificationEngine.EmailSms;
 using A360.SharedPlatform.Api.NotificationEngine.EventBased;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -41,6 +42,12 @@ public sealed class IotEngineSettings
     public bool MonitorEnabled { get; set; } = true;
 
     public int MonitorScanSeconds { get; set; } = 60;
+
+    /// <summary>Roll-ups, retention and the event archive are brought up to date this often.</summary>
+    public int KeeperScanSeconds { get; set; } = 300;
+
+    /// <summary>With back-pressure on (Data Processing › Settings), a client sending more than this is asked to wait.</summary>
+    public int MaxMessagesPerMinute { get; set; } = 60_000;
 
     /// <summary>Tell an event's people in-app (Notifications module inbox).</summary>
     public bool NotificationsEnabled { get; set; } = true;
@@ -151,9 +158,11 @@ public sealed class IotNotifier(IOutbox outbox, IotEngineSettings settings)
 {
     public const string SourceModule = "Shared Platform Services";
 
-    public async Task EventRaisedAsync(IotEvent iotEvent, CancellationToken cancellationToken)
+    /// <param name="options">The client's settings: which channels, and whether events are passed on at all.</param>
+    public async Task EventRaisedAsync(IotEvent iotEvent, CancellationToken cancellationToken, IotClientSettings? options = null)
     {
-        if (settings.NotificationsEnabled && iotEvent.NotifiedUsers.Count + iotEvent.NotifiedRoles.Count > 0)
+        if (options?.Processing.ModulesOutput == false) return;
+        if (settings.NotificationsEnabled && options?.Events.InApp != false && iotEvent.NotifiedUsers.Count + iotEvent.NotifiedRoles.Count > 0)
         {
             await outbox.EnqueueAsync(PlatformNotifications.MessageType, $"iot-event:{iotEvent.Id}:inapp", new NotificationEvent(
                 EventIdOf(iotEvent), EventTypeOf(iotEvent), SourceModule, iotEvent.Title, MessageOf(iotEvent), iotEvent.Severity, iotEvent.AssetId,
@@ -165,6 +174,47 @@ public sealed class IotNotifier(IOutbox outbox, IotEngineSettings settings)
         {
             await outbox.EnqueueAsync(IotNotificationEngineHandler.MessageType, $"iot-event:{iotEvent.Id}:engine", new IotEventMessage(iotEvent.Id), cancellationToken);
         }
+
+        if (options is { Events: { Email: true } or { Sms: true } })
+        {
+            // The rule's people; addresses are only named in the default recipients.
+            var toDefaults = iotEvent.NotifiedUsers.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(options.Events.Recipients.Users)
+                             && iotEvent.NotifiedRoles.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(options.Events.Recipients.Roles);
+            await ChannelsAsync(iotEvent, 0, iotEvent.NotifiedUsers, iotEvent.NotifiedRoles, toDefaults ? options.Events.Recipients.Addresses : [], options, cancellationToken);
+        }
+
+        if (iotEvent.FollowUp is { Action: IotRuleActions.RaiseIncident, Status: IotFollowUpStatus.Requested })
+        {
+            await outbox.EnqueueAsync(IotIncidentHandler.MessageType, $"iot-event:{iotEvent.Id}:incident", new IotEventMessage(iotEvent.Id), cancellationToken);
+        }
+    }
+
+    /// <summary>Tells an escalation level's people, on the client's channels.</summary>
+    public async Task EscalatedAsync(IotEvent iotEvent, int level, IotAudience people, IotClientSettings options, CancellationToken cancellationToken)
+    {
+        if (!options.Processing.ModulesOutput) return;
+        if (settings.NotificationsEnabled && options.Events.InApp && people.Users.Count + people.Roles.Count > 0)
+        {
+            var key = $"iot-event:{iotEvent.Id}:L{level}";
+            await outbox.EnqueueAsync(PlatformNotifications.MessageType, $"{key}:inapp", new NotificationEvent(
+                key, EventTypeOf(iotEvent), SourceModule, EscalationTitle(iotEvent, level), MessageOf(iotEvent), iotEvent.Severity, iotEvent.AssetId,
+                iotEvent.DeviceNumber ?? iotEvent.Number, LinkOf(iotEvent, settings), people.Users, people.Roles, iotEvent.ClientId, iotEvent.EscalatedAt ?? iotEvent.RaisedAt), cancellationToken);
+        }
+
+        await ChannelsAsync(iotEvent, level, people.Users, people.Roles, people.Addresses, options, cancellationToken);
+    }
+
+    public static string EscalationTitle(IotEvent iotEvent, int level) => $"Escalated (level {level}): {iotEvent.Title}";
+
+    private async Task ChannelsAsync(
+        IotEvent iotEvent, int level, List<string> users, List<string> roles, List<string> addresses, IotClientSettings options, CancellationToken cancellationToken)
+    {
+        var channels = new List<string>();
+        if (options.Events.Email) channels.Add(NotificationChannelNames.Email);
+        if (options.Events.Sms) channels.Add(NotificationChannelNames.Sms);
+        if (channels.Count == 0 || users.Count + roles.Count + addresses.Count == 0) return;
+        await outbox.EnqueueAsync(IotEventChannelHandler.MessageType, $"iot-event:{iotEvent.Id}:L{level}:channels",
+            new IotChannelMessage(iotEvent.Id, level, channels, [.. users], [.. roles], [.. addresses]), cancellationToken);
     }
 
     public static string EventIdOf(IotEvent iotEvent) => $"iot-event:{iotEvent.Id}";
@@ -181,6 +231,121 @@ public sealed class IotNotifier(IOutbox outbox, IotEngineSettings settings)
 
 /// <summary>An event to hand to the Notification Engine (outbox payload).</summary>
 public sealed record IotEventMessage(string EventId);
+
+/// <summary>Email / SMS about an event or its escalation (level 1 …; 0: raised).</summary>
+public sealed record IotChannelMessage(string EventId, int Level, List<string> Channels, List<string> Users, List<string> Roles, List<string> Addresses);
+
+/// <summary>Sends an event's email / SMS through the Notification Engine (its delivery log, limits and retries); once per event, level and address.</summary>
+public sealed class IotEventChannelHandler(IServiceScopeFactory scopes, IotEngineSettings settings) : IOutboxHandler
+{
+    public const string MessageType = "iot-engine.event-channels";
+
+    public string Type => MessageType;
+
+    public async Task HandleAsync(OutboxMessage message, CancellationToken cancellationToken)
+    {
+        using var scope = scopes.CreateScope();
+        var payload = message.PayloadAs<IotChannelMessage>();
+        if (await scope.ServiceProvider.GetRequiredService<IotEventRepository>().GetByIdAsync(payload.EventId, cancellationToken) is not { } e) return;
+        await scope.ServiceProvider.GetRequiredService<NotificationSender>().SendAsync(Request(e, payload, settings), cancellationToken);
+    }
+
+    public static NotificationSendRequest Request(IotEvent e, IotChannelMessage payload, IotEngineSettings settings)
+    {
+        var command = IotNotificationEngineHandler.Command(e, settings);
+        var title = payload.Level == 0 ? e.Title : IotNotifier.EscalationTitle(e, payload.Level);
+        var values = new Dictionary<string, string>(command.Data ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase)
+        {
+            ["title"] = title, ["message"] = IotNotifier.MessageOf(e), ["severity"] = e.Severity, ["sourceModule"] = IotNotifier.SourceModule,
+            ["reference"] = e.DeviceNumber ?? e.Number, ["link"] = IotNotifier.LinkOf(e, settings)
+        };
+        return new NotificationSendRequest($"iot-event:{e.Id}:L{payload.Level}", payload.Level == 0 ? NotificationDeliveryOrigins.Event : NotificationDeliveryOrigins.Escalation,
+            payload.Channels, null, values, payload.Users, payload.Roles, payload.Addresses, IotNotifier.EventTypeOf(e), IotNotifier.SourceModule, e.Severity,
+            e.DeviceNumber ?? e.Number, e.AssetId, IotNotifier.LinkOf(e, settings), IotNotifier.EventIdOf(e), e.ClientId, e.TenantId, e.RuleId, e.RuleName,
+            EscalationLevel: payload.Level == 0 ? null : payload.Level);
+    }
+}
+
+/// <summary>Raise Incident: logs the event in the Issue &amp; Exception Engine, assigned to the rule's person. The incident takes the event's id, so it is logged once.</summary>
+public sealed class IotIncidentHandler(IServiceScopeFactory scopes) : IOutboxHandler
+{
+    public const string MessageType = "iot-engine.raise-incident";
+    public const string SourceModule = "IoT Engine";
+
+    public string Type => MessageType;
+
+    public async Task HandleAsync(OutboxMessage message, CancellationToken cancellationToken)
+    {
+        using var scope = scopes.CreateScope();
+        var services = scope.ServiceProvider;
+        var events = services.GetRequiredService<IotEventRepository>();
+        if (await events.GetByIdAsync(message.PayloadAs<IotEventMessage>().EventId, cancellationToken) is not { FollowUp: { Status: not IotFollowUpStatus.Done } followUp } e) return;
+
+        var now = IssueTimes.Now();
+        var records = services.GetRequiredService<IssueRecordRepository>();
+        var record = await records.GetByIdAsync(e.Id, cancellationToken);
+        if (record is null)
+        {
+            var errors = new Dictionary<string, string[]>();
+            if (await services.GetRequiredService<IssuePeople>().ResolveAsync(followUp.AssignTo, "AssignTo", "Assigned to", errors, cancellationToken) is not { } assignee)
+            {
+                followUp.Status = IotFollowUpStatus.Failed;
+                followUp.Note = $"The incident wasn't logged: {string.Join("; ", errors.Values.SelectMany(v => v))}.";
+                await events.SetFollowUpAsync(e.Id, followUp, new IotEventEntry { At = now, Action = IotEventActions.FollowUp, By = IotEventService.Actor, Remarks = followUp.Note }, cancellationToken);
+                return;
+            }
+
+            var settings = services.GetRequiredService<IssueExceptionEngineSettings>();
+            record = new IssueRecord
+            {
+                Id = e.Id, Type = IssueTypes.Incident, Category = "IoT Event", Title = e.Title.Length > 200 ? e.Title[..200] : e.Title, Description = IotNotifier.MessageOf(e),
+                Priority = IssuePriorities.All.Contains(e.Severity) ? e.Severity : IssuePriorities.Low, AssignedTo = assignee, Asset = e.AssetCode, AssetId = e.AssetId,
+                Location = e.Location ?? e.SiteName, SourceModule = SourceModule, SourceId = e.Id, SourceNumber = e.Number, Status = IssueStatus.Open, Stage = IssueStages.Reported,
+                ReportedBy = new IssuePerson { Key = SourceModule, Name = SourceModule }, ClientId = e.ClientId, TenantId = e.TenantId, CreatedAt = now, CreatedBy = SourceModule,
+                UpdatedAt = now, UpdatedBy = SourceModule, EscalationLevel = 1
+            };
+            record.DueAt = IssueTimes.DueAt(now, record.Priority, settings);
+            record.Number = await services.GetRequiredService<IssueNumbers>().RecordAsync(record.Type, e.ClientId, cancellationToken);
+            record.History.Add(new IssueHistoryEntry { At = now, By = SourceModule, Action = "Reported", Note = $"Raised by rule {e.RuleCode} from event {e.Number}, assigned to {record.AssignedTo}" });
+            record = await records.CreateAsync(record, cancellationToken);
+            await services.GetRequiredService<IssueNotifier>().AssignedAsync(
+                record, new PlatformCaller(PlatformActor.System(SourceModule), null, e.ClientId, e.TenantId), now, cancellationToken);
+        }
+
+        followUp.Status = IotFollowUpStatus.Done;
+        followUp.Reference = record.Number;
+        followUp.HandledBy = IotEventService.Actor;
+        followUp.HandledAt = now;
+        await events.SetFollowUpAsync(e.Id, followUp, new IotEventEntry { At = now, Action = IotEventActions.FollowUp, By = IotEventService.Actor, Remarks = $"Incident {record.Number} raised" }, cancellationToken);
+    }
+}
+
+/// <summary>Names typed or picked on the screens → users, roles and addresses.</summary>
+public sealed class IotPeople(PlatformUsers users)
+{
+    public sealed record Found(IotAudience People, IReadOnlyList<string> Unknown);
+
+    /// <summary>Each name is a role of an active user, an active user (user name, id, email or full name) or an email address; anything else is unknown.</summary>
+    public async Task<Found> ClassifyAsync(IEnumerable<string>? names, CancellationToken cancellationToken)
+    {
+        var people = new IotAudience();
+        var unknown = new List<string>();
+        var wanted = IotText.List(names);
+        if (wanted.Count == 0) return new Found(people, unknown);
+        var active = await users.ActiveAsync(cancellationToken);
+        foreach (var name in wanted)
+        {
+            bool Is(string? value) => string.Equals(value, name, StringComparison.OrdinalIgnoreCase);
+            if (active.Select(u => u.Role).FirstOrDefault(Is) is { } role) people.Roles.Add(role);
+            else if (active.FirstOrDefault(u => Is(u.Key) || Is(u.UserId) || Is(u.UserName) || Is(u.Email)) is { } user) people.Users.Add(user.Key);
+            else if (active.Where(u => Is(u.Name)).ToList() is { Count: 1 } named) people.Users.Add(named[0].Key);
+            else if (System.Net.Mail.MailAddress.TryCreate(name, out var mail) && mail.Address == name) people.Addresses.Add(name);
+            else unknown.Add(name);
+        }
+
+        return new Found(people, unknown);
+    }
+}
 
 /// <summary>Publishes an IoT event to the Notification Engine's event intake (idempotent on the event's id).</summary>
 public sealed class IotNotificationEngineHandler(IServiceScopeFactory scopes, IotEngineSettings settings) : IOutboxHandler

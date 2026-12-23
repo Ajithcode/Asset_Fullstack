@@ -69,6 +69,33 @@ public sealed class WorkflowTaskInstanceTests(MongoFixture mongo)
     }
 
     [Fact]
+    public async Task A_task_goes_through_its_stages_and_can_be_reassigned_completed_and_cancelled()
+    {
+        var s = await CreateAsync();
+        var task = await s.Service.CreateAsync(Form(s) with { WorkOrder = "WO-7" }, Admin, null, null, default);
+        Assert.Equal(["Task Created", "Manager Approval", "Final Review", "Closed"], task.Stages);
+        Assert.Equal((1, "WO-7"), (task.StageIndex, task.WorkOrder));
+        var ananth = new PlatformActor("ananth.s", ["ananth.s"], [], false, false);
+        var other = new PlatformActor("vijith.k", ["vijith.k"], [], false, false);
+
+        await Assert.ThrowsAsync<PlatformException>(() => s.Service.AdvanceAsync(task.Id, other, false, null, default));
+        task = await s.Service.AdvanceAsync(task.Id, ananth, false, null, default);
+        Assert.Equal((2, WorkflowTaskInstanceStatus.InProgress), (task.StageIndex, task.Status));
+        Assert.Equal(["Task Created", "Manager Approval"], task.StageLog.Select(l => l.Stage));
+
+        await Assert.ThrowsAsync<WorkflowTaskInstanceValidationException>(() => s.Service.ReassignAsync(task.Id, "gone.user", Admin, null, default));
+        task = await s.Service.ReassignAsync(task.Id, "vijith.k", Admin, null, default);
+        Assert.Equal(("vijith.k", 2), (task.Assignee, (await NotificationsAsync(s)).Count));
+
+        task = await s.Service.AdvanceAsync(task.Id, other, false, null, default); // the last review closes it
+        Assert.Equal((3, WorkflowTaskInstanceStatus.Completed, 4), (task.StageIndex, task.Status, task.StageLog.Count));
+        await Assert.ThrowsAsync<PlatformException>(() => s.Service.AdvanceAsync(task.Id, other, false, null, default));
+
+        var second = await s.Service.CreateAsync(Form(s), Admin, null, null, default);
+        Assert.Equal(WorkflowTaskInstanceStatus.Cancelled, (await s.Service.SetStatusAsync(second.Id, WorkflowTaskInstanceStatus.Cancelled, Admin, true, null, default)).Status);
+    }
+
+    [Fact]
     public async Task Required_fields_and_bad_values_are_refused_by_field()
     {
         var s = await CreateAsync();

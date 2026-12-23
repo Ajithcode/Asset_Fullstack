@@ -61,6 +61,11 @@ public sealed class ErpPostingRepository(IMongoDatabase database)
             r["last"].IsBsonNull ? null : r["last"].ToUniversalTime())).ToList();
     }
 
+    /// <summary>Documents the connector posted since a moment.</summary>
+    public Task<long> CountPostedSinceAsync(string connectorId, DateTime since, CancellationToken cancellationToken = default) =>
+        Collection.CountDocumentsAsync(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.ConnectorId, connectorId) & F.Eq(x => x.Status, ErpPostingStatus.Posted)
+                                       & F.Gte(x => x.PostedAt, since), cancellationToken: cancellationToken);
+
     public async Task<ErpPosting?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
         MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
 

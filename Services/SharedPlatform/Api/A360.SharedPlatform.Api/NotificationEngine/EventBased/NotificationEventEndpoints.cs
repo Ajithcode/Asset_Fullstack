@@ -14,7 +14,7 @@ public sealed record SaveNotificationRuleRequest(
     string? Name, string? Description, string? Status, List<string>? EventTypes, List<string>? SourceModules, string? MinSeverity,
     List<NotificationRuleCondition>? Conditions, List<string>? Channels, string? TemplateCode, NotificationRecipients? Recipients, string? EscalationPolicyCode,
     string? Module = null, string? Priority = null, string? Execution = null, NotificationRetryPolicy? RetryPolicy = null,
-    List<NotificationRuleActionRequest>? Actions = null);
+    List<NotificationRuleActionRequest>? Actions = null, int? ThrottleMinutes = null, string? EventCategory = null);
 
 /// <summary>One channel of an event rule: Email, SMS or In-App, ticked or not, and who it goes to (users, roles, groups, addresses).</summary>
 public sealed record NotificationRuleActionRequest(string? Channel, bool? Enabled, List<string>? Recipients);
@@ -197,6 +197,12 @@ public static class NotificationEventEndpoints
         if (request.RetryPolicy is { } retryPolicy && (retryPolicy.DelaysMinutes.Count > 10 || retryPolicy.DelaysMinutes.Any(d => d is < 0 or > 1440)))
             Add("RetryPolicy", "A retry policy has at most 10 retries, each 0 to 1440 minutes (a day) after the last attempt");
 
+        if (request.ThrottleMinutes is < 0 or > 43200) Add("Throttle", "Repeats are suppressed for at most 30 days");
+        var category = request.EventCategory is null ? rule.EventCategory
+            : string.IsNullOrWhiteSpace(request.EventCategory) ? null
+            : NotificationEventCategories.All.FirstOrDefault(c => c.Equals(request.EventCategory.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(request.EventCategory) && category is null) Add("EventType", $"Event type is one of {string.Join(", ", NotificationEventCategories.All)}");
+
         // Recipients per channel (Event-Based screen), or channels with shared recipients.
         var actions = new List<NotificationRuleAction>();
         foreach (var action in request.Actions?.Where(a => a.Enabled != false) ?? [])
@@ -292,6 +298,8 @@ public static class NotificationEventEndpoints
         rule.Execution = new NotificationRuleExecution { Mode = execution! };
         rule.RetryPolicy = retry is null ? null : new NotificationRetryPolicy { DelaysMinutes = [.. retry.DelaysMinutes] };
         rule.Actions = actions;
+        rule.ThrottleMinutes = request.ThrottleMinutes is null ? rule.ThrottleMinutes : request.ThrottleMinutes == 0 ? null : request.ThrottleMinutes;
+        rule.EventCategory = category;
         return errors;
     }
 

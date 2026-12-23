@@ -28,6 +28,12 @@ public sealed class RbacEngineSettings
     /// <summary>Invitation link; {token} is replaced with the invitation token.</summary>
     public string InvitationLink { get; set; } = "/accept-invitation?token={token}";
 
+    /// <summary>Password reset link; {token} is replaced with the token.</summary>
+    public string PasswordResetLink { get; set; } = "/reset-password?token={token}";
+
+    /// <summary>How long a password reset link works.</summary>
+    public int PasswordResetMinutes { get; set; } = 60;
+
     /// <summary>Apply each client's audit retention policy in the background (daily).</summary>
     public bool RetentionWorkerEnabled { get; set; } = true;
 

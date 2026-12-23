@@ -4,7 +4,10 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.RbacSecurityEngine.RolesPermissions;
 
-public sealed record CloneRbacRoleRequest(string? Code, string? Name);
+public sealed record CloneRbacRoleRequest(string? Code, string? Name, string? Description = null, string? Status = null);
+
+/// <summary>The Module Access page: rows changed on the grid, and where the role applies.</summary>
+public sealed record SaveRbacAccessGridRequest(List<RbacPermission>? Rows, string? OrganizationScope, List<string>? SiteIds);
 
 /// <summary>Standard actions (view … export) per module, from the Permissions grid; special actions are kept.</summary>
 public sealed record SaveRbacRolePermissionsRequest(List<RbacPermission>? Permissions);
@@ -53,6 +56,7 @@ public static class RbacRoleEndpoints
         group.MapPut("/{id}/permissions", SavePermissionsAsync).WithName("SaveRbacRolePermissions");
         group.MapGet("/{id}/module-access", ModuleAccessAsync).WithName("GetRbacRoleModuleAccess");
         group.MapPut("/{id}/module-access", SaveModuleAccessAsync).WithName("SaveRbacRoleModuleAccess");
+        group.MapPut("/{id}/access-grid", SaveAccessGridAsync).WithName("SaveRbacRoleAccessGrid");
         group.MapGet("/{id}/data-access", DataAccessAsync).WithName("GetRbacRoleDataAccess");
         group.MapPut("/{id}/data-access", SaveDataAccessAsync).WithName("SaveRbacRoleDataAccess");
         group.MapGet("/{id}/action-rights", ActionRightsAsync).WithName("GetRbacRoleActionRights");
@@ -127,18 +131,24 @@ public static class RbacRoleEndpoints
             }
 
             var modules = await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken);
-            var data = role.DataAccess ?? new RbacDataAccess();
             return Results.Ok(new
             {
                 Role = role, Users = await users.CountWithRoleAsync(role.Code, caller.ClientId, cancellationToken), Permissions = Summary(role, modules),
                 LastUpdated = role.UpdatedAt ?? role.CreatedAt,
-                AccessScope = new
-                {
-                    data.OrganizationScope, data.SiteIds, data.DataScope, IpRestriction = data.IpRanges.Count == 0 ? "Not Configured" : RbacText.Join(data.IpRanges),
-                    TimeAccess = RbacTime.Describe(data.TimeAccess)
-                }
+                AccessScope = AccessScope(role)
             });
         }, A360Actions.View);
+
+    /// <summary>Where, on what and when the role applies, as its details show it.</summary>
+    public static object AccessScope(RbacRole role)
+    {
+        var data = role.DataAccess ?? new RbacDataAccess();
+        return new
+        {
+            data.OrganizationScope, data.SiteIds, data.DataScope, IpRestriction = data.IpRanges.Count == 0 ? "Not Configured" : RbacText.Join(data.IpRanges),
+            TimeAccess = RbacTime.Describe(data.TimeAccess)
+        };
+    }
 
     private static Task<IResult> CreateAsync(
         SaveRbacRoleRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
@@ -161,7 +171,7 @@ public static class RbacRoleEndpoints
         IEventLogger eventLogger, CancellationToken cancellationToken) =>
         RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var role = await service.CloneAsync(id, request.Code, request.Name, RbacRoleActor.Of(caller, context), cancellationToken);
+            var role = await service.CloneAsync(id, request.Code, request.Name, RbacRoleActor.Of(caller, context), cancellationToken, request.Description, request.Status);
             await eventLogger.LogAsync(RbacRoleService.Entity, role.Id, $"{role.Code} {role.Name}", EventAction.Created, cancellationToken);
             return Results.Created($"/api/rbac-engine/roles/{role.Id}", role);
         }, A360Actions.Create);
@@ -213,22 +223,7 @@ public static class RbacRoleEndpoints
     private static Task<IResult> SavePermissionsAsync(
         string id, SaveRbacRolePermissionsRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         IEventLogger eventLogger, CancellationToken cancellationToken) =>
-        SaveAsync(id, role =>
-        {
-            NotFullAccess(role);
-            var list = role.Permissions.Select(SaveRbacRoleRequest.Copy).ToList();
-            foreach (var row in request.Permissions ?? [])
-            {
-                var key = row.ModuleKey?.Trim().ToLowerInvariant() ?? "";
-                var current = list.FirstOrDefault(p => p.ModuleKey == key);
-                var special = current?.Actions.Where(RbacActions.IsSpecial).ToList() ?? [];
-                var actions = RbacText.List(row.Actions).Where(a => !RbacActions.IsSpecial(a)).Concat(special).ToList();
-                list.RemoveAll(p => p.ModuleKey == key);
-                if (actions.Count > 0) list.Add(new RbacPermission { ModuleKey = key, Actions = actions, Scope = row.Scope ?? current?.Scope ?? RbacScopes.All });
-            }
-
-            return SaveRbacRoleRequest.From(role) with { Permissions = list };
-        }, context, service, currentUser, access, eventLogger, cancellationToken);
+        SaveGridAsync(id, grid => grid.Columns(request.Permissions, RbacActions.Standard).Request(), context, service, currentUser, access, eventLogger, cancellationToken);
 
     // ── Module Access ───────────────────────────────────────────────────────
 
@@ -246,7 +241,7 @@ public static class RbacRoleEndpoints
             var modules = Tree(await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken));
             return Results.Ok(new
             {
-                role.FullAccess, Scopes = RbacScopes.Ordered,
+                role.FullAccess, Scopes = RbacScopes.Ordered, Columns = RbacActions.AccessGrid,
                 Modules = modules.Select(m =>
                 {
                     var permission = role.FullAccess ? null : RbacAccessEvaluator.PermissionFor(role, m.Module);
@@ -254,7 +249,8 @@ public static class RbacRoleEndpoints
                     {
                         m.Module.Key, m.Module.Name, m.Module.ParentKey, m.Module.Category, ModuleEnabled = m.Enabled, Granted = role.FullAccess || permission is not null,
                         Inherited = permission is not null && role.Permissions.All(p => p.ModuleKey != m.Module.Key),
-                        Scope = role.FullAccess ? RbacScopes.All : permission?.Scope, Actions = role.FullAccess ? m.Module.Actions : permission?.Actions ?? []
+                        Scope = role.FullAccess ? RbacScopes.All : permission?.Scope, Actions = role.FullAccess ? m.Module.Actions : permission?.Actions ?? [],
+                        Available = m.Module.Actions
                     };
                 })
             });
@@ -264,30 +260,33 @@ public static class RbacRoleEndpoints
     private static Task<IResult> SaveModuleAccessAsync(
         string id, SaveRbacRoleModuleAccessRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
-        SaveAsync(id, role =>
-        {
-            NotFullAccess(role);
-            var list = role.Permissions.Select(SaveRbacRoleRequest.Copy).ToList();
-            foreach (var change in request.Modules ?? [])
-            {
-                var key = change.ModuleKey?.Trim().ToLowerInvariant() ?? "";
-                var current = list.FirstOrDefault(p => p.ModuleKey == key);
-                if (!change.Enabled)
-                {
-                    list.RemoveAll(p => p.ModuleKey == key);
-                }
-                else if (current is null)
-                {
-                    list.Add(new RbacPermission { ModuleKey = key, Actions = [RbacActions.View], Scope = change.Scope ?? RbacScopes.All });
-                }
-                else if (change.Scope is not null)
-                {
-                    current.Scope = change.Scope;
-                }
-            }
+        SaveGridAsync(id, grid => grid.Access(request.Modules).Request(), context, service, currentUser, access, eventLogger, cancellationToken);
 
-            return SaveRbacRoleRequest.From(role) with { Permissions = list };
-        }, context, service, currentUser, access, eventLogger, cancellationToken);
+    /// <summary>
+    /// The Module Access page in one go: the grid's rows (view, create, edit, delete, configure, approve) and where the role
+    /// applies. A full-access role keeps its permissions; only its scope can change.
+    /// </summary>
+    private static Task<IResult> SaveAccessGridAsync(
+        string id, SaveRbacAccessGridRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken)
+    {
+        SaveRbacRoleRequest Scoped(RbacRole role, SaveRbacRoleRequest save)
+        {
+            if (request.OrganizationScope is null) return save;
+            var data = role.DataAccess ?? new RbacDataAccess();
+            return save with
+            {
+                DataAccess = new RbacDataAccess
+                {
+                    OrganizationScope = request.OrganizationScope, SiteIds = request.SiteIds ?? [], DataScope = data.DataScope, IpRanges = data.IpRanges, TimeAccess = data.TimeAccess
+                }
+            };
+        }
+
+        return request.Rows is not { Count: > 0 }
+            ? SaveAsync(id, role => Scoped(role, SaveRbacRoleRequest.From(role)), context, service, currentUser, access, eventLogger, cancellationToken)
+            : SaveGridAsync(id, grid => Scoped(grid.Role, grid.Columns(request.Rows, RbacActions.AccessGrid).Request()), context, service, currentUser, access, eventLogger, cancellationToken);
+    }
 
     // ── Data Access ─────────────────────────────────────────────────────────
 
@@ -324,13 +323,16 @@ public static class RbacRoleEndpoints
             return Results.Ok(new
             {
                 role.FullAccess,
-                Modules = modules.Where(m => m.Module.Actions.Any(RbacActions.IsSpecial)).Select(m =>
+                Modules = modules.Where(m => m.Module.Actions.Any(RbacActions.IsRight)).Select(m =>
                 {
                     var permission = role.FullAccess ? null : RbacAccessEvaluator.PermissionFor(role, m.Module);
                     return new
                     {
                         m.Module.Key, m.Module.Name, m.Module.ParentKey, ModuleEnabled = m.Enabled,
-                        Rights = m.Module.Actions.Where(RbacActions.IsSpecial).Select(a => new { Action = a, Granted = role.FullAccess || permission?.Actions.Contains(a) == true })
+                        Rights = m.Module.Actions.Where(RbacActions.IsRight).Select(a => new
+                        {
+                            Action = a, RbacStandardCatalogue.Describe(a).Label, RbacStandardCatalogue.Describe(a).Note, Granted = role.FullAccess || permission?.Actions.Contains(a) == true
+                        })
                     };
                 })
             });
@@ -339,26 +341,7 @@ public static class RbacRoleEndpoints
     private static Task<IResult> SaveActionRightsAsync(
         string id, SaveRbacRoleActionRightsRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
-        SaveAsync(id, role =>
-        {
-            NotFullAccess(role);
-            var list = role.Permissions.Select(SaveRbacRoleRequest.Copy).ToList();
-            foreach (var row in request.Rights ?? [])
-            {
-                var key = row.ModuleKey?.Trim().ToLowerInvariant() ?? "";
-                var current = list.FirstOrDefault(p => p.ModuleKey == key);
-                var standard = current?.Actions.Where(a => !RbacActions.IsSpecial(a)).ToList() ?? [];
-                var special = RbacText.List(row.Actions).Where(RbacActions.IsSpecial).ToList();
-
-                // A right without view is no use: it brings view with it.
-                if (special.Count > 0 && !standard.Contains(RbacActions.View)) standard.Insert(0, RbacActions.View);
-                list.RemoveAll(p => p.ModuleKey == key);
-                if (standard.Count + special.Count > 0)
-                    list.Add(new RbacPermission { ModuleKey = key, Actions = [.. standard, .. special], Scope = current?.Scope ?? row.Scope ?? RbacScopes.All });
-            }
-
-            return SaveRbacRoleRequest.From(role) with { Permissions = list };
-        }, context, service, currentUser, access, eventLogger, cancellationToken);
+        SaveGridAsync(id, grid => grid.Rights(request.Rights).Request(), context, service, currentUser, access, eventLogger, cancellationToken);
 
     // ── Field Rules ─────────────────────────────────────────────────────────
 
@@ -397,7 +380,11 @@ public static class RbacRoleEndpoints
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
             await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is { } role
                 ? Results.Ok((await users.WithRoleAsync(role.Code, caller.ClientId, cancellationToken))
-                    .Select(u => new { u.Id, u.Number, u.UserName, u.FullName, u.Email, u.Department, u.Status, u.LastLoginAt }))
+                    .Select(u => new
+                    {
+                        u.Id, u.Number, u.UserName, u.FullName, u.Email, u.Department, u.Status, u.LastLoginAt,
+                        AssignedAt = u.RoleAssignments.FirstOrDefault(a => a.RoleCode.Equals(role.Code, StringComparison.OrdinalIgnoreCase))?.At
+                    }))
                 : Results.NotFound(), A360Actions.View);
 
     /// <summary>Gives the role to users (separation of duties checked for each); answers per user.</summary>
@@ -460,6 +447,16 @@ public static class RbacRoleEndpoints
         RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var role = await service.UpdateAsync(id, change, RbacRoleActor.Of(caller, context), cancellationToken);
+            await eventLogger.LogAsync(RbacRoleService.Entity, role.Id, $"{role.Code} {role.Name}", EventAction.Updated, cancellationToken);
+            return Results.Ok(role);
+        }, A360Actions.Edit);
+
+    private static Task<IResult> SaveGridAsync(
+        string id, Func<RbacRoleGrid, SaveRbacRoleRequest> change, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var role = await service.UpdateGridAsync(id, change, RbacRoleActor.Of(caller, context), cancellationToken);
             await eventLogger.LogAsync(RbacRoleService.Entity, role.Id, $"{role.Code} {role.Name}", EventAction.Updated, cancellationToken);
             return Results.Ok(role);
         }, A360Actions.Edit);

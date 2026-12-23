@@ -19,7 +19,35 @@ public sealed record RbacAuditQuery(
     int Limit = 200,
     int Skip = 0,
     string? Sort = null,
-    bool Descending = true);
+    bool Descending = true)
+{
+    /// <summary>Entries moved to the archive instead of the log.</summary>
+    public bool Archived { get; init; }
+
+    /// <summary>Only entries of a kind of security event; see <see cref="RbacSecurityEventKinds"/>.</summary>
+    public string? Event { get; init; }
+
+    /// <summary>Only entries by this person (user name) or about them (their id).</summary>
+    public (string UserName, string UserId)? Person { get; init; }
+}
+
+/// <summary>The Security Events list.</summary>
+public static class RbacSecurityEventKinds
+{
+    /// <summary>Failed sign-ins.</summary>
+    public const string Failed = "failed";
+
+    /// <summary>Refused by a rule or a missing permission.</summary>
+    public const string Denied = "denied";
+
+    /// <summary>Changes to somebody's roles or to what a role allows.</summary>
+    public const string Privilege = "privilege";
+
+    /// <summary>Sign-ins from a device or address not seen before.</summary>
+    public const string Device = "device";
+
+    public static readonly string[] All = [Failed, Denied, Privilege, Device];
+}
 
 /// <summary>The Audit Logs tiles for a period.</summary>
 public sealed record RbacAuditStats(long Total, long Successful, long FailedOrDenied, long UniqueUsers, long AdminActions, long SecurityEvents);
@@ -34,6 +62,12 @@ public sealed class RbacAuditRepository(IMongoDatabase database) : IMongoIndexCo
     public static readonly string[] SortFields = ["at", "actor", "action", "ip_address", "outcome", "module", "category"];
 
     private IMongoCollection<RbacAuditEntry> Collection { get; } = database.GetCollection<RbacAuditEntry>(CollectionName);
+
+    public const string ArchiveCollectionName = "platform_rbac_audit_archive";
+
+    private IMongoCollection<RbacAuditEntry> Archive { get; } = database.GetCollection<RbacAuditEntry>(ArchiveCollectionName);
+
+    private IMongoCollection<RbacAuditEntry> In(RbacAuditQuery query) => query.Archived ? Archive : Collection;
 
     private IMongoCollection<RbacAuditCheckpoint> Checkpoints { get; } = database.GetCollection<RbacAuditCheckpoint>(CheckpointCollectionName);
 
@@ -75,19 +109,35 @@ public sealed class RbacAuditRepository(IMongoDatabase database) : IMongoIndexCo
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var pattern = MongoText.Containing(query.Search);
-            filter &= F.Regex(x => x.EntityName, pattern) | F.Regex(x => x.Details, pattern) | F.Regex(x => x.Actor, pattern) | F.Regex(x => x.EntityId, pattern);
+            filter &= F.Regex(x => x.EntityName, pattern) | F.Regex(x => x.Details, pattern) | F.Regex(x => x.Actor, pattern) | F.Regex(x => x.EntityId, pattern)
+                | F.Regex(x => x.Action, pattern) | F.Regex(x => x.Module, pattern) | F.Regex(x => x.Category, pattern) | F.Regex(x => x.IpAddress, pattern);
         }
+
+        if (query.Person is { } person)
+        {
+            filter &= F.Regex(x => x.Actor, MongoText.Exactly(person.UserName)) | (F.Eq(x => x.EntityType, "RbacUser") & F.Eq(x => x.EntityId, person.UserId));
+        }
+
+        filter &= query.Event?.Trim().ToLowerInvariant() switch
+        {
+            RbacSecurityEventKinds.Failed => F.In(x => x.Action, new[] { "LoginFailed", "MfaFailed" }),
+            RbacSecurityEventKinds.Denied => F.Eq(x => x.Outcome, RbacAuditOutcomes.Denied),
+            RbacSecurityEventKinds.Privilege => F.In(x => x.Action, new[] { "RolesAssigned", "PermissionsChanged", "DataAccessChanged", "FieldRulesChanged" })
+                | (F.Eq(x => x.Action, "Updated") & F.ElemMatch(x => x.Changes, c => c.Field == "Roles")),
+            RbacSecurityEventKinds.Device => F.Eq(x => x.Action, "NewDevice"),
+            _ => F.Empty
+        };
 
         return filter;
     }
 
     /// <summary>Newest first unless the query sorts by another column.</summary>
     public async Task<IReadOnlyList<RbacAuditEntry>> SearchAsync(RbacAuditQuery query, CancellationToken cancellationToken = default) =>
-        await Collection.Find(Filter(query)).Sort(SortOf(query)).Skip(Math.Max(0, query.Skip)).Limit(Math.Clamp(query.Limit, 1, 50000)).ToListAsync(cancellationToken);
+        await In(query).Find(Filter(query)).Sort(SortOf(query)).Skip(Math.Max(0, query.Skip)).Limit(Math.Clamp(query.Limit, 1, 50000)).ToListAsync(cancellationToken);
 
     /// <summary>A page of the log and how many entries match in all.</summary>
     public async Task<(IReadOnlyList<RbacAuditEntry> Items, long Total)> PageAsync(RbacAuditQuery query, CancellationToken cancellationToken = default) =>
-        (await SearchAsync(query, cancellationToken), await Collection.CountDocumentsAsync(Filter(query), cancellationToken: cancellationToken));
+        (await SearchAsync(query, cancellationToken), await In(query).CountDocumentsAsync(Filter(query), cancellationToken: cancellationToken));
 
     private static SortDefinition<RbacAuditEntry> SortOf(RbacAuditQuery query)
     {
@@ -117,6 +167,17 @@ public sealed class RbacAuditRepository(IMongoDatabase database) : IMongoIndexCo
         return new RbacAuditStats(total, successful, total - successful, people?.Count ?? 0, admin, security);
     }
 
+    public Task<long> CountAsync(RbacAuditQuery query, CancellationToken cancellationToken = default) =>
+        In(query).CountDocumentsAsync(Filter(query), cancellationToken: cancellationToken);
+
+    /// <summary>People with at least <paramref name="times"/> failed sign-ins among the entries of <paramref name="query"/>.</summary>
+    public async Task<long> RepeatedFailuresAsync(RbacAuditQuery query, int times, CancellationToken cancellationToken = default)
+    {
+        var rows = await Collection.Aggregate().Match(Filter(query with { Event = RbacSecurityEventKinds.Failed }))
+            .Group(x => x.Actor, g => new { g.Key, Count = g.LongCount() }).Match(g => g.Count >= times).Count().FirstOrDefaultAsync(cancellationToken);
+        return rows?.Count ?? 0;
+    }
+
     /// <summary>The values a column holds (for filter lists), at most 500.</summary>
     public async Task<IReadOnlyList<string>> DistinctAsync(string? clientId, string field, CancellationToken cancellationToken = default)
     {
@@ -138,14 +199,28 @@ public sealed class RbacAuditRepository(IMongoDatabase database) : IMongoIndexCo
 
     /// <summary>
     /// Removes a chain's entries up to and including <paramref name="throughSequence"/>, moving the checkpoint first so the
-    /// chain stays verifiable even if the removal stops half way. Returns how many were removed.
+    /// chain stays verifiable even if the removal stops half way. Returns how many were removed. With <paramref name="archive"/>
+    /// they are copied to the archive first (a copy left by an earlier try is replaced).
     /// </summary>
-    public async Task<long> PurgeThroughAsync(string chain, long throughSequence, string anchorHash, string by, DateTime at, CancellationToken cancellationToken = default)
+    public async Task<long> PurgeThroughAsync(
+        string chain, long throughSequence, string anchorHash, string by, DateTime at, CancellationToken cancellationToken = default, bool archive = false)
     {
         var count = await Collection.CountDocumentsAsync(F.Eq(x => x.Chain, chain) & F.Lte(x => x.Sequence, throughSequence), cancellationToken: cancellationToken);
         if (count == 0)
         {
             return 0;
+        }
+
+        if (archive)
+        {
+            long after = 0;
+            while (true)
+            {
+                var part = (await ChainPageAsync(chain, after, 1000, cancellationToken)).TakeWhile(e => e.Sequence <= throughSequence).ToList();
+                if (part.Count == 0) break;
+                await Archive.BulkWriteAsync(part.Select(e => new ReplaceOneModel<RbacAuditEntry>(F.Eq(x => x.Id, e.Id), e) { IsUpsert = true }), cancellationToken: cancellationToken);
+                after = part[^1].Sequence;
+            }
         }
 
         await Checkpoints.UpdateOneAsync(Builders<RbacAuditCheckpoint>.Filter.Eq(x => x.Chain, chain),
@@ -156,12 +231,20 @@ public sealed class RbacAuditRepository(IMongoDatabase database) : IMongoIndexCo
         return result.DeletedCount;
     }
 
+    /// <summary>Removes archived entries written before <paramref name="cutoff"/>.</summary>
+    public async Task<long> PurgeArchiveAsync(string chain, DateTime cutoff, CancellationToken cancellationToken = default) =>
+        (await Archive.DeleteManyAsync(F.Eq(x => x.Chain, chain) & F.Lt(x => x.At, cutoff), cancellationToken)).DeletedCount;
+
+    public Task<long> CountArchivedAsync(string chain, CancellationToken cancellationToken = default) =>
+        Archive.CountDocumentsAsync(F.Eq(x => x.Chain, chain), cancellationToken: cancellationToken);
+
+    /// <summary>An entry of the log or, once moved, of the archive.</summary>
     public async Task<RbacAuditEntry?> GetAsync(string id, string? clientId, CancellationToken cancellationToken = default)
     {
         if (!MongoObjectId.IsValid(id)) return null;
         var filter = F.Eq(x => x.Id, id);
         if (!string.IsNullOrWhiteSpace(clientId)) filter &= F.Eq(x => x.ClientId, clientId);
-        return await Collection.Find(filter).FirstOrDefaultAsync(cancellationToken);
+        return await Collection.Find(filter).FirstOrDefaultAsync(cancellationToken) ?? await Archive.Find(filter).FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>A chain in sequence order, a page at a time (for verification).</summary>
@@ -177,8 +260,12 @@ public sealed class RbacAuditRepository(IMongoDatabase database) : IMongoIndexCo
         return rows.ToDictionary(r => r["_id"].IsBsonNull ? "" : r["_id"].ToString()!, r => r["count"].ToInt64());
     }
 
-    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
-        Collection.Indexes.CreateManyAsync(
+    public async Task CreateIndexesAsync(CancellationToken cancellationToken = default)
+    {
+        await Archive.Indexes.CreateOneAsync(new CreateIndexModel<RbacAuditEntry>(
+            Builders<RbacAuditEntry>.IndexKeys.Ascending(x => x.ClientId).Descending(x => x.At), new CreateIndexOptions { Name = "ix_platform_rbac_audit_archive_at" }),
+            cancellationToken: cancellationToken);
+        await Collection.Indexes.CreateManyAsync(
         [
             // The chain's sequence numbers: one entry each, so two writers can't both append as number n.
             new CreateIndexModel<RbacAuditEntry>(
@@ -194,4 +281,5 @@ public sealed class RbacAuditRepository(IMongoDatabase database) : IMongoIndexCo
                 Builders<RbacAuditEntry>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Category).Descending(x => x.At),
                 new CreateIndexOptions { Name = "ix_platform_rbac_audit_category" })
         ], cancellationToken);
+    }
 }

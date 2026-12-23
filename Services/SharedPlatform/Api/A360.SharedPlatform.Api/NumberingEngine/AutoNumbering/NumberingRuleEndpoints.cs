@@ -27,11 +27,14 @@ public sealed record NumberingRuleRequest(
     string? TimeZone = null,
     Dictionary<string, string>? ContextDefaults = null,
     string? Code = null,
-    string? Prefix = null)
+    string? Prefix = null,
+    bool? LeadingZeros = null,
+    bool? AllowManualOverride = null,
+    bool? LockAfterGeneration = null)
 {
     public SaveNumberFormatRequest ToSave() => new(
         Code, RuleName, Description, Status, Module, Entity, NumberFormat, Prefix, StartingNumber, IncrementBy, ResetPolicy, TimeZone, ContextDefaults, null,
-        PaddingLength, SequenceScope, SiteCode, Segments);
+        PaddingLength, SequenceScope, SiteCode, Segments, null, LeadingZeros, AllowManualOverride, LockAfterGeneration);
 }
 
 /// <summary>
@@ -77,7 +80,7 @@ public static class NumberingRuleEndpoints
 
     /// <summary>The cards: Total Rules, Active Rules, Number Series (counters in use), and more.</summary>
     private static Task<IResult> SummaryAsync(
-        HttpContext context, NumberFormatRepository formats, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        HttpContext context, NumberFormatRepository formats, NumberedRecordTypeRepository catalog, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var all = await formats.SearchAsync(caller.ClientId, null, null, null, null, cancellationToken);
@@ -89,7 +92,8 @@ public static class NumberingRuleEndpoints
                 InactiveRules = all.Count - active.Count,
                 NumberSeries = await formats.CounterCountAsync(all.Select(f => f.Id), cancellationToken),
                 ModulesCovered = active.Select(f => f.Module.ToLowerInvariant()).Distinct().Count(),
-                EntitiesCovered = active.Select(f => $"{f.Module}|{f.RecordType}".ToLowerInvariant()).Distinct().Count()
+                EntitiesCovered = active.Select(f => $"{f.Module}|{f.RecordType}".ToLowerInvariant()).Distinct().Count(),
+                NumbersGenerated = (await catalog.ListAsync(caller.ClientId, cancellationToken)).Sum(t => t.IssuedCount)
             });
         }, A360Actions.View);
 
@@ -191,7 +195,7 @@ public static class NumberingRuleEndpoints
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var saved = await commands.DuplicateAsync(id, request?.Name, request?.Module, request?.Entity, caller, cancellationToken);
+            var saved = await commands.DuplicateAsync(id, request?.Name, request?.Module, request?.Entity, caller, cancellationToken, request?.Status);
             return saved.Format is { } format
                 ? Results.Created($"/api/numbering-engine/rules/{format.Id}", await NumberingViews.RuleAsync(format, numbering, cancellationToken))
                 : saved.Errors.Count > 0 ? Results.ValidationProblem(saved.Errors) : Results.NotFound();

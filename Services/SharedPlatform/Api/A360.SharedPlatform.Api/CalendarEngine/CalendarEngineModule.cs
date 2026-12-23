@@ -22,6 +22,12 @@ public static class CalendarEngineModule
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<WorkCalendarRepository>());
         services.AddScoped<HolidayListRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<HolidayListRepository>());
+        services.AddScoped<CalendarShiftRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<CalendarShiftRepository>());
+        services.AddScoped<CalendarAssignmentRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<CalendarAssignmentRepository>());
+        services.AddScoped<CalendarSettingsRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<CalendarSettingsRepository>());
 
         services.AddSingleton<CalendarNumbers>();
         services.AddScoped<CalendarService>();
@@ -31,6 +37,7 @@ public static class CalendarEngineModule
     public static WebApplication MapCalendarEngineModule(this WebApplication app)
     {
         app.MapWorkingCalendarEndpoints();  // Working Calendar
+        app.MapCalendarSetupEndpoints();    // Shift Calendar, Calendar Assignments, Calendar Settings
         app.MapHolidayCalendarEndpoints();  // Holiday Calendar (the lists)
         app.MapHolidayEndpoints();          // Holiday Calendar screen (holiday by holiday)
         return app;

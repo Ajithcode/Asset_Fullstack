@@ -47,6 +47,11 @@ public sealed class IntegrationEndpointRepository(IMongoDatabase database)
         return await Find(query).AnyAsync(cancellationToken);
     }
 
+    /// <summary>The system's API with this method and path, if there is one.</summary>
+    public async Task<IntegrationEndpoint?> ByRouteAsync(string systemId, string method, string path, CancellationToken cancellationToken = default) =>
+        await Find(Builders<IntegrationEndpoint>.Filter.Eq(x => x.IsDeleted, false) & Builders<IntegrationEndpoint>.Filter.Eq(x => x.SystemId, systemId)
+                   & Builders<IntegrationEndpoint>.Filter.Eq(x => x.Method, method) & Builders<IntegrationEndpoint>.Filter.Eq(x => x.Path, path)).FirstOrDefaultAsync(cancellationToken);
+
     public Task<long> CountForSystemAsync(string systemId, CancellationToken cancellationToken = default) =>
         Collection.CountDocumentsAsync(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.SystemId, systemId), cancellationToken: cancellationToken);
 

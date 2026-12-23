@@ -87,6 +87,9 @@ public sealed class NotificationRepository(IMongoDatabase database)
             new CreateIndexModel<Notification>(Builders<Notification>.IndexKeys.Ascending(x => x.NotificationKey),
                 new CreateIndexOptions { Name = "ux_notification_key", Unique = true }),
             new CreateIndexModel<Notification>(Builders<Notification>.IndexKeys.Ascending(x => x.RecipientType).Ascending(x => x.Recipient).Descending(x => x.OccurredAt),
-                new CreateIndexOptions { Name = "ix_notification_recipient", Collation = IgnoreCase })
+                new CreateIndexOptions { Name = "ix_notification_recipient", Collation = IgnoreCase }),
+            // Removes notifications whose ExpiresAt has passed; those without one are kept.
+            new CreateIndexModel<Notification>(Builders<Notification>.IndexKeys.Ascending(x => x.ExpiresAt),
+                new CreateIndexOptions { Name = "ttl_notification_expires", ExpireAfter = TimeSpan.Zero })
         ], cancellationToken);
 }

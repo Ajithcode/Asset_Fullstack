@@ -77,6 +77,18 @@ public sealed class SyncJob : BaseEntity
     [BsonElement("daily_at")]
     public string? DailyAt { get; set; }
 
+    /// <summary>With <see cref="DailyAt"/>: only on this day of the week (0 Sunday … 6 Saturday).</summary>
+    [BsonElement("weekly_on")]
+    public int? WeeklyOn { get; set; }
+
+    /// <summary>With <see cref="DailyAt"/>: only on this day of the month (the last day in shorter months).</summary>
+    [BsonElement("monthly_on")]
+    public int? MonthlyOn { get; set; }
+
+    /// <summary>Records handed over are sent at once, pushed ones kept at once, and the job's API is asked every minute.</summary>
+    [BsonElement("real_time")]
+    public bool RealTime { get; set; }
+
     /// <summary>Time zone of <see cref="DailyAt"/> (IANA or Windows id; none: UTC).</summary>
     [BsonElement("schedule_time_zone")]
     public string? ScheduleTimeZone { get; set; }
@@ -177,9 +189,21 @@ public static class SyncConflictRules
     /// <summary>Asset360 is the source of truth: a record waiting to be sent keeps its Asset360 values.</summary>
     public const string Asset360 = "Asset360";
 
-    public static readonly string[] All = [SourceSystem, Asset360];
+    /// <summary>The later change wins: the outside record's change time (the job's change-time field, or when it was read) against Asset360's.</summary>
+    public const string LatestUpdate = "LatestUpdate";
 
-    public static string Label(string rule, string? systemName) => rule == Asset360 ? "Source of Truth – Asset360" : $"Source of Truth – {systemName ?? "source system"}";
+    /// <summary>Both versions are kept and nothing is sent until a person chooses.</summary>
+    public const string ManualReview = "ManualReview";
+
+    public static readonly string[] All = [SourceSystem, Asset360, LatestUpdate, ManualReview];
+
+    public static string Label(string rule, string? systemName) => rule switch
+    {
+        Asset360 => "Source of Truth – Asset360",
+        LatestUpdate => "Latest Update Wins",
+        ManualReview => "Manual Review",
+        _ => $"Source of Truth – {systemName ?? "source system"}"
+    };
 }
 
 public static class SyncModes

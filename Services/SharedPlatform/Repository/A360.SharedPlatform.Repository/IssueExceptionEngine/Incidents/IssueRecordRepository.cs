@@ -12,6 +12,8 @@ public sealed record IssueRecordQuery(
     string? Stage = null, string? AssignedTo = null, string? Search = null, bool ToClose = false, bool ActiveOnly = false,
     string? SourceModule = null, string? SourceId = null);
 
+public sealed record IssueOccurrence(string Id, string Asset, string? AssetId, string Category, DateTime At);
+
 public sealed class IssueRecordRepository(IMongoDatabase database)
     : MongoRepository<IssueRecord>(database.GetCollection<IssueRecord>(CollectionName)), IMongoIndexConfigurator
 {
@@ -99,6 +101,46 @@ public sealed class IssueRecordRepository(IMongoDatabase database)
         return result.ModifiedCount == 1;
     }
 
+    /// <summary>A page of the records, newest first (created in [from, to), or only one, when given), and how many there are.</summary>
+    public async Task<(IReadOnlyList<IssueRecord> Items, long Total)> BoardAsync(
+        string? clientId, string? id, DateTime? from, DateTime? to, int skip, int limit, CancellationToken cancellationToken = default)
+    {
+        if (id is not null && !MongoDB.Bson.ObjectId.TryParse(id, out _)) return ([], 0);
+        var filter = Visible(clientId);
+        if (id is not null) filter &= F.Eq(x => x.Id, id);
+        if (from is { } start) filter &= F.Gte(x => x.CreatedAt, start);
+        if (to is { } end) filter &= F.Lt(x => x.CreatedAt, end);
+        var total = await Collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+        return (await Find(filter).SortByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).Skip(skip).Limit(limit).ToListAsync(cancellationToken), total);
+    }
+
+    /// <summary>What went wrong with which asset, and when (to see whether a problem came back); cancelled records don't count.</summary>
+    public async Task<IReadOnlyList<IssueOccurrence>> OccurrencesAsync(string? clientId, CancellationToken cancellationToken = default) =>
+        (await Find(Visible(clientId) & F.Ne(x => x.Asset, null) & F.Ne(x => x.Status, IssueStatus.Cancelled))
+            .Project(x => new { x.Id, x.Asset, x.AssetId, x.Category, x.CreatedAt }).ToListAsync(cancellationToken))
+        .Where(x => x.CreatedAt is not null).Select(x => new IssueOccurrence(x.Id, x.Asset!, x.AssetId, x.Category, x.CreatedAt!.Value)).ToList();
+
+    /// <summary>Work not resolved whose next escalation level is due: close to the target (2) or past it (3).</summary>
+    public async Task<IReadOnlyList<IssueRecord>> EscalationsDueAsync(DateTime now, DateTime warnUntil, int limit, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false) & F.In(x => x.Status, [IssueStatus.Open, IssueStatus.InProgress, IssueStatus.PendingAction])
+                   & ((F.Lt(x => x.DueAt, warnUntil) & F.Lt(x => x.EscalationLevel, 2)) | (F.Lte(x => x.DueAt, now) & F.Lt(x => x.EscalationLevel, 3))))
+            .SortBy(x => x.DueAt).Limit(limit).ToListAsync(cancellationToken);
+
+    /// <summary>Puts the level on the record, unless it is there already or the target moved meanwhile.</summary>
+    public async Task<bool> SetEscalationAsync(string id, int level, DateTime? dueAt, IssueHistoryEntry entry, CancellationToken cancellationToken = default) =>
+        (await Collection.UpdateOneAsync(F.Eq(x => x.Id, id) & F.Lt(x => x.EscalationLevel, level) & F.Eq(x => x.DueAt, dueAt),
+            Builders<IssueRecord>.Update.Set(x => x.EscalationLevel, level).Push(x => x.History, entry), cancellationToken: cancellationToken)).ModifiedCount == 1;
+
+    public Task AddHistoryAsync(string id, IssueHistoryEntry entry, CancellationToken cancellationToken = default) =>
+        Collection.UpdateOneAsync(F.Eq(x => x.Id, id), Builders<IssueRecord>.Update.Push(x => x.History, entry), cancellationToken: cancellationToken);
+
+    /// <summary>Locations already used (merged into the location options).</summary>
+    public async Task<IReadOnlyList<string>> LocationsAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        using var cursor = await Collection.DistinctAsync(x => x.Location, Visible(clientId) & F.Ne(x => x.Location, null), cancellationToken: cancellationToken);
+        return (await cursor.ToListAsync(cancellationToken)).Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l!).ToList();
+    }
+
     /// <summary>Distinct categories already used (merged into the category options).</summary>
     public async Task<IReadOnlyList<string>> CategoriesAsync(string? clientId, CancellationToken cancellationToken = default) =>
         (await Collection.DistinctAsync(x => x.Category, Visible(clientId), cancellationToken: cancellationToken).Result.ToListAsync(cancellationToken))
@@ -115,6 +157,9 @@ public sealed class IssueRecordRepository(IMongoDatabase database)
                 new CreateIndexOptions { Name = "ix_platform_issue_record_list" }),
             new CreateIndexModel<IssueRecord>(
                 Builders<IssueRecord>.IndexKeys.Ascending(x => x.SourceModule).Ascending(x => x.SourceId),
-                new CreateIndexOptions { Name = "ix_platform_issue_record_source" })
+                new CreateIndexOptions { Name = "ix_platform_issue_record_source" }),
+            new CreateIndexModel<IssueRecord>(
+                Builders<IssueRecord>.IndexKeys.Ascending(x => x.Status).Ascending(x => x.DueAt),
+                new CreateIndexOptions { Name = "ix_platform_issue_record_due" })
         ], cancellationToken);
 }

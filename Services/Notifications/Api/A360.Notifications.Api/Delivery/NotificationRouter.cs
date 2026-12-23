@@ -102,6 +102,7 @@ public sealed class NotificationRouter(
                     RecipientType = type,
                     Recipient = recipient,
                     OccurredAt = notificationEvent.OccurredAt == default ? DateTime.UtcNow : notificationEvent.OccurredAt,
+                    ExpiresAt = notificationEvent.ExpiresAt,
                     ClientId = notificationEvent.ClientId,
                     Status = "Active",
                     CreatedAt = DateTime.UtcNow,

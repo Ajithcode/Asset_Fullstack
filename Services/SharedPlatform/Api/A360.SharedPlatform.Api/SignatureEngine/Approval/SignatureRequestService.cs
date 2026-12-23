@@ -142,7 +142,8 @@ public sealed class SignatureRequestService(
                 if (request.CompletionStampCode is { } code && await stampDesigns.GetByCodeAsync(code, request.ClientId, token) is { Status: StampDesignStatus.Active } stamp)
                 {
                     var impression = await stamps.ImprintAsync(stamp, request.Subject, null, null, null, $"On completion of {request.Number}",
-                        $"{request.RequestedBy} (on completion of {request.Number})", request.RequestedByKeys, request.Id, request.ClientId, request.TenantId, token);
+                        $"{request.RequestedBy} (on completion of {request.Number})", request.RequestedByKeys, request.Id, request.ClientId, request.TenantId, token,
+                        request.Kind == SignatureRequestKinds.Approval ? caller.Actor.Name : null);  // APPROVED by the approver, not by who asked
                     request.CompletionImpressionId = impression.Id;
                     Log(request, caller, "Stamped", $"{stamp.Code} {impression.Number}");
                 }
@@ -152,9 +153,93 @@ public sealed class SignatureRequestService(
             }
             else if (next.Count > 0)
             {
-                await notifier.AskAsync(request, next, $"{request.Id}:ask:{next.Min(s => s.Order)}", token);
+                await notifier.AskAsync(request, next, $"{request.Id}:ask:{next.Min(s => s.Order)}:{request.Revision}", token);
             }
         }, cancellationToken);
+
+    /// <summary>The signer whose turn it is returns the request to its requester, with what has to change.</summary>
+    public Task<SignatureRequest> SendBackAsync(string id, string? comment, PlatformCaller caller, CancellationToken cancellationToken) =>
+        ActAsync(id, caller, "Sent back", async (request, token) =>
+        {
+            var why = SignatureText.Clean(comment, 1000);
+            if (why is null || why.Length > 500) throw PlatformException.Invalid("Say what has to change (at most 500 characters)");
+            var signer = Turn(request, caller);
+            foreach (var other in request.Signers.Where(s => s.Status == RequestSignerStatus.Pending)) other.Status = RequestSignerStatus.Waiting;
+            signer.ActedBy = caller.Actor.Name;
+            signer.ActedAt = DateTime.UtcNow;
+            signer.Reason = why;
+            request.Status = SignatureRequestStatus.SentBack;
+            request.PendingKeys = [];
+            Log(request, caller, "SentBack", $"{signer.Name}: {why}");
+            await notifier.OutcomeAsync(request, token);
+        }, cancellationToken);
+
+    /// <summary>
+    /// The requester sends a returned request on again. When its document has a newer version, that version is what is
+    /// signed from now on and everybody signs again; otherwise signatures already given stay.
+    /// </summary>
+    public Task<SignatureRequest> ResubmitAsync(string id, string? comment, PlatformCaller caller, CancellationToken cancellationToken) =>
+        ActAsync(id, caller, "Resubmitted", async (request, token) =>
+        {
+            if (!IsRequester(request, caller)) throw PlatformException.Forbidden("Only the requester can resubmit the request");
+            var note = SignatureText.Clean(comment, 500);
+            if (request.Subject.Kind == SignatureSubjectKinds.Document)
+            {
+                var now = await subjects.ResolveAsync(new SubjectInput(request.Subject.DocumentId), caller, token);
+                if (now.DocumentVersion != request.Subject.DocumentVersion || now.ContentHash != request.Subject.ContentHash)
+                {
+                    foreach (var signer in request.Signers) (signer.Status, signer.SignatureId) = (RequestSignerStatus.Waiting, null);
+                    request.Subject = now;
+                    note = $"Version {now.DocumentVersion}{(note is null ? "" : $": {note}")}";
+                }
+            }
+
+            foreach (var signer in request.Signers.Where(s => s.Status != RequestSignerStatus.Signed)) (signer.ActedBy, signer.ActedAt, signer.Reason) = (null, null, null);
+            // The time that was left when it was asked for starts again if it has run out.
+            if (request.DueAt is { } due && due <= DateTime.UtcNow) request.DueAt = DateTime.UtcNow + (due > request.RequestedAt ? due - request.RequestedAt : TimeSpan.FromDays(1));
+            request.RequestedAt = DateTime.UtcNow;
+            request.Status = request.Signers.Any(s => s.Status == RequestSignerStatus.Signed) ? SignatureRequestStatus.InProgress : SignatureRequestStatus.Pending;
+            Log(request, caller, "Resubmitted", note);
+            await notifier.AskAsync(request, Advance(request), $"{request.Id}:again:{request.Revision}", token);
+        }, cancellationToken, [SignatureRequestStatus.SentBack]);
+
+    /// <summary>Asks again (when nobody was asked or signed for the client's reminder days) or closes the request when its time is up. True when it did either.</summary>
+    public async Task<bool> CareAsync(string id, SignatureOptions options, DateTime now, CancellationToken cancellationToken) =>
+        await MongoTransactions.RunAsync(client, async token =>
+        {
+            var request = await requests.GetVisibleAsync(id, options.ClientId, token);
+            if (request is null || !SignatureRequestStatus.Open.Contains(request.Status)) return false;
+            var expires = request.RequestedAt.AddDays(options.ExpiryDays);
+            if (request.DueAt > expires) expires = request.DueAt.Value;
+            if (now >= expires)
+            {
+                Close(request, SignatureRequestStatus.Cancelled);
+                request.History.Add(new RequestEvent { At = now, By = CareActor, Action = "Expired", Remark = $"Not signed within {options.ExpiryDays} day(s)" });
+                await notifier.OutcomeAsync(request, token);
+            }
+            else if (options.ReminderDays > 0
+                     && now - request.History.Where(h => h.Action is "Requested" or "Reminded" or "Signed" or "Resubmitted").Select(h => h.At).DefaultIfEmpty(request.RequestedAt).Max()
+                     >= TimeSpan.FromDays(options.ReminderDays))
+            {
+                var current = request.Signers.Where(s => s.Status == RequestSignerStatus.Pending).ToList();
+                request.History.Add(new RequestEvent { At = now, By = CareActor, Action = "Reminded", Remark = string.Join(", ", current.Select(s => s.Name)) });
+                await notifier.AskAsync(request, current, $"{request.Id}:remind:{now:yyyyMMddHHmm}", token);
+            }
+            else
+            {
+                return false;
+            }
+
+            var expected = request.Revision;
+            request.Revision = expected + 1;
+            request.UpdatedAt = now;
+            request.UpdatedBy = CareActor;
+            // Changed meanwhile: looked at again next time.
+            if (!await requests.ReplaceIfRevisionAsync(request, expected, token)) throw PlatformException.Conflict($"{request.Number} was changed meanwhile");
+            return true;
+        }, cancellationToken);
+
+    public const string CareActor = "Signature Engine";
 
     public Task<SignatureRequest> DeclineAsync(string id, string? reason, PlatformCaller caller, CancellationToken cancellationToken) =>
         ActAsync(id, caller, "Declined", async (request, token) =>
@@ -183,14 +268,14 @@ public sealed class SignatureRequestService(
             Close(request, SignatureRequestStatus.Cancelled);
             Log(request, caller, "Cancelled", SignatureText.Clean(reason, 500));
             return Task.CompletedTask;
-        }, cancellationToken);
+        }, cancellationToken, [.. SignatureRequestStatus.Open, SignatureRequestStatus.SentBack]);
 
     /// <summary>Asks whoever's turn it is again (at most once an hour).</summary>
     public Task<SignatureRequest> RemindAsync(string id, PlatformCaller caller, CancellationToken cancellationToken) =>
         ActAsync(id, caller, "Reminded", async (request, token) =>
         {
             if (!IsRequester(request, caller) && !caller.Actor.FullAccess) throw PlatformException.Forbidden("Only the requester can send reminders");
-            var last = request.History.LastOrDefault(h => h.Action is "Reminded" or "Requested" or "Signed")?.At ?? DateTime.MinValue;
+            var last = request.History.LastOrDefault(h => h.Action is "Reminded" or "Requested" or "Signed" or "Resubmitted")?.At ?? DateTime.MinValue;
             if (DateTime.UtcNow - last < TimeSpan.FromHours(1)) throw PlatformException.Conflict("Signers were asked less than an hour ago");
             var current = request.Signers.Where(s => s.Status == RequestSignerStatus.Pending).ToList();
             Log(request, caller, "Reminded", string.Join(", ", current.Select(s => s.Name)));
@@ -286,15 +371,16 @@ public sealed class SignatureRequestService(
 
     /// <summary>Changes an open request in one transaction (read again inside it, so a retry starts from what is stored).</summary>
     private async Task<SignatureRequest> ActAsync(
-        string id, PlatformCaller caller, string what, Func<SignatureRequest, CancellationToken, Task> change, CancellationToken cancellationToken)
+        string id, PlatformCaller caller, string what, Func<SignatureRequest, CancellationToken, Task> change, CancellationToken cancellationToken,
+        string[]? from = null)
     {
         _ = await GetAsync(id, caller, cancellationToken);
         return await MongoTransactions.RunAsync(client, async token =>
         {
             var request = await requests.GetVisibleAsync(id, caller.ClientId, token) ?? throw PlatformException.NotFound("Signature request not found");
-            if (!SignatureRequestStatus.Open.Contains(request.Status))
+            if (!(from ?? SignatureRequestStatus.Open).Contains(request.Status))
             {
-                throw PlatformException.Conflict($"{request.Number} is {request.Status?.ToLowerInvariant()}; it can't be {what.ToLowerInvariant()}");
+                throw PlatformException.Conflict($"{request.Number} is {(request.Status == SignatureRequestStatus.SentBack ? "sent back" : request.Status?.ToLowerInvariant())}; it can't be {what.ToLowerInvariant()}");
             }
 
             await change(request, token);
@@ -322,7 +408,7 @@ public sealed class SignatureRequestService(
     private static void Log(SignatureRequest request, PlatformCaller caller, string action, string? remark) =>
         request.History.Add(new RequestEvent { At = DateTime.UtcNow, By = caller.Actor.Name, Action = action, Remark = remark });
 
-    private static bool IsRequester(SignatureRequest request, PlatformCaller caller) =>
+    public static bool IsRequester(SignatureRequest request, PlatformCaller caller) =>
         !caller.Actor.IsService && request.RequestedByKeys.Intersect(caller.Actor.AssigneeKeys, StringComparer.OrdinalIgnoreCase).Any();
 
     private static bool IsInvolved(SignatureRequest request, PlatformCaller caller) =>

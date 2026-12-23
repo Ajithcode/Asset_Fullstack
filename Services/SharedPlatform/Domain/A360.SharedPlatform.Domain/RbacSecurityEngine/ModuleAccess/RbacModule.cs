@@ -97,8 +97,17 @@ public static class RbacActions
     public const string Approve = "approve";
     public const string Export = "export";
 
+    /// <summary>Changing how a module works; set on the Module Access grid.</summary>
+    public const string Configure = "configure";
+
     public static readonly string[] Standard = [View, Create, Edit, Delete, Approve, Export];
+
+    /// <summary>The columns of the Module Access grid.</summary>
+    public static readonly string[] AccessGrid = [View, Create, Edit, Delete, Configure, Approve];
 
     /// <summary>An action beyond the standard six (an "action right", e.g. transfer or bulk-import).</summary>
     public static bool IsSpecial(string action) => !Standard.Contains(action, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A right of the Action Rights tab: special, and not on the Module Access grid.</summary>
+    public static bool IsRight(string action) => IsSpecial(action) && !action.Equals(Configure, StringComparison.OrdinalIgnoreCase);
 }

@@ -79,7 +79,8 @@ public sealed class NumberingScreensTests(MongoFixture mongo)
         var catalog = new NumberedRecordTypeRepository(database);
         await formats.CreateIndexesAsync();
         await catalog.CreateIndexesAsync();
-        return new Harness(database, numbering, formats, catalog, new NumberFormatCommands(formats, new NumberingNumbers(numbering), new NullEventLogger()),
+        return new Harness(database, numbering, formats, catalog, new NumberFormatCommands(formats, new NumberingNumbers(numbering), new NullEventLogger(),
+                new NumberingAudit(new NumberingAuditRepository(database))),
             new NumberingCatalog(catalog, formats, numbering));
     }
 
@@ -179,5 +180,50 @@ public sealed class NumberingScreensTests(MongoFixture mongo)
         Assert.Equal((rule.Id, "Active", "WO-S03-2026-000001", 6, "Work Order (Maintenance)"), (workOrder.Id, workOrder.Status, workOrder.NextNumber, workOrder.Sequence, workOrder.ModuleEntity));
         Assert.Equal("Inactive", rows.Single(r => r.Entity == "Inspection").Status);
         Assert.Equal(("Pending", NumberingRule.DefaultSource), (rows.Single(r => r.Entity == "Goods Return").Status, rows.Single(r => r.Entity == "Goods Return").Source));
+
+        // A clone waits as Pending under its own entity and numbers nothing yet.
+        var clone = (await h.Commands.DuplicateAsync(rule.Id, null, null, "Work Order (Copy)", Caller, default, NumberFormatStatus.Pending)).Format!;
+        rows = await ModuleConfigurationEndpoints.RowsAsync("c1", h.Modules, h.Formats, h.Numbering, default);
+        Assert.Equal((clone.Id, "Pending"), (rows.Single(r => r.Entity == "Work Order (Copy)").Id, rows.Single(r => r.Entity == "Work Order (Copy)").Status));
+        Assert.Equal("WO-001", await h.NextAsync("Work Order (Copy)"));
+    }
+
+    [Fact]
+    public async Task Leading_zeros_can_be_left_out_and_survive_other_edits()
+    {
+        var h = await HarnessAsync();
+        var format = (await h.Commands.CreateAsync((Rule() with { LeadingZeros = false, AllowManualOverride = true }).ToSave(), Caller, default)).Format!;
+        Assert.Equal("WO-S03-2026-1", await h.NextAsync());
+        Assert.Equal("WO-S03-2026-1", NumberingViews.Rule(format, null).FormatPreview);
+        var edited = (await h.Commands.UpdateAsync(format.Id, new NumberingRuleRequest("Renamed No.", null, null, null, null, null, null, null, null, null, null).ToSave(), Caller, default)).Format!;
+        Assert.Equal((false, true, true), (edited.LeadingZeros, edited.AllowManualOverride, edited.LockAfterGeneration));
+        Assert.Equal("WO-S03-2026-2", await h.NextAsync());
+
+        var log = await new NumberingAuditRepository(h.Database).LatestAsync("c1", 10);
+        Assert.Equal(["Format Updated", "Rule Created"], log.Select(e => e.Action));
+        Assert.Equal("Name Work Order No. → Renamed No.", log[0].Detail);
+        Assert.Empty(await new NumberingAuditRepository(h.Database).LatestAsync("other", 10));
+    }
+
+    [Fact]
+    public async Task Series_show_each_counter_with_its_range_scope_and_lock()
+    {
+        var h = await HarnessAsync();
+        var format = (await h.Commands.CreateAsync(Rule(format: "WO-{SITE}-{####}", reset: "Never").ToSave(), Caller, default)).Format!;
+        var fresh = Assert.Single(await NumberingSetupEndpoints.RowsAsync("c1", h.Formats, h.Numbering, default)); // before the first number
+        Assert.Equal(("WO-S03", "Site: S03", 0L, 999_999L, "Active", null), (fresh.Series, fresh.Scope, fresh.Current, fresh.End, fresh.Status, fresh.LastIssuedAt));
+
+        await h.NextAsync();
+        await h.NextAsync(context: new() { ["site"] = "chn" });
+        Assert.Equal(2, await h.Formats.AdvanceCounterAsync(fresh.Counter));
+        await h.Formats.SetLockedAsync(format.Id, fresh.Counter, true);
+        Assert.Equal("WO-S03-000003", await h.NextAsync()); // 2 was skipped; a locked sequence still numbers
+
+        var rows = await NumberingSetupEndpoints.RowsAsync("c1", h.Formats, h.Numbering, default);
+        Assert.Equal([("Site: CHN", 1L, false), ("Site: S03", 3L, true)], rows.Select(r => (r.Scope, r.Current, r.Locked)));
+        Assert.All(rows, r => Assert.NotNull(r.LastIssuedAt));
+
+        await h.Formats.SetLockedAsync(format.Id, fresh.Counter, false);
+        Assert.Empty((await h.Formats.GetVisibleAsync(format.Id, "c1"))!.LockedCounters);
     }
 }

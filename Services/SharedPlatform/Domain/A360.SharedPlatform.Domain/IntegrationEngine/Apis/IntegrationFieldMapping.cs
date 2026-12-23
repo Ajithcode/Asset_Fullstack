@@ -20,7 +20,12 @@ public sealed class IntegrationFieldMapping
     [BsonElement("transform")]
     public string Transform { get; set; } = IntegrationTransforms.None;
 
-    /// <summary>Constant: the value. Default: used when the source is empty. Date: the output format (default ISO 8601).</summary>
+    /// <summary>
+    /// Constant: the value. Default: used when the source is empty. Date: the output format (default ISO 8601). ValueMap / CodeMap:
+    /// the pairs, "In Service=ACTIVE; Retired=INACTIVE" (outside value = Asset360 value for inbound jobs; "*=…" for anything else).
+    /// Formula: text with {field} in it, or a sum when it starts with "=" ("={qty} * {price}"). Lookup: another sync job's
+    /// record with this key, and the field to take from it ("VENDORS.name").
+    /// </summary>
     [BsonElement("value")]
     public string? Value { get; set; }
 
@@ -43,5 +48,15 @@ public static class IntegrationTransforms
     public const string Constant = "Constant";
     public const string Default = "Default";
 
-    public static readonly string[] All = [None, Trim, Upper, Lower, Number, Integer, Boolean, Date, Text, Constant, Default];
+    /// <summary>Swaps listed values; others pass as they are.</summary>
+    public const string ValueMap = "ValueMap";
+
+    /// <summary>Swaps listed codes; a code that isn't listed makes the record fail.</summary>
+    public const string CodeMap = "CodeMap";
+
+    public const string Formula = "Formula";
+
+    public const string Lookup = "Lookup";
+
+    public static readonly string[] All = [None, Trim, Upper, Lower, Number, Integer, Boolean, Date, Text, Constant, Default, ValueMap, CodeMap, Formula, Lookup];
 }

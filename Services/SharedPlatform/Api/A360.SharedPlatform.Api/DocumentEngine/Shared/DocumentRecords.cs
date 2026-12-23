@@ -66,10 +66,18 @@ public sealed class DocumentRecords(PlatformDocumentRepository documents, Docume
         }
     }
 
-    public Task LogAsync(PlatformDocument document, string action, PlatformCaller caller, CancellationToken cancellationToken, int? version = null, string? detail = null) =>
+    public Task LogAsync(PlatformDocument document, string action, PlatformCaller caller, CancellationToken cancellationToken, int? version = null, string? detail = null, string? record = null) =>
         activity.CreateAsync(new DocumentActivity
         {
             DocumentId = document.Id, DocumentCode = document.Code, Action = action, Version = version, By = caller.Actor.Name, At = DateTime.UtcNow,
-            Detail = detail, ClientId = document.ClientId, TenantId = document.TenantId, CreatedAt = DateTime.UtcNow, CreatedBy = caller.Actor.Name
+            Detail = detail, Subject = document.FileName, Record = record, ClientId = document.ClientId, TenantId = document.TenantId, CreatedAt = DateTime.UtcNow, CreatedBy = caller.Actor.Name
+        }, cancellationToken);
+
+    /// <summary>Notes a change of the engine itself (a group, policy, field, the settings) in the audit trail.</summary>
+    public Task LogEngineAsync(string action, string subject, string? detail, PlatformCaller caller, CancellationToken cancellationToken) =>
+        activity.CreateAsync(new DocumentActivity
+        {
+            DocumentId = "", DocumentCode = "", Subject = subject, Action = action, Detail = detail, By = caller.Actor.Name, At = DateTime.UtcNow,
+            ClientId = caller.ClientId, TenantId = caller.TenantId, CreatedAt = DateTime.UtcNow, CreatedBy = caller.Actor.Name
         }, cancellationToken);
 }

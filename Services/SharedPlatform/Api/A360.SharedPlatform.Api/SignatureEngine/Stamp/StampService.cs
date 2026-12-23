@@ -186,10 +186,10 @@ public sealed partial class StampService(
             caller.Actor.Name, DocumentAccessPolicy.UserKeys(caller.Actor.Keys), null, caller.ClientId ?? stamp.ClientId, caller.TenantId, cancellationToken);
     }
 
-    /// <summary>Puts the stamp on the subject; joins the running transaction.</summary>
+    /// <summary>Puts the stamp on the subject; joins the running transaction. <paramref name="shownAs"/>: the name on the stamp, when it isn't who applied it.</summary>
     public async Task<StampImpression> ImprintAsync(
         StampDesign stamp, SignatureSubject subject, int? page, double? x, double? y, string? comment, string by, List<string> byKeys, string? requestId,
-        string? clientId, string? tenantId, CancellationToken cancellationToken)
+        string? clientId, string? tenantId, CancellationToken cancellationToken, string? shownAs = null)
     {
         var now = DateTime.UtcNow;
         var at = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
@@ -198,7 +198,7 @@ public sealed partial class StampService(
         {
             "DATE" => at.ToString("dd MMM yyyy", CultureInfo.InvariantCulture),
             "TIME" => at.ToString("HH:mm", CultureInfo.InvariantCulture) + " UTC",
-            "USER" => by,
+            "USER" => shownAs ?? by,
             "REFERENCE" => subject.Reference ?? subject.RecordId ?? "",
             _ => number
         });

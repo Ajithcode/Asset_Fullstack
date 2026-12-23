@@ -54,7 +54,10 @@ public sealed record DocumentGroupScope(
 }
 
 /// <summary>The Document Storage cards.</summary>
-public sealed record DocumentStorageFigures(long Total, long Active, long Archived, int FileTypes, long ExpiringSoon, long AddedThisMonth);
+public sealed record DocumentStorageFigures(long Total, long Active, long Archived, int FileTypes, long ExpiringSoon, long AddedThisMonth, long Draft = 0);
+
+/// <summary>What retention needs to know of a document.</summary>
+public sealed record DocumentAge(string Id, string? Category, DateTime? CreatedAt, string? Status, int LinkCount, string? CheckedOutBy, string? ReviewPolicyId);
 
 public sealed class PlatformDocumentRepository(IMongoDatabase database)
     : MongoRepository<PlatformDocument>(database.GetCollection<PlatformDocument>(CollectionName)), IMongoIndexConfigurator
@@ -94,7 +97,7 @@ public sealed class PlatformDocumentRepository(IMongoDatabase database)
         {
             var pattern = MongoText.Containing(query.Search);
             filter &= F.Regex(x => x.Title, pattern) | F.Regex(x => x.Code, pattern) | F.Regex(x => x.FileName, pattern)
-                      | F.Regex(x => x.Description, pattern) | F.Regex("tags", pattern);
+                      | F.Regex(x => x.Description, pattern) | F.Regex("tags", pattern) | F.Regex(x => x.IndexText, pattern);
         }
 
         if (!string.IsNullOrWhiteSpace(query.Category)) filter &= F.Regex(x => x.Category, MongoText.Exactly(query.Category));
@@ -118,6 +121,14 @@ public sealed class PlatformDocumentRepository(IMongoDatabase database)
     {
         var values = await Collection.DistinctAsync(x => x.Category, Visible(clientId) & F.Ne(x => x.Category, null), cancellationToken: cancellationToken);
         return (await values.ToListAsync(cancellationToken)).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c!)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Tags in use by the client, for pickers.</summary>
+    public async Task<IReadOnlyList<string>> TagsAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var values = await Collection.DistinctAsync<string>("tags", Visible(clientId), cancellationToken: cancellationToken);
+        return (await values.ToListAsync(cancellationToken)).Where(t => !string.IsNullOrWhiteSpace(t))
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -146,7 +157,56 @@ public sealed class PlatformDocumentRepository(IMongoDatabase database)
                                                             & F.Lt(x => x.ExpiresOn, today.AddDays(31)), cancellationToken: cancellationToken);
         var added = await Collection.CountDocumentsAsync(visible & F.Gte(x => x.CreatedAt, new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc)),
             cancellationToken: cancellationToken);
-        return new DocumentStorageFigures(total, total - archived, archived, types.Count(t => !string.IsNullOrWhiteSpace(t)), expiring, added);
+        var draft = await Collection.CountDocumentsAsync(visible & F.Eq(x => x.Status, PlatformDocumentStatus.Draft), cancellationToken: cancellationToken);
+        return new DocumentStorageFigures(total, total - archived - draft, archived, types.Count(t => !string.IsNullOrWhiteSpace(t)), expiring, added, draft);
+    }
+
+    /// <summary>Documents whose current version is approved (those from before approvals count as approved).</summary>
+    public Task<long> ApprovedAsync(string? clientId, CancellationToken cancellationToken = default) =>
+        Collection.CountDocumentsAsync(Visible(clientId) & F.In(x => x.ApprovalStatus, [null, DocumentApprovalStatus.Approved]), cancellationToken: cancellationToken);
+
+    /// <summary>These documents, deleted ones too (for the audit trail).</summary>
+    public async Task<IReadOnlyList<PlatformDocument>> ByIdsAsync(IEnumerable<string> ids, CancellationToken cancellationToken = default)
+    {
+        var valid = ids.Where(MongoObjectId.IsValid).Distinct().ToList();
+        return valid.Count == 0 ? [] : await Find(F.In(x => x.Id, valid)).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<string>> DeletedIdsAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var filter = F.Eq(x => x.IsDeleted, true);
+        if (!string.IsNullOrWhiteSpace(clientId)) filter &= F.Eq(x => x.ClientId, clientId);
+        return await Find(filter).Project(x => x.Id).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<DocumentAge>> AgesAsync(string? clientId, CancellationToken cancellationToken = default) =>
+        await Find(Visible(clientId)).Project(x => new DocumentAge(x.Id, x.Category, x.CreatedAt, x.Status, x.LinkCount, x.CheckedOutBy, x.ReviewPolicyId)).ToListAsync(cancellationToken);
+
+    /// <summary>Documents in all, those indexed since <paramref name="since"/>, and when one was last indexed.</summary>
+    public async Task<(long Total, long Indexed, DateTime? LastAt)> IndexFiguresAsync(string? clientId, DateTime? since, CancellationToken cancellationToken = default)
+    {
+        var total = await Collection.CountDocumentsAsync(Visible(clientId), cancellationToken: cancellationToken);
+        var done = Visible(clientId) & F.Ne(x => x.IndexedAt, null);
+        var last = await Find(done).SortByDescending(x => x.IndexedAt).Project(x => x.IndexedAt).FirstOrDefaultAsync(cancellationToken);
+        if (since is { } at) done &= F.Gte(x => x.IndexedAt, at);
+        return (total, await Collection.CountDocumentsAsync(done, cancellationToken: cancellationToken), last);
+    }
+
+    /// <summary>Works out the indexed values of every document again; gives how many there were.</summary>
+    public async Task<long> ReindexAsync(string? clientId, Func<IReadOnlyList<DocumentMetadataValue>, string?> textOf, DateTime now, CancellationToken cancellationToken = default)
+    {
+        long done = 0;
+        using var cursor = await Find(Visible(clientId)).Project(x => new { x.Id, x.Metadata }).ToCursorAsync(cancellationToken);
+        while (await cursor.MoveNextAsync(cancellationToken))
+        {
+            var writes = cursor.Current.Select(d => (WriteModel<PlatformDocument>)new UpdateOneModel<PlatformDocument>(F.Eq(x => x.Id, d.Id),
+                Builders<PlatformDocument>.Update.Set(x => x.IndexText, textOf(d.Metadata ?? [])).Set(x => x.IndexedAt, now))).ToList();
+            if (writes.Count == 0) continue;
+            await Collection.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = false }, cancellationToken);
+            done += writes.Count;
+        }
+
+        return done;
     }
 
     public async Task<bool> ReplaceIfRevisionAsync(PlatformDocument document, long expectedRevision, CancellationToken cancellationToken = default)

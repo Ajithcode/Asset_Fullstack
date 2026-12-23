@@ -1,6 +1,9 @@
 using A360.Domain.Notifications;
+using A360.SharedPlatform.Api.NotificationEngine.EmailSms;
+using A360.SharedPlatform.Domain.NotificationEngine.EmailSms;
 using A360.Repository.Outbox;
 using A360.Repository.Sequences;
+using A360.SharedPlatform.Domain.NotificationEngine.Templates;
 
 namespace A360.SharedPlatform.Api.WorkflowEngine.Shared;
 
@@ -36,8 +39,8 @@ public sealed class WorkflowEngineSettings
     /// <summary>Modules offered in the Create Task form (any other module name is accepted too).</summary>
     public List<string> TaskModules { get; set; } =
     [
-        "Maintenance", "Movement & Custody", "WIP / Operations", "Audit & Compliance", "Contracts & Warranty", "Financial", "Procurement", "Inventory",
-        "Calibration", "Shared Platform Services"
+        "Maintenance", "Assets", "Asset Lifecycle", "Movement & Custody", "WIP / Operations", "Audit & Compliance", "Contracts & Warranty", "Financial", "Procurement", "Inventory",
+        "Inspection", "Calibration", "Incident", "Vendor / AMC", "People360", "Shared Platform Services"
     ];
 }
 
@@ -56,8 +59,11 @@ public sealed class WorkflowNumbers(INumberingService numbering)
     public Task<string> DefinitionAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Workflow Definition", Definition, clientId, cancellationToken);
 
-    public Task<string> InstanceAsync(string? clientId, CancellationToken cancellationToken) =>
-        numbering.NextAsync(Module, "Workflow Instance", Instance, clientId, cancellationToken);
+    /// <param name="prefix">Workflow Builder › Settings once saved: runs then count together with the tasks made by hand, so no number is given twice.</param>
+    public Task<string> InstanceAsync(string? clientId, CancellationToken cancellationToken, string? prefix = null) =>
+        numbering.NextAsync(Module, "Workflow Instance", string.IsNullOrWhiteSpace(prefix) ? Instance : Prefixed(prefix), clientId, cancellationToken);
+
+    private static NumberingDefault Prefixed(string prefix) => TaskInstance with { Format = n => $"{prefix.Trim()}{n:D6}" };
 
     public Task<string> TaskAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Workflow Task", Task, clientId, cancellationToken);
@@ -71,8 +77,10 @@ public sealed class WorkflowNumbers(INumberingService numbering)
         numbering.NextAsync(Module, "Workflow Escalation Template", EscalationTemplate, clientId, cancellationToken);
 
     /// <summary>Tasks created by hand under Tasks / Instances (WI-000001).</summary>
-    public Task<string> TaskInstanceAsync(string? clientId, CancellationToken cancellationToken) =>
-        numbering.NextAsync(Module, "Workflow Task Instance", TaskInstance, clientId, cancellationToken);
+    /// <param name="prefix">Workflow Builder › Settings: used when no numbering rule is set up for these tasks.</param>
+    public Task<string> TaskInstanceAsync(string? clientId, CancellationToken cancellationToken, string? prefix = null) =>
+        numbering.NextAsync(Module, "Workflow Task Instance", string.IsNullOrWhiteSpace(prefix) ? TaskInstance : Prefixed(prefix),
+            clientId, cancellationToken);
 }
 
 /// <summary>
@@ -107,8 +115,49 @@ public sealed class WorkflowNotifier(IOutbox outbox, WorkflowEngineSettings sett
             task.ClientId,
             at), cancellationToken);
 
-    public Task SlaBreachedAsync(WorkflowTask task, DateTime at, CancellationToken cancellationToken) =>
+    /// <summary>In-app and / or by email and SMS, as the task's SLA rule says (no channels: in-app).</summary>
+    private async Task AlertAsync(WorkflowTask task, NotificationEvent alert, CancellationToken cancellationToken)
+    {
+        if (task.AlertChannels.Count == 0 || task.AlertChannels.Contains(NotificationChannelNames.InApp))
+        {
+            await PublishAsync(alert, cancellationToken);
+        }
+
+        var others = task.AlertChannels.Where(c => c != NotificationChannelNames.InApp).ToList();
+        if (others.Count > 0 && settings.NotificationsEnabled && (alert.RecipientUsers is { Count: > 0 } || alert.RecipientRoles is { Count: > 0 }))
+        {
+            await outbox.EnqueueAsync(WorkflowAlertHandler.MessageType, alert.EventId + ":channels", new WorkflowAlertMessage(alert.EventId + ":channels", alert, others, task.TenantId), cancellationToken);
+        }
+    }
+
+    /// <summary>A reminder before the task is due.</summary>
+    public Task ReminderAsync(WorkflowTask task, DateTime at, CancellationToken cancellationToken) =>
         PublishAsync(new NotificationEvent(
+            $"wf-task:{task.Id}:reminder", NotificationEventTypes.WorkflowNotice, SourceModule,
+            $"Reminder: {task.StepName} — {task.Title ?? task.WorkflowName}",
+            $"{task.Number} is due {task.DueAt:dd MMM yyyy HH:mm} UTC ({task.InstanceNumber}).",
+            Severity(task.Priority), null, task.Number, TaskLink(task.Id), task.AssignedUsers, task.AssignedRoles, task.ClientId, at), cancellationToken);
+
+    /// <summary>Tells the requester their workflow has started.</summary>
+    public Task StartedAsync(WorkflowInstance instance, CancellationToken cancellationToken) =>
+        PublishAsync(new NotificationEvent(
+            $"wf-instance:{instance.Id}:started", NotificationEventTypes.WorkflowNotice, SourceModule,
+            $"{instance.Title ?? instance.WorkflowName}: started", $"{instance.WorkflowName} ({instance.Number}) has started.",
+            NotificationSeverities.Info, null, instance.SourceNumber ?? instance.Number, instance.Link ?? settings.InstanceLink.Replace("{id}", instance.Id),
+            string.IsNullOrWhiteSpace(instance.StartedBy) ? null : [instance.StartedBy], null, instance.ClientId, instance.StartedAt), cancellationToken);
+
+    /// <summary>A Notification step of the workflow.</summary>
+    public Task StepNoticeAsync(
+        WorkflowInstance instance, WorkflowStep step, List<string> users, List<string> roles, DateTime at, CancellationToken cancellationToken) =>
+        PublishAsync(new NotificationEvent(
+            $"wf-instance:{instance.Id}:notice:{step.Key}:{instance.Activation}:{at.Ticks}", NotificationEventTypes.WorkflowNotice, SourceModule,
+            $"{step.Name} — {instance.Title ?? instance.WorkflowName}",
+            step.Description ?? $"{instance.WorkflowName} ({instance.Number}) reached \"{step.Name}\".",
+            Severity(step.Priority ?? instance.Priority), null, instance.SourceNumber ?? instance.Number,
+            instance.Link ?? settings.InstanceLink.Replace("{id}", instance.Id), users, roles, instance.ClientId, at), cancellationToken);
+
+    public Task SlaBreachedAsync(WorkflowTask task, DateTime at, CancellationToken cancellationToken) =>
+        !task.NotifyOnBreach ? System.Threading.Tasks.Task.CompletedTask : AlertAsync(task, new NotificationEvent(
             $"wf-task:{task.Id}:breached",
             NotificationEventTypes.WorkflowSlaBreached,
             SourceModule,
@@ -118,8 +167,8 @@ public sealed class WorkflowNotifier(IOutbox outbox, WorkflowEngineSettings sett
             null,
             task.Number,
             TaskLink(task.Id),
-            task.AssignedUsers,
-            task.AssignedRoles,
+            task.AssignedUsers.Union(task.AlertUsers, StringComparer.OrdinalIgnoreCase).ToList(),
+            task.AssignedRoles.Union(task.AlertRoles, StringComparer.OrdinalIgnoreCase).ToList(),
             task.ClientId,
             at), cancellationToken);
 
@@ -132,7 +181,7 @@ public sealed class WorkflowNotifier(IOutbox outbox, WorkflowEngineSettings sett
     }
 
     public Task EscalatedAsync(WorkflowTask task, WorkflowTaskEscalation level, DateTime at, CancellationToken cancellationToken) =>
-        PublishAsync(new NotificationEvent(
+        AlertAsync(task, new NotificationEvent(
             $"wf-task:{task.Id}:escalation:{level.Level}",
             NotificationEventTypes.WorkflowTaskEscalated,
             SourceModule,
@@ -195,6 +244,34 @@ public sealed class WorkflowNotifier(IOutbox outbox, WorkflowEngineSettings sett
         "low" => NotificationSeverities.Low,
         _ => NotificationSeverities.Medium
     };
+}
+
+/// <summary>An overdue or escalation message for email / SMS (outbox payload).</summary>
+public sealed record WorkflowAlertMessage(string Key, NotificationEvent Alert, List<string> Channels, string? TenantId);
+
+/// <summary>Sends it through the Notification Engine, which knows the people's addresses and the configured providers.</summary>
+public sealed class WorkflowAlertHandler(IServiceScopeFactory scopes) : IOutboxHandler
+{
+    public const string MessageType = "workflow-engine.alert";
+
+    public string Type => MessageType;
+
+    public async Task HandleAsync(OutboxMessage message, CancellationToken cancellationToken)
+    {
+        var item = message.PayloadAs<WorkflowAlertMessage>();
+        var alert = item.Alert;
+        var values = new Dictionary<string, string>
+        {
+            ["title"] = alert.Title, ["message"] = alert.Message ?? alert.Title, ["severity"] = alert.Severity ?? NotificationSeverities.High,
+            ["sourceModule"] = WorkflowNotifier.SourceModule, ["link"] = alert.Link ?? ""
+        };
+        if (alert.Reference is not null) values["reference"] = alert.Reference;
+        using var scope = scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<NotificationSender>().SendAsync(new NotificationSendRequest(
+            item.Key, NotificationDeliveryOrigins.Escalation, item.Channels, null, values, alert.RecipientUsers?.ToList() ?? [], alert.RecipientRoles?.ToList() ?? [], [],
+            alert.EventType, WorkflowNotifier.SourceModule, alert.Severity ?? NotificationSeverities.High, alert.Reference, null, alert.Link, null, alert.ClientId,
+            item.TenantId), cancellationToken);
+    }
 }
 
 /// <summary>Workflow rules about who may act on a task.</summary>

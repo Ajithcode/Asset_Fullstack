@@ -22,7 +22,11 @@ public sealed record NotificationEvent(
     IReadOnlyList<string>? RecipientUsers,
     IReadOnlyList<string>? RecipientRoles,
     string? ClientId,
-    DateTime OccurredAt);
+    DateTime OccurredAt)
+{
+    /// <summary>When the in-app notification is removed from the inbox; none: kept.</summary>
+    public DateTime? ExpiresAt { get; init; }
+}
 
 public static class NotificationEventTypes
 {
@@ -36,6 +40,9 @@ public static class NotificationEventTypes
     public const string WorkflowSlaBreached = "workflow-engine.sla-breached";
     public const string WorkflowFinished = "workflow-engine.instance-finished";
 
+    /// <summary>Something to know, not to decide: a reminder, a started request, or a workflow's own notification step.</summary>
+    public const string WorkflowNotice = "workflow-engine.notice";
+
     // Shared Platform Services › Checklist Engine
     public const string ChecklistFailed = "checklist-engine.checklist-failed";
 
@@ -45,6 +52,11 @@ public static class NotificationEventTypes
     // Shared Platform Services › SLA Engine
     public const string SlaAtRisk = "sla-engine.sla-at-risk";
     public const string SlaBreached = "sla-engine.sla-breached";
+
+    // Shared Platform Services › Issue & Exception Engine
+    public const string IssueAssigned = "issue-exception-engine.record-assigned";
+    public const string IssueSlaAtRisk = "issue-exception-engine.sla-at-risk";
+    public const string IssueSlaBreached = "issue-exception-engine.sla-breached";
 
     // Shared Platform Services › Signature Engine
     public const string SignatureRequested = "signature-engine.signature-requested";
@@ -67,10 +79,11 @@ public static class NotificationEventTypes
     public static readonly string[] All =
     [
         ExceptionRaised, OwnershipChangeDecided, CheckOutOverdue,
-        WorkflowTaskAssigned, WorkflowTaskEscalated, WorkflowSlaBreached, WorkflowFinished,
+        WorkflowTaskAssigned, WorkflowTaskEscalated, WorkflowSlaBreached, WorkflowFinished, WorkflowNotice,
         ChecklistFailed,
         NotificationAlertEscalated,
         SlaAtRisk, SlaBreached,
+        IssueAssigned, IssueSlaAtRisk, IssueSlaBreached,
         SignatureRequested, SignatureRequestCompleted, SignatureRequestDeclined,
         IotEventRaised, IotDeviceOffline,
         IntegrationErpPostingFailed, IntegrationSyncFailed, IntegrationSystemDown

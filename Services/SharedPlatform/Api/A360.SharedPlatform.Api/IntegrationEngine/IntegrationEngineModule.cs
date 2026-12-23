@@ -64,6 +64,9 @@ public static class IntegrationEngineModule
         services.AddScoped<ApiTestCallRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ApiTestCallRepository>());
 
+        services.AddScoped<IntegrationOptionsRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<IntegrationOptionsRepository>());
+
         services.AddHttpClient(IntegrationHttp.ClientName, client => client.Timeout = TimeSpan.FromMinutes(6))
             .ConfigurePrimaryHttpMessageHandler(() => IntegrationNetworkGuard.Handler(settings));
 
@@ -80,6 +83,7 @@ public static class IntegrationEngineModule
         services.AddScoped<ErpPostingService>();
         services.AddScoped<SyncService>();
         services.AddScoped<SyncInboundService>();
+        services.AddScoped<IntegrationBroker>();
         services.AddHostedService<IntegrationWorker>();
         return services;
     }
@@ -98,6 +102,7 @@ public static class IntegrationEngineModule
         app.MapThirdPartyScreenEndpoints();     // Third-Party Systems screen
         app.MapErpScreenEndpoints();            // ERP Integration screen
         app.MapSyncScreenEndpoints();           // Data Sync screen
+        app.MapIntegrationSectionEndpoints();   // the tabs every screen shares: Connectors, Message Broker, Logs & Monitoring, Settings
         return app;
     }
 }

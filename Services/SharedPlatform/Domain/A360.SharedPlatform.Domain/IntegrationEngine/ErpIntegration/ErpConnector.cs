@@ -34,6 +34,10 @@ public sealed class ErpConnector : BaseEntity
     [BsonElement("connection_type")]
     public string ConnectionType { get; set; } = ErpConnectionTypes.Rest;
 
+    /// <summary>File drops and databases (<see cref="ErpConnectionTypes.PushOnly"/>): where they are, for reference; the engine doesn't open them.</summary>
+    [BsonElement("external_address")]
+    public string? ExternalAddress { get; set; }
+
     [BsonElement("company_code")]
     public string? CompanyCode { get; set; }
 
@@ -98,7 +102,13 @@ public static class ErpConnectionTypes
     /// <summary>Recorded as said; postings still send JSON, so a SOAP ERP needs a JSON gateway in front of it.</summary>
     public const string Soap = "Web Service (SOAP)";
 
-    public static readonly string[] All = [OData, Rest, Soap];
+    public const string Sftp = "SFTP (Flat File)";
+    public const string Database = "Database (JDBC)";
+
+    public static readonly string[] All = [OData, Rest, Soap, Sftp, Database];
+
+    /// <summary>The engine calls web addresses only: files and databases are read by an agent on their side, which pushes the records in with an API key.</summary>
+    public static bool PushOnly(string? type) => type is Sftp or Database;
 }
 
 /// <summary>ERP vendors on the Add ERP form and the ERP type each usually means.</summary>

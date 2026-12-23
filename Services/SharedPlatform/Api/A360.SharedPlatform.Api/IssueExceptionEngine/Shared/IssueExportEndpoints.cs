@@ -112,7 +112,7 @@ public static class IssueExportEndpoints
             var query = view?.Replace(" ", "").ToLowerInvariant() switch
             {
                 "closed" => new IssueRecordQuery(caller.ClientId, type, null, priority, [IssueStatus.Closed], Search: search),
-                "all" => new IssueRecordQuery(caller.ClientId, type, null, priority, [IssueStatus.Open, IssueStatus.InProgress, IssueStatus.Resolved, IssueStatus.Closed], Search: search),
+                "all" => new IssueRecordQuery(caller.ClientId, type, null, priority, [IssueStatus.Open, IssueStatus.InProgress, IssueStatus.PendingAction, IssueStatus.Resolved, IssueStatus.Closed], Search: search),
                 _ => new IssueRecordQuery(caller.ClientId, type, null, priority, Search: search, ToClose: true)
             };
             var (found, _) = await records.PageAsync(query, 1, MaxRows, cancellationToken);

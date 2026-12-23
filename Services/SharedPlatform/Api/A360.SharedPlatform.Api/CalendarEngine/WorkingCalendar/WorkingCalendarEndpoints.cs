@@ -51,6 +51,7 @@ public static class WorkingCalendarEndpoints
         group.MapPost("", CreateAsync).WithName("CreateWorkingCalendar");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateWorkingCalendar");
         group.MapPost("/{id}/default", MakeDefaultAsync).WithName("MakeWorkingCalendarDefault");
+        group.MapPost("/{id}/duplicate", DuplicateAsync).WithName("DuplicateWorkingCalendar");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteWorkingCalendar");
 
         var time = routes.MapGroup("/api/calendar-engine/working-time").WithTags("Calendar Engine · Working Calendar");
@@ -155,11 +156,21 @@ public static class WorkingCalendarEndpoints
         }, A360Actions.View);
 
     internal static Task<IResult> CreateAsync(
-        SaveWorkingCalendarRequest request, HttpContext context, WorkCalendarRepository calendars, HolidayListRepository holidays, CalendarNumbers numbers,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SaveWorkingCalendarRequest request, HttpContext context, WorkCalendarRepository calendars, HolidayListRepository holidays, CalendarSettingsRepository settings,
+        CalendarNumbers numbers, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var now = DateTime.UtcNow;
+            if (request.HolidayCalendarCodes is null && (await settings.GetForAsync(caller.ClientId, cancellationToken))?.AutoHolidays == true)
+            {
+                // Calendar Settings: apply public holidays to new calendars.
+                var lists = await holidays.SearchAsync(caller.ClientId, HolidayListStatus.Active, null, null, cancellationToken);
+                request = request with
+                {
+                    HolidayCalendarCodes = lists.Where(l => l.Holidays.Any(h => h.Type == HolidayTypes.Public && h.ClosesDay)).Select(l => l.Code).ToList()
+                };
+            }
+
             var calendar = new WorkCalendar
             {
                 Status = WorkCalendarStatus.Active, ClientId = caller.ClientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name,
@@ -171,6 +182,8 @@ public static class WorkingCalendarEndpoints
             }
 
             calendar.Code ??= await numbers.WorkingAsync(caller.ClientId, cancellationToken);
+            Note(calendar, caller, "Created", request.Week is null && CalendarText.Clean(request.CopyWeekFrom) is { } source
+                ? $"Calendar created (schedule copied from {source})" : "Calendar created");
             calendar = await calendars.CreateAsync(calendar, cancellationToken);
             if (await calendars.GetDefaultAsync(caller.ClientId, cancellationToken) is null && calendar.Status == WorkCalendarStatus.Active)
             {
@@ -193,6 +206,7 @@ public static class WorkingCalendarEndpoints
             }
 
             var oldCode = calendar.Code;
+            var before = CalendarSnapshot.Of(calendar);
             if (await ApplyAsync(calendar, request, calendars, holidays, caller, cancellationToken) is { Count: > 0 } errors)
             {
                 return Results.ValidationProblem(errors);
@@ -214,12 +228,53 @@ public static class WorkingCalendarEndpoints
                 return Results.Conflict(new { message = $"{calendar.Code} is the default calendar; make another one the default before setting it Inactive." });
             }
 
+            var changes = before.ChangesTo(CalendarSnapshot.Of(calendar)).ToList();
+            if (oldCode != calendar.Code) changes.Insert(0, $"Code changed to {calendar.Code}");
+            if (changes.Count > 0) Note(calendar, caller, "Updated", string.Join("; ", changes));
             calendar.UpdatedAt = DateTime.UtcNow;
             calendar.UpdatedBy = caller.Actor.Name;
             await calendars.UpdateAsync(calendar.Id, calendar, cancellationToken);
             await eventLogger.LogAsync(Entity, calendar.Id, $"{calendar.Code} {calendar.Name}", EventAction.Updated, cancellationToken);
             return Results.Ok(calendar);
         }, A360Actions.Edit);
+
+    /// <summary>A copy with the next code, "(Copy)" after the name, Active and not the default.</summary>
+    internal static Task<IResult> DuplicateAsync(
+        string id, HttpContext context, WorkCalendarRepository calendars, CalendarNumbers numbers, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await calendars.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } calendar)
+            {
+                return Results.NotFound();
+            }
+
+            const string suffix = " (Copy)";
+            var (sourceCode, now) = (calendar.Code, DateTime.UtcNow);
+            calendar.Id = null!;  // the copy is saved as a new record
+            calendar.Code = await numbers.WorkingAsync(caller.ClientId, cancellationToken);
+            calendar.Name = (calendar.Name.Length > 150 - suffix.Length ? calendar.Name[..(150 - suffix.Length)] : calendar.Name) + suffix;
+            calendar.IsDefault = false;
+            calendar.Status = WorkCalendarStatus.Active;
+            (calendar.ClientId, calendar.TenantId) = (caller.ClientId, caller.TenantId);
+            (calendar.CreatedAt, calendar.CreatedBy, calendar.UpdatedAt, calendar.UpdatedBy) = (now, caller.Actor.Name, now, caller.Actor.Name);
+            calendar.History = [];
+            Note(calendar, caller, "Created", $"Duplicated from {sourceCode}");
+            calendar = await calendars.CreateAsync(calendar, cancellationToken);
+            await eventLogger.LogAsync(Entity, calendar.Id, $"{calendar.Code} {calendar.Name}", EventAction.Created, cancellationToken);
+            return Results.Created($"/api/calendar-engine/working-calendars/{calendar.Id}", calendar);
+        }, A360Actions.Create);
+
+    /// <summary>Makes the calendar the default and notes it in its history.</summary>
+    internal static async Task SetDefaultAsync(WorkCalendar calendar, WorkCalendarRepository calendars, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        await calendars.SetDefaultAsync(calendar, cancellationToken);
+        Note(calendar, caller, "MadeDefault", "Calendar set as default");
+        await calendars.UpdateAsync(calendar.Id, calendar, cancellationToken);
+    }
+
+    internal static void Note(WorkCalendar calendar, PlatformCaller caller, string action, string remarks) =>
+        calendar.History.Add(new CalendarAuditEntry { At = DateTime.UtcNow, Action = action, By = caller.Actor.Name, Remarks = remarks });
 
     internal static Task<IResult> MakeDefaultAsync(
         string id, HttpContext context, WorkCalendarRepository calendars, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
@@ -236,7 +291,7 @@ public static class WorkingCalendarEndpoints
                 return Results.Conflict(new { message = $"{calendar.Code} is inactive and can't be the default." });
             }
 
-            await calendars.SetDefaultAsync(calendar, cancellationToken);
+            await SetDefaultAsync(calendar, calendars, caller, cancellationToken);
             await eventLogger.LogAsync(Entity, calendar.Id, $"{calendar.Code} {calendar.Name}", "MadeDefault", cancellationToken);
             return Results.Ok(calendar);
         }, A360Actions.Edit);

@@ -130,6 +130,7 @@ public sealed class NotificationEventProcessor(
     NotificationSender sender,
     NotificationAlertService alerts,
     NotificationEngineSettings settings,
+    NotificationThrottleRepository throttles,
     TimeProvider? clock = null)
 {
     private DateTime Now() => (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
@@ -274,6 +275,14 @@ public sealed class NotificationEventProcessor(
                 await events.CreateAsync(record, token);
                 foreach (var plan in plans.Where(p => p.Sends.Any(s => s.HasRecipients)))
                 {
+                    if (plan.Rule.ThrottleMinutes is > 0 and var minutes
+                        && !await throttles.TryFireAsync(plan.Rule.Id, record.Reference ?? record.AssetId ?? record.Title, minutes, record.ReceivedAt, token))
+                    {
+                        // Told about this record a moment ago: noted, nobody is told again.
+                        record.Matches.Add(new NotificationRuleMatch { RuleId = plan.Rule.Id, RuleName = plan.Rule.Name, Suppressed = true });
+                        continue;
+                    }
+
                     var values = NotificationText.Values(record, settings.AppBaseUrl);
                     var alert = plan.Policy is null ? null : await alerts.RaiseAsync(record, plan, token);
                     if (alert is not null)
@@ -291,7 +300,7 @@ public sealed class NotificationEventProcessor(
                             sends.Count == 1 ? $"nev:{record.Id}:{plan.Rule.Id}" : $"nev:{record.Id}:{plan.Rule.Id}:{i + 1}", NotificationDeliveryOrigins.Event,
                             send.Channels, plan.Template, values, send.Users, send.Roles, send.Addresses, record.EventType, record.SourceModule, record.Severity,
                             record.Reference, record.AssetId, record.Link, record.EventId, record.ClientId, record.TenantId, plan.Rule.Id, plan.Rule.Name,
-                            RetryDelaysMinutes: plan.Rule.RetryPolicy?.DelaysMinutes), token);
+                            RetryDelaysMinutes: plan.Rule.RetryPolicy?.DelaysMinutes, Execution: plan.Rule.Execution.Mode), token);
                         inApp += sent.InAppRecipients;
                         emails += sent.Emails;
                         sms += sent.Sms;
@@ -325,7 +334,7 @@ public sealed class NotificationEventProcessor(
         }
 
         // A first level due at once ("0 – 4 hours") is told now rather than at the next escalation scan.
-        await alerts.EscalateDueAsync(raised.Where(a => a.NextEscalationAt <= a.RaisedAt).Select(a => a.Id), cancellationToken);
+        await alerts.EscalateDueAsync(raised.Where(a => a.NextEscalationAt <= Now()).Select(a => a.Id), cancellationToken);
         return new PublishNotificationEventResult(record, false);
     }
 

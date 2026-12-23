@@ -8,12 +8,27 @@ public sealed record WorkflowStepRequest(string? Label, string? SignerType, stri
 
 /// <summary>A signing workflow. Kind: Signing or Approval. Null fields keep their value on PUT.</summary>
 public sealed record SaveWorkflowRequest(
-    string? Name, string? Description, string? Kind, List<string>? Modules, List<WorkflowStepRequest>? Steps, string? CompletionStampCode, int? DueDays, string? Status);
+    string? Name, string? Description, string? Kind, List<string>? Modules, List<WorkflowStepRequest>? Steps, string? CompletionStampCode, int? DueDays, string? Status,
+    string? Mode = null);
 
 /// <summary>A signature template; Signers are rows of the New Signing Request form.</summary>
 public sealed record SaveTemplateRequest(
     string? Name, string? Description, string? Module, string? WorkflowId, string? Title, string? Message, string? DocumentId, string? DocumentName,
-    List<SignerEntry>? Signers, string? Status);
+    List<SignerEntry>? Signers, string? Status, string? DocumentType = null, int? Fields = null);
+
+/// <summary>A line of Signer Management: who they are, who checked that, and their requests.</summary>
+public sealed record SignerRow(
+    string Key, string Name, string? Email, string Type, string? Principal, string? ContactId, string? Organisation, string? Role, bool Verified, string? VerifiedBy,
+    DateTime? VerifiedAt)
+{
+    public int Requests { get; init; }
+    public int Pending { get; init; }
+    public int Waiting { get; init; }
+    public int Signed { get; init; }
+    public int Declined { get; init; }
+    public double? AverageHoursToSign { get; init; }
+    public DateTime? LastActedAt { get; init; }
+}
 
 /// <summary>
 /// Digital Signature › Signing Workflows, Signature Templates and Signer Management. Workflows give requests their
@@ -51,11 +66,17 @@ public static class SigningWorkflowEndpoints
     }
 
     private static Task<IResult> ListWorkflowsAsync(
-        string? kind, string? module, string? status, string? search, HttpContext context, SigningWorkflowRepository workflows, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        string? kind, string? module, string? status, string? search, HttpContext context, SigningWorkflowRepository workflows, SignatureRequestRepository requests,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            Results.Ok((await workflows.SearchAsync(caller.ClientId, kind, module, status, search, cancellationToken))
-                .Select(w => new { Workflow = w, Shared = w.ClientId is null, Signers = w.Steps.Count })));
+        {
+            var used = await requests.WorkflowCountsAsync(caller.ClientId, cancellationToken);
+            return Results.Ok((await workflows.SearchAsync(caller.ClientId, kind, module, status, search, cancellationToken)).Select(w => new
+            {
+                Workflow = w, Shared = w.ClientId is null, Signers = w.Steps.Count, Requests = used.GetValueOrDefault(w.Id),
+                CanChange = caller.Allows(A360Actions.Edit) && (w.ClientId == caller.ClientId || caller.Actor.FullAccess)
+            }));
+        });
 
     private static Task<IResult> GetWorkflowAsync(
         string id, HttpContext context, SigningWorkflowRepository workflows, SignatureRequestRepository requests, ICurrentUserAccessor currentUser,
@@ -127,6 +148,8 @@ public static class SigningWorkflowEndpoints
             : SignatureRequestKinds.All.FirstOrDefault(k => k.Equals(request.Kind.Trim(), StringComparison.OrdinalIgnoreCase)) ?? throw PlatformException.Invalid("Kind is Signing or Approval");
         var status = request.Status is null ? workflow.Status ?? SigningWorkflowStatus.Active
             : SigningWorkflowStatus.All.FirstOrDefault(s => s.Equals(request.Status.Trim(), StringComparison.OrdinalIgnoreCase)) ?? throw PlatformException.Invalid("Status is Active or Inactive");
+        var mode = request.Mode is null ? workflow.Mode ?? SigningModes.Sequential
+            : SigningModes.All.FirstOrDefault(m => m.Equals(request.Mode.Trim(), StringComparison.OrdinalIgnoreCase)) ?? throw PlatformException.Invalid("Mode is Sequential or Parallel");
         if (request.DueDays is < 1 or > 365) throw PlatformException.Invalid("Due days is 1 to 365");
 
         if (request.Steps is { } steps)
@@ -172,6 +195,7 @@ public static class SigningWorkflowEndpoints
         workflow.Name = name;
         workflow.Description = request.Description is null ? workflow.Description : SignatureText.Clean(request.Description, 500);
         workflow.Kind = kind;
+        workflow.Mode = mode;
         workflow.Status = status;
         workflow.DueDays = request.DueDays ?? workflow.DueDays;
         workflow.UpdatedAt = DateTime.UtcNow;
@@ -288,6 +312,9 @@ public static class SigningWorkflowEndpoints
             }).ToList();
         }
 
+        if (request.Fields is < 1 or > 500) throw PlatformException.Invalid("Fields is 1 to 500");
+        template.Fields = request.Fields ?? template.Fields;
+        template.DocumentType = request.DocumentType is null ? template.DocumentType : SignatureText.Clean(request.DocumentType, 60);
         template.Status = request.Status is null ? template.Status ?? SigningWorkflowStatus.Active
             : SigningWorkflowStatus.All.FirstOrDefault(s => s.Equals(request.Status.Trim(), StringComparison.OrdinalIgnoreCase)) ?? throw PlatformException.Invalid("Status is Active or Inactive");
         template.Name = name;
@@ -306,12 +333,13 @@ public static class SigningWorkflowEndpoints
     /// (their turn), signed, declined — and when they last acted.
     /// </summary>
     private static Task<IResult> SignersAsync(
-        string? search, int? page, int? pageSize, HttpContext context, SignatureRequestRepository requests, ICurrentUserAccessor currentUser,
+        string? search, int? page, int? pageSize, HttpContext context, SignatureRequestRepository requests, SignerContactRepository contacts, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var all = await RecentAsync(requests, caller.ClientId, cancellationToken);
-            var rows = all.Where(r => r.Status != SignatureRequestStatus.Draft)
+            var known = (await contacts.ListAsync(caller.ClientId, cancellationToken)).ToDictionary(c => c.Email);
+            var asked = all.Where(r => r.Status != SignatureRequestStatus.Draft)
                 .SelectMany(r => r.Signers.Select(s => (Request: r, Signer: s)))
                 .Where(x => x.Signer.Keys.Count > 0)
                 .GroupBy(x => x.Signer.Type + "|" + x.Signer.Keys.Order(StringComparer.Ordinal).First())
@@ -319,9 +347,10 @@ public static class SigningWorkflowEndpoints
                 {
                     var last = g.OrderByDescending(x => x.Request.CreatedAt).First().Signer;
                     var signed = g.Where(x => x.Signer.Status == RequestSignerStatus.Signed).ToList();
-                    return new
+                    var contact = last.Email is { } email ? known.GetValueOrDefault(email.ToLowerInvariant()) : null;
+                    return new SignerRow(g.Key, last.Name, last.Email, last.Type, last.Principal, contact?.Id, contact?.Organisation, contact?.Role ?? last.RoleLabel,
+                        contact?.VerifiedAt is not null, contact?.VerifiedBy, contact?.VerifiedAt)
                     {
-                        Key = g.Key, last.Name, last.Email, last.Type, Principal = last.Principal,
                         Requests = g.Count(),
                         Pending = g.Count(x => x.Signer.Status == RequestSignerStatus.Pending),
                         Waiting = g.Count(x => x.Signer.Status == RequestSignerStatus.Waiting),
@@ -332,7 +361,11 @@ public static class SigningWorkflowEndpoints
                         LastActedAt = g.Max(x => x.Signer.ActedAt)
                     };
                 })
-                .Where(s => search is null || $"{s.Name} {s.Email} {s.Principal}".Contains(search.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var emails = asked.Select(s => s.Email?.ToLowerInvariant()).ToHashSet();
+            var rows = asked.Concat(known.Values.Where(c => !emails.Contains(c.Email))
+                    .Select(c => new SignerRow("Contact|" + c.Id, c.Name, c.Email, "Contact", null, c.Id, c.Organisation, c.Role, c.VerifiedAt is not null, c.VerifiedBy, c.VerifiedAt)))
+                .Where(s => search is null || $"{s.Name} {s.Email} {s.Principal} {s.Organisation}".Contains(search.Trim(), StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(s => s.Pending).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
             var (p, size, skip) = SignaturePaging.Of(page, pageSize, 10);
             return Results.Ok(SignaturePaging.Page(rows.Skip(skip).Take(size), rows.Count, p, size));

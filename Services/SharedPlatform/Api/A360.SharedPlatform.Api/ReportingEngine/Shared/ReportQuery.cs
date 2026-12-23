@@ -298,6 +298,19 @@ public static partial class ReportDates
             return true;
         }
 
+        // The builder's "This Month", "Last Quarter", "Year to Date": they move with the calendar.
+        var today = context.Today;
+        var quarter = new DateTime(today.Year, (today.Month - 1) / 3 * 3 + 1, 1);
+        DateTime? named = value.ToLowerInvariant() switch
+        {
+            "monthstart" => new DateTime(today.Year, today.Month, 1),
+            "yearstart" => new DateTime(today.Year, 1, 1),
+            "lastquarterstart" => quarter.AddMonths(-3),
+            "lastquarterend" => quarter.AddDays(-1),
+            _ => null
+        };
+        if (named is { } start) return Day(start, context, out date);
+
         if (Relative().Match(value) is { Success: true } relative)
         {
             var days = relative.Groups[2].Success ? int.Parse(relative.Groups[2].Value, CultureInfo.InvariantCulture) * (relative.Groups[1].Value == "-" ? -1 : 1) : 0;

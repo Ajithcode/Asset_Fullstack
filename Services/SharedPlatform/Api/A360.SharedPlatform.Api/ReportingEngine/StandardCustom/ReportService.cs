@@ -38,7 +38,8 @@ public sealed class ReportService(
     ReportDashboardRepository dashboards,
     ReportRunner runner,
     ReportingNumbers numbers,
-    ReportingEngineSettings settings)
+    ReportingEngineSettings settings,
+    ReportRunCountRepository? runs = null)
 {
     public const int PreviewRows = 200;
 
@@ -140,8 +141,24 @@ public sealed class ReportService(
     }
 
     public async Task<ReportResult> RunAsync(
-        string idOrCode, IReadOnlyDictionary<string, string?>? parameters, RunOptions options, PlatformCaller caller, CancellationToken cancellationToken) =>
-        await runner.RunAsync(await GetAsync(idOrCode, caller, cancellationToken), parameters, caller, options, cancellationToken);
+        string idOrCode, IReadOnlyDictionary<string, string?>? parameters, RunOptions options, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var report = await GetAsync(idOrCode, caller, cancellationToken);
+        var result = await runner.RunAsync(report, parameters, caller, options, cancellationToken);
+        if (options.Skip == 0) await CountRunAsync(report.Code, caller.ClientId, cancellationToken);   // the next page is the same run
+        return result;
+    }
+
+    /// <summary>A saved report was run or exported ("Runs"); dashboards and KPIs refreshing themselves don't count.</summary>
+    public Task CountRunAsync(string code, string? clientId, CancellationToken cancellationToken) =>
+        runs is null ? Task.CompletedTask : runs.AddAsync(clientId, code, DateTime.UtcNow, cancellationToken);
+
+    /// <summary>Report Library rows, with how often each was run.</summary>
+    public async Task<IReadOnlyList<object>> RowsAsync(IReadOnlyList<ReportSummary> found, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var counts = runs is null ? [] : await runs.OfAsync(caller.ClientId, found.Select(r => r.Report.Code), cancellationToken);
+        return found.Select(r => StandardCustomEndpoints.Row(r, counts.GetValueOrDefault(r.Report.Code))).ToList();
+    }
 
     /// <summary>Runs a report that isn't saved (the builder's preview): at most <see cref="PreviewRows"/> rows.</summary>
     public Task<ReportResult> PreviewAsync(

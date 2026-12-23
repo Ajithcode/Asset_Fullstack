@@ -41,6 +41,28 @@ public sealed class WorkflowTaskRepository(IMongoDatabase database)
         await Find(x => x.InstanceId == instanceId && x.Activation == activation && x.Status == WorkflowTaskStatus.Open)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<WorkflowTask>> OpenForInstancesAsync(IReadOnlyCollection<string> instanceIds, CancellationToken cancellationToken = default) =>
+        instanceIds.Count == 0
+            ? []
+            : await Find(F.In(x => x.InstanceId, instanceIds) & F.Eq(x => x.Status, WorkflowTaskStatus.Open)).SortBy(x => x.Slot).ToListAsync(cancellationToken);
+
+    /// <summary>Tasks with a due time finished (or, still open, due) since <paramref name="from"/>: what SLA figures are made of. Newest first.</summary>
+    public async Task<IReadOnlyList<WorkflowTask>> WithSlaSinceAsync(string? clientId, DateTime from, DateTime now, int limit, CancellationToken cancellationToken = default) =>
+        await Find(Visible(clientId) & F.Ne(x => x.DueAt, null)
+                   & ((F.Eq(x => x.Status, WorkflowTaskStatus.Completed) & F.Gte(x => x.CompletedAt, from))
+                      | F.Eq(x => x.Status, WorkflowTaskStatus.Open)))
+            .SortByDescending(x => x.AssignedAt).Limit(limit).ToListAsync(cancellationToken);
+
+    public async Task<bool> SetRemindedAsync(string id, DateTime at, CancellationToken cancellationToken = default) =>
+        (await UpdateOneAsync(F.Eq(x => x.Id, id) & F.Eq(x => x.Status, WorkflowTaskStatus.Open) & F.Eq(x => x.RemindedAt, null),
+            Builders<WorkflowTask>.Update.Set(x => x.RemindedAt, at), cancellationToken)).ModifiedCount == 1;
+
+    /// <summary>Marks the task's SLA alert as dealt with; false when it already was.</summary>
+    public async Task<bool> ResolveAlertAsync(string id, string by, string? note, DateTime at, CancellationToken cancellationToken = default) =>
+        (await UpdateOneAsync(F.Eq(x => x.Id, id) & F.Eq(x => x.AlertResolvedAt, null),
+            Builders<WorkflowTask>.Update.Set(x => x.AlertResolvedAt, at).Set(x => x.AlertResolvedBy, by).Set(x => x.AlertNote, note)
+                .Set(x => x.UpdatedAt, at).Set(x => x.UpdatedBy, by), cancellationToken)).ModifiedCount == 1;
+
     public async Task<IReadOnlyList<WorkflowTask>> SearchAsync(WorkflowTaskQuery query, CancellationToken cancellationToken = default) =>
         await Find(Filter(query)).SortBy(x => x.DueAt).ThenByDescending(x => x.AssignedAt)
             .Limit(Math.Clamp(query.Limit, 1, 1000)).ToListAsync(cancellationToken);

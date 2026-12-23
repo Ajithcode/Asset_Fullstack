@@ -34,19 +34,20 @@ public static class StampRenderer
         var lines = (subText ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(3).ToList();
         var svg = new StringBuilder();
 
+        // xlink:href, not href: the PDF library draws nothing for the plain one.
         if (look.Image is { Length: > 0 } image)
         {
             const int picture = 160;
             var width = Math.Max(picture, lines.Count == 0 ? 0 : lines.Max(l => l.Length) * 8) + 40;
             var height = picture + 30 + lines.Count * 18;
-            svg.Append(CultureInfo.InvariantCulture, $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">");
+            svg.Append(CultureInfo.InvariantCulture, $"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">");
             svg.Append(CultureInfo.InvariantCulture, $"<g transform=\"rotate({rotation} {width / 2} {height / 2})\" opacity=\"0.9\">");
             if (doubled || look.BorderStyle is not null)
             {
                 svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"4\" y=\"4\" width=\"{width - 8}\" height=\"{height - 8}\" rx=\"6\" fill=\"none\" stroke=\"{border}\" stroke-width=\"3\"{dash}/>");
             }
 
-            svg.Append(CultureInfo.InvariantCulture, $"<image x=\"{(width - picture) / 2}\" y=\"14\" width=\"{picture}\" height=\"{picture}\" preserveAspectRatio=\"xMidYMid meet\" href=\"data:image/png;base64,{Convert.ToBase64String(image)}\"/>");
+            svg.Append(CultureInfo.InvariantCulture, $"<image x=\"{(width - picture) / 2}\" y=\"14\" width=\"{picture}\" height=\"{picture}\" preserveAspectRatio=\"xMidYMid meet\" xlink:href=\"data:image/png;base64,{Convert.ToBase64String(image)}\"/>");
             for (var i = 0; i < lines.Count; i++)
             {
                 svg.Append(CultureInfo.InvariantCulture, $"<text x=\"{width / 2}\" y=\"{picture + 34 + i * 18}\" fill=\"{c}\" font-family=\"{font}\" font-size=\"13\" text-anchor=\"middle\">{Esc(lines[i])}</text>");
@@ -60,18 +61,19 @@ public static class StampRenderer
         {
             const int size = 240;
             var main = Math.Clamp(look.FontSize ?? 26, 12, 40);
-            svg.Append(CultureInfo.InvariantCulture, $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\">");
+            svg.Append(CultureInfo.InvariantCulture, $"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\">");
             svg.Append(CultureInfo.InvariantCulture, $"<g transform=\"rotate({rotation} 120 120)\" fill=\"none\" stroke=\"{border}\" opacity=\"0.9\">");
             svg.Append(CultureInfo.InvariantCulture, $"<circle cx=\"120\" cy=\"120\" r=\"112\" stroke-width=\"5\"{dash}/>");
             if (doubled || ringText is not null) svg.Append("<circle cx=\"120\" cy=\"120\" r=\"82\" stroke-width=\"2\"/>");
             if (ringText is not null)
             {
-                svg.Append("<defs><path id=\"ring\" d=\"M 120,120 m -97,0 a 97,97 0 1,1 194,0 a 97,97 0 1,1 -194,0\"/></defs>");
+                // From the bottom clockwise, so that the middle of the text is at the top.
+                svg.Append("<defs><path id=\"ring\" d=\"M 120,217 a 97,97 0 1,1 0,-194 a 97,97 0 1,1 0,194\"/></defs>");
                 svg.Append(CultureInfo.InvariantCulture, $"<text fill=\"{c}\" stroke=\"none\" font-family=\"{font}\" font-size=\"15\" font-weight=\"bold\" letter-spacing=\"2\">");
-                svg.Append($"<textPath href=\"#ring\" startOffset=\"50%\" text-anchor=\"middle\">{Esc(ringText.ToUpperInvariant())}</textPath></text>");
+                svg.Append($"<textPath xlink:href=\"#ring\" startOffset=\"50%\" text-anchor=\"middle\">{Esc(ringText.ToUpperInvariant())}</textPath></text>");
             }
 
-            svg.Append(Lines(text, lines, 120, 120, main, 13, c, font, 150));
+            svg.Append(Lines(text, lines, 120, 120, main, 11, c, font, 150));
             svg.Append("</g></svg>");
             return svg.ToString();
         }
@@ -81,7 +83,7 @@ public static class StampRenderer
         var boxWidth = Math.Clamp(widest + 48, 180, 640);
         var boxHeight = size2 + 36 + lines.Count * 17;
         var radius = shape == StampShapes.Rounded ? 14 : 2;
-        svg.Append(CultureInfo.InvariantCulture, $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{boxWidth + 40}\" height=\"{boxHeight + 40}\" viewBox=\"0 0 {boxWidth + 40} {boxHeight + 40}\">");
+        svg.Append(CultureInfo.InvariantCulture, $"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{boxWidth + 40}\" height=\"{boxHeight + 40}\" viewBox=\"0 0 {boxWidth + 40} {boxHeight + 40}\">");
         svg.Append(CultureInfo.InvariantCulture, $"<g transform=\"rotate({rotation} {(boxWidth + 40) / 2} {(boxHeight + 40) / 2})\" fill=\"none\" stroke=\"{border}\" opacity=\"0.9\">");
         svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"20\" y=\"20\" width=\"{boxWidth}\" height=\"{boxHeight}\" rx=\"{radius}\" stroke-width=\"5\"{dash}/>");
         if (doubled) svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"28\" y=\"28\" width=\"{boxWidth - 16}\" height=\"{boxHeight - 16}\" rx=\"{Math.Max(1, radius - 6)}\" stroke-width=\"2\"/>");

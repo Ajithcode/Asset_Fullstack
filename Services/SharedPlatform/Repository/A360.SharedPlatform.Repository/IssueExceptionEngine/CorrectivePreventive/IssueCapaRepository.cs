@@ -78,6 +78,28 @@ public sealed class IssueCapaRepository(IMongoDatabase database)
     public async Task<bool> NumberTakenAsync(string number, string? clientId, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.ClientId, clientId) & F.Eq(x => x.Number, number)).AnyAsync(cancellationToken);
 
+    /// <summary>Those of these records (for the board).</summary>
+    public async Task<ILookup<string, IssueCapa>> ForRecordsAsync(IReadOnlyCollection<string> recordIds, CancellationToken cancellationToken = default) =>
+        (await Find(F.Eq(x => x.IsDeleted, false) & F.In("record.record_id", recordIds)).SortBy(x => x.CreatedAt).ToListAsync(cancellationToken))
+        .ToLookup(x => x.Record.RecordId);
+
+    /// <summary>Adds a task without touching what others change at the same moment.</summary>
+    public async Task<bool> AddTaskAsync(string id, IssueCapaTask task, int max, DateTime now, string by, CancellationToken cancellationToken = default) =>
+        (await Collection.UpdateOneAsync(F.Eq(x => x.Id, id) & F.Eq(x => x.IsDeleted, false) & F.Exists($"tasks.{max - 1}", false),
+            Builders<IssueCapa>.Update.Push(x => x.Tasks, task).Set(x => x.UpdatedAt, now).Set(x => x.UpdatedBy, by), cancellationToken: cancellationToken)).ModifiedCount == 1;
+
+    /// <summary>Ticks a task off, or on again; false when it is so already.</summary>
+    public async Task<bool> SetTaskDoneAsync(string id, string taskId, bool done, DateTime now, string by, CancellationToken cancellationToken = default) =>
+        (await Collection.UpdateOneAsync(
+            F.Eq(x => x.Id, id) & F.ElemMatch(x => x.Tasks, t => t.Id == taskId && t.Done != done),
+            Builders<IssueCapa>.Update.Set("tasks.$.done", done).Set("tasks.$.done_at", done ? now : (DateTime?)null).Set("tasks.$.done_by", done ? by : null)
+                .Set(x => x.UpdatedAt, now).Set(x => x.UpdatedBy, by), cancellationToken: cancellationToken)).ModifiedCount == 1;
+
+    public async Task<bool> RemoveTaskAsync(string id, string taskId, DateTime now, string by, CancellationToken cancellationToken = default) =>
+        (await Collection.UpdateOneAsync(F.Eq(x => x.Id, id) & F.ElemMatch(x => x.Tasks, t => t.Id == taskId),
+            Builders<IssueCapa>.Update.PullFilter(x => x.Tasks, t => t.Id == taskId).Set(x => x.UpdatedAt, now).Set(x => x.UpdatedBy, by), cancellationToken: cancellationToken))
+        .ModifiedCount == 1;
+
     public Task SyncRecordAsync(IssueRecordRef record, CancellationToken cancellationToken = default) =>
         Collection.UpdateManyAsync(F.Eq("record.record_id", record.RecordId), Builders<IssueCapa>.Update.Set(x => x.Record, record), cancellationToken: cancellationToken);
 

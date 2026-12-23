@@ -35,6 +35,10 @@ public sealed class IssueClosure
     [BsonElement("approvals")]
     public List<IssueClosureApproval> Approvals { get; set; } = [];
 
+    /// <summary>The roles that have signed off this verified resolution; starts over when it changes, is rejected or is reopened.</summary>
+    [BsonElement("sign_offs")]
+    public List<IssueClosureSignOff> SignOffs { get; set; } = [];
+
     [BsonElement("attachments")]
     public List<IssueAttachment> Attachments { get; set; } = [];
 
@@ -43,6 +47,26 @@ public sealed class IssueClosure
 
     [BsonElement("resolved_by")]
     public string? ResolvedBy { get; set; }
+
+    /// <summary>The record is taken up again: what was approved needs approving again.</summary>
+    public void Restart()
+    {
+        ApprovalStatus = VerifiedBy is null ? null : IssueApprovalStatus.Pending;
+        ResolvedAt = null;
+        SignOffs.Clear();
+    }
+}
+
+public sealed class IssueClosureSignOff
+{
+    [BsonElement("role")]
+    public string Role { get; set; } = null!;
+
+    [BsonElement("by")]
+    public string By { get; set; } = null!;
+
+    [BsonElement("at")]
+    public DateTime At { get; set; }
 }
 
 public sealed class IssueClosureApproval
@@ -55,6 +79,10 @@ public sealed class IssueClosureApproval
 
     [BsonElement("at")]
     public DateTime At { get; set; }
+
+    /// <summary>What it was signed off as: Asset Owner, Maintenance Manager …</summary>
+    [BsonElement("role")]
+    public string? Role { get; set; }
 
     [BsonElement("comment")]
     public string? Comment { get; set; }

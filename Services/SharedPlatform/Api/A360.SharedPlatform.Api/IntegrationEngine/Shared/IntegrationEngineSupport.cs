@@ -97,7 +97,7 @@ public sealed class IntegrationEngineSettings
 
     /// <summary>Modules offered on the Create API form (others may be typed).</summary>
     public string[] CatalogueModules { get; set; } =
-        ["Asset360 – Asset Management", "Asset360", "People360", "IoT Engine", "Maintenance", "Inventory", "Procurement", "Movement & Custody", "Shared Platform Services"];
+        ["Asset360", "People360", "IoT Engine", "Maintenance", "Inventory", "Procurement", "Movement & Custody", "Shared Platform Services"];
 
     /// <summary>API Resources links (none: the entry is left out).</summary>
     public string? DocumentationUrl { get; set; }
@@ -309,6 +309,11 @@ public sealed class IntegrationNotifier(IOutbox outbox, IntegrationEngineSetting
         }
     }
 
+    /// <summary>A test alert someone sent from the Message Broker tab.</summary>
+    public Task TestAsync(string message, string actor, string? clientId, string? tenantId, DateTime at, CancellationToken cancellationToken) => RaiseAsync(new IntegrationAlert(
+        $"integration-test:{Guid.NewGuid():N}", "integration.test", NotificationSeverities.Info, "Test alert from the Integration Engine", message, "Test",
+        "/platform-services/integration-engine", new() { ["sentBy"] = actor }, clientId, tenantId, at), cancellationToken);
+
     public Task SystemDownAsync(IntegrationSystem system, DateTime at, CancellationToken cancellationToken) => RaiseAsync(new IntegrationAlert(
         $"integration-system-down:{system.Id}:{system.DownSince:yyyyMMddHHmmss}", NotificationEventTypes.IntegrationSystemDown, NotificationSeverities.High,
         $"{system.Name} is unreachable", $"{system.Code} {system.Name} failed {system.ConsecutiveFailures} health checks in a row: {system.LastCheckMessage}",
@@ -347,6 +352,22 @@ public sealed class IntegrationNotificationEngineHandler(IServiceScopeFactory sc
         await scope.ServiceProvider.GetRequiredService<NotificationEventProcessor>().PublishAsync(new PublishNotificationEventCommand(
             a.EventId, a.EventType, IntegrationNotifier.SourceModule, a.Severity, a.Title, a.Message, a.Reference, null, a.Link, a.Data, [], [], a.At, a.ClientId, a.TenantId),
             cancellationToken);
+
+        // The alert address of the engine's Settings tab: one email per alert (the key keeps retries from sending it twice).
+        var options = await scope.ServiceProvider.GetRequiredService<IntegrationOptionsRepository>().InForceAsync(a.ClientId, cancellationToken);
+        if (options.AlertEmail is not { Length: > 0 } address) return;
+        await scope.ServiceProvider.GetRequiredService<NotificationSender>().SendAsync(EmailOf(a, address, options.Environment), cancellationToken);
+    }
+
+    public static NotificationSendRequest EmailOf(IntegrationAlert a, string address, string environment)
+    {
+        var values = new Dictionary<string, string>(a.Data, StringComparer.OrdinalIgnoreCase)
+        {
+            ["title"] = a.Title, ["message"] = a.Message, ["severity"] = a.Severity, ["sourceModule"] = IntegrationNotifier.SourceModule, ["reference"] = a.Reference, ["link"] = a.Link
+        };
+        return new NotificationSendRequest($"{a.EventId}:alert-email", NotificationDeliveryOrigins.Event, [NotificationChannelNames.Email], null, values, [], [], [address], a.EventType,
+            IntegrationNotifier.SourceModule, a.Severity, a.Reference, null, a.Link, a.EventId, a.ClientId, a.TenantId,
+            Prefix: environment == IntegrationStages.Production ? null : $"[{environment}] ");
     }
 }
 

@@ -2,6 +2,7 @@ using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
 using A360.Security;
+using A360.SharedPlatform.Domain.NotificationEngine.Templates;
 using MongoDB.Driver;
 
 namespace A360.SharedPlatform.Api.WorkflowEngine.SlaEscalation;
@@ -14,9 +15,14 @@ namespace A360.SharedPlatform.Api.WorkflowEngine.SlaEscalation;
 /// <param name="EscalationTemplate">Escalation Template: id, code or name; none = no escalations.</param>
 /// <param name="CalendarCode">Working calendar for business hours; none = every hour.</param>
 /// <param name="Status">Active (default) or Inactive.</param>
+/// <param name="WarnAtPercent">Tasks turn At Risk at this share of the target (1 to 100). This and all below: none = unchanged.</param>
+/// <param name="Channels">InApp, Email, Sms.</param>
+/// <param name="Recipients">Told besides the assignees when a task is overdue: roles, or "Line Manager".</param>
+/// <param name="Levels">The rule's own ladder, used instead of the template; empty = use the template.</param>
 public sealed record SaveWorkflowSlaRuleRequest(
     string? Name, string? Module, string? Workflow, double? SlaHours, string? EscalationTemplate, string? CalendarCode, string? Description,
-    string? Status = null);
+    string? Status = null, int? WarnAtPercent = null, bool? AutoEscalation = null, bool? NotifyOnBreach = null, List<string>? Channels = null,
+    List<string>? Recipients = null, List<WorkflowSlaRuleLevel>? Levels = null, string? Icon = null);
 
 /// <summary>A rule with its template's ladder (the Escalation tab).</summary>
 public sealed record WorkflowSlaRuleResponse(WorkflowSlaRule Rule, WorkflowEscalationTemplate? EscalationTemplate);
@@ -226,11 +232,26 @@ public static class WorkflowSlaRuleEndpoints
             && await calendars.ProblemAsync(calendar, caller.ClientId, cancellationToken) is { } problem)
             errors["CalendarCode"] = [problem];
 
+        if (request.WarnAtPercent is < 1 or > 100) errors["WarnAtPercent"] = ["Warn at 1 to 100 % of the target"];
+        var channels = request.Channels?.Select(c => Channels.FirstOrDefault(x => x.Equals(c?.Trim(), StringComparison.OrdinalIgnoreCase))).Distinct().ToList();
+        if (channels?.Contains(null) == true) errors["Channels"] = [$"Channels are {string.Join(", ", Channels)}"];
+        var recipients = request.Recipients?.Select(r => r?.Trim() ?? "").Where(r => r.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (recipients is { Count: > 20 } || recipients?.Any(r => r.Length > 100) == true) errors["Recipients"] = ["At most 20 recipients of at most 100 characters"];
+        if (request.Icon?.Length > 30) errors["Icon"] = ["Icon is at most 30 characters"];
+        if (request.Levels is { } levels && LevelProblem(levels) is { } levelProblem) errors["Levels"] = [levelProblem];
+
         if (errors.Count > 0)
         {
             return errors;
         }
 
+        rule.WarnAtPercent = request.WarnAtPercent ?? rule.WarnAtPercent;
+        rule.AutoEscalation = request.AutoEscalation ?? rule.AutoEscalation;
+        rule.NotifyOnBreach = request.NotifyOnBreach ?? rule.NotifyOnBreach;
+        rule.Channels = channels?.OfType<string>().ToList() ?? rule.Channels;
+        rule.Recipients = recipients ?? rule.Recipients;
+        rule.Levels = request.Levels?.Select(l => new WorkflowSlaRuleLevel { Role = l.Role.Trim(), UpToHours = l.UpToHours }).ToList() ?? rule.Levels;
+        rule.Icon = Clean(request.Icon) ?? rule.Icon;
         rule.Name = name!;
         rule.Module = module!;
         rule.Description = Clean(request.Description);
@@ -242,6 +263,26 @@ public static class WorkflowSlaRuleEndpoints
         rule.CalendarCode = calendar;
         rule.Status = status;
         return errors;
+    }
+
+    public static readonly string[] Channels = [NotificationChannelNames.InApp, NotificationChannelNames.Email, NotificationChannelNames.Sms];
+
+    private static string? LevelProblem(List<WorkflowSlaRuleLevel> levels)
+    {
+        if (levels.Count > EscalationTemplateEndpoints.MaxLevels) return $"At most {EscalationTemplateEndpoints.MaxLevels} levels";
+        if (levels.Any(l => string.IsNullOrWhiteSpace(l?.Role) || l.Role.Length > 100)) return "Every level needs a role (at most 100 characters)";
+        var last = 0.0;
+        for (var i = 0; i < levels.Count; i++)
+        {
+            if (levels[i].UpToHours is { } end)
+            {
+                if (!(end > last && end <= 24 * 365)) return $"Level {i + 1} must end after the level before it";
+                last = end;
+            }
+            else if (i < levels.Count - 1) return $"Say when level {i + 1} ends; only the last one has no end";
+        }
+
+        return null;
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

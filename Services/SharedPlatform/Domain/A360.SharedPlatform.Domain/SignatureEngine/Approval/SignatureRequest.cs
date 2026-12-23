@@ -193,7 +193,10 @@ public static class SignatureRequestStatus
     public const string Declined = "Declined";
     public const string Cancelled = "Cancelled";
 
-    public static readonly string[] All = [Draft, Pending, InProgress, Completed, Declined, Cancelled];
+    /// <summary>Back with the requester for changes; it goes on when they resubmit it.</summary>
+    public const string SentBack = "SentBack";
+
+    public static readonly string[] All = [Draft, Pending, InProgress, Completed, Declined, Cancelled, SentBack];
     public static readonly string[] Open = [Pending, InProgress];
 }
 

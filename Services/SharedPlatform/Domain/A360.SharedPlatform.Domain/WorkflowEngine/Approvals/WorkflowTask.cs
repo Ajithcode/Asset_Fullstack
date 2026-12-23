@@ -124,6 +124,50 @@ public sealed class WorkflowTask : BaseEntity
     [BsonElement("escalation_level")]
     public int EscalationLevel { get; set; }
 
+    /// <summary>What the assignee may do (copied from the step; empty = everything).</summary>
+    [BsonElement("actions")]
+    public List<string> Actions { get; set; } = [];
+
+    /// <summary>False: only people who manage workflows may hand it on.</summary>
+    [BsonElement("allow_reassignment")]
+    public bool AllowReassignment { get; set; } = true;
+
+    /// <summary>When to remind the assignees, and when that was done.</summary>
+    [BsonElement("remind_at")]
+    public DateTime? RemindAt { get; set; }
+
+    [BsonElement("reminded_at")]
+    public DateTime? RemindedAt { get; set; }
+
+    /// <summary>False: nobody is told when it becomes overdue (its SLA rule says so).</summary>
+    [BsonElement("notify_on_breach")]
+    public bool NotifyOnBreach { get; set; } = true;
+
+    /// <summary>False: the next level is applied by hand only.</summary>
+    [BsonElement("auto_escalate")]
+    public bool AutoEscalate { get; set; } = true;
+
+    /// <summary>Channels for overdue and escalation messages (its SLA rule's); none = in-app.</summary>
+    [BsonElement("alert_channels")]
+    public List<string> AlertChannels { get; set; } = [];
+
+    /// <summary>Told besides the assignees when it becomes overdue.</summary>
+    [BsonElement("alert_users")]
+    public List<string> AlertUsers { get; set; } = [];
+
+    [BsonElement("alert_roles")]
+    public List<string> AlertRoles { get; set; } = [];
+
+    /// <summary>The SLA alert was dealt with (the task itself may still be open).</summary>
+    [BsonElement("alert_resolved_at")]
+    public DateTime? AlertResolvedAt { get; set; }
+
+    [BsonElement("alert_resolved_by")]
+    public string? AlertResolvedBy { get; set; }
+
+    [BsonElement("alert_note")]
+    public string? AlertNote { get; set; }
+
     [BsonElement("outcome")]
     public string? Outcome { get; set; }
 

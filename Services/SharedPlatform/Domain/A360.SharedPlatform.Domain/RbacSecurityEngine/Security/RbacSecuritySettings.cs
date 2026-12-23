@@ -45,6 +45,22 @@ public sealed class RbacSecuritySettings
     [BsonElement("default_time_zone")]
     public string DefaultTimeZone { get; set; } = "UTC";
 
+    /// <summary>Trusted IP ranges: roles work only from these; empty: from anywhere.</summary>
+    [BsonElement("trusted_networks")]
+    public List<string> TrustedNetworks { get; set; } = [];
+
+    /// <summary>A device nobody approved can't sign in (needs the sign-in service to name the device).</summary>
+    [BsonElement("approve_new_devices")]
+    public bool ApproveNewDevices { get; set; }
+
+    /// <summary>Email the administrators when somebody's roles or a role's permissions change.</summary>
+    [BsonElement("notify_privilege_change")]
+    public bool NotifyPrivilegeChange { get; set; }
+
+    /// <summary>Personal fields are masked for roles whose data scope isn't HR or personal data.</summary>
+    [BsonElement("mask_personal_data")]
+    public bool MaskPersonalData { get; set; }
+
     [BsonElement("updated_at")]
     public DateTime? UpdatedAt { get; set; }
 
@@ -120,7 +136,10 @@ public static class RbacMfaMethods
     public const string Email = "Email";
     public const string Sms = "Sms";
 
-    public static readonly string[] All = [AuthenticatorApp, Email, Sms];
+    /// <summary>Fingerprint or face on the user's own device.</summary>
+    public const string Biometric = "Biometric";
+
+    public static readonly string[] All = [AuthenticatorApp, Email, Sms, Biometric];
 }
 
 /// <summary>Single sign-on with the client's identity provider. Secrets are kept by the sign-in service, never here.</summary>
@@ -228,7 +247,10 @@ public sealed class RbacInvitationPolicy
     public int ExpiryHours { get; set; } = 72;
 }
 
-/// <summary>How long audit entries are kept. Older ones are removed daily (the chain stays verifiable from a checkpoint).</summary>
+/// <summary>
+/// How long audit entries are kept. Older ones are removed daily (the chain stays verifiable from a checkpoint); before
+/// that they may move to the archive, where they can still be read.
+/// </summary>
 public sealed class RbacAuditRetention
 {
     [BsonElement("enabled")]
@@ -236,6 +258,15 @@ public sealed class RbacAuditRetention
 
     [BsonElement("retention_days")]
     public int RetentionDays { get; set; } = 365;
+
+    [BsonElement("archive_enabled")]
+    public bool ArchiveEnabled { get; set; }
+
+    [BsonElement("archive_after_days")]
+    public int ArchiveAfterDays { get; set; } = 90;
+
+    [BsonElement("last_archived")]
+    public long LastArchived { get; set; }
 
     [BsonElement("last_applied_at")]
     public DateTime? LastAppliedAt { get; set; }

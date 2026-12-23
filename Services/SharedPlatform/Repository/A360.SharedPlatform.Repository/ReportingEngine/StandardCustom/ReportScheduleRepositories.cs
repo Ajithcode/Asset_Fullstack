@@ -121,6 +121,9 @@ public sealed class ReportDistributionListRepository(IMongoDatabase database)
         await Find(Client(clientId) & (MongoObjectId.IsValid(idOrCode) ? F.Eq(x => x.Id, idOrCode) : F.Regex(x => x.Code, MongoText.Exactly(idOrCode))))
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task MarkSentAsync(IReadOnlyList<string> codes, string? clientId, DateTime at, CancellationToken cancellationToken = default) =>
+        Collection.UpdateManyAsync(Client(clientId) & F.In(x => x.Code, codes), Builders<ReportDistributionList>.Update.Set(x => x.LastSentAt, at), cancellationToken: cancellationToken);
+
     public async Task<bool> NameTakenAsync(string name, string? clientId, string? exceptId, CancellationToken cancellationToken = default)
     {
         var filter = Client(clientId) & F.Regex(x => x.Name, MongoText.Exactly(name));

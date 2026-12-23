@@ -20,6 +20,9 @@ public sealed record RbacAccessDecision(bool Allowed, string Reason, string? Sco
 
     public IReadOnlyList<string> HiddenFields { get; init; } = [];
 
+    /// <summary>Shown in part only.</summary>
+    public IReadOnlyList<string> MaskedFields { get; init; } = [];
+
     public IReadOnlyList<string> ReadOnlyFields { get; init; } = [];
 
     /// <summary>Access policy rules judged for this request.</summary>
@@ -81,7 +84,7 @@ public static class RbacAccessEvaluator
 
     /// <summary>
     /// The role's permission on a module. A sub-module the role doesn't list follows the role's permission on its parent
-    /// (the actions the sub-module has).
+    /// (the actions the sub-module has); one it lists without actions is closed.
     /// </summary>
     public static List<RbacPermission> PermissionsFor(RbacRole role, RbacModule module)
     {
@@ -95,7 +98,7 @@ public static class RbacAccessEvaluator
     /// <summary>The role's permissions on a module as one (actions together, widest scope), for screens; null when none.</summary>
     public static RbacPermission? PermissionFor(RbacRole role, RbacModule module)
     {
-        var all = PermissionsFor(role, module);
+        var all = PermissionsFor(role, module).Where(p => p.Actions.Count > 0).ToList();
         return all.Count == 0 ? null : new RbacPermission
         {
             ModuleKey = module.Key, Actions = all.SelectMany(p => p.Actions).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),

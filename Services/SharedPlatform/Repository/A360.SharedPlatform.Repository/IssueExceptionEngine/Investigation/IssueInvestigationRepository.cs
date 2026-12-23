@@ -49,6 +49,11 @@ public sealed class IssueInvestigationRepository(IMongoDatabase database)
     public async Task<IReadOnlyList<IssueInvestigation>> ForRecordAsync(string recordId, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.IsDeleted, false) & F.Eq("record.record_id", recordId)).SortByDescending(x => x.StartedAt).ToListAsync(cancellationToken);
 
+    /// <summary>Those of these records (for the board).</summary>
+    public async Task<ILookup<string, IssueInvestigation>> ForRecordsAsync(IReadOnlyCollection<string> recordIds, CancellationToken cancellationToken = default) =>
+        (await Find(F.Eq(x => x.IsDeleted, false) & F.In("record.record_id", recordIds)).SortBy(x => x.CreatedAt).ToListAsync(cancellationToken))
+        .ToLookup(x => x.Record.RecordId);
+
     /// <summary>Keeps the copied record facts in step after the record is edited.</summary>
     public Task SyncRecordAsync(IssueRecordRef record, CancellationToken cancellationToken = default) =>
         Collection.UpdateManyAsync(F.Eq("record.record_id", record.RecordId), Builders<IssueInvestigation>.Update.Set(x => x.Record, record), cancellationToken: cancellationToken);

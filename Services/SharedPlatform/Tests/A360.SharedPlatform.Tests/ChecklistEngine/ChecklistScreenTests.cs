@@ -184,13 +184,54 @@ public sealed class ChecklistScreenTests(MongoFixture mongo)
         var usage = await ChecklistCategoryUsage.LoadAsync(engine.Templates, engine.Library, engine.Bindings, "c1", default);
         var counted = usage.Response(own);
         Assert.Equal((2, 1, 4, 1), (counted.Templates, counted.Active, counted.Items, counted.LibraryItems));
-        Assert.Equal(10, (await engine.Categories.SearchAsync("c1", null, null)).Count);   // 9 shared + 1 own
+        Assert.Equal(13, (await engine.Categories.SearchAsync("c1", null, null)).Count);   // 12 shared + 1 own
 
         await engine.Templates.RenameCategoryAsync("Electrical", "Electrical Safety", "c1");
         await engine.Library.RenameCategoryAsync("Electrical", "Electrical Safety", "c1");
         Assert.Equal(2, await engine.Templates.CountInCategoryAsync("Electrical Safety", "c1"));
         Assert.Equal(1, await engine.Library.CountInCategoryAsync("Electrical Safety", "c1"));
     }
+
+    [Fact]
+    public async Task Usage_counts_checklists_per_module_and_month_and_shows_the_next_due_date()
+    {
+        var engine = await EngineAsync();
+        var template = await engine.PublishAsync("VEH", await engine.VehicleContentAsync());
+        await engine.LinkAsync("Maintenance", "Work Order Close", null, template);
+        await engine.LinkAsync("Maintenance", "Work Order Close", "Vehicle", template);
+        Task<ChecklistRun> Run(string? module, string? category, DateTime started, DateTime? due, string status = ChecklistRunStatus.InProgress) =>
+            engine.Runs.CreateAsync(new ChecklistRun
+            {
+                Number = Guid.NewGuid().ToString(), TemplateId = template.Id, TemplateCode = "VEH", TemplateName = "V", SourceModule = module, Context = "work order close",
+                AssetCategory = category, StartedAt = started, DueAt = due, Status = status, ClientId = "c1"
+            });
+        var (nov, dec) = (new DateTime(2026, 11, 30, 23, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        await Run("Maintenance", "Vehicle", nov, dec.AddDays(9));
+        await Run("Maintenance", "Vehicle", dec, dec.AddDays(5));
+        await Run("Maintenance", "Pump", dec, dec.AddDays(7));
+        await Run(null, null, dec, null, ChecklistRunStatus.Completed);
+        await Run("Maintenance", "Vehicle", dec, dec, ChecklistRunStatus.Cancelled);
+
+        Assert.Equal(
+            [(null, 12, 1), ("Maintenance", 11, 1), ("Maintenance", 12, 2)],
+            (await engine.Runs.CountByModuleAndMonthAsync("c1")).Select(u => (u.Module, u.Month, u.Count)).OrderBy(u => u.Module).ThenBy(u => u.Month));
+        Assert.Empty(await engine.Runs.CountByModuleAndMonthAsync("other"));
+
+        var usage = await ChecklistTemplateActivityEndpoints.UsageRowsAsync(template, "c1", engine.Bindings, engine.Runs, default);
+        Assert.Equal([(null, dec.AddDays(7)), ("Vehicle", dec.AddDays(5))], usage.Select(u => (u.AssetCategory, u.NextDue!.Value)).OrderBy(u => u.AssetCategory));
+
+        var version = Assert.Single(await engine.Versions.ListWithoutContentAsync([template.Id]));
+        Assert.Equal((1, 0), (version.Version, version.Content.Sections.Count));
+    }
+
+    [Theory]
+    [InlineData("Created", "CHK-1 Pump", "Template created")]
+    [InlineData("Created", "CHK-2 Pump (copy) (from CHK-1)", "Duplicated from CHK-1")]
+    [InlineData("Updated", "CHK-1 Pump (weekly)", "Template details updated")]
+    [InlineData("Updated", "CHK-1 Pump (reusable in Maintenance, IoT)", "Reusable in Maintenance, IoT")]
+    [InlineData("Published", "CHK-1 Pump v2.0", "Published v2.0")]
+    public void Template_history_reads_like_the_screen(string action, string entityName, string text) =>
+        Assert.Equal(text, ChecklistTemplateActivityEndpoints.HistoryText(action, entityName));
 
     [Fact]
     public async Task Module_mappings_list_mapped_templates()

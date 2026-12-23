@@ -9,16 +9,18 @@ public sealed record WorkflowTaskInstanceResponse(
     string Id, string Number, string? WorkflowId, string? WorkflowCode, string Workflow, string Task, string? Module, string Priority, string? RelatedCode,
     string? RelatedName, string Assignee, string? AssigneeName, DateTime SlaDue, string? Description, string Status, string StoredStatus, bool IsOverdue,
     DateTime? StartedAt, DateTime? CompletedAt, string? CompletedBy, DateTime? CreatedAt, string? CreatedBy, DateTime? UpdatedAt, string? UpdatedBy,
-    long Revision, bool CanEdit)
+    long Revision, bool CanEdit, string? AssigneeRole, string? WorkOrder, IReadOnlyList<string> Stages, int StageIndex, IReadOnlyList<WorkflowStageDone> StageLog,
+    IReadOnlyList<WorkflowAttachment> Attachments, IReadOnlyList<WorkflowComment> Comments, bool Mine)
 {
-    public static WorkflowTaskInstanceResponse From(WorkflowTaskInstance t, DateTime now, bool canEdit)
+    public static WorkflowTaskInstanceResponse From(WorkflowTaskInstance t, DateTime now, bool canEdit, bool mine = false)
     {
         var overdue = t.IsOverdue(now);
         var stored = t.Status ?? WorkflowTaskInstanceStatus.Pending;
         return new(
             t.Id, t.Number, t.WorkflowId, t.WorkflowCode, t.WorkflowName, t.TaskName, t.Module, t.Priority, t.RelatedCode, t.RelatedName, t.Assignee,
             t.AssigneeName, t.SlaDueAt, t.Description, overdue ? WorkflowTaskInstanceStatus.Overdue : stored, stored, overdue, t.StartedAt, t.CompletedAt,
-            t.CompletedBy, t.CreatedAt, t.CreatedBy, t.UpdatedAt, t.UpdatedBy, t.Revision, canEdit);
+            t.CompletedBy, t.CreatedAt, t.CreatedBy, t.UpdatedAt, t.UpdatedBy, t.Revision, canEdit, t.AssigneeRole, t.WorkOrder,
+            WorkflowTaskInstanceService.StagesOf(t), WorkflowTaskInstanceService.StageIndexOf(t), t.StageLog, t.Attachments, t.Comments, mine);
     }
 }
 
@@ -44,6 +46,16 @@ public static class WorkflowTaskInstanceEndpoints
         group.MapGet("/{id}", GetAsync).WithName("GetWorkflowTaskInstance");
         group.MapPost("", CreateAsync).WithName("CreateWorkflowTaskInstance");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateWorkflowTaskInstance");
+        group.MapPost("/{id}/advance", (string id, HttpContext c, WorkflowTaskInstanceService s, ICurrentUserAccessor u, ICallerAccessProvider a, IEventLogger l, CancellationToken t) =>
+            ActAsync(c, u, a, l, t, "next stage", caller => s.AdvanceAsync(id, caller.Actor, caller.Allows(A360Actions.Edit), caller.ClientId, t))).WithName("AdvanceWorkflowTaskInstance");
+        group.MapPost("/{id}/complete", (string id, HttpContext c, WorkflowTaskInstanceService s, ICurrentUserAccessor u, ICallerAccessProvider a, IEventLogger l, CancellationToken t) =>
+            ActAsync(c, u, a, l, t, "completed", caller => s.SetStatusAsync(id, WorkflowTaskInstanceStatus.Completed, caller.Actor, caller.Allows(A360Actions.Edit), caller.ClientId, t)))
+            .WithName("CompleteWorkflowTaskInstance");
+        group.MapPost("/{id}/cancel", (string id, HttpContext c, WorkflowTaskInstanceService s, ICurrentUserAccessor u, ICallerAccessProvider a, IEventLogger l, CancellationToken t) =>
+            ActAsync(c, u, a, l, t, "cancelled", caller => s.SetStatusAsync(id, WorkflowTaskInstanceStatus.Cancelled, caller.Actor, true, caller.ClientId, t), A360Actions.Edit))
+            .WithName("CancelWorkflowTaskInstance");
+        group.MapPost("/{id}/reassign", (string id, ReassignTaskInstanceRequest r, HttpContext c, WorkflowTaskInstanceService s, ICurrentUserAccessor u, ICallerAccessProvider a, IEventLogger l, CancellationToken t) =>
+            ActAsync(c, u, a, l, t, "reassigned", caller => s.ReassignAsync(id, r.Assignee, caller.Actor, caller.ClientId, t), A360Actions.Edit)).WithName("ReassignWorkflowTaskInstance");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteWorkflowTaskInstance");
     }
 
@@ -53,19 +65,21 @@ public static class WorkflowTaskInstanceEndpoints
     /// </summary>
     private static Task<IResult> SearchAsync(
         string? module, string? workflow, string? status, string? priority, string? assignee, bool? mine, string? search, int? skip, int? limit,
-        HttpContext context, WorkflowTaskInstanceRepository tasks, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        HttpContext context, WorkflowTaskInstanceRepository tasks, WorkflowSetupRepository setups, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var now = DateTime.UtcNow;
+            var setup = await setups.InForceAsync(caller.ClientId, cancellationToken);
             var query = Query(caller, now, mine, module, workflow, status, priority, assignee, search) with
             {
-                Skip = Math.Max(0, skip ?? 0), Limit = Math.Clamp(limit ?? 50, 1, 500)
+                Skip = Math.Max(0, skip ?? 0), Limit = Math.Clamp(limit ?? 50, 1, 1000), ArchivedBefore = setup.ArchivedBefore(now)
             };
             var (items, total) = await tasks.SearchAsync(query, cancellationToken);
             var canEdit = caller.Allows(A360Actions.Edit);
             return Results.Ok(new WorkflowTaskInstancePage(total, query.Skip, query.Limit,
-                items.Select(t => WorkflowTaskInstanceResponse.From(t, now, canEdit || WorkflowTaskInstanceService.IsAssignee(t, caller.Actor))).ToList()));
+                items.Select(t => WorkflowTaskInstanceResponse.From(t, now, canEdit || WorkflowTaskInstanceService.IsAssignee(t, caller.Actor),
+                    WorkflowTaskInstanceService.IsAssignee(t, caller.Actor))).ToList()));
         });
 
     /// <summary>The cards: Total Instances, Pending, In Progress, Completed, Cancelled, Overdue (same filters as the list, except status).</summary>
@@ -136,6 +150,17 @@ public static class WorkflowTaskInstanceEndpoints
             await eventLogger.LogAsync(EntityName, task.Id, $"{task.Number} {task.WorkflowName} / {task.TaskName} ({task.Status})", EventAction.Updated, cancellationToken);
             return Results.Ok(WorkflowTaskInstanceResponse.From(task, DateTime.UtcNow, true));
         }));
+
+    private static Task<IResult> ActAsync(
+        HttpContext context, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken, string what,
+        Func<PlatformCaller, Task<WorkflowTaskInstance>> act, string? action = null) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, caller => Validated(async () =>
+        {
+            var task = await act(caller);
+            await eventLogger.LogAsync(EntityName, task.Id, $"{task.Number} {task.WorkflowName} / {task.TaskName}: {what}", EventAction.Updated, cancellationToken);
+            var mine = WorkflowTaskInstanceService.IsAssignee(task, caller.Actor);
+            return Results.Ok(WorkflowTaskInstanceResponse.From(task, DateTime.UtcNow, mine || caller.Allows(A360Actions.Edit), mine));
+        }), action);
 
     private static Task<IResult> DeleteAsync(
         string id, HttpContext context, WorkflowTaskInstanceService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,

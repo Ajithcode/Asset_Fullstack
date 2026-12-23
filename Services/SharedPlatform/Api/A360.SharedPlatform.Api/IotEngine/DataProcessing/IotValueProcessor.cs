@@ -16,7 +16,9 @@ public static class IotValueProcessor
     private static readonly string[] FalseWords = ["false", "off", "no", "0", "closed", "low"];
 
     /// <summary>The processed value, or null for a JSON null (nothing measured).</summary>
-    public static IotReadingValue? Process(string key, JsonElement raw, IotDevice device)
+    /// <param name="calibrate">Apply the metric's scale, offset and decimals.</param>
+    /// <param name="checkRange">Mark numbers outside the metric's valid range.</param>
+    public static IotReadingValue? Process(string key, JsonElement raw, IotDevice device, bool calibrate = true, bool checkRange = true)
     {
         if (raw.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
         {
@@ -40,12 +42,12 @@ public static class IotValueProcessor
         {
             IotDataTypes.Boolean => AsBoolean(metric, raw),
             IotDataTypes.Text => new IotReadingValue { Key = metric.Key, Text = Cut(TextOf(raw)), Unit = metric.Unit },
-            _ => AsNumber(metric, raw)
+            _ => AsNumber(metric, raw, calibrate, checkRange)
         };
     }
 
     /// <summary>A number calibrated and range-checked.</summary>
-    public static IotReadingValue AsNumber(IotMetric metric, JsonElement raw)
+    public static IotReadingValue AsNumber(IotMetric metric, JsonElement raw, bool calibrate = true, bool checkRange = true)
     {
         double? number = raw.ValueKind switch
         {
@@ -58,8 +60,8 @@ public static class IotValueProcessor
             return Invalid(metric.Key, raw, $"{metric.Name} should be a number.", metric.Unit);
         }
 
-        var value = original * metric.Scale + metric.Offset;
-        if (metric.Decimals is { } decimals)
+        var value = calibrate ? original * metric.Scale + metric.Offset : original;
+        if (calibrate && metric.Decimals is { } decimals)
         {
             value = Math.Round(value, Math.Clamp(decimals, 0, 10), MidpointRounding.AwayFromZero);
         }
@@ -69,7 +71,7 @@ public static class IotValueProcessor
             Key = metric.Key, Number = value, Unit = metric.Unit,
             Raw = value.Equals(original) && raw.ValueKind == JsonValueKind.Number ? null : RawOf(raw)
         };
-        if ((metric.MinValid is { } min && value < min) || (metric.MaxValid is { } max && value > max))
+        if (checkRange && ((metric.MinValid is { } min && value < min) || (metric.MaxValid is { } max && value > max)))
         {
             result.Quality = IotQualities.OutOfRange;
             result.Note = $"Outside the valid range {IotText.Format(metric.MinValid, null, null)}…{IotText.Format(metric.MaxValid, null, null)}"

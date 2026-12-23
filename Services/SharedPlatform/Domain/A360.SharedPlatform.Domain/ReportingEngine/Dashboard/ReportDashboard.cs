@@ -34,6 +34,10 @@ public sealed class ReportDashboard : BaseEntity, IReportCatalogItem
     [BsonElement("team_roles")]
     public List<string> TeamRoles { get; set; } = [];
 
+    /// <summary>Roles that may also change it (Access &amp; Sharing › Edit), among those who see it.</summary>
+    [BsonElement("edit_roles")]
+    public List<string> EditRoles { get; set; } = [];
+
     [BsonElement("widgets")]
     public List<DashboardWidget> Widgets { get; set; } = [];
 

@@ -8,7 +8,7 @@ using MongoDB.Driver;
 namespace A360.SharedPlatform.Repository.NumberingEngine.ConfigurableFormat;
 
 /// <summary>A counter of a format: one per reset period and (unless shared) per context values.</summary>
-public sealed record NumberFormatCounter(string Name, string? Period, string? Context, long Value);
+public sealed record NumberFormatCounter(string Name, string? Period, string? Context, long Value, DateTime? LastIssuedAt = null);
 
 public sealed class NumberFormatRepository(IMongoDatabase database)
     : MongoRepository<NumberFormat>(database.GetCollection<NumberFormat>(NumberingService.FormatsCollection)), IMongoIndexConfigurator
@@ -71,20 +71,36 @@ public sealed class NumberFormatRepository(IMongoDatabase database)
         var prefix = $"numbering-format:{formatId}";
         var documents = await Counters.Find(Builders<BsonDocument>.Filter.Regex("_id", new BsonRegularExpression($"^{Regex.Escape(prefix)}(:|$)")))
             .Limit(500).ToListAsync(cancellationToken);
-        return documents.Select(d =>
-        {
-            var name = d["_id"].AsString;
-            var rest = name.Length > prefix.Length ? name[(prefix.Length + 1)..] : "";
-            string? period = null, context = null;
-            foreach (var part in rest.Split(':', 2, StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (period is null && context is null && Regex.IsMatch(part, "^[0-9]{4,8}$")) period = part;
-                else context = part;
-            }
-
-            return new NumberFormatCounter(name, period, context, d.TryGetValue("seq", out var seq) && seq.IsNumeric ? seq.ToInt64() : 0);
-        }).OrderByDescending(c => c.Period).ThenBy(c => c.Context).ToList();
+        return documents.Select(d => CounterOf(formatId, d["_id"].AsString, d.TryGetValue("seq", out var seq) && seq.IsNumeric ? seq.ToInt64() : 0,
+                d.TryGetValue("last_issued_at", out var at) && at.IsValidDateTime ? at.ToUniversalTime() : null))
+            .OrderByDescending(c => c.Period).ThenBy(c => c.Context).ToList();
     }
+
+    /// <summary>A counter with the period and context values read from its name.</summary>
+    public static NumberFormatCounter CounterOf(string formatId, string name, long value, DateTime? lastIssuedAt)
+    {
+        var prefix = $"numbering-format:{formatId}";
+        var rest = name.Length > prefix.Length ? name[(prefix.Length + 1)..] : "";
+        string? period = null, context = null;
+        foreach (var part in rest.Split(':', 2, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (period is null && context is null && Regex.IsMatch(part, "^[0-9]{4,8}$")) period = part;
+            else context = part;
+        }
+
+        return new NumberFormatCounter(name, period, context, value, lastIssuedAt);
+    }
+
+    /// <summary>Moves a counter on by one without giving the number out; the value it moved to.</summary>
+    public async Task<long> AdvanceCounterAsync(string name, CancellationToken cancellationToken = default) =>
+        (await Counters.FindOneAndUpdateAsync<BsonDocument>(Builders<BsonDocument>.Filter.Eq("_id", name), Builders<BsonDocument>.Update.Inc("seq", 1L),
+            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.After }, cancellationToken))["seq"].ToInt64();
+
+    /// <summary>Locks or unlocks one counter of the format, leaving the rest of the format alone.</summary>
+    public Task SetLockedAsync(string id, string counter, bool locked, CancellationToken cancellationToken = default) =>
+        Collection.UpdateOneAsync(F.Eq(x => x.Id, id),
+            locked ? Builders<NumberFormat>.Update.AddToSet(x => x.LockedCounters, counter) : Builders<NumberFormat>.Update.Pull(x => x.LockedCounters, counter),
+            cancellationToken: cancellationToken);
 
     /// <summary>How many counters (number series: one per format, reset period and scope value) the formats have.</summary>
     public async Task<long> CounterCountAsync(IEnumerable<string> formatIds, CancellationToken cancellationToken = default)

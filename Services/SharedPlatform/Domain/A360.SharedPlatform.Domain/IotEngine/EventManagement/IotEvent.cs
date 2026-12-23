@@ -137,6 +137,54 @@ public sealed class IotEvent : BaseEntity
     [BsonElement("history")]
     public List<IotEventEntry> History { get; set; } = [];
 
+    /// <summary>The event type (name) it was raised as.</summary>
+    [BsonElement("event_type")]
+    [BsonIgnoreIfNull]
+    public string? EventType { get; set; }
+
+    [BsonElement("site_name")]
+    [BsonIgnoreIfNull]
+    public string? SiteName { get; set; }
+
+    [BsonElement("location")]
+    [BsonIgnoreIfNull]
+    public string? Location { get; set; }
+
+    /// <summary>What its rule does with it: see <see cref="IotRuleActions"/>.</summary>
+    [BsonElement("action")]
+    [BsonIgnoreIfNull]
+    public string? Action { get; set; }
+
+    [BsonElement("follow_up")]
+    [BsonIgnoreIfNull]
+    public IotFollowUp? FollowUp { get; set; }
+
+    /// <summary>Other devices whose breaks were counted on this event (correlation).</summary>
+    [BsonElement("related_devices")]
+    [BsonIgnoreIfNull]
+    public List<string>? RelatedDevices { get; set; }
+
+    [BsonElement("started_by")]
+    [BsonIgnoreIfNull]
+    public string? StartedBy { get; set; }
+
+    [BsonElement("started_at")]
+    [BsonIgnoreIfNull]
+    public DateTime? StartedAt { get; set; }
+
+    /// <summary>Escalation levels told so far.</summary>
+    [BsonElement("escalation_level")]
+    public int EscalationLevel { get; set; }
+
+    [BsonElement("escalated_at")]
+    [BsonIgnoreIfNull]
+    public DateTime? EscalatedAt { get; set; }
+
+    /// <summary>Moved out of the live list; deleted when the archive's time is up.</summary>
+    [BsonElement("archived_at")]
+    [BsonIgnoreIfNull]
+    public DateTime? ArchivedAt { get; set; }
+
     [BsonElement("revision")]
     public long Revision { get; set; } = 1;
 }
@@ -172,10 +220,15 @@ public static class IotEventStatus
 {
     public const string Open = "Open";
     public const string Acknowledged = "Acknowledged";
+    public const string InProgress = "In Progress";
+    public const string Escalated = "Escalated";
     public const string Resolved = "Resolved";
 
-    public static readonly string[] All = [Open, Acknowledged, Resolved];
-    public static readonly string[] Unresolved = [Open, Acknowledged];
+    public static readonly string[] All = [Open, Acknowledged, InProgress, Escalated, Resolved];
+    public static readonly string[] Unresolved = [Open, Acknowledged, InProgress, Escalated];
+
+    /// <summary>Nobody has taken it on yet.</summary>
+    public static readonly string[] Waiting = [Open, Escalated];
 }
 
 public static class IotEventActions
@@ -184,4 +237,8 @@ public static class IotEventActions
     public const string Acknowledged = "Acknowledged";
     public const string Resolved = "Resolved";
     public const string AutoResolved = "AutoResolved";
+    public const string Started = "Started";
+    public const string Escalated = "Escalated";
+    public const string Reopened = "Reopened";
+    public const string FollowUp = "FollowUp";
 }

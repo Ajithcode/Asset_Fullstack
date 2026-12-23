@@ -10,13 +10,30 @@ public sealed record NotificationPage<T>(IReadOnlyList<T> Items, long Total, int
 {
     public static NotificationPage<T> Slice(IReadOnlyList<T> all, int? page, int? pageSize, int defaultSize = 10)
     {
-        var size = Math.Clamp(pageSize ?? defaultSize, 1, 200);
+        var size = Math.Clamp(pageSize ?? defaultSize, 1, 1000);
         var number = Math.Max(1, page ?? 1);
         return new NotificationPage<T>(all.Skip((number - 1) * size).Take(size).ToList(), all.Count, number, size);
     }
 }
 
-public sealed record NotificationCatalogEvent(string Module, string Code, string Label);
+public sealed record NotificationCatalogEvent(string Module, string Code, string Label, string Category = NotificationEventCategories.StatusChange)
+{
+    /// <summary>A module sends this event today; the others are names agreed for modules to use.</summary>
+    public bool Published => NotificationEventTypes.All.Contains(Code);
+}
+
+/// <summary>The Event Type picker of the Event-Based screen.</summary>
+public static class NotificationEventCategories
+{
+    public const string Location = "Location";
+    public const string DueDate = "Due Date";
+    public const string StatusChange = "Status Change";
+    public const string Threshold = "Threshold";
+    public const string Security = "Security";
+    public const string TimeExceeded = "Time Exceeded";
+
+    public static readonly string[] All = [Location, DueDate, StatusChange, Threshold, Security, TimeExceeded];
+}
 
 public sealed record NotificationConditionField(string Key, string Label);
 
@@ -29,7 +46,7 @@ public static class NotificationCatalog
     public static readonly string[] Modules =
     [
         "Maintenance", "Inspection", "Inventory", "IoT & Tracking", "Environment", "Access Control", "Visitor Mgmt", "Operations", "Workflow",
-        "SLA", "Movement & Custody", "Compliance", "Integration"
+        "Asset", "SLA", "Movement & Custody", "Compliance", "Integration"
     ];
 
     public static readonly NotificationCatalogEvent[] Events =
@@ -37,33 +54,46 @@ public static class NotificationCatalog
         new("Maintenance", "maintenance.work-order-created", "Work Order – Created"),
         new("Maintenance", "maintenance.work-order-assigned", "Work Order – Assigned"),
         new("Maintenance", "maintenance.work-order-completed", "Work Order – Completed"),
-        new("Maintenance", "maintenance.work-order-overdue", "WO Due / Overdue"),
+        new("Maintenance", "maintenance.work-order-overdue", "WO Due / Overdue", NotificationEventCategories.DueDate),
         new("Maintenance", "maintenance.work-order-approval-pending", "WO Approval Pending"),
-        new("Maintenance", "maintenance.calibration-due", "Calibration – Due (T-7 Days)"),
-        new("Inspection", "inspection.due", "Inspection – Due (T-3 Days)"),
+        new("Maintenance", "maintenance.calibration-due", "Calibration – Due (T-7 Days)", NotificationEventCategories.DueDate),
+        new("Maintenance", "maintenance.pm-due", "PM – Due (T-3 Days)", NotificationEventCategories.DueDate),
+        new("Maintenance", "maintenance.meter-reading-overdue", "Meter – Reading Overdue", NotificationEventCategories.DueDate),
+        new("Inspection", "inspection.due", "Inspection – Due (T-3 Days)", NotificationEventCategories.DueDate),
         new("Inspection", "inspection.failed", "Inspection Result = Fail"),
-        new("Inspection", "inspection.overdue", "Inspection Overdue"),
-        new("Inventory", "inventory.stock-below-reorder", "Stock Below Reorder"),
-        new("Inventory", "inventory.stock-below-minimum", "Stock Below Minimum"),
-        new("IoT & Tracking", "iot.geofence-exit", "Geofence Exit"),
-        new("IoT & Tracking", "iot.engine-idle", "Engine Idle"),
-        new("IoT & Tracking", "iot.critical-alert", "Critical Alert Raised"),
-        new("IoT & Tracking", NotificationEventTypes.IotEventRaised, "IoT Event Raised"),
+        new("Inspection", "inspection.overdue", "Inspection Overdue", NotificationEventCategories.DueDate),
+        new("Inventory", "inventory.stock-below-reorder", "Stock Below Reorder", NotificationEventCategories.Threshold),
+        new("Inventory", "inventory.stock-below-minimum", "Stock Below Minimum", NotificationEventCategories.Threshold),
+        new("Inventory", "inventory.goods-received", "Goods Received"),
+        new("IoT & Tracking", "iot.geofence-exit", "Geofence Exit", NotificationEventCategories.Location),
+        new("IoT & Tracking", "iot.geofence-entry", "Geofence Entry", NotificationEventCategories.Location),
+        new("IoT & Tracking", "iot.engine-idle", "Engine Idle", NotificationEventCategories.Threshold),
+        new("IoT & Tracking", "iot.critical-alert", "Critical Alert Raised", NotificationEventCategories.Threshold),
+        new("IoT & Tracking", NotificationEventTypes.IotEventRaised, "IoT Event Raised", NotificationEventCategories.Threshold),
         new("IoT & Tracking", NotificationEventTypes.IotDeviceOffline, "Device Offline"),
-        new("Environment", "environment.sensor-threshold-breach", "Sensor Threshold Breach"),
-        new("Environment", "environment.alarm-raised", "Alarm Raised"),
-        new("Access Control", "access-control.access-denied", "Access Denied"),
-        new("Visitor Mgmt", "visitor.visit-time-exceeded", "Visit Time Exceeded"),
-        new("Operations", "operations.usage-threshold", "Usage Threshold"),
+        new("Environment", "environment.sensor-threshold-breach", "Sensor Threshold Breach", NotificationEventCategories.Threshold),
+        new("Environment", "environment.alarm-raised", "Alarm Raised", NotificationEventCategories.Security),
+        new("Access Control", "access-control.access-denied", "Access Denied", NotificationEventCategories.Security),
+        new("Access Control", "access-control.door-held-open", "Door Held Open", NotificationEventCategories.Security),
+        new("Visitor Mgmt", "visitor.visit-time-exceeded", "Visit Time Exceeded", NotificationEventCategories.TimeExceeded),
+        new("Visitor Mgmt", "visitor.checked-in", "Visitor Checked In"),
+        new("Operations", "operations.usage-threshold", "Usage Threshold", NotificationEventCategories.Threshold),
+        new("Operations", "operations.downtime-started", "Downtime Started"),
+        new("Asset", "asset.contract-expiring", "Contract – Expiry (T-30 Days)", NotificationEventCategories.DueDate),
+        new("Asset", "asset.permit-expiring", "Permit – Expiring (T-1 Day)", NotificationEventCategories.DueDate),
         new("Workflow", NotificationEventTypes.WorkflowTaskAssigned, "Approval Request"),
         new("Workflow", NotificationEventTypes.WorkflowTaskEscalated, "Approval Escalated"),
-        new("Workflow", NotificationEventTypes.WorkflowSlaBreached, "Workflow SLA Breached"),
+        new("Workflow", NotificationEventTypes.WorkflowSlaBreached, "Workflow SLA Breached", NotificationEventCategories.TimeExceeded),
         new("Workflow", NotificationEventTypes.WorkflowFinished, "Workflow Finished"),
-        new("SLA", NotificationEventTypes.SlaAtRisk, "SLA – At Risk"),
-        new("SLA", NotificationEventTypes.SlaBreached, "SLA – Breach"),
-        new("Movement & Custody", NotificationEventTypes.CheckOutOverdue, "Check-out Overdue"),
+        new("Workflow", NotificationEventTypes.WorkflowNotice, "Workflow Notice"),
+        new("SLA", NotificationEventTypes.SlaAtRisk, "SLA – At Risk", NotificationEventCategories.TimeExceeded),
+        new("SLA", NotificationEventTypes.SlaBreached, "SLA – Breach", NotificationEventCategories.TimeExceeded),
+        new("Movement & Custody", NotificationEventTypes.CheckOutOverdue, "Check-out Overdue", NotificationEventCategories.TimeExceeded),
         new("Movement & Custody", NotificationEventTypes.ExceptionRaised, "Movement Exception Raised"),
         new("Movement & Custody", NotificationEventTypes.OwnershipChangeDecided, "Ownership Change Decided"),
+        new("Issue & Exception", NotificationEventTypes.IssueAssigned, "Issue Assigned"),
+        new("Issue & Exception", NotificationEventTypes.IssueSlaAtRisk, "Issue – SLA At Risk", NotificationEventCategories.TimeExceeded),
+        new("Issue & Exception", NotificationEventTypes.IssueSlaBreached, "Issue – SLA Breached", NotificationEventCategories.TimeExceeded),
         new("Compliance", NotificationEventTypes.ChecklistFailed, "Checklist Failed"),
         new("Integration", NotificationEventTypes.IntegrationErpPostingFailed, "ERP Posting Failed"),
         new("Integration", NotificationEventTypes.IntegrationSyncFailed, "Data Sync Failed"),
@@ -75,11 +105,13 @@ public static class NotificationCatalog
         new("assetType", "Asset Type"), new("zone", "Zone"), new("severity", "Severity"), new("result", "Result"), new("temperature", "Temperature"),
         new("usage", "Usage"), new("count", "Count"), new("elapsed", "Elapsed"), new("dueDate", "WO Due Date"), new("currentQty", "Current Qty"),
         new("reorderLevel", "Reorder Level"), new("alarmType", "Alarm Type"), new("idleTime", "Idle Time"), new("accessResult", "Access Result"),
-        new("checkOut", "Check-out"), new("sourceModule", "Source Module"), new("reference", "Reference"), new("assetId", "Asset")
+        new("checkOut", "Check-out"), new("sourceModule", "Source Module"), new("reference", "Reference"), new("assetId", "Asset"), new("priority", "Priority"), new("site", "Site")
     ];
 
     public static readonly string[] TemplateCategories =
-        ["Maintenance", "Inspection", "Workflow", "Operations", "Inventory", "IoT & Tracking", "Environment", "Access Control", "Visitor Mgmt", "Compliance", "General"];
+        ["Maintenance", "Inspection", "Workflow", "Operations", "Inventory", "IoT & Tracking", "Environment", "Access Control", "Visitor Mgmt", "Compliance", "Asset", "General"];
+
+    public static NotificationCatalogEvent? Event(string? code) => Events.FirstOrDefault(e => e.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The screen label of an event type (the code itself when it isn't in the catalogue).</summary>
     public static string EventLabel(string? code) =>
@@ -204,6 +236,7 @@ public static class NotificationRetryPresets
         new("none", "No retry", []),
         new("3-5-15-30", "3 retries (5 min, 15 min, 30 min)", [5, 15, 30]),
         new("3-1-5-15", "3 retries (1 min, 5 min, 15 min)", [1, 5, 15]),
+        new("1-10", "1 retry (10 min)", [10]),
         new("5-5-15-30-60-120", "5 retries (5 min, 15 min, 30 min, 1 hr, 2 hrs)", [5, 15, 30, 60, 120])
     ];
 
@@ -221,11 +254,13 @@ public static class NotificationRetryPresets
 
 public static class NotificationExecutionLabels
 {
-    public static readonly object[] Options = [new { Value = NotificationExecutionModes.Realtime, Label = "Real-time (immediate)" }];
+    public static readonly object[] Options = [.. NotificationExecutionModes.All.Select(m => new { Value = m, Label = Label(m) })];
 
     public static string Label(string? mode) => mode switch
     {
         NotificationExecutionModes.Realtime or null => "Real-time (immediate)",
+        NotificationExecutionModes.Batched => $"Batched (every {NotificationChannelRules.BatchMinutes} min)",
+        NotificationExecutionModes.Daily => $"Daily digest ({NotificationChannelRules.DigestTime:HH\\:mm})",
         _ => mode
     };
 
@@ -234,7 +269,7 @@ public static class NotificationExecutionLabels
     {
         var text = value?.Trim();
         if (string.IsNullOrEmpty(text)) return null;
-        return NotificationExecutionModes.All.FirstOrDefault(m => m.Equals(text, StringComparison.OrdinalIgnoreCase))
+        return NotificationExecutionModes.All.FirstOrDefault(m => m.Equals(text, StringComparison.OrdinalIgnoreCase) || Label(m).Equals(text, StringComparison.OrdinalIgnoreCase))
                ?? (text.StartsWith("real", StringComparison.OrdinalIgnoreCase) || text.Equals("immediate", StringComparison.OrdinalIgnoreCase)
                    ? NotificationExecutionModes.Realtime : null);
     }
@@ -243,7 +278,7 @@ public static class NotificationExecutionLabels
 /// <summary>Time windows typed on the screens: "5 min", "10 mins", "1 hr", "2 hours", "1 day", "30" (minutes).</summary>
 public static partial class NotificationWindows
 {
-    [GeneratedRegex(@"^\s*(\d+(?:\.\d+)?)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)?\s*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\s*(\d+(?:\.\d+)?)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)?(?:\s+sustained)?\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex Window();
 
     /// <summary>Minutes in the window; null when it can't be read.</summary>

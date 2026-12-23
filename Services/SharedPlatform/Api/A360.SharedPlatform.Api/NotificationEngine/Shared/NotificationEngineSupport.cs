@@ -50,6 +50,9 @@ public sealed class NotificationNumbers(INumberingService numbering)
 
     private const string TemplateCounter = "platform_notification_template";
     private static readonly NumberingDefault Policy = new("platform_notification_escalation_policy", n => $"ESC-{n:D3}");
+    private static readonly NumberingDefault Rule = new("platform_notification_rule", n => $"NR-{n:D3}");
+    private static readonly NumberingDefault EventRule = new("platform_notification_event_rule", n => $"ER-{n:D3}");
+    private static readonly NumberingDefault Schedule = new("platform_notification_schedule", n => $"SCH-{n:D3}");
     private static readonly NumberingDefault Alert = new("platform_notification_alert", n => $"NTA-{n:D6}");
 
     /// <summary>TPL-EMAIL-001, TPL-SMS-002, TPL-APP-003 …: one counter, the template's (first) channel in the code.</summary>
@@ -61,6 +64,14 @@ public sealed class NotificationNumbers(INumberingService numbering)
 
     public Task<string> PolicyAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Escalation Policy", Policy, clientId, cancellationToken);
+
+    /// <summary>NR-001 for the Email / SMS / In-App screen's rules, ER-001 for the Event-Based screen's.</summary>
+    public Task<string> RuleAsync(string kind, string? clientId, CancellationToken cancellationToken) =>
+        kind == NotificationRuleKinds.Event ? numbering.NextAsync(Module, "Event Rule", EventRule, clientId, cancellationToken)
+            : numbering.NextAsync(Module, "Notification Rule", Rule, clientId, cancellationToken);
+
+    public Task<string> ScheduleAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Notification Schedule", Schedule, clientId, cancellationToken);
 
     public Task<string> AlertAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Notification Alert", Alert, clientId, cancellationToken);
@@ -126,7 +137,7 @@ public static partial class NotificationText
         if (e.AssetId is not null) values["assetId"] = e.AssetId;
         if (FullLink(e.Link, appBaseUrl) is { } link) values["link"] = link;
         values["occurredAt"] = e.OccurredAt.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture);
-        return values;
+        return NotificationPlaceholders.WithNames(values);
     }
 
     public static string? FullLink(string? link, string? appBaseUrl) =>

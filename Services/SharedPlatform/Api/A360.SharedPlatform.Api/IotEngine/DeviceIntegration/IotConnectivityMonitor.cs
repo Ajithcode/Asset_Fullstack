@@ -51,6 +51,9 @@ public sealed class IotMonitorWorker(IServiceScopeFactory scopes, IotEngineSetti
                 {
                     logger.LogInformation("IoT monitor: {Offline} device(s) went offline, {Events} event(s) raised.", result.WentOffline, result.EventsRaised);
                 }
+
+                var escalated = await scope.ServiceProvider.GetRequiredService<IotEscalationService>().ScanAsync(stoppingToken);
+                if (escalated > 0) logger.LogInformation("IoT monitor: {Count} event(s) escalated.", escalated);
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {

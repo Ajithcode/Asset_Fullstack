@@ -6,7 +6,7 @@ namespace A360.SharedPlatform.Api.IssueExceptionEngine.Incidents;
 
 /// <summary>The Create Incident / Defect / Issue form. On update, fields left out keep their value; the type can't change.</summary>
 /// <param name="AssignedTo">User name, user id or email of an active user.</param>
-/// <param name="Status">On update: Open, In Progress or Cancelled (Resolved and Closed come from Closure).</param>
+/// <param name="Status">On update: Open, In Progress, Pending Action, Resolved (then to be verified in Closure) or Cancelled; Closed comes from Closure.</param>
 /// <param name="SourceModule">The module raising it (e.g. "Maintenance") with its record id / number, when raised by a module.</param>
 public sealed record SaveIssueRecordRequest(
     string? Type, string? Category, string? Title, string? Priority, string? AssignedTo, string? Asset = null, string? AssetId = null,
@@ -17,19 +17,21 @@ public sealed record ReasonRequest(string? Reason);
 
 public sealed record IssueRecordSummary(
     string Id, string Number, string Type, string Category, string Title, string Priority, string Status, string Stage, IssuePerson AssignedTo,
-    string? Asset, string? Location, IssuePerson ReportedBy, DateTime? CreatedAt, DateTime? DueAt, string? SlaStatus, DateTime? UpdatedAt)
+    string? Asset, string? Location, IssuePerson ReportedBy, DateTime? CreatedAt, DateTime? DueAt, string? SlaStatus, DateTime? UpdatedAt,
+    DateTime? ResolvedAt, int EscalationLevel, int ReopenCount)
 {
     public static IssueRecordSummary From(IssueRecord r, DateTime now, IssueExceptionEngineSettings settings) => new(
         r.Id, r.Number, r.Type, r.Category, r.Title, r.Priority, r.Status ?? IssueStatus.Open, r.Stage, r.AssignedTo, r.Asset, r.Location, r.ReportedBy,
-        r.CreatedAt, r.DueAt, IssueTimes.SlaStatus(r, now, settings), r.UpdatedAt ?? r.CreatedAt);
+        r.CreatedAt, r.DueAt, IssueTimes.SlaStatus(r, now, settings), r.UpdatedAt ?? r.CreatedAt,
+        r.ResolvedAt ?? r.Closure?.ResolvedAt, r.EscalationLevel, r.ReopenCount);
 }
 
 public sealed record IssueRecordResponse(
     IssueRecordSummary Record, string? Description, string? AssetId, string? LocationId, string? SourceModule, string? SourceId, string? SourceNumber,
     IssueClosure? Closure, DateTime? ClosedAt, string? ClosedBy, IReadOnlyList<IssueHistoryEntry> History, IssueInvestigation? Investigation,
-    IssueRootCause? RootCause, IReadOnlyList<IssueCapa> Capas, bool CanWork);
+    IssueRootCause? RootCause, IReadOnlyList<IssueCapa> Capas, bool CanWork, IReadOnlyList<IssueAttachment> Attachments);
 
-public sealed record IssueRecordCards(int TotalRecords, int Open, int InProgress, int Overdue, int Resolved, int Closed, int Cancelled);
+public sealed record IssueRecordCards(int TotalRecords, int Open, int InProgress, int Overdue, int Resolved, int Closed, int Cancelled, int PendingAction);
 
 /// <summary>
 /// Incident / Defect / Issue: log, track and resolve operational incidents, asset defects and general issues. Any
@@ -39,7 +41,7 @@ public static class IssueRecordEndpoints
 {
     public const string EntityName = "IssueRecord";
 
-    private static readonly string[] EditableStatuses = [IssueStatus.Open, IssueStatus.InProgress, IssueStatus.Cancelled];
+    private static readonly string[] EditableStatuses = [IssueStatus.Open, IssueStatus.InProgress, IssueStatus.PendingAction, IssueStatus.Resolved, IssueStatus.Cancelled];
 
     public static RouteGroupBuilder MapIssueRecordEndpoints(this IEndpointRouteBuilder routes)
     {
@@ -54,11 +56,13 @@ public static class IssueRecordEndpoints
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateIssueRecord");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteIssueRecord");
         group.MapPost("/{id}/reopen", ReopenAsync).WithName("ReopenIssueRecord");
+        group.MapPost("/{id}/attachments", AddAttachmentAsync).WithName("AddIssueRecordAttachment");
+        group.MapDelete("/{id}/attachments/{attachmentId}", RemoveAttachmentAsync).WithName("RemoveIssueRecordAttachment");
         return group;
     }
 
     internal static Task<IResult> OptionsAsync(
-        HttpContext context, IssueRecordRepository records, IssueExceptionEngineSettings settings, ICurrentUserAccessor currentUser,
+        HttpContext context, IssueRecordRepository records, IssueLocations locations, IssueExceptionEngineSettings settings, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller => Results.Ok(new
         {
@@ -68,7 +72,18 @@ public static class IssueRecordEndpoints
             Statuses = IssueStatus.All,
             EditableStatuses,
             Stages = IssueStages.All,
-            settings.ResolutionHours
+            settings.ResolutionHours,
+            Locations = (await locations.NamesAsync(caller.ClientId, cancellationToken)).Union(await records.LocationsAsync(caller.ClientId, cancellationToken), StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.OrdinalIgnoreCase),
+            Escalation = IssueNotifier.Matrix(settings),
+            settings.InvestigationTypes,
+            settings.InvestigationPhases,
+            InvestigationStatuses = IssueInvestigationStatus.All,
+            RootCauseStatuses = IssueRootCauseStatus.All,
+            CapaTypes = IssueCapaTypes.All,
+            CapaStatuses = IssueCapaStatus.All,
+            settings.VerificationMethods,
+            settings.ObservationDays
         }));
 
     /// <param name="type">Incident, Defect or Issue (the tabs); none = All Records.</param>
@@ -96,7 +111,8 @@ public static class IssueRecordEndpoints
             return Results.Ok(new IssueRecordCards(
                 counts.Values.Sum(), Count(IssueStatus.Open), Count(IssueStatus.InProgress),
                 (int)await records.CountOverdueAsync(caller.ClientId, type, DateTime.UtcNow, cancellationToken),
-                Count(IssueStatus.Resolved), Count(IssueStatus.Closed), Count(IssueStatus.Cancelled)));
+                Count(IssueStatus.Resolved), Count(IssueStatus.Closed), Count(IssueStatus.Cancelled),
+                Count(IssueStatus.PendingAction)));
         });
 
     /// <summary>"Record" dropdowns of Investigation, RCA and CAPA: active records as "ISS-100254 – Duplicate attendance record".</summary>
@@ -112,7 +128,7 @@ public static class IssueRecordEndpoints
         string? search, HttpContext context, PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async _ =>
-            Results.Ok((await users.SearchAsync(search, 50, cancellationToken)).Select(u => new { u.Key, Name = u.Name ?? u.UserName ?? u.Key, u.Email, u.Role })));
+            Results.Ok((await users.SearchAsync(search, 200, cancellationToken)).Select(u => new { u.Key, Name = u.Name ?? u.UserName ?? u.Key, u.Email, u.Role })));
 
     internal static Task<IResult> GetAsync(
         string id, HttpContext context, IssueRecordRepository records, IssueInvestigationRepository investigations, IssueRootCauseRepository rootCauses,
@@ -125,7 +141,7 @@ public static class IssueRecordEndpoints
 
     internal static Task<IResult> CreateAsync(
         SaveIssueRecordRequest request, HttpContext context, IssueRecordRepository records, IssueNumbers numbers, IssuePeople people,
-        IssueExceptionEngineSettings settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        IssueExceptionEngineSettings settings, IssueNotifier notifier, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -141,17 +157,19 @@ public static class IssueRecordEndpoints
             }
 
             record.DueAt = IssueTimes.DueAt(now, record.Priority, settings);
+            record.EscalationLevel = 1;
             record.Number = await numbers.RecordAsync(record.Type, caller.ClientId, cancellationToken);
             IssueHistory.Add(record, caller, now, "Reported", $"{record.Type} reported, assigned to {record.AssignedTo}");
             record = await records.CreateAsync(record, cancellationToken);
             await eventLogger.LogAsync(EntityName, record.Id, $"{record.Number} {record.Title}", EventAction.Created, cancellationToken);
+            await notifier.AssignedAsync(record, caller, now, cancellationToken);
             return Results.Created($"/api/issue-exception-engine/records/{record.Id}", IssueRecordSummary.From(record, now, settings));
         });
 
     internal static Task<IResult> UpdateAsync(
         string id, SaveIssueRecordRequest request, HttpContext context, IssueRecordRepository records, IssueInvestigationRepository investigations,
         IssueRootCauseRepository rootCauses, IssueCapaRepository capas, IssuePeople people, IssueExceptionEngineSettings settings,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        IssueNotifier notifier, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await records.FindAsync(id, caller.ClientId, cancellationToken) is not { } record)
@@ -169,7 +187,19 @@ public static class IssueRecordEndpoints
             }
 
             var now = IssueTimes.Now();
-            if (record.Priority != before.Priority && record.CreatedAt is { } opened) record.DueAt = IssueTimes.DueAt(opened, record.Priority, settings);
+            if (record.Priority != before.Priority && record.CreatedAt is { } opened)
+            {
+                record.DueAt = IssueTimes.DueAt(opened, record.Priority, settings);
+                record.EscalationLevel = Math.Min(record.EscalationLevel, 1);  // a new target: its warnings start over
+            }
+
+            if (record.Status != before.Status)
+            {
+                record.ResolvedAt = record.Status == IssueStatus.Resolved ? now : null;
+                if (record.Status == IssueStatus.Resolved) (record.Closure ??= new IssueClosure()).ResolvedBy ??= caller.Actor.Name;  // to be verified there
+                else record.Closure?.Restart();
+            }
+
             if (record.AssignedTo.Key != before.Key) IssueHistory.Add(record, caller, now, "Reassigned", $"Assigned to {record.AssignedTo}");
             if (record.Priority != before.Priority) IssueHistory.Add(record, caller, now, "Priority changed", $"{before.Priority} → {record.Priority}");
             if (record.Status != before.Status) IssueHistory.Add(record, caller, now, record.Status == IssueStatus.Cancelled ? "Cancelled" : "Status changed", record.Status);
@@ -186,6 +216,7 @@ public static class IssueRecordEndpoints
             await rootCauses.SyncRecordAsync(reference, cancellationToken);
             await capas.SyncRecordAsync(reference, cancellationToken);
             await eventLogger.LogAsync(EntityName, record.Id, $"{record.Number} {record.Title}", EventAction.Updated, cancellationToken);
+            if (record.AssignedTo.Key != before.Key) await notifier.AssignedAsync(record, caller, now, cancellationToken);
             return Results.Ok(IssueRecordSummary.From(record, now, settings));
         });
 
@@ -220,7 +251,7 @@ public static class IssueRecordEndpoints
             return Results.NoContent();
         }, A360Actions.Delete);
 
-    /// <summary>Opens a closed or cancelled record again (closure approval starts over).</summary>
+    /// <summary>Takes a resolved, closed or cancelled record up again (closure approval starts over).</summary>
     internal static Task<IResult> ReopenAsync(
         string id, ReasonRequest? request, HttpContext context, IssueRecordRepository records, IssueExceptionEngineSettings settings,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
@@ -232,7 +263,7 @@ public static class IssueRecordEndpoints
             }
 
             IssueAccess.RequireWork(caller, record);
-            if (IssueStatus.IsActive(record.Status))
+            if (IssueStatus.IsActive(record.Status) && record.Status != IssueStatus.Resolved)
             {
                 return Results.Conflict(new { message = $"{record.Number} is still {record.Status}." });
             }
@@ -248,12 +279,9 @@ public static class IssueRecordEndpoints
             record.Stage = record.Closure is null ? record.Stage == IssueStages.Closed ? IssueStages.Reported : record.Stage : IssueStages.Closure;
             record.ClosedAt = null;
             record.ClosedBy = null;
-            if (record.Closure is { } closure)
-            {
-                closure.ApprovalStatus = closure.VerifiedBy is null ? null : IssueApprovalStatus.Pending;
-                closure.ResolvedAt = null;
-            }
-
+            record.ResolvedAt = null;
+            record.ReopenCount++;
+            record.Closure?.Restart();
             IssueHistory.Add(record, caller, now, "Reopened", request.Reason.Trim());
             record.UpdatedAt = now;
             record.UpdatedBy = caller.Actor.Name;
@@ -266,13 +294,57 @@ public static class IssueRecordEndpoints
             return Results.Ok(IssueRecordSummary.From(record, now, settings));
         });
 
+    /// <summary>A photo or document of the record: from those who work on it, or the person who reported it.</summary>
+    internal static Task<IResult> AddAttachmentAsync(
+        string id, AddIssueAttachmentRequest request, HttpContext context, IssueRecordRepository records, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var record = await IssueRecordStore.RequireAsync(id, records, caller, cancellationToken);
+            IssueAccess.RequireWork(caller, record, record.ReportedBy);
+            IssueAccess.RequireActive(record);
+            if (record.Attachments.Count >= IssueAttachments.MaxPerRecord)
+            {
+                return Results.Conflict(new { message = $"A record keeps at most {IssueAttachments.MaxPerRecord} files." });
+            }
+
+            var now = IssueTimes.Now();
+            var read = record.UpdatedAt;
+            var attachment = IssueAttachments.Create(request, caller, now);
+            record.Attachments.Add(attachment);
+            IssueHistory.Add(record, caller, now, "File attached", attachment.FileName);
+            await IssueRecordStore.SaveAsync(record, read, caller, now, records, cancellationToken);
+            return Results.Created($"/api/issue-exception-engine/records/{record.Id}/attachments/{attachment.Id}", attachment);
+        });
+
+    internal static Task<IResult> RemoveAttachmentAsync(
+        string id, string attachmentId, HttpContext context, IssueRecordRepository records, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var record = await IssueRecordStore.RequireAsync(id, records, caller, cancellationToken);
+            IssueAccess.RequireWork(caller, record);
+            IssueAccess.RequireActive(record);
+            if (record.Attachments.FirstOrDefault(a => a.Id == attachmentId) is not { } attachment)
+            {
+                return Results.NotFound();
+            }
+
+            var now = IssueTimes.Now();
+            var read = record.UpdatedAt;
+            record.Attachments.Remove(attachment);
+            IssueHistory.Add(record, caller, now, "File removed", attachment.FileName);
+            await IssueRecordStore.SaveAsync(record, read, caller, now, records, cancellationToken);
+            return Results.NoContent();
+        });
+
     public static async Task<IssueRecordResponse> ResponseAsync(
         IssueRecord record, IssueInvestigationRepository investigations, IssueRootCauseRepository rootCauses, IssueCapaRepository capas,
         IssueExceptionEngineSettings settings, PlatformCaller caller, CancellationToken cancellationToken) =>
         new(IssueRecordSummary.From(record, IssueTimes.Now(), settings), record.Description, record.AssetId, record.LocationId, record.SourceModule,
             record.SourceId, record.SourceNumber, record.Closure, record.ClosedAt, record.ClosedBy, record.History,
             (await investigations.ForRecordAsync(record.Id, cancellationToken)).FirstOrDefault(), await rootCauses.ForRecordAsync(record.Id, cancellationToken),
-            await capas.ForRecordAsync(record.Id, cancellationToken), IssueAccess.CanWork(caller, record));
+            await capas.ForRecordAsync(record.Id, cancellationToken), IssueAccess.CanWork(caller, record), record.Attachments);
 
     /// <summary>Checks the request and copies it onto the record; returns the problems by field.</summary>
     public static async Task<Dictionary<string, string[]>> ApplyAsync(

@@ -35,6 +35,7 @@ public static class ReportScheduleEndpoints
         lists.MapGet("/{idOrCode}", ListAsync).WithName("GetReportDistributionList");
         lists.MapPost("", CreateListAsync).WithName("CreateReportDistributionList");
         lists.MapPut("/{id}", UpdateListAsync).WithName("UpdateReportDistributionList");
+        lists.MapPost("/{id}/send-now", SendToListAsync).WithName("SendToReportDistributionList");
         lists.MapDelete("/{id}", DeleteListAsync).WithName("DeleteReportDistributionList");
 
         var deliveries = routes.MapGroup("/api/reporting-engine/deliveries").WithTags("Reporting Engine · Report Distribution");
@@ -123,7 +124,28 @@ public static class ReportScheduleEndpoints
 
     private static Task<IResult> ListsAsync(
         string? search, HttpContext context, ReportScheduleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
-        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller => Results.Ok(await service.ListsAsync(search, caller, cancellationToken)));
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var reports = await service.ReportsOfListsAsync(caller, cancellationToken);
+            return Results.Ok((await service.ListsAsync(search, caller, cancellationToken)).Select(l => ListView(l, reports.GetValueOrDefault(l.Code), caller)));
+        });
+
+    private static object ListView(ReportDistributionList l, int reports, PlatformCaller caller) => new
+    {
+        l.Id, l.Code, l.Name, l.Description, l.Members, l.Owner, l.Status, l.LastSentAt, Reports = reports, l.CreatedAt, l.UpdatedAt,
+        CanEdit = ReportScheduleService.CanChange(l, caller, A360Actions.Edit), CanDelete = ReportScheduleService.CanChange(l, caller, A360Actions.Delete)
+    };
+
+    private static Task<IResult> SendToListAsync(
+        string id, HttpContext context, ReportScheduleService service, IEventLogger eventLogger, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var (list, deliveries) = await service.SendToListAsync(id, caller, cancellationToken);
+            var sent = deliveries.Count(d => d.Outcome == "Sent");
+            await eventLogger.LogAsync("Report Distribution List", list.Id, $"{list.Code} {list.Name}: {sent} of {deliveries.Count} report(s) sent", "Sent", cancellationToken);
+            return Results.Ok(new { list.LastSentAt, Sent = sent, NotSent = deliveries.Count - sent, Error = deliveries.FirstOrDefault(d => d.Error is not null)?.Error, Deliveries = deliveries });
+        });
 
     private static Task<IResult> ListAsync(
         string idOrCode, HttpContext context, ReportScheduleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>

@@ -17,16 +17,23 @@ public sealed class SlaBreachService(
     SlaTrackerRepository trackers,
     SlaNumbers numbers,
     SlaNotifier notifier,
+    SlaSetupRepository setups,
+    SlaTimeSource times,
+    SlaEngineSettings settings,
     TimeProvider? clock = null)
 {
     public const string Actor = "system (SLA monitor)";
 
     private DateTime Now() => (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
-    /// <summary>Raises the alert for a timer that became At Risk / Breached (inside the clock's transaction); null when the SLA wants no warning.</summary>
+    /// <summary>
+    /// Raises the alert for a timer that became At Risk / Breached (inside the clock's transaction) and tells the level of
+    /// the escalation matrix it has reached; null when neither the SLA nor the matrix wants a warning.
+    /// </summary>
     public async Task<SlaBreach?> RaiseAsync(SlaTracker tracker, SlaTimer timer, string kind, DateTime now, CancellationToken cancellationToken)
     {
-        if (kind == SlaBreachKinds.AtRisk && !tracker.Alerts.WarnAtRisk)
+        var levels = (await setups.InForceAsync(tracker.ClientId, cancellationToken))?.Escalation ?? [];
+        if (kind == SlaBreachKinds.AtRisk && !tracker.Alerts.WarnAtRisk && !levels.Any(l => l.Trigger < 100))
         {
             return null;
         }
@@ -48,9 +55,145 @@ public sealed class SlaBreachService(
             Status = SlaBreachStatus.Open, ClientId = tracker.ClientId, TenantId = tracker.TenantId, CreatedAt = now, CreatedBy = Actor,
             History = [new SlaBreachEntry { At = now, Action = SlaBreachActions.Raised, By = Actor, Remarks = $"{timer.Name} due {timer.DueAt:dd MMM yyyy HH:mm} UTC" }]
         };
+        if (kind == SlaBreachKinds.Breached || tracker.Alerts.WarnAtRisk)  // else only the matrix asked for this warning
+        {
+            await notifier.AlertRaisedAsync(breach, cancellationToken);
+        }
+
+        var gone = kind == SlaBreachKinds.Breached ? 100 : timer.AtRiskPercent;
+        if (levels.LastOrDefault(l => l.Trigger <= gone) is { } reached) await ApplyLevelAsync(breach, reached, tracker, Actor, now, cancellationToken);
+        breach.NextEscalationAt = NextEscalation(breach, levels, tracker, timer, now, await times.ForTrackerAsync(tracker, cancellationToken));
         await breaches.CreateAsync(breach, cancellationToken);
-        await notifier.AlertRaisedAsync(breach, cancellationToken);
         return breach;
+    }
+
+    // ----- escalation matrix -----
+
+    /// <summary>The level after <paramref name="current"/>; refuses when there is none.</summary>
+    public static SlaEscalationLevel NextLevel(SlaSetup? setup, int current, string number)
+    {
+        if (setup is not { Escalation.Count: > 0 }) throw PlatformException.Conflict("The escalation matrix has no levels yet.");
+        return setup.Escalation.FirstOrDefault(l => l.Level > current) ?? throw PlatformException.Conflict($"{number} is already at the top escalation level.");
+    }
+
+    public static string Describe(SlaEscalationLevel level) => $"Level {level.Level} – {level.Notify} ({level.Channel}): {level.Action}";
+
+    /// <summary>The clock's unresolved alert to act on: a breach before a warning, then the one escalated furthest.</summary>
+    public async Task<SlaBreach?> WorstUnresolvedAsync(string trackerId, CancellationToken cancellationToken) =>
+        (await breaches.UnresolvedForTrackerAsync(trackerId, null, cancellationToken))
+        .OrderByDescending(b => b.Kind == SlaBreachKinds.Breached).ThenByDescending(b => b.EscalationLevel).ThenBy(b => b.DueAt).FirstOrDefault();
+
+    /// <summary>Escalates an alert to the next level by hand.</summary>
+    public async Task<(SlaBreach Breach, SlaEscalationLevel Level)> EscalateAsync(
+        string id, PlatformActor actor, bool canManage, string? clientId, CancellationToken cancellationToken)
+    {
+        var breach = await ForActorAsync(id, actor, canManage, clientId, cancellationToken);
+        if (breach.Status == SlaBreachStatus.Resolved) throw PlatformException.Conflict($"{breach.Number} is resolved.");
+        var setup = await setups.InForceAsync(breach.ClientId, cancellationToken);
+        var level = NextLevel(setup, breach.EscalationLevel, breach.Number);
+        var tracker = await trackers.GetByIdAsync(breach.TrackerId, cancellationToken);
+        if (!await SaveLevelAsync(breach, level, setup!.Escalation, tracker, actor.Name, Now(), cancellationToken))
+        {
+            throw PlatformException.Conflict($"{breach.Number} was changed at the same time; reload it.");
+        }
+
+        return (breach, level);
+    }
+
+    /// <summary>
+    /// Moves unresolved alerts on to the level whose share of the target's time has gone. A paused clock holds its alerts
+    /// back; resolved ones are left alone.
+    /// </summary>
+    public async Task<int> EscalateDueAsync(CancellationToken cancellationToken)
+    {
+        var now = Now();
+        var escalated = 0;
+        foreach (var breach in await breaches.EscalationsDueAsync(now, 500, cancellationToken))
+        {
+            var levels = (await setups.InForceAsync(breach.ClientId, cancellationToken))?.Escalation ?? [];
+            var tracker = await trackers.GetByIdAsync(breach.TrackerId, cancellationToken);
+            var timer = tracker?.Timers.FirstOrDefault(t => t.Key == breach.TargetKey);
+            var due = tracker is null || timer is null ? null
+                : NextEscalation(breach, levels, tracker, timer, now, await times.ForTrackerAsync(tracker, cancellationToken));
+            if (due is { } at && at <= now)
+            {
+                if (await SaveLevelAsync(breach, levels.First(l => l.Level > breach.EscalationLevel), levels, tracker, Actor, now, cancellationToken)) escalated++;
+                continue;
+            }
+
+            breach.NextEscalationAt = due;  // the clock was paused, or the matrix changed
+            await SaveAsync(breach, Actor, now, cancellationToken);
+        }
+
+        return escalated;
+    }
+
+    /// <summary>Tells a level about a record that has no alert.</summary>
+    public Task TellLevelAsync(SlaTracker tracker, SlaEscalationLevel level, CancellationToken cancellationToken)
+    {
+        var (users, roles) = PeopleOf(level, tracker, null);
+        return notifier.EscalatedAsync(
+            $"sla-tracker:{tracker.Id}:L{level.Level}:{tracker.Revision}", level, users, roles, $"SLA escalated — {tracker.Reference ?? tracker.Number} {tracker.Title}".TrimEnd(),
+            $"{tracker.DefinitionName}: {SlaStatistics.StatusOf(tracker)}. {tracker.Number}.", NotificationEventTypes.SlaAtRisk, NotificationSeverities.Medium,
+            tracker.Reference ?? tracker.Number, tracker.AssetId, tracker.Link ?? settings.TrackerLink.Replace("{id}", tracker.Id), tracker.ClientId, tracker.TenantId,
+            cancellationToken);
+    }
+
+    private async Task<bool> SaveLevelAsync(
+        SlaBreach breach, SlaEscalationLevel level, IReadOnlyList<SlaEscalationLevel> levels, SlaTracker? tracker, string by, DateTime now, CancellationToken cancellationToken)
+    {
+        var timer = tracker?.Timers.FirstOrDefault(t => t.Key == breach.TargetKey);
+        var time = tracker is null ? SlaTime.AllHours : await times.ForTrackerAsync(tracker, cancellationToken);
+        var revision = breach.Revision;
+        var history = breach.History.Count;
+        try
+        {
+            await MongoTransactions.RunAsync(client, async token =>
+            {
+                breach.Revision = revision;  // the work may run again when the driver retries the transaction
+                breach.History.RemoveRange(history, breach.History.Count - history);
+                await ApplyLevelAsync(breach, level, tracker, by, now, token);
+                breach.NextEscalationAt = tracker is null || timer is null ? null : NextEscalation(breach, levels, tracker, timer, now, time);
+                if (!await SaveAsync(breach, by, now, token)) throw new BreachChangedException();  // rolls back: nobody is told
+            }, cancellationToken);
+            return true;
+        }
+        catch (BreachChangedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Puts the level on the alert and tells its people, who may then act on the alert.</summary>
+    private async Task ApplyLevelAsync(SlaBreach breach, SlaEscalationLevel level, SlaTracker? tracker, string by, DateTime now, CancellationToken cancellationToken)
+    {
+        var (users, roles) = PeopleOf(level, tracker, breach);
+        breach.EscalationLevel = level.Level;
+        breach.EscalatedAt = now;
+        breach.NotifiedUsers = SlaText.List(breach.NotifiedUsers.Concat(users));
+        breach.NotifiedRoles = SlaText.List(breach.NotifiedRoles.Concat(roles));
+        breach.RecipientKeys = breach.RecipientKeys.Union(SlaText.Keys(users, roles)).ToList();
+        breach.History.Add(new SlaBreachEntry { At = now, Action = SlaBreachActions.Escalated, By = by, Remarks = Describe(level) });
+        await notifier.EscalatedAsync($"sla-breach:{breach.Id}:L{level.Level}", level, users, roles, SlaNotifier.TitleOf(breach), SlaNotifier.MessageOf(breach),
+            SlaNotifier.EventTypeOf(breach), breach.Severity, breach.Reference ?? breach.TrackerNumber, breach.AssetId, SlaNotifier.LinkOf(breach, settings),
+            breach.ClientId, breach.TenantId, cancellationToken);
+    }
+
+    private static (List<string> Users, List<string> Roles) PeopleOf(SlaEscalationLevel level, SlaTracker? tracker, SlaBreach? breach) =>
+        level.Notify != SlaEscalationLevel.Assignees ? ([], [level.Notify])
+            : (SlaText.List((tracker?.AssignedUsers ?? []).Concat(breach?.AssignedTo is { } worker ? [worker] : [])), SlaText.List(tracker?.AssignedRoles));
+
+    /// <summary>
+    /// When the next level's share of the target's time has gone, counted as the clock counts; none after the last level,
+    /// when the target no longer runs, or for a warning once its level would be a breach (that raises its own alert).
+    /// </summary>
+    private static DateTime? NextEscalation(
+        SlaBreach breach, IReadOnlyList<SlaEscalationLevel> levels, SlaTracker tracker, SlaTimer timer, DateTime now, SlaTime time)
+    {
+        var next = levels.FirstOrDefault(l => l.Level > breach.EscalationLevel);
+        if (next is null || timer.Status != SlaTimerStatus.Running || (breach.Kind == SlaBreachKinds.AtRisk && next.Trigger >= 100)) return null;
+        var minutes = timer.TargetMinutes * next.Trigger / 100.0 - SlaClock.ElapsedMinutes(tracker, timer, now, time);  // pauses not counted
+        return minutes <= 0.1 ? now : time.Add(now, minutes);
     }
 
     /// <summary>Resolves the clock's unresolved alerts (of one target, or all) because the target was met or the clock stopped.</summary>
@@ -108,8 +251,8 @@ public sealed class SlaBreachService(
     }
 
     /// <summary>
-    /// The alert's details panel: its status (In Progress acknowledges it, Resolved resolves it and needs remarks; an alert
-    /// can't go back to Open), its description and who works on it (they may then see and act on it).
+    /// The alert's details panel: its status (Acknowledged, then In Progress; Resolved resolves it and needs remarks; an
+    /// alert can't go back), its description and who works on it (they may then see and act on it).
     /// </summary>
     public async Task<SlaBreach> UpdateAsync(
         string id, SlaBreachUpdate update, PlatformActor actor, bool canManage, string? clientId, CancellationToken cancellationToken)
@@ -142,15 +285,9 @@ public sealed class SlaBreachService(
         }
 
         var status = update.Status is null ? null
-            : SlaBreachBoardStatus.All.Append(SlaBreachStatus.Acknowledged).FirstOrDefault(s => s.Equals(update.Status.Trim(), StringComparison.OrdinalIgnoreCase))
-              ?? throw PlatformException.Invalid("Status is Open, In Progress or Resolved.");
-        if (status == SlaBreachStatus.Acknowledged) status = SlaBreachBoardStatus.InProgress;
-        var unchanged = status is null
-                        || (status == SlaBreachBoardStatus.Open && breach.Status == SlaBreachStatus.Open)
-                        || (status == SlaBreachBoardStatus.InProgress && breach.Status == SlaBreachStatus.Acknowledged)
-                        || (status == SlaBreachBoardStatus.Resolved && breach.Status == SlaBreachStatus.Resolved)
-                        || (status == SlaBreachBoardStatus.AtRisk && SlaBreachBoardStatus.Of(breach) == SlaBreachBoardStatus.AtRisk);
-        if (!unchanged)
+            : SlaBreachBoardStatus.All.FirstOrDefault(s => s.Equals(update.Status.Trim(), StringComparison.OrdinalIgnoreCase))
+              ?? throw PlatformException.Invalid("Status is Open, Acknowledged, In Progress or Resolved.");
+        if (status is not null && status != SlaBreachBoardStatus.Of(breach))
         {
             if (breach.Status == SlaBreachStatus.Resolved)
             {
@@ -159,11 +296,12 @@ public sealed class SlaBreachService(
 
             switch (status)
             {
-                case SlaBreachBoardStatus.InProgress when breach.Status == SlaBreachStatus.Open:
-                    breach.Status = SlaBreachStatus.Acknowledged;
-                    breach.AcknowledgedBy = actor.Name;
-                    breach.AcknowledgedAt = now;
-                    breach.History.Add(new SlaBreachEntry { At = now, Action = SlaBreachActions.Acknowledged, By = actor.Name, Remarks = SlaText.Clean(update.Remarks) });
+                case SlaBreachBoardStatus.Acknowledged when breach.Status == SlaBreachStatus.Open:
+                case SlaBreachBoardStatus.InProgress:
+                    breach.Status = status;
+                    breach.AcknowledgedBy ??= actor.Name;
+                    breach.AcknowledgedAt ??= now;
+                    breach.History.Add(new SlaBreachEntry { At = now, Action = status, By = actor.Name, Remarks = SlaText.Clean(update.Remarks) });
                     break;
                 case SlaBreachBoardStatus.Resolved:
                     Resolve(breach, SlaText.Clean(update.Remarks) ?? throw PlatformException.Invalid("Say how it was resolved (Remarks)."), actor.Name, now);
@@ -281,6 +419,8 @@ public sealed class SlaBreachService(
         breach.UpdatedBy = by;
         return await breaches.ReplaceIfRevisionAsync(breach, expected, cancellationToken);
     }
+
+    private sealed class BreachChangedException : Exception;
 
     private async Task SaveOrConflictAsync(SlaBreach breach, string by, DateTime now, CancellationToken cancellationToken)
     {

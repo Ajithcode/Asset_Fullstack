@@ -46,6 +46,24 @@ public sealed class IotConnection : BaseEntity
     [BsonElement("site_id")]
     public string? SiteId { get; set; }
 
+    [BsonElement("site_name")]
+    [BsonIgnoreIfNull]
+    public string? SiteName { get; set; }
+
+    [BsonElement("manufacturer")]
+    [BsonIgnoreIfNull]
+    public string? Manufacturer { get; set; }
+
+    /// <summary>How often the bridge sends: see <see cref="IotSyncModes"/>.</summary>
+    [BsonElement("sync_mode")]
+    [BsonIgnoreIfNull]
+    public string? SyncMode { get; set; }
+
+    /// <summary>How many devices are planned on it, to compare with those registered.</summary>
+    [BsonElement("planned_devices")]
+    [BsonIgnoreIfNull]
+    public int? PlannedDevices { get; set; }
+
     [BsonElement("last_message_at")]
     public DateTime? LastMessageAt { get; set; }
 
@@ -85,8 +103,27 @@ public static class IotProtocols
     public const string LoRaWan = "LoRaWAN";
     public const string OpcUa = "OPC UA";
     public const string Modbus = "Modbus";
+    public const string ModbusTcp = "Modbus TCP";
+    public const string ModbusRtu = "Modbus RTU";
+    public const string Onvif = "ONVIF / RTSP";
+    public const string Osdp = "OSDP / Wiegand";
+    public const string BacNet = "BACnet/IP";
+    public const string Snmp = "SNMP";
     public const string Ble = "BLE";
     public const string Other = "Other";
 
-    public static readonly string[] All = [Http, Mqtt, LoRaWan, OpcUa, Modbus, Ble, Other];
+    public static readonly string[] All = [Http, Mqtt, LoRaWan, OpcUa, Modbus, ModbusTcp, ModbusRtu, Ble, Onvif, Osdp, BacNet, Snmp, Other];
+}
+
+/// <summary>How an integration's bridge sends its data; the minutes are how long it may be silent before that is worth a look.</summary>
+public static class IotSyncModes
+{
+    public const string Push = "Real-time (Push)";
+    public const string Every1Minute = "Polling (1 min)";
+    public const string Every5Minutes = "Polling (5 min)";
+    public const string Hourly = "Batch (Hourly)";
+
+    public static readonly string[] All = [Push, Every1Minute, Every5Minutes, Hourly];
+
+    public static int QuietMinutes(string? mode) => mode switch { Every1Minute => 5, Every5Minutes => 15, Hourly => 120, _ => 60 };
 }

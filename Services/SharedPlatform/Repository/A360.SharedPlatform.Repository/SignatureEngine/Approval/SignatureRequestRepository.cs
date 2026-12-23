@@ -54,6 +54,31 @@ public sealed class SignatureRequestRepository(IMongoDatabase database)
         Collection.CountDocumentsAsync(Filter(new SignatureRequestQuery(clientId, OpenOnly: true, Kind: kind)) & F.Lt(x => x.DueAt, DateTime.UtcNow),
             cancellationToken: cancellationToken);
 
+    /// <summary>Average hours from sending to completion; null when none is complete.</summary>
+    public async Task<double?> AverageHoursAsync(string? clientId, string? kind, string? module, CancellationToken cancellationToken = default)
+    {
+        var done = Filter(new SignatureRequestQuery(clientId, SignatureRequestStatus.Completed, Kind: kind, Module: module)) & F.Ne(x => x.SentAt, null) & F.Ne(x => x.ClosedAt, null);
+        var row = await Collection.Aggregate().Match(done).Group(new MongoDB.Bson.BsonDocument
+        {
+            { "_id", MongoDB.Bson.BsonNull.Value },
+            { "ms", new MongoDB.Bson.BsonDocument("$avg", new MongoDB.Bson.BsonDocument("$subtract", new MongoDB.Bson.BsonArray { "$closed_at", "$sent_at" })) }
+        }).FirstOrDefaultAsync(cancellationToken);
+        return row is null || row["ms"].IsBsonNull ? null : row["ms"].ToDouble() / 3_600_000;
+    }
+
+    /// <summary>Requests per workflow id (drafts left out).</summary>
+    public async Task<IReadOnlyDictionary<string, long>> WorkflowCountsAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var rows = await Collection.Aggregate().Match(Visible(clientId) & F.Ne(x => x.WorkflowId, null) & F.Ne(x => x.Status, SignatureRequestStatus.Draft))
+            .Group(new MongoDB.Bson.BsonDocument { { "_id", "$workflow_id" }, { "count", new MongoDB.Bson.BsonDocument("$sum", 1) } }).ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r["_id"].ToString()!, r => (long)r["count"].ToInt64());
+    }
+
+    /// <summary>Open requests of exactly this client sent before <paramref name="before"/>, oldest first (for reminders and expiry).</summary>
+    public async Task<IReadOnlyList<SignatureRequest>> OpenSinceAsync(string? clientId, DateTime before, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.ClientId, clientId) & F.In(x => x.Status, SignatureRequestStatus.Open) & F.Lt(x => x.RequestedAt, before))
+            .SortBy(x => x.RequestedAt).Limit(1000).ToListAsync(cancellationToken);
+
     private static FilterDefinition<SignatureRequest> Filter(SignatureRequestQuery query)
     {
         var filter = Visible(query.ClientId);

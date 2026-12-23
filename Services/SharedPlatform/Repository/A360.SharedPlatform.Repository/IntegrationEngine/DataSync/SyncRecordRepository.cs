@@ -9,6 +9,9 @@ public sealed record SyncRecordQuery(string JobId, string? Search = null, bool I
 
 public sealed record SyncRecordCounts(long Total, long Deleted, long Pending, long Sent, long Failed);
 
+/// <summary>One job's outbound queue: waiting, failed and held records, and what went out since a moment.</summary>
+public sealed record SyncQueueFigures(string JobId, long Pending, long Failed, long Conflicts, long SentSince, long SentInAll, DateTime? OldestPendingAt);
+
 public sealed class SyncRecordRepository(IMongoDatabase database) : IMongoIndexConfigurator
 {
     public const string CollectionName = "platform_integration_sync_records";
@@ -82,6 +85,31 @@ public sealed class SyncRecordRepository(IMongoDatabase database) : IMongoIndexC
         async Task<long> Count(FilterDefinition<SyncRecord> filter) => await Collection.CountDocumentsAsync(job & filter, cancellationToken: cancellationToken);
         return new SyncRecordCounts(await Count(F.Empty), await Count(F.Eq(x => x.Deleted, true)), await Count(F.Eq(x => x.OutboundStatus, SyncOutboundStatus.Pending)),
             await Count(F.Eq(x => x.OutboundStatus, SyncOutboundStatus.Sent)), await Count(F.Eq(x => x.OutboundStatus, SyncOutboundStatus.Failed)));
+    }
+
+    /// <summary>The outbound queues of these jobs.</summary>
+    public async Task<IReadOnlyList<SyncQueueFigures>> QueuesAsync(IReadOnlyCollection<string> jobIds, DateTime since, CancellationToken cancellationToken = default)
+    {
+        if (jobIds.Count == 0) return [];
+        static BsonDocument Is(string status) => new("$eq", new BsonArray { "$outbound_status", status });
+        static BsonDocument Count(BsonValue condition) => new("$sum", new BsonDocument("$cond", new BsonArray { condition, 1, 0 }));
+        var rows = await Collection.Aggregate().Match(F.In(x => x.JobId, jobIds) & F.Ne(x => x.OutboundStatus, null)).Group(new BsonDocument
+        {
+            { "_id", "$job_id" }, { "pending", Count(Is(SyncOutboundStatus.Pending)) }, { "failed", Count(Is(SyncOutboundStatus.Failed)) },
+            { "conflicts", Count(Is(SyncOutboundStatus.Conflict)) }, { "sent", Count(Is(SyncOutboundStatus.Sent)) },
+            { "recent", Count(new BsonDocument("$gte", new BsonArray { "$sent_at", since })) },
+            { "oldest", new BsonDocument("$min", new BsonDocument("$cond", new BsonArray { Is(SyncOutboundStatus.Pending), "$last_changed_at", BsonNull.Value })) }
+        }).ToListAsync(cancellationToken);
+        return rows.Select(r => new SyncQueueFigures(r["_id"].AsString, r["pending"].ToInt64(), r["failed"].ToInt64(), r["conflicts"].ToInt64(), r["recent"].ToInt64(),
+            r["sent"].ToInt64(), r["oldest"].IsValidDateTime ? r["oldest"].ToUniversalTime() : null)).ToList();
+    }
+
+    /// <summary>Records changed on both sides, waiting for a person (oldest first).</summary>
+    public async Task<(IReadOnlyList<SyncRecord> Items, long Total)> ConflictsAsync(IReadOnlyCollection<string> jobIds, int limit, CancellationToken cancellationToken = default)
+    {
+        var query = F.In(x => x.JobId, jobIds) & F.Eq(x => x.OutboundStatus, SyncOutboundStatus.Conflict);
+        var total = await Collection.CountDocumentsAsync(query, cancellationToken: cancellationToken);
+        return (limit <= 0 ? [] : await Collection.Find(query).SortBy(x => x.ConflictAt).Limit(limit).ToListAsync(cancellationToken), total);
     }
 
     public Task DeleteForJobAsync(string jobId, CancellationToken cancellationToken = default) =>

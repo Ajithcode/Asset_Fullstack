@@ -26,8 +26,14 @@ public static class RbacSecurityEndpoints
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var s = await service.GetAsync(caller.ClientId, cancellationToken);
-            return Results.Ok(new { s.Lockout, s.Session, s.BusinessHours, s.Invitations, s.DefaultTimeZone, s.UpdatedAt, s.UpdatedBy });
+            return Results.Ok(View(s));
         }, A360Actions.View);
+
+    private static object View(RbacSecuritySettings s) => new
+    {
+        s.Lockout, s.Session, s.BusinessHours, s.Invitations, s.DefaultTimeZone, s.TrustedNetworks, s.ApproveNewDevices, s.NotifyPrivilegeChange, s.MaskPersonalData,
+        AuditRetentionDays = s.AuditRetention.Enabled ? s.AuditRetention.RetentionDays : 0, s.UpdatedAt, s.UpdatedBy
+    };
 
     private static Task<IResult> SaveAsync(
         SaveRbacSecuritySettingsRequest request, HttpContext context, RbacSecurityService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
@@ -35,7 +41,7 @@ public static class RbacSecurityEndpoints
         RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var s = await service.SaveSecurityAsync(request, caller.ClientId, RbacAuditContext.Of(caller, context), cancellationToken);
-            return Results.Ok(new { s.Lockout, s.Session, s.BusinessHours, s.Invitations, s.DefaultTimeZone, s.UpdatedAt, s.UpdatedBy });
+            return Results.Ok(View(s));
         }, A360Actions.Edit);
 }
 

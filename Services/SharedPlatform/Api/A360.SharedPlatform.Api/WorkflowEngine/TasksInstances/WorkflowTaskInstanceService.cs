@@ -14,6 +14,7 @@ namespace A360.SharedPlatform.Api.WorkflowEngine.TasksInstances;
 /// <param name="Assignee">* User id, user name or email of an active user.</param>
 /// <param name="SlaDue">* When the task must be done (UTC, or with an offset).</param>
 /// <param name="Status">Pending (default), In Progress, Completed, Cancelled.</param>
+/// <param name="WorkOrder">Number of the work order it belongs to; on update none = unchanged.</param>
 /// <param name="Revision">On update: the revision the screen shows; a newer save by someone else gives 409.</param>
 public sealed record SaveWorkflowTaskInstanceRequest(
     string? WorkflowId,
@@ -27,7 +28,11 @@ public sealed record SaveWorkflowTaskInstanceRequest(
     DateTime? SlaDue,
     string? Description,
     string? Status = null,
-    long? Revision = null);
+    long? Revision = null,
+    string? WorkOrder = null);
+
+/// <param name="Assignee">* User id, user name or email of an active user.</param>
+public sealed record ReassignTaskInstanceRequest(string? Assignee);
 
 /// <summary>Validation problems, by field, as the endpoints return them (400).</summary>
 public sealed class WorkflowTaskInstanceValidationException(Dictionary<string, string[]> errors) : Exception("The task isn't valid.")
@@ -46,7 +51,8 @@ public sealed class WorkflowTaskInstanceService(
     PlatformUsers users,
     WorkflowNumbers numbers,
     WorkflowNotifier notifier,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    WorkflowSetupRepository? setups = null)
 {
     private DateTime Now() => (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
@@ -57,10 +63,11 @@ public sealed class WorkflowTaskInstanceService(
         var task = new WorkflowTaskInstance { ClientId = clientId, TenantId = tenantId, CreatedAt = now, CreatedBy = actor.Name };
         await ApplyAsync(task, request, isNew: true, now, actor.Name, clientId, cancellationToken);
 
+        var prefix = setups is null ? null : (await setups.InForceAsync(clientId, cancellationToken)).NumberPrefix;
         return await MongoTransactions.RunAsync(client, async token =>
         {
             task.Id = MongoObjectId.Create();
-            task.Number = await numbers.TaskInstanceAsync(clientId, token);
+            task.Number = await numbers.TaskInstanceAsync(clientId, token, prefix);
             task.UpdatedAt = now;
             task.UpdatedBy = actor.Name;
             await tasks.CreateAsync(task, token);
@@ -85,6 +92,7 @@ public sealed class WorkflowTaskInstanceService(
         }
 
         var before = (task.WorkflowId, task.WorkflowName, task.TaskName, task.Module, task.Priority, task.RelatedCode, task.RelatedName, task.AssigneeKey, task.SlaDueAt);
+        var assigneeBefore = task.AssigneeKey;
         var revision = task.Revision;
         var now = Now();
         await ApplyAsync(task, request, isNew: false, now, actor.Name, clientId, cancellationToken);
@@ -101,22 +109,123 @@ public sealed class WorkflowTaskInstanceService(
             }
         }
 
+        await SaveAsync(task, revision, assigneeBefore, now, actor.Name, cancellationToken);
+        return task;
+    }
+
+    private Task SaveAsync(WorkflowTaskInstance task, long revision, string assigneeBefore, DateTime now, string by, CancellationToken cancellationToken)
+    {
         task.Revision = revision + 1;
         task.UpdatedAt = now;
-        task.UpdatedBy = actor.Name;
-        await MongoTransactions.RunAsync(client, async token =>
+        task.UpdatedBy = by;
+        return MongoTransactions.RunAsync(client, async token =>
         {
             if (!await tasks.ReplaceIfRevisionAsync(task, revision, token))
             {
                 throw PlatformException.Conflict($"{task.Number} was changed by someone else at the same time; reload it.");
             }
 
-            if (task.AssigneeKey != before.AssigneeKey && task.IsOpen)
+            if (task.AssigneeKey != assigneeBefore && task.IsOpen)
             {
                 await notifier.TaskInstanceAssignedAsync(task, now, token);
             }
         }, cancellationToken);
+    }
+
+    /// <summary>The current stage is done; after the last but one the task is completed.</summary>
+    public Task<WorkflowTaskInstance> AdvanceAsync(string id, PlatformActor actor, bool canEdit, string? clientId, CancellationToken cancellationToken) =>
+        ChangeAsync(id, actor, canEdit, clientId, (task, now) =>
+        {
+            var stages = StagesOf(task);
+            var index = StageIndexOf(task);
+            if (index + 1 >= stages.Count - 1)
+            {
+                SetStatus(task, WorkflowTaskInstanceStatus.Completed, now, actor.Name);
+                return System.Threading.Tasks.Task.CompletedTask;
+            }
+
+            if (task.Status != WorkflowTaskInstanceStatus.InProgress) SetStatus(task, WorkflowTaskInstanceStatus.InProgress, now, actor.Name);
+            MoveToStage(task, index + 1, now, actor.Name);
+            return System.Threading.Tasks.Task.CompletedTask;
+        }, cancellationToken);
+
+    public Task<WorkflowTaskInstance> SetStatusAsync(
+        string id, string status, PlatformActor actor, bool canEdit, string? clientId, CancellationToken cancellationToken) =>
+        ChangeAsync(id, actor, canEdit, clientId, (task, now) =>
+        {
+            SetStatus(task, status, now, actor.Name);
+            return System.Threading.Tasks.Task.CompletedTask;
+        }, cancellationToken);
+
+    public Task<WorkflowTaskInstance> ReassignAsync(string id, string? assignee, PlatformActor actor, string? clientId, CancellationToken cancellationToken) =>
+        ChangeAsync(id, actor, true, clientId, async (task, _) =>
+        {
+            var user = string.IsNullOrWhiteSpace(assignee) ? null : await users.FindAsync(assignee.Trim(), cancellationToken);
+            if (user is null)
+            {
+                throw new WorkflowTaskInstanceValidationException(new Dictionary<string, string[]>
+                {
+                    ["Assignee"] = [string.IsNullOrWhiteSpace(assignee) ? "Assignee is required" : $"There is no active user {assignee.Trim()}"]
+                });
+            }
+
+            SetAssignee(task, user);
+        }, cancellationToken);
+
+    private async Task<WorkflowTaskInstance> ChangeAsync(
+        string id, PlatformActor actor, bool canEdit, string? clientId, Func<WorkflowTaskInstance, DateTime, Task> change, CancellationToken cancellationToken)
+    {
+        var task = await tasks.GetVisibleAsync(id, clientId, cancellationToken) ?? throw PlatformException.NotFound("Task not found.");
+        if (!canEdit && !IsAssignee(task, actor)) throw PlatformException.Forbidden($"{task.Number} isn't assigned to you.");
+        if (!task.IsOpen) throw PlatformException.Conflict($"{task.Number} is already {task.Status?.ToLowerInvariant()}.");
+        var (revision, before, now) = (task.Revision, task.AssigneeKey, Now());
+        await change(task, now);
+        await SaveAsync(task, revision, before, now, actor.Name, cancellationToken);
         return task;
+    }
+
+    // ----- Stages -----
+
+    public static IReadOnlyList<string> StagesOf(WorkflowTaskInstance task) => task.Stages.Count > 0 ? task.Stages : WorkflowTaskStages.For(task.TaskName);
+
+    public static int StageIndexOf(WorkflowTaskInstance task) =>
+        task.Status == WorkflowTaskInstanceStatus.Completed ? StagesOf(task).Count - 1 : Math.Clamp(task.StageIndex, 1, StagesOf(task).Count - 1);
+
+    /// <summary>Notes every stage before <paramref name="index"/> as done; going back forgets what was done after it.</summary>
+    private static void MoveToStage(WorkflowTaskInstance task, int index, DateTime now, string by)
+    {
+        if (task.Stages.Count == 0) task.Stages = WorkflowTaskStages.For(task.TaskName);
+        if (task.StageLog.Count == 0) task.StageLog.Add(new WorkflowStageDone { Stage = task.Stages[0], At = task.CreatedAt ?? now, By = task.CreatedBy });
+        task.StageLog = task.StageLog.Take(index).ToList();
+        while (task.StageLog.Count < index) task.StageLog.Add(new WorkflowStageDone { Stage = task.Stages[task.StageLog.Count], At = now, By = by });
+        task.StageIndex = index;
+    }
+
+    private static void SetStatus(WorkflowTaskInstance task, string status, DateTime now, string by)
+    {
+        var was = task.Status;
+        task.Status = status;
+        task.StartedAt = status == WorkflowTaskInstanceStatus.InProgress ? task.StartedAt ?? now : status == WorkflowTaskInstanceStatus.Pending ? null : task.StartedAt;
+        var finished = status is WorkflowTaskInstanceStatus.Completed or WorkflowTaskInstanceStatus.Cancelled;
+        task.CompletedAt = finished ? now : null;
+        task.CompletedBy = finished ? by : null;
+        if (status == WorkflowTaskInstanceStatus.Completed)
+        {
+            MoveToStage(task, StagesOf(task).Count - 1, now, by);
+            task.StageLog.Add(new WorkflowStageDone { Stage = task.Stages[^1], At = now, By = by });
+        }
+        else if (was is null or WorkflowTaskInstanceStatus.Completed || status == WorkflowTaskInstanceStatus.Pending)
+        {
+            MoveToStage(task, 1, now, by); // new, or opened again
+        }
+    }
+
+    private static void SetAssignee(WorkflowTaskInstance task, PlatformUser user)
+    {
+        task.Assignee = user.Key;
+        task.AssigneeName = user.Name ?? user.Key;
+        task.AssigneeKey = user.Key.ToLowerInvariant();
+        task.AssigneeRole = user.Role;
     }
 
     public async Task<WorkflowTaskInstance> DeleteAsync(string id, PlatformActor actor, string? clientId, CancellationToken cancellationToken)
@@ -169,6 +278,9 @@ public sealed class WorkflowTaskInstanceService(
         var description = Clean(request.Description);
         if (description?.Length > 4000) Add("Description", "Description is at most 4000 characters");
 
+        var workOrder = Clean(request.WorkOrder);
+        if (workOrder?.Length > 50) Add("WorkOrder", "Work order is at most 50 characters");
+
         PlatformUser? assignee = null;
         var assigneeKey = Clean(request.Assignee);
         if (assigneeKey is null) Add("Assignee", "Assignee is required");
@@ -192,7 +304,9 @@ public sealed class WorkflowTaskInstanceService(
         task.WorkflowId = definition?.Id;
         task.WorkflowCode = definition?.Code;
         task.WorkflowName = workflowName!;
+        if (task.Stages.Count > 1 && task.TaskName != taskName) task.Stages[1] = taskName!;
         task.TaskName = taskName!;
+        task.WorkOrder = workOrder ?? task.WorkOrder;
         task.Module = module;
         task.Priority = priority!;
         task.RelatedCode = relatedCode;
@@ -201,18 +315,12 @@ public sealed class WorkflowTaskInstanceService(
         task.SlaDueAt = slaDue!.Value;
         if (assignee is not null)
         {
-            task.Assignee = assignee.Key;
-            task.AssigneeName = assignee.Name ?? assignee.Key;
-            task.AssigneeKey = assignee.Key.ToLowerInvariant();
+            SetAssignee(task, assignee);
         }
 
         if (status != task.Status)
         {
-            task.Status = status;
-            task.StartedAt = status == WorkflowTaskInstanceStatus.InProgress ? task.StartedAt ?? now : status == WorkflowTaskInstanceStatus.Pending ? null : task.StartedAt;
-            var finished = status is WorkflowTaskInstanceStatus.Completed or WorkflowTaskInstanceStatus.Cancelled;
-            task.CompletedAt = finished ? now : null;
-            task.CompletedBy = finished ? by : null;
+            SetStatus(task, status!, now, by);
         }
     }
 

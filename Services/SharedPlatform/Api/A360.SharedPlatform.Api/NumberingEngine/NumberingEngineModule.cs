@@ -28,7 +28,15 @@ public static class NumberingEngineModule
         services.AddScoped<NumberedRecordTypeRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NumberedRecordTypeRepository>());
 
+        services.AddScoped<NumberPrefixRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NumberPrefixRepository>());
+        services.AddScoped<NumberingSettingsRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NumberingSettingsRepository>());
+        services.AddScoped<NumberingAuditRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NumberingAuditRepository>());
+
         services.AddSingleton<NumberingNumbers>();
+        services.AddScoped<NumberingAudit>();
         services.AddScoped<AutoNumberingService>();
         services.AddScoped<NumberFormatCommands>();
         services.AddScoped<NumberingCatalog>();
@@ -44,6 +52,7 @@ public static class NumberingEngineModule
     {
         app.MapAutoNumberingEndpoints();          // Auto Numbering › issue / preview / void numbers
         app.MapNumberingRuleEndpoints();          // Auto Numbering › Numbering Rules
+        app.MapNumberingSetupEndpoints();         // Number Series, Sequence Control, Prefixes & Suffixes, Reset & Audit, Settings
         app.MapConfigurableFormatEndpoints();     // Configurable Format
         app.MapAllModulesEndpoints();             // All Modules › catalogue
         app.MapModuleConfigurationEndpoints();    // All Modules › Module Numbering Configuration

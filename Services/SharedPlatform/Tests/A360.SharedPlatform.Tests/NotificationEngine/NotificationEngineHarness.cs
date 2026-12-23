@@ -49,6 +49,10 @@ public sealed class NotificationEngineHarness
     public required NotificationSender Sender { get; init; }
     public required NotificationEventProcessor Processor { get; init; }
     public required NotificationAlertService AlertService { get; init; }
+    public required NotificationChannelSetupRepository Setups { get; init; }
+    public required NotificationScheduleRepository Schedules { get; init; }
+    public required A360.SharedPlatform.Repository.CalendarEngine.WorkingCalendar.WorkCalendarRepository Calendars { get; init; }
+    public required NotificationScheduleService ScheduleService { get; init; }
 
     public static async Task<NotificationEngineHarness> CreateAsync(MongoFixture mongo)
     {
@@ -85,13 +89,25 @@ public sealed class NotificationEngineHarness
         var sms = new FakeChannel(NotificationChannelNames.Sms);
         var outbox = new MongoOutbox(database, "SharedPlatform", clock);
         var numbers = new NotificationNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
-        var sender = new NotificationSender(new NotificationDirectory(database), deliveries, outbox, [email, sms], settings, clock);
-        var alertService = new NotificationAlertService(mongo.Client, alerts, events, templates, sender, numbers, settings, clock);
+        var setups = new NotificationChannelSetupRepository(database);
+        var schedules = new NotificationScheduleRepository(database);
+        var throttles = new NotificationThrottleRepository(database);
+        var calendars = new A360.SharedPlatform.Repository.CalendarEngine.WorkingCalendar.WorkCalendarRepository(database);
+        var holidays = new A360.SharedPlatform.Repository.CalendarEngine.HolidayCalendar.HolidayListRepository(database);
+        await setups.CreateIndexesAsync();
+        await schedules.CreateIndexesAsync();
+        await throttles.CreateIndexesAsync();
+        var channelRules = new NotificationChannelRules(setups, calendars);
+        var sender = new NotificationSender(mongo.Client, new NotificationDirectory(database), deliveries, outbox, [email, sms], settings, channelRules, clock);
+        var alertService = new NotificationAlertService(mongo.Client, alerts, events, templates, sender, numbers, settings,
+            new EscalationClock(calendars, new A360.SharedPlatform.Api.CalendarEngine.Shared.CalendarService(calendars, holidays)), clock);
         return new NotificationEngineHarness
         {
             Database = database, Clock = clock, Email = email, Sms = sms, Templates = templates, Deliveries = deliveries, Rules = rules, Events = events,
             Policies = policies, Alerts = alerts, Sender = sender, AlertService = alertService,
-            Processor = new NotificationEventProcessor(mongo.Client, rules, events, templates, policies, sender, alertService, settings, clock)
+            Setups = setups, Schedules = schedules, Calendars = calendars,
+            ScheduleService = new NotificationScheduleService(mongo.Client, schedules, templates, sender, channelRules, new PlatformUsers(database), clock),
+            Processor = new NotificationEventProcessor(mongo.Client, rules, events, templates, policies, sender, alertService, settings, throttles, clock)
         };
     }
 
@@ -122,8 +138,16 @@ public sealed class NotificationEngineHarness
     public async Task<List<NotificationEvent>> InAppAsync() =>
         (await OutboxAsync(PlatformNotifications.MessageType)).Select(m => m.PayloadAs<NotificationEvent>()).ToList();
 
-    public async Task<List<NotificationDelivery>> AllDeliveriesAsync() =>
-        [.. await Deliveries.SearchAsync(new NotificationDeliveryQuery(null, Limit: 1000))];
+    /// <summary>The emails and SMS of the log.</summary>
+    public async Task<List<NotificationDelivery>> AllDeliveriesAsync() => [.. (await LogAsync()).Where(d => d.Channel != NotificationChannelNames.InApp)];
+
+    /// <summary>The whole log, in-app notifications included.</summary>
+    public async Task<List<NotificationDelivery>> LogAsync() => [.. await Deliveries.SearchAsync(new NotificationDeliveryQuery(null, Limit: 1000))];
+
+    /// <summary>What the Notifications module answered for the in-app messages waiting in the outbox.</summary>
+    public Task AnswerInAppAsync(string status, string? error = null) => Database.GetCollection<OutboxMessage>(MongoOutbox.CollectionName).UpdateManyAsync(
+        m => m.Type == PlatformNotifications.MessageType && m.Status == OutboxStatus.Pending,
+        Builders<OutboxMessage>.Update.Set(m => m.Status, status).Set(m => m.LastError, error).Set(m => m.Attempts, 1).Set(m => m.ProcessedAt, Clock.GetUtcNow().UtcDateTime));
 
     /// <summary>Sends every queued delivery once, as the outbox worker would.</summary>
     public async Task DeliverQueuedAsync(int attempt = 1, int maxAttempts = 3)

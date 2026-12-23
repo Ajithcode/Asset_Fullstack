@@ -95,7 +95,10 @@ public static class NotificationTemplateStatus
     public const string Draft = "Draft";
     public const string Inactive = "Inactive";
 
-    public static readonly string[] All = [Active, Draft, Inactive];
+    /// <summary>Put away: kept with its versions, never sent.</summary>
+    public const string Archived = "Archived";
+
+    public static readonly string[] All = [Active, Draft, Inactive, Archived];
 
     /// <summary>Only active templates (or older ones saved without a status) are used to send.</summary>
     public static bool Usable(string? status) => status is null or Active;

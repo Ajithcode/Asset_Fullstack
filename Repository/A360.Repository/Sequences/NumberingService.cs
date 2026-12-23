@@ -154,7 +154,19 @@ public sealed class NumberingService : INumberingService
     private async Task<string> NextFromFormatAsync(NumberingRule rule, IReadOnlyDictionary<string, string>? context, DateTime now, CancellationToken cancellationToken)
     {
         var (counter, render) = FormatCounter(rule, context, now);
-        return render(await _counters.GetNextValueAsync(counter, cancellationToken));
+        var number = render(await _counters.GetNextValueAsync(counter, cancellationToken));
+        try
+        {
+            // "Last Generated" of the Numbering Engine's Sequence Control (best effort, like the catalogue).
+            await _counterValues.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_id", counter), Builders<BsonDocument>.Update.Max("last_issued_at", now),
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Informational.
+        }
+
+        return number;
     }
 
     private (string Counter, Func<long, string> Render) FormatCounter(NumberingRule rule, IReadOnlyDictionary<string, string>? context, DateTime now)
@@ -172,6 +184,7 @@ public sealed class NumberingService : INumberingService
         var shared = format.TryGetValue("shared_counter", out var s) && s.IsBoolean && s.AsBoolean;
         var scope = NumberFormatTemplate.Scopes.KeysOf(Text(format, "sequence_scope"));
         int? padding = format.TryGetValue("padding_length", out var p) && p.IsNumeric ? (int)Math.Clamp(p.ToInt64(), 1, 18) : null;
+        if (format.TryGetValue("leading_zeros", out var zeros) && zeros.IsBoolean && !zeros.AsBoolean) padding = 1;
         var counter = NumberFormatTemplate.CounterName(rule.Id!, NumberFormatTemplate.Period(Text(format, "reset_frequency"), local), values, shared, scope);
         return (counter, n => NumberFormatTemplate.Render(pattern, prefix, start + (n - 1) * step, local, values, padding));
     }

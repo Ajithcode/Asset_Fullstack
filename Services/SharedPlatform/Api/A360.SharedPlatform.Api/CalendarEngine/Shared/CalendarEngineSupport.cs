@@ -10,6 +10,7 @@ public sealed class CalendarNumbers(INumberingService numbering)
 
     private static readonly NumberingDefault Working = new("platform_calendar_working", n => $"CAL-{n:D3}");
     private static readonly NumberingDefault Holidays = new("platform_calendar_holiday", n => $"HOL-{n:D3}");
+    private static readonly NumberingDefault Shifts = new("platform_calendar_shift", n => $"SH-{n:D2}");
 
     public Task<string> WorkingAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Working Calendar", Working, clientId, cancellationToken);
@@ -28,6 +29,50 @@ public sealed class CalendarNumbers(INumberingService numbering)
 
     public Task<string> HolidaysAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Holiday Calendar", Holidays, clientId, cancellationToken);
+
+    public Task<string> ShiftAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Calendar Shift", Shifts, clientId, cancellationToken);
+}
+
+/// <summary>What changed in a working calendar, worded for its Audit History.</summary>
+public sealed record CalendarSnapshot(
+    string? Name, string? Description, string? Scope, string? TimeZone, string? Status, IReadOnlyDictionary<string, string> Week, string Breaks, string AppliesTo,
+    string Holidays, IReadOnlyDictionary<string, string> Exceptions)
+{
+    public static CalendarSnapshot Of(WorkCalendar c) => new(
+        c.Name, c.Description, c.Scope, c.TimeZone, c.Status,
+        c.Week.ToDictionary(d => d.Day, d => d.Hours ?? ""),
+        string.Join("; ", c.Breaks.Select(b => $"{b.Name} {b.Start}–{b.End} {string.Join(",", b.Days)} {b.Paid}")),
+        string.Join("; ", c.AppliesTo.Select(t => $"{t.Type} {t.RefId} {t.Name}")),
+        string.Join(", ", c.HolidayCalendarCodes),
+        c.Exceptions.ToDictionary(e => e.Date, e => $"{e.Name} {string.Join(", ", e.Shifts.Select(s => $"{s.Start} – {s.End}"))}"));
+
+    /// <summary>The changes from this snapshot to <paramref name="after"/>, one line each.</summary>
+    public IReadOnlyList<string> ChangesTo(CalendarSnapshot after)
+    {
+        var changes = new List<string>();
+        if (Name != after.Name) changes.Add($"Name changed to {after.Name}");
+        if (Description != after.Description) changes.Add("Description updated");
+        if (Scope != after.Scope) changes.Add($"Scope changed to {after.Scope}");
+        if (TimeZone != after.TimeZone) changes.Add($"Time zone changed to {after.TimeZone}");
+        if (Status != after.Status) changes.Add(after.Status == WorkCalendarStatus.Active ? "Calendar activated" : "Calendar deactivated");
+        foreach (var (day, hours) in after.Week)
+        {
+            if (Week.GetValueOrDefault(day, "") != hours) changes.Add(hours.Length == 0 ? $"{day} set to non-working" : $"{day} hours changed to {hours}");
+        }
+
+        if (Breaks != after.Breaks) changes.Add("Breaks updated");
+        if (AppliesTo != after.AppliesTo) changes.Add("Applicability updated");
+        if (Holidays != after.Holidays) changes.Add("Holiday calendars updated");
+        foreach (var (date, text) in after.Exceptions)
+        {
+            if (!Exceptions.TryGetValue(date, out var old)) changes.Add($"Exception added for {date}");
+            else if (old != text) changes.Add($"Exception changed for {date}");
+        }
+
+        changes.AddRange(Exceptions.Keys.Where(date => !after.Exceptions.ContainsKey(date)).Select(date => $"Exception removed for {date}"));
+        return changes;
+    }
 }
 
 /// <summary>Dates ("yyyy-MM-dd"), times ("HH:mm", "24:00" for the end of a day), days of the week and time zones.</summary>

@@ -160,5 +160,8 @@ public static class ExportChannels
     /// <summary>A page read through /api/reporting-engine/v1.</summary>
     public const string Api = "Api";
 
-    public static readonly string[] All = [Download, Api];
+    /// <summary>Sent to another system by a data feed.</summary>
+    public const string Feed = "Feed";
+
+    public static readonly string[] All = [Download, Api, Feed];
 }

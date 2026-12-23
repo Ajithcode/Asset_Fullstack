@@ -66,6 +66,22 @@ public sealed class NumberFormat : BaseEntity
     /// </summary>
     [BsonElement("sequence_scope")]
     public string? SequenceScope { get; set; }
+
+    /// <summary>"Include Leading Zeros": false gives 42 instead of 000042.</summary>
+    [BsonElement("leading_zeros")]
+    public bool LeadingZeros { get; set; } = true;
+
+    /// <summary>"Allow Manual Override": whether modules may let a person type the number (for modules to read; numbering doesn't use it).</summary>
+    [BsonElement("allow_manual_override")]
+    public bool AllowManualOverride { get; set; }
+
+    /// <summary>"Lock After Generation": whether modules must refuse changes to a number once given (for modules to read).</summary>
+    [BsonElement("lock_after_generation")]
+    public bool LockAfterGeneration { get; set; } = true;
+
+    /// <summary>Counters that may not be skipped or reset (Sequence Control); they still give numbers.</summary>
+    [BsonElement("locked_counters")]
+    public List<string> LockedCounters { get; set; } = [];
 }
 
 public static class NumberResetFrequencies
@@ -83,5 +99,8 @@ public static class NumberFormatStatus
     public const string Active = "Active";
     public const string Inactive = "Inactive";
 
-    public static readonly string[] All = [Active, Inactive];
+    /// <summary>Set up on All Modules but not in use yet: numbers like an inactive format.</summary>
+    public const string Pending = "Pending";
+
+    public static readonly string[] All = [Active, Inactive, Pending];
 }

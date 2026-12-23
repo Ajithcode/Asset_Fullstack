@@ -16,7 +16,8 @@ namespace A360.SharedPlatform.Api.NotificationEngine;
 /// /api/notification-engine/alerts</item>
 /// </list>
 /// The screens have their own resources shaped like their forms and lists: /notification-rules (Email / SMS / In-App),
-/// /templates (with /board, /summary, /form-options), /event-rules (Event-Based) and /escalation-rules (Escalation).
+/// /templates (with /board, /summary, /form-options, /versions, /categories), /event-rules (Event-Based), /schedules
+/// (Schedule-Based), /channels/setup (Channels & Settings) and /escalation-rules (Escalation).
 /// In-app notifications go to the Notifications module's inbox; Shared holds settings, numbering, placeholders and contacts.
 /// </summary>
 public static class NotificationEngineModule
@@ -40,6 +41,16 @@ public static class NotificationEngineModule
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<EscalationPolicyRepository>());
         services.AddScoped<NotificationAlertRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NotificationAlertRepository>());
+        services.AddScoped<NotificationChannelSetupRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NotificationChannelSetupRepository>());
+        services.AddScoped<NotificationScheduleRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NotificationScheduleRepository>());
+        services.AddScoped<NotificationThrottleRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NotificationThrottleRepository>());
+        services.AddScoped<NotificationTemplateVersionRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NotificationTemplateVersionRepository>());
+        services.AddScoped<NotificationTemplateCategoryRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NotificationTemplateCategoryRepository>());
 
         services.AddSingleton<NotificationNumbers>();
         services.AddSingleton<NotificationDirectory>();
@@ -58,7 +69,11 @@ public static class NotificationEngineModule
         services.AddHttpClient(SmsGatewaySender.ClientName, client => client.Timeout = TimeSpan.FromSeconds(20));
         services.AddSingleton<IOutboxHandler, NotificationDeliveryHandler>();
 
+        services.AddScoped<NotificationChannelRules>();
+        services.AddScoped<EscalationClock>();
         services.AddScoped<NotificationSender>();
+        services.AddScoped<NotificationTester>();
+        services.AddScoped<NotificationScheduleService>();
         services.AddScoped<NotificationAlertService>();
         services.AddScoped<NotificationEventProcessor>();
         services.AddHostedService<NotificationEscalationWorker>();
@@ -68,13 +83,16 @@ public static class NotificationEngineModule
     public static WebApplication MapNotificationEngineModule(this WebApplication app)
     {
         app.MapNotificationTemplateEndpoints();     // Templates
+        app.MapNotificationTemplateExtraEndpoints();
         app.MapNotificationMessageEndpoints();      // Email / SMS
+        app.MapNotificationChannelSetupEndpoints(); // Channels & Settings
         app.MapNotificationEventEndpoints();        // Event-based
         app.MapNotificationEscalationEndpoints();   // Escalation
 
         // The screens: Email / SMS / In-App rules, Event-Based rules, Escalation rules (templates are on /templates).
         app.MapNotificationRuleScreenEndpoints();
         app.MapEventRuleScreenEndpoints();
+        app.MapNotificationScheduleEndpoints();
         app.MapEscalationRuleScreenEndpoints();
         return app;
     }

@@ -1,3 +1,7 @@
+using A360.SharedPlatform.Api.CalendarEngine.Shared;
+using A360.SharedPlatform.Domain.CalendarEngine.HolidayCalendar;
+using A360.SharedPlatform.Domain.CalendarEngine.WorkingCalendar;
+
 namespace A360.SharedPlatform.Api.SlaEngine.Shared;
 
 /// <summary>
@@ -42,13 +46,39 @@ public abstract class SlaTime
 /// Finds the time an SLA or a running clock counts in. A running clock keeps counting in its calendar even after the
 /// calendar was set Inactive; if the calendar is gone, it falls back to every hour (and says so).
 /// </summary>
-public sealed class SlaTimeSource(CalendarService calendars)
+public sealed class SlaTimeSource(CalendarService calendars, SlaSetupRepository setups)
 {
+    /// <summary>The calendar an SLA counts in: its own, else the SLA calendar's business hours when that is switched on.</summary>
+    public static string? CalendarOf(SlaPolicy definition, SlaSetup? setup) =>
+        SlaText.Clean(definition.CalendarCode) ?? (setup is { PauseOutsideHours: true } ? SlaSetup.CalendarCode : null);
+
+    /// <summary>The SLA calendar as a working calendar.</summary>
+    public static CalendarSchedule ScheduleOf(SlaSetup setup)
+    {
+        var holidays = new HolidayList
+        {
+            Id = setup.Id, Code = SlaSetup.CalendarCode, Name = SlaSetup.CalendarCode, Status = HolidayListStatus.Active,
+            Holidays = setup.Holidays.Select(h => new Holiday { Key = h.Date, Name = h.Name, Date = h.Date }).ToList()
+        };
+        return new CalendarSchedule(new WorkCalendar
+        {
+            Code = SlaSetup.CalendarCode, Name = SlaSetup.CalendarCode, TimeZone = setup.TimeZone ?? "UTC", Status = WorkCalendarStatus.Active,
+            Week = setup.Week.Select(d => new WorkingDay { Day = d.Day, Shifts = d.Working ? [new WorkingShift { Start = d.Start, End = d.End }] : [] }).ToList()
+        }, [holidays]);
+    }
+
     public async Task<(SlaTime Time, string? Warning)> ForAsync(string? calendarCode, string? clientId, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(calendarCode))
         {
             return (SlaTime.AllHours, null);
+        }
+
+        if (calendarCode == SlaSetup.CalendarCode)
+        {
+            return await setups.InForceAsync(clientId, cancellationToken) is { } setup && ScheduleOf(setup) is { HasWorkingTime: true } own
+                ? (SlaTime.Working(own), null)
+                : (SlaTime.AllHours, "The SLA calendar has no business hours; counting every hour.");
         }
 
         var schedule = await calendars.FindScheduleAsync(calendarCode, clientId, cancellationToken);

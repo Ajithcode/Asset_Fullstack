@@ -33,7 +33,7 @@ public sealed record ExportRequest(
 
 /// <summary>Who an export is for besides the caller (a scheduled report's recipients) and how it came about.</summary>
 public sealed record ExportContext(string Channel = ExportChannels.Download, string? ScheduleCode = null, IReadOnlyList<string>? SharedWith = null, string? ApiKeyId = null,
-    string? Ip = null);
+    string? Ip = null, bool KeepFile = true);
 
 /// <summary>
 /// Taking data out: files (PDF, Excel, CSV, Word, PowerPoint, JSON) and pages for other systems (BI tools, ERP, data
@@ -46,7 +46,8 @@ public sealed class ExportService(
     ReportExportRepository log,
     ReportingEngineSettings settings,
     ReportingNumbers? numbers = null,
-    ReportFileRepository? files = null)
+    ReportFileRepository? files = null,
+    ReportingClientSettingsService? clientSettings = null)
 {
     private static readonly string[] DocumentFormats = [ExportFormats.Pdf, ExportFormats.Docx, ExportFormats.Pptx];
 
@@ -101,14 +102,16 @@ public sealed class ExportService(
 
         if (!export.FileStored || files is null) throw PlatformException.Conflict($"{export.Number ?? export.Id}'s file wasn't kept; export the report again");
         var file = await files.ForExportAsync(export.Id, cancellationToken)
-                   ?? throw PlatformException.Conflict($"{export.Number}'s file has expired (kept {settings.KeepExportFilesDays} days); export the report again");
+                   ?? throw PlatformException.Conflict($"{export.Number}'s file has expired; export the report again");
         return (export, file.Data);
     }
 
     /// <summary>Makes, logs and keeps an export file.</summary>
     public async Task<(ReportExport Export, ExportFile File)> ExportAsync(ExportRequest request, PlatformCaller caller, ExportContext context, CancellationToken cancellationToken)
     {
-        var format = Format(request.Format);
+        var own = clientSettings is null ? null : await clientSettings.GetAsync(caller.ClientId, cancellationToken);
+        var format = Format(string.IsNullOrWhiteSpace(request.Format) ? own?.DefaultFormat : request.Format);
+        var keepDays = own?.RetentionDays ?? settings.KeepExportFilesDays;
         var protect = request.PasswordProtect == true || !string.IsNullOrEmpty(request.Password);
         if (protect)
         {
@@ -144,7 +147,7 @@ public sealed class ExportService(
         var extras = Extras(definition, summaryPlan.Source, result, options, request.From, request.To);
         var (content, contentType, extension) = format switch
         {
-            ExportFormats.Pdf => (ReportDocumentWriter.Pdf(extras, protect ? request.Password : null), "application/pdf", "pdf"),
+            ExportFormats.Pdf => (ReportDocumentWriter.Pdf(extras, protect ? request.Password : null, own?.Watermark == true ? "CONFIDENTIAL" : null), "application/pdf", "pdf"),
             ExportFormats.Docx => (ReportDocumentWriter.Docx(extras), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"),
             ExportFormats.Pptx => (ReportDocumentWriter.Pptx(extras), "application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"),
             ExportFormats.Xlsx => (ReportFileWriter.Xlsx(result, definition.Name, options.IncludeSummary || options.IncludeCharts ? extras : null),
@@ -152,9 +155,10 @@ public sealed class ExportService(
             _ => ReportFileWriter.Write(result, format, definition.Name)
         };
 
-        var number = numbers is null ? null : await numbers.ExportAsync(caller.ClientId, cancellationToken);
+        if (request.Query is null) await reports.CountRunAsync(result.Report.Code, caller.ClientId, cancellationToken);
+        var number = numbers is null || !context.KeepFile ? null : await numbers.ExportAsync(caller.ClientId, cancellationToken);
         var fileName = ReportFileWriter.FileName(number ?? result.Report.Code, extension, result.GeneratedAt);
-        var keep = files is not null && settings.KeepExportFilesDays > 0 && content.Length <= settings.KeepExportFileMaxMb * 1024L * 1024L;
+        var keep = context.KeepFile && files is not null && keepDays > 0 && content.Length <= settings.KeepExportFileMaxMb * 1024L * 1024L;
         var export = new ReportExport
         {
             ClientId = caller.ClientId, TenantId = caller.TenantId, Number = number, ReportId = definition.Id, ReportCode = result.Report.Code,
@@ -163,7 +167,7 @@ public sealed class ExportService(
             TookMs = result.TookMs, ExportedBy = caller.Actor.Name, ExportedByKeys = caller.Actor.Keys.ToList(), IsService = caller.Actor.IsService,
             ExportedAt = result.GeneratedAt, IpAddress = context.Ip, CreatedAt = result.GeneratedAt, CreatedBy = caller.Actor.Name, Options = options,
             From = request.From, To = request.To, FileName = fileName, ContentType = contentType, Size = content.Length, FileStored = keep,
-            FileExpiresAt = keep ? result.GeneratedAt.AddDays(settings.KeepExportFilesDays) : null, SharedWith = context.SharedWith?.ToList() ?? [],
+            FileExpiresAt = keep ? result.GeneratedAt.AddDays(keepDays) : null, SharedWith = context.SharedWith?.ToList() ?? [],
             ScheduleCode = context.ScheduleCode, ApiKeyId = context.ApiKeyId
         };
         await log.CreateAsync(export, cancellationToken);
@@ -207,7 +211,7 @@ public sealed class ExportService(
     }
 
     /// <summary>"Export All Data (Detailed)": the rows behind the totals, with the report's columns or the source's main fields.</summary>
-    private static void Detail(ReportDefinition definition, ReportSource source)
+    internal static void Detail(ReportDefinition definition, ReportSource source)
     {
         var groupKeys = definition.GroupBy.Select(g => g.Split(':')[0]).ToList();
         definition.GroupBy = [];
@@ -281,6 +285,7 @@ public sealed class ExportService(
         if (size < 1 || size > settings.ApiMaxPageSize) throw PlatformException.Invalid($"pageSize is 1 to {settings.ApiMaxPageSize}");
 
         var definition = await load();
+        if (number == 1 && definition.Id is not null) await reports.CountRunAsync(definition.Code, caller.ClientId, cancellationToken);
         var result = await runner.RunAsync(definition, parameters, caller,
             new RunOptions((int)Math.Min(int.MaxValue, (long)(number - 1) * size), size, includeTotal, IncludeId: true, Export: true), cancellationToken);
         await log.CreateAsync(new ReportExport

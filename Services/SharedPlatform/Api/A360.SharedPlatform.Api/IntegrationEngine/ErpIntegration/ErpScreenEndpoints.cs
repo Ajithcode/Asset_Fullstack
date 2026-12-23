@@ -8,9 +8,13 @@ namespace A360.SharedPlatform.Api.IntegrationEngine.ErpIntegration;
 public sealed record SaveErpConnectionRequest(
     string? Vendor, string? SystemName, string? ConnectionType, string? EndpointUrl, string? CompanyCode = null, string? Currency = null, string? Status = null);
 
+/// <summary>Connect (Active) or disconnect (Inactive) an ERP.</summary>
+public sealed record ErpConnectionStatusRequest(string? Status);
+
 /// <summary>The Create Integration Flow form: name, direction, data object and ERP (connection id), with an optional schedule.</summary>
 public sealed record SaveIntegrationFlowRequest(
-    string? FlowName, string? Direction, string? DataObject, string? ErpId, string? Schedule = null, string? Description = null, bool? Enabled = null);
+    string? FlowName, string? Direction, string? DataObject, string? ErpId, string? Schedule = null, string? Description = null, bool? Enabled = null,
+    string? ScheduleTimeZone = null);
 
 /// <summary>A row of ERP Connections.</summary>
 public sealed record ErpConnectionRow(
@@ -36,12 +40,14 @@ public static class ErpScreenEndpoints
         group.MapGet("/connections", ConnectionsAsync).WithName("GetErpConnections");
         group.MapGet("/connections/options", () => Results.Ok(new
         {
-            Vendors = ErpVendors.All, ConnectionTypes = ErpConnectionTypes.All, ErpTypes = ErpTypes.All,
+            Vendors = ErpVendors.All, ConnectionTypes = ErpConnectionTypes.All, PushOnlyTypes = ErpConnectionTypes.All.Where(ErpConnectionTypes.PushOnly), ErpTypes = ErpTypes.All,
             DefaultConnectionType = ErpVendors.All.ToDictionary(v => v, DefaultConnectionType)
         })).WithName("GetErpConnectionOptions");
         group.MapPost("/connections", CreateConnectionAsync).WithName("CreateErpConnection");
         group.MapPut("/connections/{id}", UpdateConnectionAsync).WithName("UpdateErpConnection");
         group.MapPost("/connections/{id}/test", TestConnectionAsync).WithName("TestErpConnection");
+        group.MapPost("/connections/{id}/sync", SyncConnectionAsync).WithName("SyncErpConnection");
+        group.MapPut("/connections/{id}/status", ConnectionStatusAsync).WithName("SetErpConnectionStatus");
         group.MapDelete("/connections/{id}", DeleteConnectionAsync).WithName("DeleteErpConnection");
 
         group.MapGet("/flows", FlowsAsync).WithName("GetIntegrationFlows");
@@ -75,11 +81,12 @@ public static class ErpScreenEndpoints
     private static ErpConnectionRow Row(ErpConnector c, IntegrationSystem s, ErpData data)
     {
         var status = c.Status != ErpConnectorStatus.Active || s.Status != IntegrationSystemStatus.Active ? "Inactive"
+            : ErpConnectionTypes.PushOnly(c.ConnectionType) ? "Push Only"
             : s.LastCheckOk is null ? "Not Tested" : s.LastCheckOk == true && s.DownSince is null ? "Connected" : "Disconnected";
         var activity = data.Activity.BySystem.GetValueOrDefault(s.Id) ?? SystemActivity.None;
         var posted = data.Activity.PostingsByConnector.GetValueOrDefault(c.Id)?.LastPostedAt;
         var lastSync = new[] { activity.LastSyncAt, posted }.Max();
-        return new ErpConnectionRow(c.Id, c.Code, VendorOf(c, s), c.Name, c.ErpType, c.ConnectionType, s.BaseUrl, status, lastSync, s.LastCheckAt, s.LastCheckMessage,
+        return new ErpConnectionRow(c.Id, c.Code, VendorOf(c, s), c.Name, c.ErpType, c.ConnectionType, s.BaseUrl ?? c.ExternalAddress, status, lastSync, s.LastCheckAt, s.LastCheckMessage,
             s.Id, s.Code, data.Flows.Count(f => f.SystemId == s.Id));
     }
 
@@ -102,6 +109,7 @@ public static class ErpScreenEndpoints
         var type = IntegrationText.Pick(request.ConnectionType, ErpConnectionTypes.All, fallbackType);
         if (type.Length == 0) errors.Add("ConnectionType", $"Connection type is one of {IntegrationText.Join(ErpConnectionTypes.All)}");
         if (IntegrationText.Clean(request.EndpointUrl) is null || request.EndpointUrl!.Trim() is "https://" or "http://") errors.Add("EndpointUrl", "Endpoint URL is required");
+        else if (ErpConnectionTypes.PushOnly(type) && ExternalProblem(type, request.EndpointUrl.Trim()) is { } problem) errors.Add("EndpointUrl", problem);
         if (request.CompanyCode?.Trim().Length > 20) errors.Add("CompanyCode", "At most 20 characters");
         if (!string.IsNullOrWhiteSpace(request.Currency) && request.Currency.Trim().Length != 3) errors.Add("Currency", "A 3-letter currency code, e.g. EUR");
         if (request.Status is not null && !request.Status.Trim().Equals("Active", StringComparison.OrdinalIgnoreCase) && !request.Status.Trim().Equals("Inactive", StringComparison.OrdinalIgnoreCase))
@@ -109,10 +117,20 @@ public static class ErpScreenEndpoints
         return (vendor, name ?? "", type);
     }
 
+    /// <summary>File drops and databases: only noted, never opened, but it must be the right kind of address and hold no password.</summary>
+    private static string? ExternalProblem(string type, string address)
+    {
+        if (address.Length > 500) return "At most 500 characters";
+        var sftp = type == ErpConnectionTypes.Sftp;
+        if (!address.StartsWith(sftp ? "sftp://" : "jdbc:", StringComparison.OrdinalIgnoreCase)) return sftp ? "Give an sftp:// address" : "Give a jdbc: address";
+        return address.Contains('@') && address[..address.IndexOf('@')].Count(c => c == ':') > 1 || address.Contains("password", StringComparison.OrdinalIgnoreCase)
+            ? "Don't put a password in the address" : null;
+    }
+
     private static bool Inactive(string? status) => status?.Trim().Equals("Inactive", StringComparison.OrdinalIgnoreCase) == true;
 
     private static SaveIntegrationSystemRequest SystemRequest(string vendor, string name, string type, SaveErpConnectionRequest r, IntegrationSystem? s) => new(
-        s?.Code, name, s?.Description, IntegrationCategories.Erp, vendor, s?.Environment, r.EndpointUrl, s?.AuthType ?? IntegrationAuthTypes.None, s?.AuthUserName,
+        s?.Code, name, s?.Description, IntegrationCategories.Erp, vendor, s?.Environment, ErpConnectionTypes.PushOnly(type) ? null : r.EndpointUrl, s?.AuthType ?? IntegrationAuthTypes.None, s?.AuthUserName,
         s?.ApiKeyHeader, s?.TokenUrl, s?.TokenScope, null, s?.Headers, s?.TimeoutSeconds, s?.HealthPath, s?.ContactName, s?.ContactEmail,
         r.Status is null ? s?.Status ?? IntegrationSystemStatus.Active : Inactive(r.Status) ? IntegrationSystemStatus.Inactive : IntegrationSystemStatus.Active,
         IntegrationSystemTypes.Erp, type, s?.Direction ?? IntegrationDirections.BiDirectional, s?.DataExchanged);
@@ -142,13 +160,14 @@ public static class ErpScreenEndpoints
             {
                 Code = await numbers.ConnectorAsync(caller.ClientId, cancellationToken), Name = name, SystemId = system.Id, SystemCode = system.Code,
                 ErpType = ErpVendors.TypeOf(vendor, name), ConnectionType = type, CompanyCode = IntegrationText.Clean(request.CompanyCode),
+                ExternalAddress = ErpConnectionTypes.PushOnly(type) ? request.EndpointUrl!.Trim() : null,
                 Currency = IntegrationText.Clean(request.Currency)?.ToUpperInvariant(), Status = Inactive(request.Status) ? ErpConnectorStatus.Inactive : ErpConnectorStatus.Active,
                 ClientId = caller.ClientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name, UpdatedAt = now, UpdatedBy = caller.Actor.Name
             }, cancellationToken);
             await eventLogger.LogAsync("ErpConnector", connector.Id, $"{connector.Code} {connector.Name}", EventAction.Created, cancellationToken);
             return Results.Created($"/api/integration-engine/erp/connections/{connector.Id}", new ErpConnectionRow(
-                connector.Id, connector.Code, vendor, connector.Name, connector.ErpType, connector.ConnectionType, system.BaseUrl,
-                connector.Status == ErpConnectorStatus.Active ? "Not Tested" : "Inactive", null, null, null, system.Id, system.Code, 0));
+                connector.Id, connector.Code, vendor, connector.Name, connector.ErpType, connector.ConnectionType, system.BaseUrl ?? connector.ExternalAddress,
+                connector.Status != ErpConnectorStatus.Active ? "Inactive" : ErpConnectionTypes.PushOnly(type) ? "Push Only" : "Not Tested", null, null, null, system.Id, system.Code, 0));
         }, A360Actions.Create);
 
     private static Task<IResult> UpdateConnectionAsync(
@@ -172,6 +191,7 @@ public static class ErpScreenEndpoints
             connector.Name = name;
             connector.ErpType = ErpVendors.OfType(connector.ErpType) == vendor ? connector.ErpType : ErpVendors.TypeOf(vendor, name);
             connector.ConnectionType = type;
+            connector.ExternalAddress = ErpConnectionTypes.PushOnly(type) ? request.EndpointUrl!.Trim() : null;
             if (request.CompanyCode is not null) connector.CompanyCode = IntegrationText.Clean(request.CompanyCode);
             if (request.Currency is not null) connector.Currency = IntegrationText.Clean(request.Currency)?.ToUpperInvariant();
             if (request.Status is not null) connector.Status = Inactive(request.Status) ? ErpConnectorStatus.Inactive : ErpConnectorStatus.Active;
@@ -189,10 +209,49 @@ public static class ErpScreenEndpoints
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await connectors.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } connector) return Results.NotFound();
+            if (ErpConnectionTypes.PushOnly(connector.ConnectionType))
+                return Results.Conflict(new { message = $"{connector.Name} is a {connector.ConnectionType} connection: the engine can't open it. An agent there pushes the records in with an API key." });
             if (await systems.GetVisibleAsync(connector.SystemId, caller.ClientId, cancellationToken) is not { BaseUrl: not null } system)
                 return Results.Conflict(new { message = $"{connector.Name} has no endpoint URL." });
             var response = await monitor.CheckAsync(system, IntegrationTriggers.Manual, cancellationToken);
             return Results.Ok(new { Connected = response.Success, response.StatusCode, response.DurationMs, response.Error, response.Url });
+        }, A360Actions.Edit);
+
+    /// <summary>Sync now: runs every flow of the ERP that is active and set up.</summary>
+    private static Task<IResult> SyncConnectionAsync(
+        string id, HttpContext context, ErpConnectorRepository connectors, SyncService sync, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await connectors.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } connector) return Results.NotFound();
+            if (connector.Status != ErpConnectorStatus.Active) return Results.Conflict(new { message = $"{connector.Name} is disconnected: connect it before syncing." });
+            return Results.Ok(SyncScreenEndpoints.SystemSync(await sync.RunForSystemAsync(connector.SystemId, connector.Name, caller.ClientId, caller.Actor.Name, cancellationToken)));
+        }, A360Actions.Edit);
+
+    /// <summary>Connects or disconnects the ERP: its connector and its system go together, so nothing is called while it is off.</summary>
+    private static Task<IResult> ConnectionStatusAsync(
+        string id, ErpConnectionStatusRequest request, HttpContext context, IntegrationSystemRepository systems, ErpConnectorRepository connectors,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        IntegrationAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await connectors.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } connector) return Results.NotFound();
+            var status = IntegrationText.Pick(request.Status, ErpConnectorStatus.All, "");
+            if (status.Length == 0) throw new IntegrationValidationException(new IntegrationErrors { { "Status", "Status is Active or Inactive" } });
+            var now = DateTime.UtcNow;
+            connector.Status = status;
+            connector.UpdatedAt = now;
+            connector.UpdatedBy = caller.Actor.Name;
+            await connectors.UpdateAsync(connector.Id, connector, cancellationToken);
+            if (await systems.GetVisibleAsync(connector.SystemId, caller.ClientId, cancellationToken) is { } system)
+            {
+                system.Status = status;   // Active / Inactive are the same words for both
+                system.UpdatedAt = now;
+                system.UpdatedBy = caller.Actor.Name;
+                await systems.UpdateAsync(system.Id, system, cancellationToken);
+            }
+
+            await eventLogger.LogAsync("ErpConnector", connector.Id, $"{connector.Code} {connector.Name}: {status}", EventAction.Updated, cancellationToken);
+            return Results.Ok(new { connector.Id, connector.Status });
         }, A360Actions.Edit);
 
     /// <summary>Removes the connection: refused while it has flows or postings waiting. The ERP system goes too unless something else uses it.</summary>
@@ -291,6 +350,7 @@ public static class ErpScreenEndpoints
             TargetModule = data?.Module ?? (dataChanged ? "" : existing?.TargetModule), Enabled = r.Enabled
         };
         if (r.Schedule is not null) request = request with { Schedule = r.Schedule, IntervalMinutes = null, DailyAt = null };
+        if (r.ScheduleTimeZone is not null) request = request with { ScheduleTimeZone = r.ScheduleTimeZone };
         if (existing is not null && existing.SystemId != connector.SystemId) request = request with { EndpointCode = null, OutboundEndpointCode = null };
         return request;
     }
@@ -342,8 +402,8 @@ public static class ErpScreenEndpoints
 
     /// <summary>Integration Overview and Integration Health: connections, flows, and how syncs and postings went in the last 30 days.</summary>
     private static Task<IResult> OverviewAsync(
-        HttpContext context, IntegrationSystemRepository systems, IntegrationActivity activity, ErpPostingRepository postings, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        HttpContext context, IntegrationSystemRepository systems, IntegrationActivity activity, ErpPostingRepository postings, SyncRunRepository runStore,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var data = await LoadAsync(caller.ClientId, systems, activity, cancellationToken);
@@ -355,15 +415,22 @@ public static class ErpScreenEndpoints
             var finishedRuns = runs.Sum(r => r.Runs - r.Running);
             var okRuns = runs.Sum(r => r.Succeeded);
             var waiting = await postings.CountByStatusAsync(caller.ClientId, null, cancellationToken);
+            var day = (await runStore.StatsByJobAsync(caller.ClientId, DateTime.UtcNow.AddHours(-24), null, cancellationToken)).Where(r => flowIds.Contains(r.JobId)).ToList();
+            var issues = new List<string>();
+            issues.AddRange(rows.Where(r => r.Status == "Disconnected").Select(r => $"{r.SystemName} doesn't answer"));
+            issues.AddRange(data.Flows.Where(f => f.Status == SyncJobStatus.Active && f.LastRunStatus == SyncRunStatus.Failed).Select(f => $"The last run of {f.Name} failed"));
+            if (posts.Sum(p => p.Failed) is > 0 and var failedPosts) issues.Add($"{failedPosts} ERP posting(s) failed");
             return Results.Ok(new
             {
                 Connections = rows.Count, Connected = rows.Count(r => r.Status == "Connected"), Disconnected = rows.Count(r => r.Status == "Disconnected"),
                 NotTested = rows.Count(r => r.Status == "Not Tested"), Flows = data.Flows.Count, ActiveFlows = data.Flows.Count(f => f.Status == SyncJobStatus.Active),
+                SyncJobs24Hours = day.Sum(r => r.Runs), NextScheduledSync = data.Flows.Where(f => f.Status == SyncJobStatus.Active).Select(f => f.NextRunAt).Min(),
+                LastSync = rows.Select(r => r.LastSyncAt).Max(), OpenIssues = issues.Count, Issues = issues.Take(10), Inactive = rows.Count(r => r.Status == "Inactive"),
                 FlowsNeedingSetup = data.Flows.Count(f => !SyncJobSetup.Ready(f)),
                 Health = new
                 {
                     SyncSuccessRate = IntegrationLabels.Percent(okRuns, finishedRuns), Runs30Days = finishedRuns, SucceededRuns = okRuns,
-                    PartialRuns = runs.Sum(r => r.WithErrors), FailedRuns = runs.Sum(r => r.Failed), Records30Days = runs.Sum(r => r.Records),
+                    PartialRuns = runs.Sum(r => r.WithErrors), FailedRuns = runs.Sum(r => r.Failed), Records30Days = runs.Sum(r => r.Records), FailedRecords30Days = runs.Sum(r => r.FailedRecords),
                     Posted30Days = posts.Sum(p => p.Posted), PostingFailures30Days = posts.Sum(p => p.Failed),
                     PostingsWaiting = waiting.GetValueOrDefault(ErpPostingStatus.Pending) + waiting.GetValueOrDefault(ErpPostingStatus.Posting)
                 },
@@ -373,13 +440,14 @@ public static class ErpScreenEndpoints
 
     /// <summary>Sync Jobs (Recent): the latest runs of ERP flows (one flow with flowId).</summary>
     private static Task<IResult> SyncJobsAsync(
-        string? flowId, int? limit, HttpContext context, IntegrationSystemRepository systems, IntegrationActivity activity, SyncRunRepository runs,
+        string? flowId, int? limit, DateTime? from, DateTime? to, HttpContext context, IntegrationSystemRepository systems, IntegrationActivity activity, SyncRunRepository runs,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var data = await LoadAsync(caller.ClientId, systems, activity, cancellationToken);
             var ids = data.Flows.Where(f => flowId is null || f.Id == flowId).Select(f => f.Id).ToList();
-            return Results.Ok(ids.Count == 0 ? [] : await SyncScreenEndpoints.RunRowsAsync(caller.ClientId, data.Flows, ids, limit ?? 10, runs, cancellationToken));
+            var (items, _) = await runs.ListAsync(new SyncRunQuery(caller.ClientId, ids, from?.ToUniversalTime(), to?.ToUniversalTime()), Math.Clamp(limit ?? 10, 1, 200), cancellationToken);
+            return Results.Ok(SyncScreenEndpoints.RunRows(items, data.Flows));
         }, A360Actions.View);
 
     /// <summary>Data Mapping panel: a flow's Asset360 ⇄ ERP fields (without flowId: the first flow). Saved with PUT /sync/jobs/{id}/mapping.</summary>

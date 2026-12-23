@@ -6,6 +6,8 @@ namespace A360.SharedPlatform.Api.IotEngine.EventManagement;
 
 public sealed record IotEventActionRequest(string? Remarks);
 
+public sealed record IotFollowUpRequest(string? Reference);
+
 /// <summary>
 /// Event Management › Events: the full list needs view permission; people told about an event see it in "mine" and
 /// acknowledge or resolve it. Modules (service token) or people with create permission can report an event themselves.
@@ -32,6 +34,9 @@ public static class IotEventEndpoints
         group.MapPost("", ReportAsync).WithName("ReportIotEvent");
         group.MapPost("/{id}/acknowledge", AcknowledgeAsync).WithName("AcknowledgeIotEvent");
         group.MapPost("/{id}/resolve", ResolveAsync).WithName("ResolveIotEvent");
+        group.MapPost("/{id}/start", StartAsync).WithName("StartIotEvent");
+        group.MapPost("/{id}/escalate", EscalateAsync).WithName("EscalateIotEvent");
+        group.MapPost("/{id}/follow-up", FollowUpAsync).WithName("CompleteIotEventFollowUp");
     }
 
     private static Task<IResult> SearchAsync(
@@ -47,6 +52,8 @@ public static class IotEventEndpoints
         {
             Open = await events.CountAsync(caller.ClientId, IotEventStatus.Open, null, cancellationToken),
             Acknowledged = await events.CountAsync(caller.ClientId, IotEventStatus.Acknowledged, null, cancellationToken),
+            InProgress = await events.CountAsync(caller.ClientId, IotEventStatus.InProgress, null, cancellationToken),
+            Escalated = await events.CountAsync(caller.ClientId, IotEventStatus.Escalated, null, cancellationToken),
             UnresolvedBySeverity = await events.CountBySeverityAsync(caller.ClientId, null, cancellationToken)
         }), A360Actions.View);
 
@@ -101,6 +108,7 @@ public static class IotEventEndpoints
             if (IotText.List(request.NotifyUsers).Count + IotText.List(request.NotifyRoles).Count > 100) errors.Add("Notify", "At most 100 users and roles");
             var device = IotText.Clean(request.DeviceId) is { } deviceId ? await devices.GetVisibleAsync(deviceId, caller.ClientId, cancellationToken) : null;
             if (IotText.Clean(request.DeviceId) is not null && device is null) errors.Add("DeviceId", "There is no such device");
+            if (request.EventType?.Trim().Length > 100) errors.Add("EventType", "Event type is at most 100 characters");
             if (errors.Count > 0)
             {
                 return Results.ValidationProblem(errors);
@@ -118,6 +126,39 @@ public static class IotEventEndpoints
         {
             var iotEvent = await service.AcknowledgeAsync(id, request?.Remarks, caller.Actor, caller.Allows(A360Actions.Edit), caller.ClientId, cancellationToken);
             await eventLogger.LogAsync(Entity, iotEvent.Id, $"{iotEvent.Number} {iotEvent.Title}", "Acknowledged", cancellationToken);
+            return Results.Ok(iotEvent);
+        });
+
+    private static Task<IResult> StartAsync(
+        string id, IotEventActionRequest? request, HttpContext context, IotEventService service, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var iotEvent = await service.StartAsync(id, request?.Remarks, caller.Actor, caller.Allows(A360Actions.Edit), caller.ClientId, cancellationToken);
+            await eventLogger.LogAsync(Entity, iotEvent.Id, $"{iotEvent.Number} {iotEvent.Title}", "Started", cancellationToken);
+            return Results.Ok(iotEvent);
+        });
+
+    private static Task<IResult> EscalateAsync(
+        string id, IotEventActionRequest? request, HttpContext context, IotEventService service, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var iotEvent = await service.EscalateAsync(id, request?.Remarks, caller.Actor, caller.Allows(A360Actions.Edit), caller.ClientId, cancellationToken);
+            await eventLogger.LogAsync(Entity, iotEvent.Id, $"{iotEvent.Number} {iotEvent.Title}", "Escalated", cancellationToken);
+            return Results.Ok(iotEvent);
+        });
+
+    /// <summary>The number of the work order (or incident) made for the event.</summary>
+    private static Task<IResult> FollowUpAsync(
+        string id, IotFollowUpRequest request, HttpContext context, IotEventService service, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (IotText.Clean(request.Reference) is not { Length: <= 100 } reference)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["Reference"] = ["Give its number (at most 100 characters)"] });
+            var iotEvent = await service.CompleteFollowUpAsync(id, reference, caller.Actor, caller.Allows(A360Actions.Edit), caller.ClientId, cancellationToken);
+            await eventLogger.LogAsync(Entity, iotEvent.Id, $"{iotEvent.Number} {iotEvent.Title}", $"Follow-up {reference}", cancellationToken);
             return Results.Ok(iotEvent);
         });
 

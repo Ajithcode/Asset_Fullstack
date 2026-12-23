@@ -6,6 +6,7 @@ namespace A360.SharedPlatform.Api.WorkflowEngine.TasksInstances;
 
 /// <summary>Start a workflow by its code, or by the module event its published version listens to.</summary>
 /// <param name="RequestedBy">A service starting a run for a person names them here (user id or user name).</param>
+/// <param name="Version">An older published version, when the settings allow it; none = the live one.</param>
 /// <param name="EstimatedCost">Also put in the run's data as "estimatedCost" (unless the data has it), so conditions can route on it.</param>
 public sealed record StartWorkflowCommand(
     string? DefinitionCode,
@@ -23,7 +24,10 @@ public sealed record StartWorkflowCommand(
     string? TenantId,
     string? Description = null,
     DateTime? RequiredBy = null,
-    decimal? EstimatedCost = null);
+    decimal? EstimatedCost = null,
+    int? Version = null,
+    string? AssetCode = null,
+    string? Location = null);
 
 public sealed record StartWorkflowResult(WorkflowInstance Instance, bool Created);
 
@@ -31,7 +35,8 @@ public sealed record DecideTaskResult(WorkflowTask Task, WorkflowInstance Instan
 
 /// <summary>
 /// Runs workflows. A run moves from step to step along the arrows of the version it started on: Start and Condition
-/// steps pass on at once, Approval and Task steps create tasks and wait, an End step finishes the run. Every change
+/// steps pass on at once, Automatic steps too (a notification is sent, others are noted), Approval and Task steps create
+/// tasks and wait, a Timer step waits for its hours, an End step finishes the run. Every change
 /// (run, tasks, notifications) is saved in one transaction, and a run is saved only if its revision is unchanged, so
 /// two people deciding at the same moment can't both move it.
 /// </summary>
@@ -45,12 +50,26 @@ public sealed class WorkflowRunner(
     WorkflowNotifier notifier,
     WorkflowTaskSla taskSla,
     WorkflowEngineSettings settings,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    WorkflowPeople? people = null,
+    WorkflowDelegations? delegations = null,
+    WorkflowSetupRepository? setups = null)
 {
     /// <summary>Guards against a run passing through more automatic steps than any sane design has.</summary>
     private const int MaxAutomaticHops = 100;
 
     public const int MaxDataEntries = 100;
+
+    private async Task<WorkflowSetup> SetupAsync(string? clientId, CancellationToken cancellationToken) =>
+        setups is null ? new WorkflowSetup() : await setups.InForceAsync(clientId, cancellationToken);
+
+    private async Task FinishedAsync(WorkflowInstance instance, CancellationToken cancellationToken)
+    {
+        if ((await SetupAsync(instance.ClientId, cancellationToken)).NotifyOnComplete)
+        {
+            await notifier.FinishedAsync(instance, cancellationToken);
+        }
+    }
 
     private DateTime Now() => (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
@@ -60,6 +79,14 @@ public sealed class WorkflowRunner(
         if (definition.Status != WorkflowDefinitionStatus.Published || definition.PublishedVersion is not { } versionNumber)
         {
             throw PlatformException.Conflict($"Workflow {definition.Code} is {definition.Status?.ToLowerInvariant() ?? "not published"}; only published workflows can start.");
+        }
+
+        var setup = await SetupAsync(command.ClientId, cancellationToken);
+        if (command.Version is { } wanted && wanted != versionNumber)
+        {
+            versionNumber = setup.AllowParallelVersions
+                ? wanted
+                : throw PlatformException.Conflict($"Version {versionNumber} of {definition.Code} is the live one; the settings don't allow starting others.");
         }
 
         var version = await versions.GetAsync(definition.Id, versionNumber, cancellationToken)
@@ -87,7 +114,7 @@ public sealed class WorkflowRunner(
                 var instance = new WorkflowInstance
                 {
                     Id = MongoObjectId.Create(),
-                    Number = await numbers.InstanceAsync(command.ClientId, token),
+                    Number = await numbers.InstanceAsync(command.ClientId, token, setup.UpdatedAt is null ? null : setup.NumberPrefix),
                     DefinitionId = definition.Id,
                     DefinitionCode = version.Code,
                     WorkflowName = version.Name,
@@ -105,6 +132,8 @@ public sealed class WorkflowRunner(
                     Description = Clean(command.Description),
                     RequiredBy = command.RequiredBy,
                     EstimatedCost = command.EstimatedCost,
+                    AssetCode = Clean(command.AssetCode),
+                    Location = Clean(command.Location),
                     StartedBy = requester,
                     StartedByKeys = requesterKeys,
                     StartedAt = now,
@@ -126,9 +155,14 @@ public sealed class WorkflowRunner(
 
                 await MoveOnAsync(instance, version.Graph, start, null, now, token);
                 await instances.CreateAsync(instance, token);
+                if (setup.NotifyOnStart)
+                {
+                    await notifier.StartedAsync(instance, token);
+                }
+
                 if (instance.Status != WorkflowInstanceStatus.Running)
                 {
-                    await notifier.FinishedAsync(instance, token);
+                    await FinishedAsync(instance, token);
                 }
 
                 return instance;
@@ -193,16 +227,18 @@ public sealed class WorkflowRunner(
             throw PlatformException.Conflict($"Task {task.Number} is already {task.Status?.ToLowerInvariant()}.");
         }
 
-        if (!actor.CanAct(task))
-        {
-            throw PlatformException.Forbidden($"Task {task.Number} isn't assigned to you or your roles.");
-        }
-
+        var actingFor = await RequireAccessAsync(task, actor, clientId, cancellationToken);
         var chosen = task.Outcomes.FirstOrDefault(o => o.Equals(outcome?.Trim(), StringComparison.OrdinalIgnoreCase))
                      ?? throw PlatformException.Invalid($"Outcome must be one of {string.Join(", ", task.Outcomes)}.");
         if (task.Kind == WorkflowStepTypes.Approval && !task.AllowRequesterDecision && actor.IsRequesterOf(task.RequestedByKeys))
         {
             throw PlatformException.Forbidden("You can't decide on a request you started.");
+        }
+
+        if (task.Kind == WorkflowStepTypes.Approval)
+        {
+            var action = chosen == WorkflowOutcomes.Rejected ? WorkflowStepActions.Reject : WorkflowStepActions.Approve;
+            if (!WorkflowStepActions.Allows(task.Actions, action)) throw PlatformException.Invalid($"This step doesn't offer {action}.");
         }
 
         if (settings.RequireRejectionRemarks && chosen == WorkflowOutcomes.Rejected && string.IsNullOrWhiteSpace(remarks))
@@ -230,9 +266,21 @@ public sealed class WorkflowRunner(
             Merge(instance, data);
             instance.History.Add(new WorkflowHistoryEntry
             {
-                At = now, StepKey = step.Key, StepName = step.Name, Action = WorkflowHistoryActions.Decided, By = actor.Name,
-                Remarks = string.IsNullOrWhiteSpace(remarks) ? chosen : $"{chosen}: {remarks.Trim()}"
+                At = now, StepKey = step.Key, StepName = step.Name, By = actor.Name, Outcome = chosen,
+                Action = instance.SentBack ? WorkflowHistoryActions.Resubmitted : WorkflowHistoryActions.Decided,
+                Remarks = (string.IsNullOrWhiteSpace(remarks) ? chosen : $"{chosen}: {remarks.Trim()}") + (actingFor is null ? "" : $" (for {actingFor})")
             });
+
+            if (instance.SentBack)
+            {
+                // The requester made the changes asked for: the step starts again with new tasks.
+                instance.SentBack = false;
+                instance.CurrentStepName = step.Name;
+                instance.Activation++;
+                await CreateTasksAsync(instance, step, now, token);
+                await SaveAsync(instance, expectedRevision, actor.Name, now, token);
+                return Decided(task, instance, chosen, actor, now, remarks);
+            }
 
             string? stepOutcome = chosen;
             if (task.Kind == WorkflowStepTypes.Approval && task.ApprovalMode == WorkflowApprovalModes.All && chosen == WorkflowOutcomes.Approved
@@ -250,16 +298,128 @@ public sealed class WorkflowRunner(
             await SaveAsync(instance, expectedRevision, actor.Name, now, token);
             if (instance.Status != WorkflowInstanceStatus.Running)
             {
-                await notifier.FinishedAsync(instance, token);
+                await FinishedAsync(instance, token);
             }
 
-            task.Status = WorkflowTaskStatus.Completed;
-            task.Outcome = chosen;
-            task.CompletedBy = actor.Name;
-            task.CompletedAt = now;
-            task.Remarks = Clean(remarks);
-            return new DecideTaskResult(task, instance);
+            return Decided(task, instance, chosen, actor, now, remarks);
         }, cancellationToken);
+    }
+
+    private static DecideTaskResult Decided(WorkflowTask task, WorkflowInstance instance, string outcome, PlatformActor actor, DateTime now, string? remarks)
+    {
+        task.Status = WorkflowTaskStatus.Completed;
+        task.Outcome = outcome;
+        task.CompletedBy = actor.Name;
+        task.CompletedAt = now;
+        task.Remarks = Clean(remarks);
+        return new DecideTaskResult(task, instance);
+    }
+
+    /// <summary>Refuses people the task isn't for; gives the name of the person they act for when it was delegated to them.</summary>
+    private async Task<string?> RequireAccessAsync(WorkflowTask task, PlatformActor actor, string? clientId, CancellationToken cancellationToken)
+    {
+        if (actor.CanAct(task))
+        {
+            return null;
+        }
+
+        var delegated = delegations is null ? [] : await delegations.ForAsync(actor, clientId, cancellationToken);
+        return delegated.FirstOrDefault(d => d.Covers(task))?.From
+               ?? throw PlatformException.Forbidden($"Task {task.Number} isn't assigned to you or your roles.");
+    }
+
+    /// <summary>
+    /// An approver asks the requester to change the request: the step's tasks close and the requester gets one. When they
+    /// resubmit (outcome Resubmitted), the same step starts again.
+    /// </summary>
+    public async Task<DecideTaskResult> SendBackAsync(string taskId, string remarks, PlatformActor actor, string? clientId, CancellationToken cancellationToken)
+    {
+        var task = await tasks.GetVisibleAsync(taskId, clientId, cancellationToken) ?? throw PlatformException.NotFound("Task not found.");
+        if (task.Status != WorkflowTaskStatus.Open)
+        {
+            throw PlatformException.Conflict($"Task {task.Number} is already {task.Status?.ToLowerInvariant()}.");
+        }
+
+        var actingFor = await RequireAccessAsync(task, actor, clientId, cancellationToken);
+        if (task.Kind != WorkflowStepTypes.Approval || !WorkflowStepActions.Allows(task.Actions, WorkflowStepActions.SendBack))
+        {
+            throw PlatformException.Invalid("This step doesn't offer Send Back.");
+        }
+
+        if (!task.AllowRequesterDecision && actor.IsRequesterOf(task.RequestedByKeys))
+        {
+            throw PlatformException.Forbidden("You can't decide on a request you started.");
+        }
+
+        return await MongoTransactions.RunAsync(client, async token =>
+        {
+            var now = Now();
+            var instance = await instances.GetByIdAsync(task.InstanceId, token) ?? throw PlatformException.NotFound("The task's workflow run is missing.");
+            if (instance.Status != WorkflowInstanceStatus.Running || instance.Activation != task.Activation)
+            {
+                throw PlatformException.Conflict($"Run {instance.Number} has moved on; task {task.Number} can no longer be decided.");
+            }
+
+            if (Clean(instance.StartedBy) is null)
+            {
+                throw PlatformException.Conflict($"Run {instance.Number} wasn't started by a person, so there is nobody to send it back to.");
+            }
+
+            if (!await tasks.CompleteIfOpenAsync(task.Id, WorkflowOutcomes.SentBack, actor.Name, now, remarks, token))
+            {
+                throw PlatformException.Conflict($"Task {task.Number} was just decided by someone else.");
+            }
+
+            var expectedRevision = instance.Revision;
+            await tasks.CancelOpenAsync(instance.Id, task.Activation, $"Sent back by {actor.Name}", actor.Name, now, token);
+            instance.History.Add(new WorkflowHistoryEntry
+            {
+                At = now, StepKey = task.StepKey, StepName = task.StepName, Action = WorkflowHistoryActions.SentBack, By = actor.Name, Outcome = WorkflowOutcomes.SentBack,
+                Remarks = remarks + (actingFor is null ? "" : $" (for {actingFor})")
+            });
+            instance.SentBack = true;
+            instance.CurrentStepName = "Requester Rework";
+            instance.Activation++;
+            await CreateTasksAsync(instance, new WorkflowStep
+            {
+                Key = task.StepKey, Name = "Requester Rework", Type = WorkflowStepTypes.Task, Outcomes = [WorkflowOutcomes.Resubmitted], AllowReassignment = false,
+                Assignees = [new WorkflowAssignee { Type = WorkflowAssigneeTypes.Requester }]
+            }, now, token, withSla: false);
+            await SaveAsync(instance, expectedRevision, actor.Name, now, token);
+            return Decided(task, instance, WorkflowOutcomes.SentBack, actor, now, remarks);
+        }, cancellationToken);
+    }
+
+    /// <summary>Lets runs whose Timer step is over go on; one that can't is noted by the caller's log and tried again next time.</summary>
+    public async Task<(int Resumed, IReadOnlyList<string> Failed)> ResumeDueAsync(CancellationToken cancellationToken)
+    {
+        var resumed = 0;
+        var failed = new List<string>();
+        foreach (var id in await instances.DueToResumeAsync(Now(), 500, cancellationToken))
+        {
+            try
+            {
+                resumed += await MongoTransactions.RunAsync(client, async token =>
+                {
+                    var now = Now();
+                    var instance = await instances.GetByIdAsync(id, token);
+                    if (instance?.Status != WorkflowInstanceStatus.Running || instance.ResumeAt is not { } at || at > now) return 0;
+                    var graph = await GraphAsync(instance, token);
+                    var step = graph.Step(instance.CurrentStepKey) ?? throw PlatformException.Conflict($"Step {instance.CurrentStepKey} is missing.");
+                    var expectedRevision = instance.Revision;
+                    await MoveOnAsync(instance, graph, step, null, now, token);
+                    await SaveAsync(instance, expectedRevision, "system", now, token);
+                    if (instance.Status != WorkflowInstanceStatus.Running) await FinishedAsync(instance, token);
+                    return 1;
+                }, cancellationToken);
+            }
+            catch (PlatformException exception)
+            {
+                failed.Add($"{id}: {exception.Message}");
+            }
+        }
+
+        return (resumed, failed);
     }
 
     /// <summary>Stops a running run and closes its open tasks.</summary>
@@ -285,7 +445,7 @@ public sealed class WorkflowRunner(
                 By = actor.Name, Remarks = reason
             });
             await SaveAsync(instance, expectedRevision, actor.Name, now, token);
-            await notifier.FinishedAsync(instance, token);
+            await FinishedAsync(instance, token);
             return instance;
         }, cancellationToken);
     }
@@ -304,6 +464,11 @@ public sealed class WorkflowRunner(
         if (!canManage && !actor.CanAct(task))
         {
             throw PlatformException.Forbidden($"Task {task.Number} isn't assigned to you or your roles.");
+        }
+
+        if (!canManage && (!task.AllowReassignment || !WorkflowStepActions.Allows(task.Actions, WorkflowStepActions.Delegate)))
+        {
+            throw PlatformException.Forbidden($"This step doesn't let its assignees hand it on; ask someone who manages workflows.");
         }
 
         var before = Describe(task);
@@ -367,6 +532,8 @@ public sealed class WorkflowRunner(
     private async Task MoveOnAsync(WorkflowInstance instance, WorkflowGraph graph, WorkflowStep from, string? outcome, DateTime now, CancellationToken cancellationToken)
     {
         var step = from;
+        var setup = await SetupAsync(instance.ClientId, cancellationToken);
+        instance.ResumeAt = null;
         for (var hop = 0; hop < MaxAutomaticHops; hop++)
         {
             var arrow = PickTransition(graph, step, outcome, instance.Data)
@@ -378,10 +545,28 @@ public sealed class WorkflowRunner(
             switch (next.Type)
             {
                 case WorkflowStepTypes.Condition:
-                    instance.History.Add(new WorkflowHistoryEntry { At = now, StepKey = next.Key, StepName = next.Name, Action = WorkflowHistoryActions.Routed, By = "system" });
+                case WorkflowStepTypes.Automatic:
+                    var note = next.Kind == WorkflowStepKinds.Notification ? await NoticeAsync(instance, next, now, cancellationToken) : null;
+                    if (setup.AuditTrail && next.Kind != WorkflowStepKinds.Join)
+                    {
+                        instance.History.Add(new WorkflowHistoryEntry
+                        {
+                            At = now, StepKey = next.Key, StepName = next.Name, Action = WorkflowHistoryActions.Routed, By = "system", Remarks = note
+                        });
+                    }
+
                     step = next;
                     outcome = null;
                     continue;
+
+                case WorkflowStepTypes.Timer:
+                    instance.ResumeAt = (await taskSla.PlanAsync(instance, next, now, cancellationToken)).DueAt ?? now;
+                    instance.History.Add(new WorkflowHistoryEntry
+                    {
+                        At = now, StepKey = next.Key, StepName = next.Name, Action = WorkflowHistoryActions.Waiting, By = "system",
+                        Remarks = $"Until {instance.ResumeAt:dd MMM yyyy HH:mm} UTC"
+                    });
+                    return;
 
                 case WorkflowStepTypes.End:
                     instance.Status = next.EndResult ?? WorkflowInstanceStatus.Completed;
@@ -419,9 +604,32 @@ public sealed class WorkflowRunner(
             .ThenBy(t => t.Condition is null ? 1 : 0)
             .FirstOrDefault(t => WorkflowConditionEvaluator.Matches(t.Condition, data));
 
-    private async Task CreateTasksAsync(WorkflowInstance instance, WorkflowStep step, DateTime now, CancellationToken cancellationToken)
+    /// <summary>Sends a Notification step's message: to its people, or the requester when it names none.</summary>
+    private async Task<string> NoticeAsync(WorkflowInstance instance, WorkflowStep step, DateTime now, CancellationToken cancellationToken)
     {
-        var groups = step.Assignees.Select(a => Resolve(a, instance)).Where(g => g.Users.Count + g.Roles.Count > 0).ToList();
+        var (users, roles) = await ResolveAllAsync(
+            step.Assignees.Count > 0 ? step.Assignees : [new WorkflowAssignee { Type = WorkflowAssigneeTypes.Requester }], instance, null, cancellationToken);
+        if (users.Count + roles.Count == 0) return "Nobody to notify";
+        await notifier.StepNoticeAsync(instance, step, users, roles, now, cancellationToken);
+        return $"Notified {string.Join(", ", users.Concat(roles.Select(r => $"role {r}")))}";
+    }
+
+    private static readonly string[] PriorityOrder = ["low", "medium", "high", "critical"];
+
+    /// <summary>The higher of the run's and the step's priority.</summary>
+    private static string? Higher(string? run, string? step) =>
+        Array.IndexOf(PriorityOrder, step?.Trim().ToLowerInvariant()) > Array.IndexOf(PriorityOrder, run?.Trim().ToLowerInvariant()) ? step!.Trim() : run;
+
+    private async Task CreateTasksAsync(
+        WorkflowInstance instance, WorkflowStep step, DateTime now, CancellationToken cancellationToken, bool withSla = true)
+    {
+        var groups = new List<(List<string> Users, List<string> Roles)>();
+        foreach (var assignee in step.Assignees)
+        {
+            var found = await ResolveAsync(assignee, instance, cancellationToken);
+            if (found.Users.Count + found.Roles.Count > 0) groups.Add(found);
+        }
+
         if (groups.Count == 0)
         {
             groups = [(new List<string>(), settings.FallbackRoles.ToList())];
@@ -438,7 +646,8 @@ public sealed class WorkflowRunner(
             groups = [(groups.SelectMany(g => g.Users).ToList(), groups.SelectMany(g => g.Roles).ToList())];
         }
 
-        var sla = await taskSla.PlanAsync(instance, step, now, cancellationToken);
+        var sla = withSla ? await taskSla.PlanAsync(instance, step, now, cancellationToken) : TaskSlaPlan.None;
+        var told = await ResolveAllAsync(sla.Recipients.Select(WorkflowSlaRuleLevel.Target).Where(a => a.Type != WorkflowAssigneeTypes.CurrentAssignee), instance, null, cancellationToken);
         if (sla.Warning is not null)
         {
             instance.History.Add(new WorkflowHistoryEntry
@@ -472,7 +681,15 @@ public sealed class WorkflowRunner(
                 SourceId = instance.SourceId,
                 SourceNumber = instance.SourceNumber,
                 Link = instance.Link,
-                Priority = instance.Priority,
+                Priority = Higher(instance.Priority, step.Priority),
+                Actions = step.Actions.ToList(),
+                AllowReassignment = step.AllowReassignment != false,
+                RemindAt = due is not null && step.ReminderHours is > 0 && due.Value.AddHours(-step.ReminderHours.Value) > now ? due.Value.AddHours(-step.ReminderHours.Value) : null,
+                AutoEscalate = sla.AutoEscalate,
+                NotifyOnBreach = sla.NotifyOnBreach,
+                AlertChannels = sla.Channels.ToList(),
+                AlertUsers = told.Users,
+                AlertRoles = told.Roles,
                 RequestedBy = instance.StartedBy,
                 RequestedByKeys = instance.StartedByKeys,
                 AssignedAt = now,
@@ -481,7 +698,7 @@ public sealed class WorkflowRunner(
                 SlaRuleCode = sla.RuleCode,
                 AtRiskAt = sla.AtRiskAt,
                 SlaState = due is null ? WorkflowSlaStates.None : WorkflowSlaStates.OnTrack,
-                Escalations = Escalations(sla, instance, groups[slot]),
+                Escalations = await EscalationsAsync(sla, instance, groups[slot], cancellationToken),
                 Status = WorkflowTaskStatus.Open,
                 ClientId = instance.ClientId,
                 TenantId = instance.TenantId,
@@ -491,26 +708,58 @@ public sealed class WorkflowRunner(
             };
             task.SetAssignees(groups[slot].Users, groups[slot].Roles);
             await tasks.CreateAsync(task, cancellationToken);
-            await notifier.TaskAssignedAsync(task, now, cancellationToken);
+            if (step.SendNotification != false)
+            {
+                await notifier.TaskAssignedAsync(task, now, cancellationToken);
+            }
         }
     }
 
     /// <summary>The planned escalation levels with their targets resolved for one task (Assignee = the task's own assignees).</summary>
-    private static List<WorkflowTaskEscalation> Escalations(TaskSlaPlan sla, WorkflowInstance instance, (List<string> Users, List<string> Roles) assignees) =>
-        sla.Escalations.Select((level, index) =>
-        {
-            var targets = level.To.Select(a => a.Type == WorkflowAssigneeTypes.CurrentAssignee ? assignees : Resolve(a, instance)).ToList();
-            return new WorkflowTaskEscalation
-            {
-                Level = index + 1, Name = level.Name, AfterHours = level.AfterHours, FromAssignment = level.FromAssignment, EscalateAt = level.EscalateAt,
-                Action = level.Action,
-                Users = targets.SelectMany(t => t.Users).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                Roles = targets.SelectMany(t => t.Roles).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
-            };
-        }).ToList();
-
-    private static (List<string> Users, List<string> Roles) Resolve(WorkflowAssignee assignee, WorkflowInstance instance)
+    private async Task<List<WorkflowTaskEscalation>> EscalationsAsync(
+        TaskSlaPlan sla, WorkflowInstance instance, (List<string> Users, List<string> Roles) assignees, CancellationToken cancellationToken)
     {
+        var levels = new List<WorkflowTaskEscalation>();
+        foreach (var level in sla.Escalations)
+        {
+            var (users, roles) = await ResolveAllAsync(level.To, instance, assignees, cancellationToken);
+            levels.Add(new WorkflowTaskEscalation
+            {
+                Level = levels.Count + 1, Name = level.Name, AfterHours = level.AfterHours, FromAssignment = level.FromAssignment, EscalateAt = level.EscalateAt,
+                Action = level.Action, Users = users, Roles = roles
+            });
+        }
+
+        return levels;
+    }
+
+    /// <param name="current">Whoever has the task, for the Assignee type.</param>
+    private async Task<(List<string> Users, List<string> Roles)> ResolveAllAsync(
+        IEnumerable<WorkflowAssignee> assignees, WorkflowInstance instance, (List<string> Users, List<string> Roles)? current, CancellationToken cancellationToken)
+    {
+        var (users, roles) = (new List<string>(), new List<string>());
+        foreach (var assignee in assignees)
+        {
+            var found = assignee.Type == WorkflowAssigneeTypes.CurrentAssignee ? current ?? ([], []) : await ResolveAsync(assignee, instance, cancellationToken);
+            users.AddRange(found.Users);
+            roles.AddRange(found.Roles);
+        }
+
+        return (users.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), roles.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    private async Task<(List<string> Users, List<string> Roles)> ResolveAsync(WorkflowAssignee assignee, WorkflowInstance instance, CancellationToken cancellationToken)
+    {
+        if (people is not null && assignee.Type == WorkflowAssigneeTypes.Group && Clean(assignee.Value) is { } group)
+        {
+            return await people.MembersAsync(group, instance.ClientId, cancellationToken);
+        }
+
+        if (people is not null && assignee.Type == WorkflowAssigneeTypes.Manager)
+        {
+            return await people.ManagerOfAsync(instance.StartedByKeys, cancellationToken) is { } manager ? ([manager], []) : ([], []);
+        }
+
         var value = Clean(assignee.Value);
         return assignee.Type switch
         {

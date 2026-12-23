@@ -1,28 +1,33 @@
 using System.Globalization;
 using System.Text;
 using ClosedXML.Excel;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
 
 namespace A360.SharedPlatform.Api.SlaEngine.Reporting;
 
 /// <summary>
 /// Generate Report: a standard report (see <see cref="SlaStandardReports"/>) or a custom one (grouped your way), for a
-/// period and optionally one business service / priority, as CSV or Excel.
+/// period and optionally some business services / one priority, as CSV, Excel or PDF.
 /// </summary>
 /// <param name="Type">A standard report's key or name, or "custom".</param>
 /// <param name="From">First day (default: 30 days before <paramref name="To"/>).</param>
 /// <param name="To">Last day (default: today).</param>
-/// <param name="Format">CSV (default) or Excel.</param>
+/// <param name="Format">CSV (default), Excel or PDF.</param>
 /// <param name="GroupBy">Custom report only: service, priority, definition, module, recordType, day, week or month.</param>
+/// <param name="BusinessServices">Several business services (none: all).</param>
 /// <param name="Name">The report's name in Recent Reports (default: its type and period).</param>
 public sealed record GenerateSlaReportRequest(
-    string? Type, DateTime? From, DateTime? To, string? Format, string? BusinessService, string? Priority, string? GroupBy, string? Name);
+    string? Type, DateTime? From, DateTime? To, string? Format, string? BusinessService, string? Priority, string? GroupBy, string? Name,
+    List<string>? BusinessServices = null);
 
 public sealed record SlaReportTable(string Title, IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<object?>> Rows);
 
-/// <summary>Builds the tables behind the Reporting screen's reports and writes them as CSV or Excel.</summary>
+/// <summary>Builds the tables behind the Reporting screen's reports and writes them as CSV, Excel or PDF.</summary>
 public sealed class SlaReportBuilder(SlaTrackerRepository trackers, SlaBreachRepository breaches, PlatformUsers users, SlaEngineSettings settings)
 {
     public const int MaxBreachRows = 20000;
+    public const int MaxPdfRows = 2000;
     public const int MaxFileBytes = 10 * 1024 * 1024;
 
     public static readonly string[] CustomGroups =
@@ -35,9 +40,9 @@ public sealed class SlaReportBuilder(SlaTrackerRepository trackers, SlaBreachRep
 
     public async Task<SlaReportTable> BuildAsync(
         SlaStandardReports.Kind kind, SlaPeriod period, string? clientId, string? businessService, string? priority, string? groupBy, DateTime now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, IReadOnlyCollection<string>? businessServices = null)
     {
-        var query = new SlaTrackerQuery(clientId, BusinessService: businessService, PriorityLevel: priority);
+        var query = new SlaTrackerQuery(clientId, BusinessService: businessService, PriorityLevel: priority, BusinessServices: businessServices);
         Task<IReadOnlyList<SlaTracker>> InPeriodAsync() =>
             trackers.ForStatisticsAsync(query with { StartedFrom = period.From, StartedTo = period.To }, settings.MaxStatisticsRecords, cancellationToken);
 
@@ -101,7 +106,7 @@ public sealed class SlaReportBuilder(SlaTrackerRepository trackers, SlaBreachRep
             case SlaStandardReports.BreachAnalysis:
             {
                 var list = await breaches.ForReportAsync(new SlaBreachQuery(clientId, Kind: SlaBreachKinds.Breached, From: period.From, To: period.To,
-                    BusinessService: businessService, PriorityLevel: priority), MaxBreachRows, cancellationToken);
+                    BusinessService: businessService, PriorityLevel: priority, BusinessServices: businessServices), MaxBreachRows, cancellationToken);
                 var names = await users.NamesAsync(list.Select(b => b.AssignedTo), cancellationToken);
                 var rows = list.Select(b =>
                 {
@@ -145,12 +150,52 @@ public sealed class SlaReportBuilder(SlaTrackerRepository trackers, SlaBreachRep
         }
     }
 
-    public static byte[] Write(SlaReportTable table, string format) => format == SlaReportFormats.Excel ? Excel(table) : Csv(table);
+    /// <param name="subtitle">Printed under the title of a PDF, e.g. the period.</param>
+    public static byte[] Write(SlaReportTable table, string format, string? subtitle = null) =>
+        format == SlaReportFormats.Excel ? Excel(table) : format == SlaReportFormats.Pdf ? Pdf(table, subtitle) : Csv(table);
 
     public static string ContentTypeOf(string format) =>
-        format == SlaReportFormats.Excel ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv";
+        format == SlaReportFormats.Excel ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        : format == SlaReportFormats.Pdf ? "application/pdf" : "text/csv";
 
-    public static string ExtensionOf(string format) => format == SlaReportFormats.Excel ? "xlsx" : "csv";
+    public static string ExtensionOf(string format) => format == SlaReportFormats.Excel ? "xlsx" : format == SlaReportFormats.Pdf ? "pdf" : "csv";
+
+    /// <summary>A landscape A4 table; the first <see cref="MaxPdfRows"/> rows (a note says so when there are more).</summary>
+    public static byte[] Pdf(SlaReportTable table, string? subtitle) =>
+        Document.Create(document => document.Page(page =>
+        {
+            page.Size(table.Headers.Count > 6 ? PageSizes.A4.Landscape() : PageSizes.A4);
+            page.Margin(24);
+            page.DefaultTextStyle(text => text.FontSize(8));
+            page.Header().PaddingBottom(8).Column(column =>
+            {
+                column.Item().Text(table.Title).FontSize(14).Bold();
+                if (subtitle is not null) column.Item().Text(subtitle);
+                if (table.Rows.Count > MaxPdfRows)
+                    column.Item().Text($"The first {MaxPdfRows} of {table.Rows.Count} rows; choose Excel or CSV for all of them.").Italic();
+            });
+            page.Content().Table(grid =>
+            {
+                grid.ColumnsDefinition(columns =>
+                {
+                    foreach (var _ in table.Headers) columns.RelativeColumn();
+                });
+                grid.Header(header =>
+                {
+                    foreach (var title in table.Headers) header.Cell().Background(Colors.Grey.Lighten3).Padding(3).Text(title).SemiBold();
+                });
+                foreach (var value in table.Rows.Take(MaxPdfRows).SelectMany(row => row))
+                {
+                    grid.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(Shown(value));
+                }
+            });
+            page.Footer().AlignRight().Text(text =>
+            {
+                text.CurrentPageNumber();
+                text.Span(" / ");
+                text.TotalPages();
+            });
+        })).GeneratePdf();
 
     public static byte[] Csv(SlaReportTable table)
     {
@@ -227,17 +272,19 @@ public sealed class SlaReportBuilder(SlaTrackerRepository trackers, SlaBreachRep
         _ => "Day"
     };
 
+    private static string Shown(object? value) => value switch
+    {
+        null => "",
+        DateTime date => date.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+        double number => number.ToString("0.#", CultureInfo.InvariantCulture),
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? ""
+    };
+
     /// <summary>A CSV cell: text that a spreadsheet would run as a formula is prefixed with ', quotes doubled.</summary>
     private static string Cell(object? value)
     {
-        var text = value switch
-        {
-            null => "",
-            DateTime date => date.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
-            double number => number.ToString("0.#", CultureInfo.InvariantCulture),
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString() ?? ""
-        };
+        var text = Shown(value);
         if (value is string && text.Length > 0 && "=+-@".Contains(text[0])) text = "'" + text;
         return text.IndexOfAny([',', '"', '\r', '\n']) >= 0 ? $"\"{text.Replace("\"", "\"\"")}\"" : text;
     }

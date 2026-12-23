@@ -4,8 +4,8 @@ using MongoDB.Bson.Serialization.Attributes;
 namespace A360.SharedPlatform.Domain.DocumentEngine.VersionControl;
 
 /// <summary>
-/// One version of a document's file (1, 2, 3 …). Versions are never changed or removed; restoring an old version adds a
-/// new version with the same file. Status (BaseEntity) Current / Superseded.
+/// One version of a document's file (1, 2, 3 …). Its file is never changed; restoring an old version adds a new version with
+/// the same file. A deleted version keeps its number and file, but isn't shown. Status (BaseEntity) Current / Superseded.
 /// </summary>
 public sealed class DocumentVersion : BaseEntity
 {
@@ -86,6 +86,10 @@ public sealed class DocumentVersion : BaseEntity
     /// <summary>True when the version has no file of its own (it shares the file of the version it was made from).</summary>
     [BsonElement("file_shared")]
     public bool FileShared { get; set; }
+
+    /// <summary>Put away by an approver (or because the client keeps no history): it can still be opened, and restored.</summary>
+    [BsonElement("archived")]
+    public bool Archived { get; set; }
 
     [BsonIgnore]
     public string DisplayLabel => Label ?? $"v{Major ?? Number}.{Minor ?? 0}";

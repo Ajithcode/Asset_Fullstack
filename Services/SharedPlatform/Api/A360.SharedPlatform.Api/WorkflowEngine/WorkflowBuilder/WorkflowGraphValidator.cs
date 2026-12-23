@@ -12,7 +12,7 @@ public sealed record WorkflowValidationIssue(string Severity, string? StepKey, s
 /// <summary>
 /// Checks a workflow design before it is published, so every run can always move on: one Start, at least one End,
 /// known step types and assignees, every arrow between existing steps, a sure route for every outcome of every step,
-/// every step reachable from Start and able to reach an End, and no loop made only of Condition steps.
+/// every step reachable from Start and able to reach an End, and no loop made only of steps the run passes by itself.
 /// </summary>
 public static class WorkflowGraphValidator
 {
@@ -117,6 +117,18 @@ public static class WorkflowGraphValidator
                 if (outgoing.Count(t => t.Condition is null) > 1) warn(step.Key, "Only the first default arrow of a Condition step is ever taken.");
                 break;
 
+            case WorkflowStepTypes.Automatic:
+            case WorkflowStepTypes.Timer:
+                if (outgoing.Count != 1 || outgoing[0].Condition is not null || !string.IsNullOrWhiteSpace(outgoing[0].Outcome))
+                    error(step.Key, step.Kind == WorkflowStepKinds.Parallel
+                        ? $"\"{step.Name}\" needs exactly one plain arrow going out: branches running side by side aren't supported."
+                        : $"\"{step.Name}\" needs exactly one plain arrow going out (no outcome or condition).");
+                if (step.Type == WorkflowStepTypes.Timer && step.SlaHours is not (> 0 and <= 24 * 365)) error(step.Key, "Say how long the timer waits (more than 0 and at most 8760 hours).");
+                foreach (var person in step.Assignees) ValidateAssignee(step.Key, person, error);
+                if (step.Kind is "system" or "service" or "integration" or "data")
+                    warn(step.Key, $"\"{step.Name}\" is noted in the run's history and passed; it doesn't do anything outside the workflow.");
+                break;
+
             case WorkflowStepTypes.Approval:
             case WorkflowStepTypes.Task:
                 ValidatePeopleStep(step, outgoing, error);
@@ -126,6 +138,9 @@ public static class WorkflowGraphValidator
 
     private static void ValidatePeopleStep(WorkflowStep step, List<WorkflowTransition> outgoing, Action<string?, string> error)
     {
+        if (step.Actions.Any(a => !WorkflowStepActions.All.Contains(a))) error(step.Key, $"Actions are {string.Join(", ", WorkflowStepActions.All)}.");
+        if (step.Type == WorkflowStepTypes.Approval && !WorkflowStepActions.Allows(step.Actions, WorkflowStepActions.Approve)) error(step.Key, "An approval step must offer Approve.");
+        if (step.ReminderHours is < 0 or > 24 * 365) error(step.Key, "The reminder is 0 to 8760 hours before the due time.");
         if (step.Assignees.Count == 0) error(step.Key, "Say who acts on this step (a role, a user, the requester or a data field).");
         foreach (var assignee in step.Assignees.Concat(step.Escalations.SelectMany(e => e.To)))
         {
@@ -170,7 +185,7 @@ public static class WorkflowGraphValidator
         {
             error(stepKey, $"Assignee type must be one of {string.Join(", ", WorkflowAssigneeTypes.All)}.");
         }
-        else if (assignee.Type != WorkflowAssigneeTypes.Requester && string.IsNullOrWhiteSpace(assignee.Value))
+        else if (WorkflowAssigneeTypes.NeedsValue(assignee.Type) && string.IsNullOrWhiteSpace(assignee.Value))
         {
             error(stepKey, $"A {assignee.Type} assignee needs a value.");
         }
@@ -198,14 +213,14 @@ public static class WorkflowGraphValidator
             error(step.Key, $"No path leads from step \"{step.Name}\" to an End step.");
         }
 
-        // A loop of Condition steps would spin forever without waiting for anyone.
-        var conditionKeys = graph.Steps.Where(s => s.Type == WorkflowStepTypes.Condition).Select(s => s.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A loop of steps nobody acts on would spin forever.
+        var conditionKeys = graph.Steps.Where(s => s.Type is WorkflowStepTypes.Condition or WorkflowStepTypes.Automatic).Select(s => s.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var key in conditionKeys)
         {
             var loop = Walk(key, k => graph.From(k).Select(t => t.To).Where(conditionKeys.Contains), includeStart: false);
             if (loop.Contains(key))
             {
-                error(key, "Condition steps form a loop with no Approval or Task step in it.");
+                error(key, "Automatic steps form a loop with no Approval or Task step in it.");
                 break;
             }
         }

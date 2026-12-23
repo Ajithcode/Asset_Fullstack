@@ -18,7 +18,8 @@ public sealed record IotMappingPreviewRequest(JsonElement Payload, List<IotField
 
 public sealed record SaveIotSettingsRequest(
     int? DefaultOfflineAfterMinutes, string? DefaultSite, string? DefaultDeviceType, bool? OnboardAsPending, bool? MetricsFromMapping, double? HealthTargetPercent,
-    double? OfflineWarningPercent, bool? LogIngestWarnings);
+    double? OfflineWarningPercent, bool? LogIngestWarnings, int? HeartbeatSeconds = null, int? MissedHeartbeats = null, bool? AutoRetry = null, bool? RequireTls = null,
+    string? LogLevel = null);
 
 /// <summary>
 /// IoT Engine › Device Integration screen: the cards and integrations (Device Integration tab), Protocol &amp; Connector,
@@ -221,7 +222,7 @@ public static class IotIntegrationEndpoints
     /// <summary>Onboard Device: registers it on the integration, at the site, with metrics from the integration's mapping; answers how to send its data.</summary>
     private static Task<IResult> OnboardAsync(
         OnboardDeviceRequest request, HttpContext context, IotDeviceRepository devices, IotConnectionRepository connections, TrackingDevices tracking, IotSites sites,
-        IotSettingsService settings, IotNumbers numbers, IotIntegrationLogger integrationLog, IEventLogger eventLogger, ICurrentUserAccessor currentUser,
+        IotSettingsService settings, IotNumbers numbers, IotIngestService ingest, IotIntegrationLogger integrationLog, IEventLogger eventLogger, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -276,6 +277,7 @@ public static class IotIntegrationEndpoints
             await eventLogger.LogAsync("IotDevice", device.Id, $"{device.Number} {device.Name}", "Onboarded", cancellationToken);
             await integrationLog.DeviceAsync(device, $"onboarded on {connection.Code}" + (device.Status == IotDeviceStatus.Pending ? " (waiting for approval)" : ""),
                 caller.Actor.Name, cancellationToken, IotLogKinds.Onboarding);
+            await ingest.RetryAsync(connection, device, cancellationToken);
 
             var raw = connection.Mappings.Count > 0;
             var connector = IotConnectors.Find(connection.Connector);
@@ -435,6 +437,7 @@ public static class IotIntegrationEndpoints
             var payloads = IotMappingService.PayloadsOf(body);
             if (payloads.Count == 0) throw PlatformException.Invalid("Send a JSON object or an array of them.");
             if (payloads.Count > settings.MaxBatchSize) throw new PlatformException(StatusCodes.Status413PayloadTooLarge, $"Send at most {settings.MaxBatchSize} payloads at a time.");
+            await ingest.AdmitAsync(connection, payloads.Count, IotIngestGuard.IsSecure(context), cancellationToken);
             var (messages, warnings) = await mapper.MapAsync(connection.ClientId, connection.Mappings, payloads, cancellationToken);
             var result = await ingest.ProcessAsync(connection, messages, cancellationToken);
             await integrationLog.IngestAsync(connection, result, warnings.Count, cancellationToken);
@@ -446,6 +449,7 @@ public static class IotIntegrationEndpoints
         }
         catch (PlatformException refusal)
         {
+            if (refusal.StatusCode == StatusCodes.Status429TooManyRequests) context.Response.Headers.RetryAfter = "60";
             return Results.Json(new { message = refusal.Message }, statusCode: refusal.StatusCode);
         }
     }
@@ -490,7 +494,8 @@ public static class IotIntegrationEndpoints
     private static object SettingsView(IotClientSettings s, IotEngineSettings service) => new
     {
         s.DefaultOfflineAfterMinutes, s.DefaultSiteId, DefaultSite = s.DefaultSiteName, s.DefaultDeviceType, s.OnboardAsPending, s.MetricsFromMapping,
-        s.HealthTargetPercent, s.OfflineWarningPercent, s.LogIngestWarnings, s.UpdatedAt, s.UpdatedBy,
+        s.HealthTargetPercent, s.OfflineWarningPercent, s.LogIngestWarnings, s.UpdatedAt, s.UpdatedBy, HeartbeatSeconds = s.HeartbeatSeconds ?? 60,
+        MissedHeartbeats = s.MissedHeartbeats ?? s.DefaultOfflineAfterMinutes, s.AutoRetry, s.RequireTls, s.LogLevel, LogLevels = IotLogLevels.All,
         Service = new
         {
             service.MaxBatchSize, service.MaxValuesPerMessage, service.MaxClockSkewMinutes, service.ReadingRetentionDays, service.RejectionRetentionDays,
@@ -506,7 +511,7 @@ public static class IotIntegrationEndpoints
             Results.Ok(SettingsView(await settings.GetAsync(caller.ClientId, cancellationToken), service)), A360Actions.View);
 
     private static Task<IResult> SaveSettingsAsync(
-        SaveIotSettingsRequest request, HttpContext context, IotSettingsService settings, IotEngineSettings service, IotSites sites, IotIntegrationLogger integrationLog,
+        SaveIotSettingsRequest request, HttpContext context, IotSettingsService settings, IotDeviceRepository devices, IotEngineSettings service, IotSites sites, IotIntegrationLogger integrationLog,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -515,6 +520,10 @@ public static class IotIntegrationEndpoints
             if (request.HealthTargetPercent is < 50 or > 100) errors.Add("HealthTargetPercent", "Health target is 50 to 100 %");
             if (request.OfflineWarningPercent is < 0 or > 100) errors.Add("OfflineWarningPercent", "0 to 100 %");
             if (request.DefaultDeviceType?.Trim().Length > 100) errors.Add("DefaultDeviceType", "At most 100 characters");
+            if (request.HeartbeatSeconds is < 1 or > 86400) errors.Add("HeartbeatSeconds", "1 second to 24 hours");
+            if (request.MissedHeartbeats is < 1 or > 1000) errors.Add("MissedHeartbeats", "1 to 1000 missed heartbeats");
+            var logLevel = IotText.Pick(request.LogLevel, IotLogLevels.All, IotLogLevels.Info);
+            if (logLevel.Length == 0) errors.Add("LogLevel", $"Log level is one of {string.Join(", ", IotLogLevels.All)}");
             IotSites.Site? site = null;
             if (IotText.Clean(request.DefaultSite) is { } siteText)
             {
@@ -525,7 +534,19 @@ public static class IotIntegrationEndpoints
 
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             var current = await settings.GetAsync(caller.ClientId, cancellationToken);
+            var limitBefore = current.DefaultOfflineAfterMinutes!.Value;
             current.DefaultOfflineAfterMinutes = request.DefaultOfflineAfterMinutes ?? current.DefaultOfflineAfterMinutes;
+            if (request.HeartbeatSeconds is not null || request.MissedHeartbeats is not null)
+            {
+                // The offline limit is whole minutes: seconds between messages × how many may be missed, rounded up.
+                current.HeartbeatSeconds = request.HeartbeatSeconds ?? current.HeartbeatSeconds ?? 60;
+                current.MissedHeartbeats = request.MissedHeartbeats ?? current.MissedHeartbeats ?? limitBefore;
+                current.DefaultOfflineAfterMinutes = (int)Math.Clamp(Math.Ceiling(current.HeartbeatSeconds.Value * (double)current.MissedHeartbeats.Value / 60), 1, 10080);
+            }
+
+            current.AutoRetry = request.AutoRetry ?? current.AutoRetry;
+            current.RequireTls = request.RequireTls ?? current.RequireTls;
+            if (request.LogLevel is not null) current.LogLevel = logLevel;
             if (request.DefaultSite is not null)
             {
                 current.DefaultSiteId = site?.Id;
@@ -544,6 +565,8 @@ public static class IotIntegrationEndpoints
             current.UpdatedAt = DateTime.UtcNow;
             current.UpdatedBy = caller.Actor.Name;
             await settings.SaveAsync(current, cancellationToken);
+            if (current.DefaultOfflineAfterMinutes != limitBefore)
+                await devices.ChangeOfflineLimitAsync(caller.ClientId, limitBefore, current.DefaultOfflineAfterMinutes!.Value, cancellationToken);
             await integrationLog.WriteAsync(new IotIntegrationLog
             {
                 ClientId = caller.ClientId, Kind = IotLogKinds.Settings, Message = "IoT Engine settings changed", Actor = caller.Actor.Name,

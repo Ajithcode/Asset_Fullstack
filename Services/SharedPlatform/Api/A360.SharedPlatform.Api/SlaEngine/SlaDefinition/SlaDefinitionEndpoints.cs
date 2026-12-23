@@ -24,7 +24,12 @@ public sealed record SaveSlaDefinitionRequest(
 /// <summary>A target as entered: a number and its unit (min, hrs, days).</summary>
 public sealed record SlaTargetInput(int? Value, string? Unit);
 
-/// <param name="Action">Activate, Expire, Deactivate or Delete.</param>
+/// <summary>The Applicability tab: the kinds of record each SLA applies to.</summary>
+public sealed record SaveSlaApplicabilityRequest(List<SlaApplicability>? Items);
+
+public sealed record SlaApplicability(string? Id, List<string>? ApplicableTo);
+
+/// <param name="Action">Activate, Expire, Deactivate, Draft (back to draft) or Delete.</param>
 public sealed record SlaDefinitionBulkRequest(List<string>? Ids, string? Action);
 
 public sealed record SlaBulkOutcome(string Id, string? Code, string? Name, string? Reason);
@@ -50,6 +55,7 @@ public static class SlaDefinitionEndpoints
         group.MapGet("", SearchAsync).WithName("GetSlaDefinitions");
         group.MapGet("/summary", SummaryAsync).WithName("GetSlaDefinitionSummary");
         group.MapPost("/bulk", BulkAsync).WithName("BulkActOnSlaDefinitions");
+        group.MapPut("/applicability", SaveApplicabilityAsync).WithName("SaveSlaApplicability");
         group.MapGet("/options", (SlaEngineSettings settings) => Results.Ok(new
         {
             Statuses = SlaPolicyStatus.All,
@@ -70,7 +76,7 @@ public static class SlaDefinitionEndpoints
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteSlaDefinition");
     }
 
-    private static readonly string[] BulkActions = ["Activate", "Expire", "Deactivate", "Delete"];
+    private static readonly string[] BulkActions = ["Activate", "Expire", "Deactivate", "Draft", "Delete"];
 
     /// <summary>The SLA policies list: filter by business service (Service), priority, status, module, record type; search name, code or service.</summary>
     internal static Task<IResult> SearchAsync(
@@ -92,7 +98,7 @@ public static class SlaDefinitionEndpoints
         }, A360Actions.View);
 
     /// <summary>
-    /// The selected rows: Activate, Expire (retire; running clocks finish), Deactivate or Delete (needs the delete
+    /// The selected rows: Activate, Expire (retire; running clocks finish), Deactivate, Draft (back to draft) or Delete (needs the delete
     /// permission; an SLA still timing open records is skipped). Each SLA that can't be changed is listed with the reason.
     /// </summary>
     internal static Task<IResult> BulkAsync(
@@ -112,7 +118,7 @@ public static class SlaDefinitionEndpoints
 
             if (!caller.Allows(action == "Delete" ? A360Actions.Delete : A360Actions.Edit))
             {
-                return PlatformAccess.Forbidden($"You may not {action.ToLowerInvariant()} SLAs.");
+                return PlatformAccess.Forbidden($"You may not {(action == "Draft" ? "change" : action.ToLowerInvariant())} SLAs.");
             }
 
             var found = (await definitions.GetManyVisibleAsync(ids, caller.ClientId, cancellationToken)).ToDictionary(d => d.Id);
@@ -127,7 +133,8 @@ public static class SlaDefinitionEndpoints
                     continue;
                 }
 
-                var target = action switch { "Activate" => SlaPolicyStatus.Active, "Expire" => SlaPolicyStatus.Expired, "Deactivate" => SlaPolicyStatus.Inactive, _ => null };
+                var target = action switch { "Activate" => SlaPolicyStatus.Active, "Expire" => SlaPolicyStatus.Expired, "Deactivate" => SlaPolicyStatus.Inactive,
+                    "Draft" => SlaPolicyStatus.Draft, _ => null };
                 string? reason = null;
                 if (target is not null && definition.Status == target) reason = $"Already {target}";
                 else if (target == SlaPolicyStatus.Active && definition.Targets.Count == 0) reason = "It has no targets";
@@ -146,12 +153,49 @@ public static class SlaDefinitionEndpoints
                 definition.UpdatedBy = caller.Actor.Name;
                 await definitions.UpdateAsync(definition.Id, definition, cancellationToken);
                 await eventLogger.LogAsync(Entity, definition.Id, $"{definition.Code} {definition.Name}",
-                    target is null ? EventAction.Deleted : $"{action}d", cancellationToken);  // Activated, Expired, Deactivated
+                    target is null ? EventAction.Deleted : action == "Draft" ? "Moved to draft" : $"{action}d", cancellationToken);  // Activated, Expired, Deactivated
                 done.Add(new SlaBulkOutcome(id, definition.Code, definition.Name, null));
             }
 
             return Results.Ok(new { Action = action, Done = done, Skipped = skipped });
         });
+
+    /// <summary>Sets which kinds of record several SLAs apply to, all or none of them; nothing else of an SLA changes.</summary>
+    internal static Task<IResult> SaveApplicabilityAsync(
+        SaveSlaApplicabilityRequest request, HttpContext context, SlaPolicyRepository definitions, SlaEngineSettings settings, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var items = (request.Items ?? []).Where(i => !string.IsNullOrWhiteSpace(i.Id)).DistinctBy(i => i.Id).ToList();
+            var found = (await definitions.GetManyVisibleAsync(items.Select(i => i.Id!), caller.ClientId, cancellationToken))
+                .Where(d => d.ClientId == caller.ClientId || caller.Actor.FullAccess).ToDictionary(d => d.Id);
+            var errors = new List<string>();
+            var changes = new List<(SlaPolicy Definition, List<string> Types)>();
+            if (items.Count is 0 or > 500) errors.Add("Change 1 to 500 SLAs at a time");
+            foreach (var item in items)
+            {
+                var types = SlaText.List(item.ApplicableTo).Select(a => settings.RecordTypes.FirstOrDefault(r => r.Equals(a, StringComparison.OrdinalIgnoreCase)) ?? a).ToList();
+                if (!found.TryGetValue(item.Id!, out var definition)) errors.Add("One of the SLAs was deleted or can't be changed; reload the page");
+                else if (types.Count == 0) errors.Add($"{definition.Name}: pick at least one record type");
+                else if (types.Count > 20 || types.Any(t => t.Length > 100)) errors.Add($"{definition.Name}: at most 20 record types of at most 100 characters");
+                else changes.Add((definition, types));
+            }
+
+            if (errors.Count > 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["Items"] = [.. errors] });
+
+            var now = DateTime.UtcNow;
+            foreach (var (definition, types) in changes)
+            {
+                definition.ApplicableTo = types;
+                if (!types.Contains(definition.RecordType, StringComparer.OrdinalIgnoreCase)) definition.RecordType = types[0];
+                definition.UpdatedAt = now;
+                definition.UpdatedBy = caller.Actor.Name;
+                await definitions.UpdateAsync(definition.Id, definition, cancellationToken);
+                await eventLogger.LogAsync(Entity, definition.Id, $"{definition.Code} {definition.Name}", EventAction.Updated, cancellationToken);
+            }
+
+            return Results.Ok(new { Saved = changes.Count });
+        }, A360Actions.Edit);
 
     internal static Task<IResult> GetAsync(
         string id, HttpContext context, SlaPolicyRepository definitions, SlaTrackerRepository trackers, ICurrentUserAccessor currentUser,
@@ -163,7 +207,7 @@ public static class SlaDefinitionEndpoints
 
     /// <summary>Which SLA a record would fall under, and when its targets would be at risk and due (nothing is saved).</summary>
     internal static Task<IResult> MatchAsync(
-        SlaMatchRequest request, HttpContext context, SlaTrackerService service, SlaTimeSource times, ICurrentUserAccessor currentUser,
+        SlaMatchRequest request, HttpContext context, SlaTrackerService service, SlaTimeSource times, SlaSetupRepository setups, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, SlaEngineSettings settings, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -180,8 +224,10 @@ public static class SlaDefinitionEndpoints
             }
 
             var start = request.StartedAt?.ToUniversalTime() ?? DateTime.UtcNow;
-            var (time, warning) = await times.ForAsync(definition.CalendarCode, caller.ClientId, cancellationToken);
-            var targets = definition.Targets.Select(t => SlaClock.NewTimer(t, start, settings.DefaultAtRiskPercent, time))
+            var setup = await setups.InForceAsync(caller.ClientId, cancellationToken);
+            var atRisk = setup?.TargetFor(SlaTrackerService.PriorityOf(definition, data))?.AtRiskPercent ?? settings.DefaultAtRiskPercent;
+            var (time, warning) = await times.ForAsync(SlaTimeSource.CalendarOf(definition, setup), caller.ClientId, cancellationToken);
+            var targets = definition.Targets.Select(t => SlaClock.NewTimer(t, start, atRisk, time))
                 .Select(t => new SlaMatchTarget(t.Key, t.Name, t.TargetMinutes, t.AtRiskPercent, t.AtRiskAt, t.DueAt)).ToList();
             return Results.Ok(new { Matched = true, Definition = definition, time.CalendarCode, Warning = warning, Targets = targets });
         }, A360Actions.View);

@@ -31,6 +31,7 @@ public static class RbacModuleAccessEndpoints
         group.MapGet("", SearchAsync).WithName("GetRbacModules");
         group.MapGet("/options", () => Results.Ok(new { StandardActions = RbacActions.Standard, Scopes = RbacScopes.Ordered, Statuses = RbacModuleStatus.All }))
             .WithName("GetRbacModuleOptions");
+        group.MapGet("/summary", SummaryAsync).WithName("GetRbacModuleSummary");
         group.MapGet("/tree", TreeAsync).WithName("GetRbacModuleTree");
         group.MapGet("/{id}", GetAsync).WithName("GetRbacModule");
         group.MapPost("", CreateAsync).WithName("CreateRbacModule");
@@ -43,7 +44,37 @@ public static class RbacModuleAccessEndpoints
 
         var access = routes.MapGroup("/api/rbac-engine/access").WithTags("RBAC & Security Engine · Module Access");
         access.MapPost("/check", CheckAsync).WithName("CheckRbacAccess");
+        access.MapGet("/sites", SitesAsync).WithName("GetRbacSites");
     }
+
+    /// <summary>
+    /// The tiles: modules and sub-modules; how many of those switched on at least one active role (other than full-access
+    /// ones) opens; active roles that open anything; modules switched off; access policy rules.
+    /// </summary>
+    private static Task<IResult> SummaryAsync(
+        HttpContext context, RbacAccessService accessService, RbacRoleRepository roles, RbacAccessPolicyRepository policies, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var modules = await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken);
+            var active = await roles.SearchAsync(caller.ClientId, RbacRoleStatus.Active, null, null, cancellationToken);
+            var on = modules.Where(m => m.Enabled).ToList();
+            var opened = on.Count(m => active.Any(r => !r.FullAccess && RbacAccessEvaluator.PermissionFor(r, m.Module) is not null));
+            var (rules, rulesOn) = await policies.CountAsync(caller.ClientId, cancellationToken);
+            return Results.Ok(new
+            {
+                TotalModules = modules.Count(m => m.Module.ParentKey is null), SubModules = modules.Count(m => m.Module.ParentKey is not null),
+                ConfiguredPercent = on.Count == 0 ? 0 : Math.Round(opened * 100.0 / on.Count, 1),
+                RolesWithAccess = active.Count(r => r.FullAccess || r.Permissions.Any(p => p.Actions.Count > 0)),
+                RestrictedModules = modules.Count(m => !m.Enabled), PolicyRules = rules, PolicyRulesEnabled = rulesOn
+            });
+        }, A360Actions.View);
+
+    /// <summary>The organizations of Master Data with their sites, for site lists; sites of none come last.</summary>
+    private static Task<IResult> SitesAsync(
+        HttpContext context, RbacSites sites, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(await sites.TreeAsync(caller.ClientId, cancellationToken)), A360Actions.View);
 
     /// <summary>Top-level modules with their sub-modules under them.</summary>
     private static Task<IResult> TreeAsync(

@@ -99,6 +99,78 @@ public sealed class RbacUser : BaseEntity
 
     [BsonElement("invitation")]
     public RbacInvitation? Invitation { get; set; }
+
+    [BsonElement("password_reset")]
+    public RbacPasswordReset? PasswordReset { get; set; }
+
+    /// <summary>Since when each role is held (none for roles given before this was kept).</summary>
+    [BsonElement("role_assignments")]
+    public List<RbacRoleAssignment> RoleAssignments { get; set; } = [];
+
+    /// <summary>Devices the user signed in from, or tried to.</summary>
+    [BsonElement("devices")]
+    public List<RbacDevice> Devices { get; set; } = [];
+
+    /// <summary>Sessions started before this time are over ("Sign out all sessions").</summary>
+    [BsonElement("sessions_ended_at")]
+    public DateTime? SessionsEndedAt { get; set; }
+}
+
+public sealed class RbacRoleAssignment
+{
+    [BsonElement("role_code")]
+    public string RoleCode { get; set; } = null!;
+
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("by")]
+    public string By { get; set; } = null!;
+}
+
+public sealed class RbacDevice
+{
+    /// <summary>As the sign-in service names it, or made from the browser's name ("ua-…"), which can't be approved.</summary>
+    [BsonElement("id")]
+    public string Id { get; set; } = null!;
+
+    [BsonElement("user_agent")]
+    public string? UserAgent { get; set; }
+
+    [BsonElement("ip_addresses")]
+    public List<string> IpAddresses { get; set; } = [];
+
+    [BsonElement("first_seen_at")]
+    public DateTime FirstSeenAt { get; set; }
+
+    [BsonElement("last_seen_at")]
+    public DateTime LastSeenAt { get; set; }
+
+    [BsonElement("approved")]
+    public bool Approved { get; set; }
+
+    [BsonElement("approved_by")]
+    public string? ApprovedBy { get; set; }
+}
+
+/// <summary>A password reset link; like an invitation only its token's hash is kept, and it works once.</summary>
+public sealed class RbacPasswordReset
+{
+    [BsonElement("token_hash")]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TokenHash { get; set; } = null!;
+
+    [BsonElement("sent_at")]
+    public DateTime SentAt { get; set; }
+
+    [BsonElement("sent_by")]
+    public string SentBy { get; set; } = null!;
+
+    [BsonElement("expires_at")]
+    public DateTime ExpiresAt { get; set; }
+
+    [BsonElement("used_at")]
+    public DateTime? UsedAt { get; set; }
 }
 
 /// <summary>

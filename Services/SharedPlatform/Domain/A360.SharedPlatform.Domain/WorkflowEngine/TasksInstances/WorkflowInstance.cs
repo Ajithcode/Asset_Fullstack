@@ -99,6 +99,27 @@ public sealed class WorkflowInstance : BaseEntity
     [BsonElement("revision")]
     public long Revision { get; set; }
 
+    /// <summary>Code of the asset it is about, when there is one.</summary>
+    [BsonElement("asset_code")]
+    public string? AssetCode { get; set; }
+
+    [BsonElement("location")]
+    public string? Location { get; set; }
+
+    /// <summary>The approver sent it back; it waits for the requester.</summary>
+    [BsonElement("sent_back")]
+    public bool SentBack { get; set; }
+
+    /// <summary>Waiting at a Timer step until then.</summary>
+    [BsonElement("resume_at")]
+    public DateTime? ResumeAt { get; set; }
+
+    [BsonElement("attachments")]
+    public List<WorkflowAttachment> Attachments { get; set; } = [];
+
+    [BsonElement("comments")]
+    public List<WorkflowComment> Comments { get; set; } = [];
+
     [BsonElement("history")]
     public List<WorkflowHistoryEntry> History { get; set; } = [];
 }
@@ -117,6 +138,11 @@ public sealed class WorkflowHistoryEntry
     /// <summary>See <see cref="WorkflowHistoryActions"/>.</summary>
     [BsonElement("action")]
     public string Action { get; set; } = null!;
+
+    /// <summary>For <see cref="WorkflowHistoryActions.Decided"/>: the outcome given.</summary>
+    [BsonElement("outcome")]
+    [BsonIgnoreIfNull]
+    public string? Outcome { get; set; }
 
     [BsonElement("by")]
     public string? By { get; set; }
@@ -148,6 +174,11 @@ public static class WorkflowHistoryActions
     public const string Escalated = "Escalated";
     public const string Finished = "Finished";
     public const string Cancelled = "Cancelled";
+    public const string SentBack = "SentBack";
+    public const string Resubmitted = "Resubmitted";
+
+    /// <summary>Waiting at a Timer step.</summary>
+    public const string Waiting = "Waiting";
 
     /// <summary>Something the run should remember, e.g. an SLA calendar that could not be used.</summary>
     public const string Note = "Note";

@@ -21,7 +21,8 @@ public sealed class RbacSecuritySettingsRepository(IMongoDatabase database)
         return Collection.ReplaceOneAsync(Builders<RbacSecuritySettings>.Filter.Eq(x => x.Key, settings.Key), settings, new ReplaceOptions { IsUpsert = true }, cancellationToken);
     }
 
-    /// <summary>Clients whose audit retention is switched on.</summary>
+    /// <summary>Clients whose audit retention or archive is switched on.</summary>
     public async Task<IReadOnlyList<RbacSecuritySettings>> WithRetentionAsync(CancellationToken cancellationToken = default) =>
-        await Collection.Find(Builders<RbacSecuritySettings>.Filter.Eq(x => x.AuditRetention.Enabled, true)).ToListAsync(cancellationToken);
+        await Collection.Find(Builders<RbacSecuritySettings>.Filter.Eq(x => x.AuditRetention.Enabled, true)
+            | Builders<RbacSecuritySettings>.Filter.Eq(x => x.AuditRetention.ArchiveEnabled, true)).ToListAsync(cancellationToken);
 }

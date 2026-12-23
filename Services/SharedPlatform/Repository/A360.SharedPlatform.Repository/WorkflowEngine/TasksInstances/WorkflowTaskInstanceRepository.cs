@@ -6,6 +6,7 @@ namespace A360.SharedPlatform.Repository.WorkflowEngine.TasksInstances;
 
 /// <param name="Status">A stored status, or "Overdue" (open and past the SLA due time).</param>
 /// <param name="Workflow">Workflow id, code or name.</param>
+/// <param name="ArchivedBefore">Leave out tasks that finished before this.</param>
 /// <param name="AssigneeKeys">Only tasks assigned to one of these lower-case keys ("my tasks").</param>
 public sealed record WorkflowTaskInstanceQuery(
     string? ClientId,
@@ -18,7 +19,8 @@ public sealed record WorkflowTaskInstanceQuery(
     IReadOnlyCollection<string>? AssigneeKeys = null,
     string? Search = null,
     int Skip = 0,
-    int Limit = 50);
+    int Limit = 50,
+    DateTime? ArchivedBefore = null);
 
 public sealed record WorkflowTaskInstanceCounts(long Total, long Pending, long InProgress, long Completed, long Cancelled, long Overdue);
 
@@ -62,6 +64,7 @@ public sealed class WorkflowTaskInstanceRepository(IMongoDatabase database)
         if (!string.IsNullOrWhiteSpace(query.Priority)) filter &= F.Regex(x => x.Priority, MongoText.Exactly(query.Priority));
         if (!string.IsNullOrWhiteSpace(query.Assignee)) filter &= F.Eq(x => x.AssigneeKey, query.Assignee.Trim().ToLowerInvariant());
         if (query.AssigneeKeys is not null) filter &= F.In(x => x.AssigneeKey, query.AssigneeKeys);
+        if (query.ArchivedBefore is { } archived) filter &= F.Eq(x => x.CompletedAt, null) | F.Gte(x => x.CompletedAt, archived);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var pattern = MongoText.Containing(query.Search);
@@ -79,7 +82,7 @@ public sealed class WorkflowTaskInstanceRepository(IMongoDatabase database)
         var filter = Filter(query);
         var total = await Collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
         var items = await Find(filter).SortByDescending(x => x.CreatedAt).ThenByDescending(x => x.Number)
-            .Skip(Math.Max(0, query.Skip)).Limit(Math.Clamp(query.Limit, 1, 500)).ToListAsync(cancellationToken);
+            .Skip(Math.Max(0, query.Skip)).Limit(Math.Clamp(query.Limit, 1, 1000)).ToListAsync(cancellationToken);
         return (items, total);
     }
 
@@ -97,6 +100,11 @@ public sealed class WorkflowTaskInstanceRepository(IMongoDatabase database)
             Count(Overdue(query.Now)));
         return new WorkflowTaskInstanceCounts(counts[0], counts[1], counts[2], counts[3], counts[4], counts[5]);
     }
+
+    /// <summary>Adds a comment or file (or takes a file off) without touching the rest; the revision goes up.</summary>
+    public async Task<bool> ChangeNotesAsync(string id, UpdateDefinition<WorkflowTaskInstance> change, CancellationToken cancellationToken = default) =>
+        (await Collection.UpdateOneAsync(F.Eq(x => x.Id, id) & F.Eq(x => x.IsDeleted, false), change.Inc(x => x.Revision, 1), cancellationToken: cancellationToken))
+        .MatchedCount == 1;
 
     /// <summary>Saves the task only if nobody saved it since it was read.</summary>
     public async Task<bool> ReplaceIfRevisionAsync(WorkflowTaskInstance task, long expectedRevision, CancellationToken cancellationToken = default)

@@ -7,11 +7,12 @@ namespace A360.SharedPlatform.Api.WorkflowEngine.TasksInstances;
 
 /// <summary>Start by <see cref="DefinitionCode"/>, or by <see cref="Module"/> + <see cref="TriggerEvent"/>.</summary>
 /// <param name="RequiredBy">When the requester needs the decision.</param>
+/// <param name="Version">An older published version, when the engine's settings allow it.</param>
 /// <param name="EstimatedCost">Also given to conditions as data field "estimatedCost".</param>
 public sealed record StartWorkflowRequest(
     string? DefinitionCode, string? Module, string? TriggerEvent, string? RecordType, string? SourceId, string? SourceNumber, string? Title,
     string? Link, string? Priority, Dictionary<string, JsonElement>? Data, string? RequestedBy,
-    string? Description = null, DateTime? RequiredBy = null, decimal? EstimatedCost = null);
+    string? Description = null, DateTime? RequiredBy = null, decimal? EstimatedCost = null, int? Version = null, string? AssetCode = null, string? Location = null);
 
 public sealed record CancelWorkflowRequest(string? Reason);
 
@@ -123,6 +124,8 @@ public static class WorkflowInstanceEndpoints
             var errors = WorkflowEngineAccess.CheckData(data);
             if (request.Title?.Length > 300) errors["Title"] = ["Title is at most 300 characters"];
             if (request.Description?.Length > 4000) errors["Description"] = ["Description is at most 4000 characters"];
+            if (request.AssetCode?.Length > 100) errors["AssetCode"] = ["Asset is at most 100 characters"];
+            if (request.Location?.Length > 200) errors["Location"] = ["Location is at most 200 characters"];
             if (request.EstimatedCost is < 0) errors["EstimatedCost"] = ["Estimated cost can't be negative"];
             if (!caller.Actor.IsService && !string.IsNullOrWhiteSpace(request.RequestedBy)) errors["RequestedBy"] = ["Only another module may start a run for someone else"];
             if (errors.Count > 0)
@@ -133,7 +136,7 @@ public static class WorkflowInstanceEndpoints
             var result = await runner.StartAsync(new StartWorkflowCommand(
                 request.DefinitionCode, request.Module, request.TriggerEvent, request.RecordType, request.SourceId, request.SourceNumber,
                 request.Title, request.Link, request.Priority, data, request.RequestedBy, caller.ClientId, caller.TenantId,
-                request.Description, AsUtc(request.RequiredBy), request.EstimatedCost), caller.Actor, cancellationToken);
+                request.Description, AsUtc(request.RequiredBy), request.EstimatedCost, request.Version, request.AssetCode, request.Location), caller.Actor, cancellationToken);
             if (result.Created)
             {
                 await eventLogger.LogAsync(EntityName, result.Instance.Id, $"{result.Instance.Number} {result.Instance.WorkflowName}", EventAction.Submitted, cancellationToken);

@@ -55,6 +55,13 @@ public static class VersionControlEndpoints
         group.MapPost("/versions/{number:int}/set-current",
             (string id, int number, HttpContext c, DocumentVersionService s, ICurrentUserAccessor u, ICallerAccessProvider a, CancellationToken t) =>
                 PlatformAccess.RunAsync(c, u, a, t, async caller => Answer(await s.SetCurrentAsync(id, number, caller, t), caller))).WithName("SetCurrentDocumentVersion");
+        group.MapPost("/versions/{number:int}/archive",
+            (string id, int number, bool? undo, HttpContext c, DocumentVersionService s, ICurrentUserAccessor u, ICallerAccessProvider a, CancellationToken t) =>
+                PlatformAccess.RunAsync(c, u, a, t, async caller => Answer(await s.SetArchivedAsync(id, number, undo != true, caller, t), caller))).WithName("ArchiveDocumentVersion");
+        group.MapDelete("/versions/{number:int}",
+            (string id, int number, HttpContext c, DocumentVersionService s, ICurrentUserAccessor u, ICallerAccessProvider a, CancellationToken t) =>
+                PlatformAccess.RunAsync(c, u, a, t, async caller => Results.Ok(DocumentSummary.From(await s.DeleteAsync(id, number, caller, t), caller, DateTime.UtcNow.Date))))
+            .WithName("DeleteDocumentVersion");
         group.MapPost("/check-out", (string id, HttpContext c, DocumentVersionService s, ICurrentUserAccessor u, ICallerAccessProvider a, CancellationToken t) =>
             PlatformAccess.RunAsync(c, u, a, t, async caller => Results.Ok(DocumentSummary.From(await s.CheckOutAsync(id, caller, t), caller, DateTime.UtcNow.Date))))
             .WithName("CheckOutDocument");
@@ -88,7 +95,7 @@ public static class VersionControlEndpoints
         {
             var (document, _) = await records.GetAsync(id, caller, DocumentAccessLevels.View, cancellationToken);
             var latest = await versions.LatestAsync(document.Id, cancellationToken);
-            var label = DocumentVersionService.LabelOf(latest, document.CurrentVersion);
+            var label = DocumentVersionService.LabelOf(await versions.LatestAsync(document.Id, cancellationToken, deletedToo: true), document.CurrentVersion);
             var minor = DocumentVersionService.Next(label, DocumentVersionTypes.Minor);
             var major = DocumentVersionService.Next(label, DocumentVersionTypes.Major);
             return Results.Ok(new
@@ -147,8 +154,15 @@ public static class VersionControlEndpoints
             await PlatformAccess.RunAsync(c, u, a, t, async caller =>
             {
                 var figures = await documents.FiguresAsync(caller.ClientId, DateTime.UtcNow.Date, t);
-                var (total, withVersions, pending) = await versions.FiguresAsync(caller.ClientId, t);
-                return Results.Ok(new { TotalDocuments = figures.Total, DocumentsWithVersions = withVersions, TotalVersions = total, PendingApproval = pending });
+                var deleted = await documents.DeletedIdsAsync(caller.ClientId, t);
+                var (total, withVersions, pending) = await versions.FiguresAsync(caller.ClientId, t, deleted);
+                return Results.Ok(new
+                {
+                    TotalDocuments = figures.Total, DocumentsWithVersions = withVersions, TotalVersions = total, PendingApproval = pending,
+                    LatestUpdate = (await versions.NewestAsync(caller.ClientId, deleted, t))?.UploadedAt,
+                    // Documents whose current version is approved.
+                    CompliancePercent = figures.Total == 0 ? (double?)null : Math.Round(await documents.ApprovedAsync(caller.ClientId, t) * 100d / figures.Total, 1)
+                });
             }, A360Actions.View)).WithName("GetVersionControlSummary");
         group.MapGet("/pending", async (int? limit, HttpContext c, DocumentRecords records, DocumentVersionRepository versions, ICurrentUserAccessor u,
             ICallerAccessProvider a, CancellationToken t) =>

@@ -8,13 +8,18 @@ namespace A360.SharedPlatform.Api.IssueExceptionEngine.CorrectivePreventive;
 /// <param name="RelatedRecord">Record id or number; or give <see cref="RootCause"/> (RCA id or number) and its record is used.</param>
 /// <param name="CapaType">Corrective or Preventive.</param>
 /// <param name="Owner">An active user.</param>
-/// <param name="DueDate">Date (or date and time, UTC); on create it can't be in the past.</param>
+/// <param name="DueDate">Date, meaning until the end of that day (or date and time, UTC); on create it can't be in the past.</param>
 /// <param name="Status">Open, In Progress, Completed, Verified or Cancelled (update only).</param>
 public sealed record SaveIssueCapaRequest(
     string? RelatedRecord, string? Title, string? CapaType, string? Priority, string? Owner, DateTime? DueDate, string? Description = null,
     string? RootCause = null, string? Status = null, string? CompletionNotes = null);
 
 public sealed record CompleteIssueCapaRequest(string? Notes);
+
+/// <param name="Owner">An active user; none = the CAPA's owner.</param>
+public sealed record AddIssueCapaTaskRequest(string? Label, string? Owner = null);
+
+public sealed record SetIssueCapaTaskRequest(bool Done);
 
 public sealed record IssueCapaSummary(
     string Id, string Number, IssueRecordRef Record, string? RootCauseId, string? RootCauseNumber, string Title, string CapaType, string Priority,
@@ -25,7 +30,7 @@ public sealed record IssueCapaSummary(
         !IssueCapaStatus.IsDone(c.Status) && c.DueDate < now, c.CompletedAt, c.UpdatedAt ?? c.CreatedAt);
 }
 
-public sealed record IssueCapaResponse(IssueCapaSummary Capa, string? Description, string? CompletionNotes, string? CompletedBy);
+public sealed record IssueCapaResponse(IssueCapaSummary Capa, string? Description, string? CompletionNotes, string? CompletedBy, IReadOnlyList<IssueCapaTask> Tasks);
 
 public sealed record IssueCapaCards(int TotalCapas, int Open, int InProgress, int Overdue, int DueThisWeek, int Completed);
 
@@ -49,6 +54,9 @@ public static class IssueCapaEndpoints
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateIssueCapa");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteIssueCapa");
         group.MapPost("/{id}/complete", CompleteAsync).WithName("CompleteIssueCapa");
+        group.MapPost("/{id}/tasks", AddTaskAsync).WithName("AddIssueCapaTask");
+        group.MapPut("/{id}/tasks/{taskId}", SetTaskAsync).WithName("SetIssueCapaTask");
+        group.MapDelete("/{id}/tasks/{taskId}", RemoveTaskAsync).WithName("RemoveIssueCapaTask");
         return group;
     }
 
@@ -219,6 +227,68 @@ public static class IssueCapaEndpoints
             return Results.NoContent();
         });
 
+    // ----- Actions & Tasks: each change is made on its own, so two people ticking tasks don't undo one another -----
+
+    public const int MaxTasks = 50;
+
+    internal static Task<IResult> AddTaskAsync(
+        string id, AddIssueCapaTaskRequest request, HttpContext context, IssueRecordRepository records, IssueCapaRepository capas, IssuePeople people,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        TaskAsync(id, null, context, records, capas, currentUser, access, cancellationToken, async (caller, capa, _, now) =>
+        {
+            var errors = new Dictionary<string, string[]>();
+            var label = IssueText.Clean(request.Label, 300, "Label", "Task", true, errors);
+            var owner = string.IsNullOrWhiteSpace(request.Owner) ? capa.Owner : await people.ResolveAsync(request.Owner, "Owner", "Owner", errors, cancellationToken);
+            if (errors.Count > 0) return (Results.ValidationProblem(errors), null);
+            var task = new IssueCapaTask { Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(), Label = label!, Owner = owner! };
+            return await capas.AddTaskAsync(capa.Id, task, MaxTasks, now, caller.Actor.Name, cancellationToken)
+                ? (null, $"Task \"{label}\" added")
+                : (Results.Conflict(new { message = $"A CAPA has at most {MaxTasks} tasks." }), null);
+        });
+
+    /// <summary>Ticks a task off (or on again): also its own owner may.</summary>
+    internal static Task<IResult> SetTaskAsync(
+        string id, string taskId, SetIssueCapaTaskRequest request, HttpContext context, IssueRecordRepository records, IssueCapaRepository capas,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        TaskAsync(id, taskId, context, records, capas, currentUser, access, cancellationToken, async (caller, capa, task, now) =>
+            (null, await capas.SetTaskDoneAsync(capa.Id, taskId, request.Done, now, caller.Actor.Name, cancellationToken)
+                ? $"Task \"{task!.Label}\" {(request.Done ? "completed" : "reopened")}" : null));
+
+    internal static Task<IResult> RemoveTaskAsync(
+        string id, string taskId, HttpContext context, IssueRecordRepository records, IssueCapaRepository capas, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        TaskAsync(id, taskId, context, records, capas, currentUser, access, cancellationToken, async (caller, capa, task, now) =>
+            (null, await capas.RemoveTaskAsync(capa.Id, taskId, now, caller.Actor.Name, cancellationToken) ? $"Task \"{task!.Label}\" removed" : null), ownerMay: false);
+
+    /// <summary>Checks who and what, runs <paramref name="change"/> and writes what was done (if anything) to the record's history.</summary>
+    private static Task<IResult> TaskAsync(
+        string id, string? taskId, HttpContext context, IssueRecordRepository records, IssueCapaRepository capas, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken,
+        Func<PlatformCaller, IssueCapa, IssueCapaTask?, DateTime, Task<(IResult? Refused, string? Done)>> change, bool ownerMay = true) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var capa = await capas.GetVisibleAsync(id, caller.ClientId, cancellationToken);
+            var task = capa?.Tasks.FirstOrDefault(t => t.Id == taskId);
+            if (capa is null || (taskId is not null && task is null))
+            {
+                return Results.NotFound();
+            }
+
+            var record = await IssueRecordStore.RequireAsync(capa.Record.RecordId, records, caller, cancellationToken);
+            if (!(ownerMay && IssueAccess.Is(caller, task?.Owner))) IssueAccess.RequireWork(caller, record, capa.Owner);
+            IssueAccess.RequireActive(record);
+            if (capa.Status is IssueCapaStatus.Verified or IssueCapaStatus.Cancelled) throw PlatformException.Conflict($"{capa.Number} is {capa.Status.ToLowerInvariant()}.");
+            var now = IssueTimes.Now();
+            var (refused, done) = await change(caller, capa, task, now);
+            if (refused is not null) return refused;
+            if (done is not null)
+            {
+                await records.AddHistoryAsync(record.Id, new IssueHistoryEntry { At = now, By = caller.Actor.Name, Action = done, Note = capa.Number }, cancellationToken);
+            }
+
+            return await capas.GetVisibleAsync(capa.Id, caller.ClientId, cancellationToken) is { } saved ? Results.Ok(Response(saved)) : Results.NotFound();
+        });
+
     private static async Task<IssueRootCause?> FindRootCauseAsync(string idOrNumber, IssueRootCauseRepository rootCauses, PlatformCaller caller, CancellationToken cancellationToken)
     {
         var value = idOrNumber.Trim();
@@ -227,7 +297,7 @@ public static class IssueCapaEndpoints
         return found.FirstOrDefault(r => r.Number.Equals(value, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static IssueCapaResponse Response(IssueCapa c) => new(IssueCapaSummary.From(c, DateTime.UtcNow), c.Description, c.CompletionNotes, c.CompletedBy);
+    private static IssueCapaResponse Response(IssueCapa c) => new(IssueCapaSummary.From(c, DateTime.UtcNow), c.Description, c.CompletionNotes, c.CompletedBy, c.Tasks);
 
     public static async Task<Dictionary<string, string[]>> ApplyAsync(
         IssueCapa capa, SaveIssueCapaRequest request, bool isNew, IssuePeople people, DateTime now, CancellationToken cancellationToken)
@@ -238,6 +308,7 @@ public static class IssueCapaEndpoints
         var priority = isNew || request.Priority is not null ? IssueText.OneOf(request.Priority, IssuePriorities.All, "Priority", "Priority", true, errors) : capa.Priority;
         var owner = isNew || request.Owner is not null ? await people.ResolveAsync(request.Owner, "Owner", "Owner", errors, cancellationToken) : capa.Owner;
         var due = request.DueDate is { } given ? DateTime.SpecifyKind(given, given.Kind == DateTimeKind.Unspecified ? DateTimeKind.Utc : given.Kind).ToUniversalTime() : (DateTime?)null;
+        if (due is { TimeOfDay.Ticks: 0 } day) due = day.AddDays(1).AddMilliseconds(-1);
         if (isNew && due is null) errors["DueDate"] = ["Due Date is required"];
         else if (isNew && due < now.Date) errors["DueDate"] = ["Due Date can't be in the past"];
         var description = IssueText.Clean(request.Description, 4000, "Description", "Description", false, errors);

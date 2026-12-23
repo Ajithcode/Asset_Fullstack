@@ -74,7 +74,7 @@ public sealed class SlaScreenTests(MongoFixture mongo)
         var runs = new SlaReportRunRepository(engine.Database);
         await runs.CreateIndexesAsync();
         return new Screens(engine, new SlaNumbers(new NumberingService(engine.Database, new MongoSequenceGenerator(engine.Database))), users,
-            new SlaTimeSource(new CalendarService(engine.Calendars, new HolidayListRepository(engine.Database))), runs,
+            new SlaTimeSource(new CalendarService(engine.Calendars, new HolidayListRepository(engine.Database)), engine.Setups), runs,
             new SlaReportBuilder(engine.Trackers, engine.Breaches, users, engine.Settings));
     }
 
@@ -168,7 +168,7 @@ public sealed class SlaScreenTests(MongoFixture mongo)
         var admin = Person("admin");
         var working = await s.Engine.BreachService.UpdateAsync(breach.Id, new SlaBreachUpdate("In Progress", "Compressor stopped unexpectedly.", "isha", "Isha Verma", null),
             admin, true, "c1", default);
-        Assert.Equal((SlaBreachStatus.Acknowledged, "isha"), (working.Status, working.AssignedTo));
+        Assert.Equal((SlaBreachStatus.InProgress, "isha", "admin"), (working.Status, working.AssignedTo, working.AcknowledgedBy));
         Assert.Contains("user:isha", working.RecipientKeys);                       // the new assignee may now act on it
         Assert.Equal(1, Json(await SlaDefinitionBoardAsync(s, "In Progress")).GetProperty("total").GetInt32());
 

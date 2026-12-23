@@ -74,6 +74,14 @@ public sealed class DocumentLinkRepository(IMongoDatabase database)
             : Collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
     }
 
+    public Task SetStatusAsync(string id, string status, string by, CancellationToken cancellationToken = default)
+    {
+        var update = Builders<DocumentLink>.Update.Set(x => x.Status, status).Set(x => x.UpdatedAt, DateTime.UtcNow).Set(x => x.UpdatedBy, by);
+        return Session is { } session
+            ? Collection.UpdateOneAsync(session, F.Eq(x => x.Id, id), update, cancellationToken: cancellationToken)
+            : Collection.UpdateOneAsync(F.Eq(x => x.Id, id), update, cancellationToken: cancellationToken);
+    }
+
     /// <summary>Removes the link for good (who unlinked it stays in the document's activity).</summary>
     public Task RemoveAsync(string id, CancellationToken cancellationToken = default) =>
         Session is { } session

@@ -29,7 +29,7 @@ public sealed class ChecklistEngineSettings
 
     /// <summary>Shared categories added when the service starts (only those missing; clients add their own).</summary>
     public List<string> DefaultCategories { get; set; } =
-        ["Maintenance", "Compliance", "Safety", "Environment", "Operations", "Inventory", "Quality", "Calibration", "Facility"];
+        ["Maintenance", "Compliance", "Safety", "Environment", "Operations", "Inventory", "Quality", "Calibration", "Facility", "Security", "Fleet", "Project"];
 }
 
 /// <summary>Record numbers from Administration › Numbering Sequences, falling back to ITM- / CHK- / CLR- counters.</summary>

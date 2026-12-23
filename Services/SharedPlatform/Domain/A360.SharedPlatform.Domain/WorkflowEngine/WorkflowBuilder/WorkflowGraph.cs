@@ -76,6 +76,44 @@ public sealed class WorkflowStep
     [BsonElement("end_result")]
     public string? EndResult { get; set; }
 
+    /// <summary>The builder element it was drawn as (see <see cref="WorkflowStepKinds"/>); empty for steps made without the builder.</summary>
+    [BsonElement("kind")]
+    public string? Kind { get; set; }
+
+    /// <summary>The line under the name on the canvas, e.g. what triggers the workflow.</summary>
+    [BsonElement("sub")]
+    public string? Sub { get; set; }
+
+    /// <summary>Priority of its tasks (Low, Medium, High, Critical); a run with a higher one keeps that.</summary>
+    [BsonElement("priority")]
+    public string? Priority { get; set; }
+
+    /// <summary>The due time as picked on the screen, e.g. "2 Business Days"; <see cref="SlaHours"/> is what counts.</summary>
+    [BsonElement("due_in")]
+    public string? DueIn { get; set; }
+
+    /// <summary>What the assignee may do (see <see cref="WorkflowStepActions"/>); empty = everything.</summary>
+    [BsonElement("actions")]
+    public List<string> Actions { get; set; } = [];
+
+    /// <summary>Tell the assignees when they get a task (on unless false).</summary>
+    [BsonElement("send_notification")]
+    public bool? SendNotification { get; set; }
+
+    /// <summary>The assignees may hand the task on (on unless false); people who manage workflows always may.</summary>
+    [BsonElement("allow_reassignment")]
+    public bool? AllowReassignment { get; set; }
+
+    /// <summary>Remind the assignees this many hours before the task is due.</summary>
+    [BsonElement("reminder_hours")]
+    public double? ReminderHours { get; set; }
+
+    [BsonElement("width")]
+    public double? Width { get; set; }
+
+    [BsonElement("height")]
+    public double? Height { get; set; }
+
     [BsonElement("x")]
     public double X { get; set; }
 
@@ -135,6 +173,13 @@ public sealed class WorkflowTransition
 
     [BsonElement("label")]
     public string? Label { get; set; }
+
+    /// <summary>Where the arrow leaves and enters on the canvas: top, bottom, left or right.</summary>
+    [BsonElement("from_side")]
+    public string? FromSide { get; set; }
+
+    [BsonElement("to_side")]
+    public string? ToSide { get; set; }
 }
 
 public sealed class WorkflowCondition
@@ -159,7 +204,13 @@ public static class WorkflowStepTypes
     public const string Condition = "Condition";
     public const string End = "End";
 
-    public static readonly string[] All = [Start, Approval, Task, Condition, End];
+    /// <summary>A step the run passes by itself: a notification is sent, anything else is noted in the run's history.</summary>
+    public const string Automatic = "Automatic";
+
+    /// <summary>The run waits here for the step's <see cref="WorkflowStep.SlaHours"/>, then goes on by itself.</summary>
+    public const string Timer = "Timer";
+
+    public static readonly string[] All = [Start, Approval, Task, Condition, Automatic, Timer, End];
 
     /// <summary>Steps where the run waits for people.</summary>
     public static bool IsHuman(string? type) => type is Approval or Task;
@@ -172,10 +223,19 @@ public static class WorkflowAssigneeTypes
     public const string Requester = "Requester";
     public const string DataField = "DataField";
 
+    /// <summary>A user group (Document Engine › Access Control): its members when the task is made.</summary>
+    public const string Group = "Group";
+
+    /// <summary>The requester's reporting manager (Master Data › Employee, matched by email).</summary>
+    public const string Manager = "Manager";
+
     /// <summary>Escalation templates only: whoever has the task at the time (e.g. a reminder to them).</summary>
     public const string CurrentAssignee = "Assignee";
 
-    public static readonly string[] All = [Role, User, Requester, DataField];
+    public static readonly string[] All = [Role, User, Requester, DataField, Group, Manager];
+
+    /// <summary>Types that name nobody themselves.</summary>
+    public static bool NeedsValue(string? type) => type is not (Requester or Manager or CurrentAssignee);
 }
 
 public static class WorkflowApprovalModes
@@ -192,7 +252,40 @@ public static class WorkflowOutcomes
     public const string Rejected = "Rejected";
     public const string Done = "Done";
 
+    /// <summary>An approver asks the requester to change the request; the step starts again once they have.</summary>
+    public const string SentBack = "Sent Back";
+
+    /// <summary>The requester's answer to <see cref="SentBack"/>.</summary>
+    public const string Resubmitted = "Resubmitted";
+
     public static readonly string[] ApprovalOutcomes = [Approved, Rejected];
+}
+
+/// <summary>The Workflow Builder's palette.</summary>
+public static class WorkflowStepKinds
+{
+    public const string Notification = "notification";
+    public const string Parallel = "parallel";
+    public const string Join = "join";
+    public const string Exclusive = "exclusive";
+
+    public static readonly string[] All =
+        ["start", "end", "user", "system", "service", "decision", Parallel, Exclusive, Join, "timer", Notification, "integration", "data"];
+}
+
+public static class WorkflowStepActions
+{
+    public const string Approve = "Approve";
+    public const string Reject = "Reject";
+    public const string SendBack = "Send Back";
+    public const string Delegate = "Delegate";
+    public const string RequestInfo = "Request Info";
+
+    public static readonly string[] All = [Approve, Reject, SendBack, Delegate, RequestInfo];
+
+    /// <summary>A step without a list allows everything.</summary>
+    public static bool Allows(IReadOnlyCollection<string>? actions, string action) =>
+        actions is not { Count: > 0 } || actions.Contains(action, StringComparer.OrdinalIgnoreCase);
 }
 
 public static class WorkflowEscalationActions

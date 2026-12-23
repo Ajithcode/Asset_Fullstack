@@ -13,7 +13,8 @@ namespace A360.SharedPlatform.Api.NotificationEngine.Escalation;
 /// </summary>
 public sealed record SaveEscalationPolicyRequest(
     string? Code, string? Name, string? Description, string? Status, List<EscalationLevel>? Levels, int? RepeatEveryMinutes, int? MaxRepeats,
-    string? Module = null, string? Priority = null, string? TriggerCondition = null, string? TriggeringEvent = null, string? WaitTimeUnit = null);
+    string? Module = null, string? Priority = null, string? TriggerCondition = null, string? TriggeringEvent = null, string? WaitTimeUnit = null,
+    EscalationSettings? Settings = null);
 
 public sealed record AlertActionRequest(string? Remarks);
 
@@ -184,6 +185,21 @@ public static class NotificationEscalationEndpoints
         if (request.RepeatEveryMinutes is < 1 or > 10080) Add("RepeatEveryMinutes", "Repeat every 1 to 10080 minutes (a week), or not at all");
         if (request.MaxRepeats is < 0 or > 50) Add("MaxRepeats", "At most 50 repeats");
 
+        var settings = request.Settings;
+        if (settings is not null)
+        {
+            var type = EscalationTypes.All.FirstOrDefault(t => t.Equals(settings.Type?.Trim(), StringComparison.OrdinalIgnoreCase));
+            var resetOn = EscalationResets.All.FirstOrDefault(t => t.Equals(settings.ResetOn?.Trim(), StringComparison.OrdinalIgnoreCase));
+            var hours = EscalationWorkHours.All.FirstOrDefault(t => t.Equals(settings.WorkHours?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (type is null) Add("Settings", $"Escalation type is one of {string.Join(", ", EscalationTypes.All)}");
+            if (resetOn is null) Add("Settings", $"Reset on is one of {string.Join(", ", EscalationResets.All)}");
+            if (hours is null) Add("Settings", $"Working hours are one of {string.Join(", ", EscalationWorkHours.All)}");
+            settings = new EscalationSettings
+            {
+                Type = type ?? "", ResetOn = resetOn ?? "", WorkHours = hours ?? "", SkipWeekends = settings.SkipWeekends, NotifyPrevious = settings.NotifyPrevious
+            };
+        }
+
         var levels = (request.Levels ?? []).OrderBy(l => l.AfterMinutes).ToList();
         if (levels.Count is 0 or > 10) Add("Levels", "A policy has 1 to 10 levels");
         for (var i = 0; i < levels.Count; i++)
@@ -238,6 +254,7 @@ public static class NotificationEscalationEndpoints
         policy.TriggerCondition = trigger;
         policy.TriggeringEvent = triggeringEvent;
         policy.WaitTimeUnit = unit!;
+        policy.Settings = settings ?? policy.Settings;
         return errors;
     }
 

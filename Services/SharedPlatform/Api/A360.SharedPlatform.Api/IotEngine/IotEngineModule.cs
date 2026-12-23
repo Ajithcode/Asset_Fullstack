@@ -50,6 +50,15 @@ public static class IotEngineModule
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<IotIntegrationLogRepository>());
         services.AddScoped<IotClientSettingsRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<IotClientSettingsRepository>());
+        services.AddScoped<IotPipelineRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<IotPipelineRepository>());
+        services.AddScoped<IotRollupRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<IotRollupRepository>());
+        services.AddScoped<IotProcessingService>();
+        services.AddScoped<IotDataKeeper>();
+        services.AddScoped<IotRuleLookups>();
+        services.AddScoped<IotEscalationService>();
+        services.AddSingleton<IotPeople>();
         services.AddScoped<IotIntegrationLogger>();
         services.AddScoped<IotSettingsService>();
         services.AddScoped<IotOverviewService>();
@@ -60,6 +69,8 @@ public static class IotEngineModule
         services.AddSingleton<IotNumbers>();
         services.AddSingleton<IotNotifier>();
         services.AddSingleton<IOutboxHandler, IotNotificationEngineHandler>();
+        services.AddSingleton<IOutboxHandler, IotEventChannelHandler>();
+        services.AddSingleton<IOutboxHandler, IotIncidentHandler>();
         services.AddSingleton<TrackingDevices>();
         services.AddScoped<IotEventService>();
         services.AddScoped(serviceProvider => new IotIngestService(
@@ -67,9 +78,11 @@ public static class IotEngineModule
             serviceProvider.GetRequiredService<IotReadingRepository>(), serviceProvider.GetRequiredService<IotRejectionRepository>(),
             serviceProvider.GetRequiredService<IotEventRuleRepository>(), serviceProvider.GetRequiredService<IotEventService>(),
             serviceProvider.GetRequiredService<IotNumbers>(), settings, serviceProvider.GetService<ILogger<IotIngestService>>(), null,
-            serviceProvider.GetRequiredService<IotIntegrationLogger>()));
+            serviceProvider.GetRequiredService<IotIntegrationLogger>(), serviceProvider.GetRequiredService<IotSettingsService>(),
+            serviceProvider.GetRequiredService<IotPipelineRepository>()));
         services.AddScoped<IotConnectivityMonitor>();
         services.AddHostedService<IotMonitorWorker>();
+        services.AddHostedService<IotKeeperWorker>();
         return services;
     }
 
@@ -79,7 +92,9 @@ public static class IotEngineModule
         app.MapIotDeviceEndpoints();        // Device Integration
         app.MapIotIntegrationEndpoints();   // Device Integration screen: cards, protocols, registry, onboarding, data mapping, logs, settings
         app.MapIotDataEndpoints();          // Data Processing
+        app.MapIotProcessingScreenEndpoints(); // Data Processing screen: figures, steps, outputs, storage, settings
         app.MapIotEventRuleEndpoints();     // Event Management
+        app.MapIotEventScreenEndpoints();   // Event Management screen: list, figures, configuration, storage, settings
         app.MapIotEventEndpoints();         // Event Management
         return app;
     }

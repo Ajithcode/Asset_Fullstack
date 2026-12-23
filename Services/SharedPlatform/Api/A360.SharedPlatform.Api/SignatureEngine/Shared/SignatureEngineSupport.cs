@@ -21,7 +21,10 @@ public sealed class SignatureEngineSettings
 
     public bool NotificationsEnabled { get; set; } = true;
 
-    public string RequestLink { get; set; } = "/shared-platform/signature-engine/approvals/{id}";
+    public string RequestLink { get; set; } = "/platform-services/signature-engine/{page}?id={id}";
+
+    /// <summary>How often reminders and expiry are looked at (minutes); 0: never.</summary>
+    public int CareIntervalMinutes { get; set; } = 60;
 
     /// <summary>Largest signature / initials picture (PNG).</summary>
     public int MaxImageKb { get; set; } = 200;
@@ -233,6 +236,15 @@ public sealed class SignatureNotifier(IOutbox outbox, SignatureEngineSettings se
     {
         var declined = request.Status == SignatureRequestStatus.Declined;
         var who = request.Signers.FirstOrDefault(s => s.Status == RequestSignerStatus.Declined);
+        if (request.Status is SignatureRequestStatus.SentBack or SignatureRequestStatus.Cancelled)
+        {
+            var last = request.History[^1];
+            var back = request.Status == SignatureRequestStatus.SentBack;
+            return SendAsync(request, NotificationEventTypes.SignatureRequestDeclined, $"{request.Number}:{last.Action}:{request.Revision}",
+                back ? $"Sent back for changes: {request.Title}" : $"Closed without signatures: {request.Title}", $"{Subject(request)}: {last.Remark}",
+                back ? NotificationSeverities.High : NotificationSeverities.Medium, request.RequestedByKeys.Select(k => k.Replace("user:", "")).Take(1).ToList(), [], cancellationToken);
+        }
+
         return SendAsync(request, declined ? NotificationEventTypes.SignatureRequestDeclined : NotificationEventTypes.SignatureRequestCompleted, $"{request.Number}:outcome",
             declined ? $"Signature declined: {request.Title}" : $"Signed by everyone: {request.Title}",
             declined ? $"{who?.ActedBy} declined {Subject(request)}: {who?.Reason}" : $"All {request.Signers.Count} signature(s) are in for {Subject(request)}.",
@@ -251,7 +263,7 @@ public sealed class SignatureNotifier(IOutbox outbox, SignatureEngineSettings se
 
         await outbox.EnqueueAsync(PlatformNotifications.MessageType, $"signature-request:{key}", new NotificationEvent(
             $"signature-request:{key}", type, SourceModule, title, message, severity, null, request.Subject.Reference ?? request.Number,
-            request.Link ?? settings.RequestLink.Replace("{id}", request.Id), users, roles, request.ClientId, DateTime.UtcNow), cancellationToken);
+            request.Link ?? settings.RequestLink.Replace("{page}", request.Kind == SignatureRequestKinds.Approval ? "approval" : "digital-signature").Replace("{id}", request.Id), users, roles, request.ClientId, DateTime.UtcNow), cancellationToken);
     }
 
     private static string Subject(SignatureRequest request) =>

@@ -56,7 +56,7 @@ public sealed class ChecklistItemDefinition
     [BsonElement("unit")]
     public string? Unit { get; set; }
 
-    /// <summary>Numeric: Number (any) or Integer (whole numbers only); see <see cref="ChecklistDataTypes"/>.</summary>
+    /// <summary>Numeric: Number / Decimal (any) or Integer (whole numbers only); see <see cref="ChecklistDataTypes"/>.</summary>
     [BsonElement("data_type")]
     public string? DataType { get; set; }
 
@@ -197,7 +197,10 @@ public static class ChecklistDataTypes
     public const string Number = "Number";
     public const string Integer = "Integer";
 
-    public static readonly string[] All = [Number, Integer];
+    /// <summary>Any number, like Number; tells the person that decimals are expected.</summary>
+    public const string Decimal = "Decimal";
+
+    public static readonly string[] All = [Number, Decimal, Integer];
 }
 
 public static class ChecklistFileTypes

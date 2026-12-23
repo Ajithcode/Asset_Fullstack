@@ -53,6 +53,7 @@ public static class WorkflowTaskEndpoints
                 ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
             DecideAsync(id, new DecideWorkflowTaskRequest(WorkflowOutcomes.Rejected, request?.Remarks, request?.Data), context, runner, currentUser, access, eventLogger, cancellationToken))
             .WithName("RejectWorkflowTask");
+        group.MapPost("/{id}/send-back", SendBackAsync).WithName("SendBackWorkflowTask");
         group.MapPost("/{id}/reassign", ReassignAsync).WithName("ReassignWorkflowTask");
         return group;
     }
@@ -133,6 +134,23 @@ public static class WorkflowTaskEndpoints
                 Task = WorkflowTaskResponse.From(result.Task, caller.Actor),
                 Instance = WorkflowInstanceSummary.From(result.Instance)
             });
+        });
+
+    /// <summary>Asks the requester to change the request (Remarks say what); it comes back to this step when they resubmit.</summary>
+    private static Task<IResult> SendBackAsync(
+        string id, DecideWorkflowTaskRequest? request, HttpContext context, WorkflowRunner runner, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (string.IsNullOrWhiteSpace(request?.Remarks) || request.Remarks.Length > 2000)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["Remarks"] = ["Say what the requester should change (at most 2000 characters)"] });
+            }
+
+            var result = await runner.SendBackAsync(id, request.Remarks.Trim(), caller.Actor, caller.ClientId, cancellationToken);
+            await eventLogger.LogWithReasonAsync(EntityName, result.Task.Id, $"{result.Task.Number} {result.Task.StepName} ({result.Instance.Number})", "Sent back",
+                request.Remarks.Trim(), cancellationToken: cancellationToken);
+            return Results.Ok(new { Task = WorkflowTaskResponse.From(result.Task, caller.Actor), Instance = WorkflowInstanceSummary.From(result.Instance) });
         });
 
     private static Task<IResult> ReassignAsync(

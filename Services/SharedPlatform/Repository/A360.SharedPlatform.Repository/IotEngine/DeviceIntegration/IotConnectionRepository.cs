@@ -40,6 +40,11 @@ public sealed class IotConnectionRepository(IMongoDatabase database)
         await GetVisibleAsync(idOrCode.Trim(), clientId, cancellationToken)
         ?? await Find(Visible(clientId) & F.Regex(x => x.Code, MongoText.Exactly(idOrCode.Trim()))).FirstOrDefaultAsync(cancellationToken);
 
+    /// <summary>Switches it on or off (only that, so traffic counters aren't overwritten).</summary>
+    public Task SetStatusAsync(string id, string status, string by, DateTime at, CancellationToken cancellationToken = default) =>
+        Collection.UpdateOneAsync(F.Eq(x => x.Id, id), Builders<IotConnection>.Update.Set(x => x.Status, status).Set(x => x.UpdatedAt, at).Set(x => x.UpdatedBy, by),
+            cancellationToken: cancellationToken);
+
     /// <summary>Replaces the data mapping only (traffic counters are updated by ingest at the same time, so no whole-document write).</summary>
     public Task SetMappingsAsync(string id, List<IotFieldMapping> mappings, string? connector, string by, DateTime at, CancellationToken cancellationToken = default) =>
         Collection.UpdateOneAsync(F.Eq(x => x.Id, id), Builders<IotConnection>.Update

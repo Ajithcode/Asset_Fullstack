@@ -131,6 +131,17 @@ public sealed class SlaBreach : BaseEntity
 
     [BsonElement("assigned_to_name")]
     public string? AssignedToName { get; set; }
+
+    /// <summary>The highest level of the escalation matrix told about it (0: none).</summary>
+    [BsonElement("escalation_level")]
+    public int EscalationLevel { get; set; }
+
+    [BsonElement("escalated_at")]
+    public DateTime? EscalatedAt { get; set; }
+
+    /// <summary>When the monitor looks at the next level; none when there is no further one.</summary>
+    [BsonElement("next_escalation_at")]
+    public DateTime? NextEscalationAt { get; set; }
 }
 
 public sealed class SlaBreachEntry
@@ -138,7 +149,7 @@ public sealed class SlaBreachEntry
     [BsonElement("at")]
     public DateTime At { get; set; }
 
-    /// <summary>Raised, Acknowledged, Resolved, Excluded.</summary>
+    /// <summary>Raised, Acknowledged, In Progress, Escalated, Resolved, Excluded.</summary>
     [BsonElement("action")]
     public string Action { get; set; } = null!;
 
@@ -161,15 +172,18 @@ public static class SlaBreachStatus
 {
     public const string Open = "Open";
     public const string Acknowledged = "Acknowledged";
+    public const string InProgress = "In Progress";
     public const string Resolved = "Resolved";
 
-    public static readonly string[] All = [Open, Acknowledged, Resolved];
-    public static readonly string[] Unresolved = [Open, Acknowledged];
+    public static readonly string[] All = [Open, Acknowledged, InProgress, Resolved];
+    public static readonly string[] Unresolved = [Open, Acknowledged, InProgress];
 }
 
 public static class SlaBreachActions
 {
     public const string Raised = "Raised";
+    public const string InProgress = "In Progress";
+    public const string Escalated = "Escalated";
     public const string Acknowledged = "Acknowledged";
     public const string Resolved = "Resolved";
     public const string Excluded = "Excluded";

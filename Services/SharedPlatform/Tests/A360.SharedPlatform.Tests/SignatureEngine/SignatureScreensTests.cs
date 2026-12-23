@@ -6,6 +6,7 @@ using A360.SharedPlatform.Tests.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using QuestPDF.Fluent;
 
 namespace A360.SharedPlatform.Tests.SignatureEngine;
 
@@ -25,7 +26,8 @@ public sealed class SignatureScreensTests(MongoFixture mongo)
 
     private sealed record Harness(
         ScreenRequestService Screens, SignatureRequestService Core, StampService Stamps, SigningWorkflowRepository Workflows, StampImpressionRepository Impressions,
-        SignatureRequestRepository Requests, DocumentStorageService Documents);
+        SignatureRequestRepository Requests, DocumentStorageService Documents,
+        DocumentVersionService Versions, SignedCopyService Copies, SignatureCareService Care, SignatureOptionsRepository Options, IMongoDatabase Database);
 
     private async Task<Harness> HarnessAsync()
     {
@@ -54,8 +56,12 @@ public sealed class SignatureScreensTests(MongoFixture mongo)
         var signatures = new SignatureService(new ElectronicSignatureRepository(database), new SignatureProfileRepository(database), subjects, seal, numbers, settings);
         var stamps = new StampService(stampDesigns, impressions, subjects, seal, numbers, users, new StampImageRepository(database), settings);
         var core = new SignatureRequestService(mongo.Client, requests, signatures, stamps, stampDesigns, subjects, records, versions, files, numbers, notifier, users);
+        var options = new SignatureOptionsRepository(database);
+        QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
         return new Harness(new ScreenRequestService(mongo.Client, requests, workflows, stampDesigns, subjects, numbers, notifier, users), core, stamps, workflows, impressions,
-            requests, storage);
+            requests, storage, new DocumentVersionService(mongo.Client, records, versions, files, storage),
+            new SignedCopyService(new ElectronicSignatureRepository(database), impressions, stamps, options, records, versions, files, NullLogger<SignedCopyService>.Instance),
+            new SignatureCareService(options, requests, core, NullLogger<SignatureCareService>.Instance), options, database);
     }
 
     private static Task<SigningWorkflow> WorkflowAsync(Harness h, string name, string kind, params (string Label, string? Principal)[] steps) =>
@@ -130,7 +136,7 @@ public sealed class SignatureScreensTests(MongoFixture mongo)
         var approved = await h.Core.SignAsync(request.Id, "OK to proceed", Here, Ben, default);
         Assert.Equal("Approved", SigningRequestEndpoints.Display(approved));
         var impression = (await h.Impressions.GetVisibleAsync(approved.CompletionImpressionId!, "c1"))!;
-        Assert.StartsWith("By: Mira", impression.SubText);
+        Assert.StartsWith("By: Ben", impression.SubText);  // the approver, not the requester
 
         var rejected = (await h.Screens.CreateAsync(SignatureRequestKinds.Approval, Form(DateTime.UtcNow.AddDays(2)), Mira, default)).Request;
         Assert.Equal(400, await StatusOf(() => h.Core.DeclineAsync(rejected.Id, " ", Ben, default)));
@@ -138,6 +144,156 @@ public sealed class SignatureScreensTests(MongoFixture mongo)
 
         // Someone without Create permission can't ask.
         Assert.Equal(403, await StatusOf(() => h.Screens.CreateAsync(SignatureRequestKinds.Approval, Form(DateTime.UtcNow.AddDays(2)), Ben, default)));
+    }
+
+    private static byte[] Pdf(string text) => Document.Create(d => d.Page(p => p.Content().Text(text))).GeneratePdf();
+
+    private static async Task<int> PagesAsync(byte[] pdf)
+    {
+        // Taking a page the document doesn't have fails, so the last one that works is the count.
+        var folder = Directory.CreateTempSubdirectory("a360-test-");
+        try
+        {
+            var file = Path.Combine(folder.FullName, "x.pdf");
+            await File.WriteAllBytesAsync(file, pdf);
+            var pages = 0;
+            while (pages < 20)
+            {
+                try { DocumentOperation.LoadFile(file).TakePages($"{pages + 1}").Save(Path.Combine(folder.FullName, $"{pages}.pdf")); }
+                catch (Exception) { break; }
+                pages++;
+            }
+
+            return pages;
+        }
+        finally
+        {
+            folder.Delete(true);
+        }
+    }
+
+    private static Task<StampDesign> ApprovedStampAsync(Harness h) =>
+        h.Stamps.SaveAsync(new StampDesign { ClientId = "c1", Status = StampDesignStatus.Active },
+            new SaveStampCommand("APPROVED", "Approved", null, null, "APPROVED", null, null, null, "#1E7B34", null, -8, null, null, IncludeSignerName: true, IncludeDateTime: true), Mira, default);
+
+    [Fact]
+    public async Task A_request_sent_back_is_resubmitted_and_a_new_version_is_signed_from_the_start()
+    {
+        var h = await HarnessAsync();
+        await ApprovedStampAsync(h);
+        await WorkflowAsync(h, "Two levels", SignatureRequestKinds.Approval, ("Reviewer", "ben"), ("Approver", null));
+        var document = (await h.Documents.UploadAsync(new UploadDocumentCommand(new MemoryStream(Pdf("v1")), "Plan.pdf", "Plan"), Mira, default)).Document;
+        var request = (await h.Screens.CreateAsync(SignatureRequestKinds.Approval, new ScreenRequestCommand("Plan.pdf", "Maintenance", "Two levels", document.Id, null, null,
+            [new SignerEntry(Principal: "lee")], DueAt: DateTime.UtcNow.AddDays(2)), Mira, default)).Request;
+        await h.Core.SignAsync(request.Id, null, Here, Ben, default);
+
+        Assert.Equal(400, await StatusOf(() => h.Core.SendBackAsync(request.Id, " ", Lee, default)));
+        Assert.Equal(403, await StatusOf(() => h.Core.SendBackAsync(request.Id, "x", Ben, default)));
+        var back = await h.Core.SendBackAsync(request.Id, "Add the budget", Lee, default);
+        Assert.Equal(("Sent Back", 0, "Add the budget"), (SigningRequestEndpoints.Display(back), back.PendingKeys.Count, back.Signers[1].Reason));
+        Assert.Equal(409, await StatusOf(() => h.Core.SignAsync(request.Id, null, Here, Lee, default)));
+        Assert.Equal(403, await StatusOf(() => h.Core.ResubmitAsync(request.Id, null, Ben, default)));
+
+        // The same document: Ben's signature stays and it is Lee's turn again.
+        var again = await h.Core.ResubmitAsync(request.Id, null, Mira, default);
+        Assert.Equal((SignatureRequestStatus.InProgress, RequestSignerStatus.Signed, RequestSignerStatus.Pending), (again.Status, again.Signers[0].Status, again.Signers[1].Status));
+        Assert.Null(again.Signers[1].Reason);
+
+        // A new version: everybody signs that one.
+        await h.Core.SendBackAsync(request.Id, "Still missing", Lee, default);
+        await h.Versions.AddAsync(document.Id, new AddVersionCommand(new MemoryStream(Pdf("v2")), "Plan.pdf", "Budget added"), Mira, default);
+        again = await h.Core.ResubmitAsync(request.Id, "Budget added", Mira, default);
+        Assert.Equal((SignatureRequestStatus.Pending, RequestSignerStatus.Pending, RequestSignerStatus.Waiting), (again.Status, again.Signers[0].Status, again.Signers[1].Status));
+        Assert.Null(again.Signers[0].SignatureId);
+        Assert.Equal(2, again.Subject.DocumentVersion);
+        await h.Core.SignAsync(request.Id, null, Here, Ben, default);
+        Assert.Equal(409, await StatusOf(() => h.Copies.SignedAsync(again, h.Core, Mira, default)));
+        var done = await h.Core.SignAsync(request.Id, null, Here, Lee, default);
+        Assert.Equal("Approved", SigningRequestEndpoints.Display(done));
+        Assert.True((await h.Requests.AverageHoursAsync("c1", SignatureRequestKinds.Approval, null)) is >= 0 and < 1);
+
+        // The signed copy: the document, and the signature record unless it is switched off.
+        var copy = await h.Copies.SignedAsync(done, h.Core, Lee, default);
+        Assert.Equal(("Plan_signed.pdf", 2), (copy.FileName, await PagesAsync(copy.Content)));
+        await h.Options.CreateAsync(new SignatureOptions { ClientId = "c1", AuditCertificate = false });
+        Assert.Equal(1, await PagesAsync((await h.Copies.SignedAsync(done, h.Core, Lee, default)).Content));
+
+        // The people told: Lee's turns (3 times) under their own keys, and Mira of both returns.
+        var keys = (await h.Database.GetCollection<BsonDocument>(MongoOutbox.CollectionName).Find(FilterDefinition<BsonDocument>.Empty).ToListAsync()).Select(d => d["_id"].AsString).ToList();
+        Assert.Equal(2, keys.Count(k => k.Contains(":SentBack:")));
+        Assert.Equal(2, keys.Count(k => k.Contains(":again:")));
+        Assert.Equal(2, keys.Count(k => k.Contains(":ask:2:")));
+    }
+
+    [Fact]
+    public void Pictures_and_ring_text_use_the_link_the_pdf_library_reads()
+    {
+        var picture = StampRenderer.Svg("SEAL", null, null, StampShapes.Rounded, "#15803D", false, 0, StampLook.Classic with { Image = [1, 2, 3] });
+        var ring = StampRenderer.Svg("SEAL", null, "Acme works", StampShapes.Circle, "#15803D", false, 0, StampLook.Classic);
+        foreach (var svg in new[] { picture, ring })
+        {
+            Assert.Contains(" xlink:href=", svg);
+            Assert.DoesNotContain(" href=", svg);
+            Assert.NotNull(System.Xml.Linq.XDocument.Parse(svg).Root);
+        }
+    }
+
+    [Fact]
+    public async Task Stamps_are_drawn_on_a_copy_of_the_pdf_and_other_files_are_refused()
+    {
+        var h = await HarnessAsync();
+        var stamp = await ApprovedStampAsync(h);
+        var pdf = (await h.Documents.UploadAsync(new UploadDocumentCommand(new MemoryStream(Pdf("amc")), "AMC Agreement.pdf", "AMC"), Mira, default)).Document;
+        Assert.Equal(409, await StatusOf(() => h.Copies.StampedAsync(pdf.Id, Mira, default)));
+        await h.Stamps.ApplyAsync(new ApplyStampCommand(stamp.Id, null, new SubjectInput(pdf.Id), 1, 0.7, 0.8, null), Mira, default);
+        var copy = await h.Copies.StampedAsync(pdf.Id, Mira, default);
+        Assert.Equal(("AMC_Agreement_stamped.pdf", 1), (copy.FileName, await PagesAsync(copy.Content)));
+        Assert.Equal(400, await StatusOf(() => h.Copies.CheckPageAsync(pdf.Id, 9, Mira, default)));
+        await h.Copies.CheckPageAsync(pdf.Id, 1, Mira, default);
+        await h.Stamps.ApplyAsync(new ApplyStampCommand(stamp.Id, null, new SubjectInput(pdf.Id), 9, null, null, null), Mira, default);
+        Assert.Equal(409, await StatusOf(() => h.Copies.StampedAsync(pdf.Id, Mira, default)));
+
+        // Small faults are repaired, as every PDF reader does; stamps without a place don't cover each other.
+        var faulty = Encoding.Latin1.GetBytes("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R>>endobj\n4 0 obj<</Length 99>>stream\nq Q\nendstream\nendobj\ntrailer<</Size 5/Root 1 0 R>>\n%%EOF");
+        var old = (await h.Documents.UploadAsync(new UploadDocumentCommand(new MemoryStream(faulty), "old.pdf", "Old"), Mira, default)).Document;
+        for (var i = 0; i < 2; i++) await h.Stamps.ApplyAsync(new ApplyStampCommand(stamp.Id, null, new SubjectInput(old.Id), 1, null, null, null), Mira, default);
+        Assert.Equal(1, await PagesAsync((await h.Copies.StampedAsync(old.Id, Mira, default)).Content));
+        var places = Enumerable.Range(0, 15).Select(SignedCopyService.Place).ToList();
+        Assert.All(places, p => Assert.All(places.Where(o => o != p), o => Assert.True(Math.Abs(o.X - p.X) * 595 >= 170 || Math.Abs(o.Y - p.Y) * 842 >= 130)));
+        Assert.Equal(15, places.Distinct().Count());
+        Assert.All(places, p => Assert.True(p.X is > 0.1 and < 0.9 && p.Y is > 0.1 and < 0.9));
+
+        var text = (await h.Documents.UploadAsync(new UploadDocumentCommand(new MemoryStream(Encoding.UTF8.GetBytes("x")), "a.txt", "A"), Mira, default)).Document;
+        await h.Stamps.ApplyAsync(new ApplyStampCommand(stamp.Id, null, new SubjectInput(text.Id), null, null, null, null), Mira, default);
+        Assert.Equal(409, await StatusOf(() => h.Copies.StampedAsync(text.Id, Mira, default)));
+    }
+
+    [Fact]
+    public async Task Parallel_signers_are_asked_together_reminded_and_the_request_expires()
+    {
+        var h = await HarnessAsync();
+        var workflow = await WorkflowAsync(h, "Handover", SignatureRequestKinds.Signing, ("Issuer", null), ("Receiver", null));
+        workflow.Mode = SigningModes.Parallel;
+        await h.Workflows.UpdateAsync(workflow.Id, workflow);
+        var request = (await h.Screens.CreateAsync(SignatureRequestKinds.Signing, new ScreenRequestCommand("Handover", "Assets", "Handover", null, "Form", null,
+            [new SignerEntry(Email: "ben@a360.test"), new SignerEntry(Email: "lee@a360.test")]), Mira, default)).Request;
+        Assert.All(request.Signers, s => Assert.Equal(RequestSignerStatus.Pending, s.Status));
+        await h.Core.SignAsync(request.Id, null, Here, Lee, default);
+        Assert.Equal(1, (await h.Requests.WorkflowCountsAsync("c1"))[workflow.Id]);
+
+        // Nothing happens until the client has saved its settings.
+        var now = DateTime.UtcNow;
+        Assert.Equal(0, await h.Care.ScanAsync(now.AddDays(30), default));
+        await h.Options.CreateAsync(new SignatureOptions { ClientId = "c1", ReminderDays = 2, ExpiryDays = 10 });
+        Assert.Equal(0, await h.Care.ScanAsync(now.AddDays(1), default));
+        Assert.Equal(1, await h.Care.ScanAsync(now.AddDays(2.1), default));
+        Assert.Equal(0, await h.Care.ScanAsync(now.AddDays(3), default));
+        var asked = (await h.Requests.GetVisibleAsync(request.Id, "c1"))!;
+        Assert.Equal(("Reminded", "Ben"), (asked.History[^1].Action, asked.History[^1].Remark));
+        Assert.Equal(1, await h.Care.ScanAsync(now.AddDays(10.1), default));
+        var closed = (await h.Requests.GetVisibleAsync(request.Id, "c1"))!;
+        Assert.Equal((SignatureRequestStatus.Cancelled, "Expired", RequestSignerStatus.Skipped), (closed.Status, closed.History[^1].Action, closed.Signers[0].Status));
+        Assert.Equal(0, await h.Care.ScanAsync(now.AddDays(20), default));
     }
 
     [Fact]

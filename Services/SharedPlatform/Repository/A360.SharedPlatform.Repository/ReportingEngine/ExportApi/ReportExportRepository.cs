@@ -36,6 +36,11 @@ public sealed class ReportExportRepository(IMongoDatabase database)
     public Task<long> CountFilesAsync(string? clientId, IReadOnlyList<string>? visibleTo, string? format, string? search, CancellationToken cancellationToken = default) =>
         Collection.CountDocumentsAsync(Files(clientId, visibleTo, format, search), cancellationToken: cancellationToken);
 
+    /// <summary>Files made in a period (by <paramref name="byKeys"/> when given).</summary>
+    public Task<long> CountMadeAsync(string? clientId, IReadOnlyList<string>? byKeys, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+        Collection.CountDocumentsAsync(F.Eq(x => x.IsDeleted, false) & F.Ne(x => x.Number, null) & F.Eq(x => x.ClientId, clientId) & F.Gte(x => x.ExportedAt, from)
+            & F.Lt(x => x.ExportedAt, to) & (byKeys is null ? F.Empty : F.AnyIn(x => x.ExportedByKeys, byKeys)), cancellationToken: cancellationToken);
+
     private static FilterDefinition<ReportExport> Files(string? clientId, IReadOnlyList<string>? visibleTo, string? format, string? search)
     {
         var query = F.Eq(x => x.IsDeleted, false) & F.Ne(x => x.Number, null);

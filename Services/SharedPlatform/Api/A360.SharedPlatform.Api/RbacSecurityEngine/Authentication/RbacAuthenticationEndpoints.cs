@@ -20,11 +20,12 @@ public static class RbacAuthenticationEndpoints
         })).WithName("GetRbacAuthenticationOptions");
         group.MapGet("/summary", SummaryAsync).WithName("GetRbacAuthenticationSummary");
         group.MapPost("/sign-in-check", CheckAsync).WithName("CheckRbacSignIn");
+        group.MapPost("/session-check", SessionAsync).WithName("CheckRbacSession");
         group.MapPost("/events", RecordAsync).WithName("RecordRbacSignInEvent");
         group.MapPost("/password/validate", ValidatePasswordAsync).WithName("ValidateRbacPassword");
     }
 
-    private static object View(RbacSecuritySettings s) => new { s.Password, s.Mfa, s.Sso, s.UpdatedAt, s.UpdatedBy };
+    private static object View(RbacSecuritySettings s) => new { s.Password, s.Mfa, s.Sso, s.Session, s.Lockout, s.UpdatedAt, s.UpdatedBy };
 
     private static Task<IResult> SettingsAsync(
         HttpContext context, RbacSecurityService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
@@ -62,7 +63,18 @@ public static class RbacAuthenticationEndpoints
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
             string.IsNullOrWhiteSpace(request.User)
                 ? Results.ValidationProblem(new Dictionary<string, string[]> { ["User"] = ["Name the user (id, user name, email or number)"] })
+                : RbacText.Clean(request.DeviceId) is { } device && RbacDevices.Known(device) is null
+                ? Results.ValidationProblem(new Dictionary<string, string[]> { ["DeviceId"] = ["At most 100 letters, digits, '-', '_', '.' or ':'"] })
                 : Results.Ok(await service.CheckAsync(request, caller.ClientId, cancellationToken)), A360Actions.View);
+
+    /// <summary>Whether a session still counts, for the sign-in service to ask now and then.</summary>
+    private static Task<IResult> SessionAsync(
+        RbacSessionCheckRequest request, HttpContext context, RbacAuthenticationService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            string.IsNullOrWhiteSpace(request.User) || request.SignedInAt is null
+                ? Results.ValidationProblem(new Dictionary<string, string[]> { ["User"] = ["Name the user and when the session began (signedInAt)"] })
+                : Results.Ok(await service.CheckSessionAsync(request, caller.ClientId, cancellationToken)), A360Actions.View);
 
     private static Task<IResult> RecordAsync(
         RbacSignInEventRequest request, HttpContext context, RbacAuthenticationService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
@@ -75,6 +87,7 @@ public static class RbacAuthenticationEndpoints
             if (request.Reason?.Length > 500) errors.Add("Reason", "At most 500 characters");
             if (request.Method?.Length > 50) errors.Add("Method", "At most 50 characters");
             if (request.IpAddress is { Length: > 0 } ip && !System.Net.IPAddress.TryParse(ip.Trim(), out _)) errors.Add("IpAddress", "An IPv4 or IPv6 address");
+            if (RbacText.Clean(request.DeviceId) is { } device && RbacDevices.Known(device) is null) errors.Add("DeviceId", "At most 100 letters, digits, '-', '_', '.' or ':'");
             if (errors.Count > 0)
             {
                 return Results.ValidationProblem(errors);

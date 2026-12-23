@@ -33,7 +33,7 @@ public sealed class ChecklistTemplateRepository(IMongoDatabase database)
                      | F.Regex(x => x.Category, pattern) | F.Regex("tags", pattern);
         }
 
-        return await Find(query).SortBy(x => x.Name).Limit(500).ToListAsync(cancellationToken);
+        return await Find(query).SortBy(x => x.Name).Limit(2000).ToListAsync(cancellationToken);
     }
 
     /// <summary>Every visible template: for the summary cards and the per-category counts.</summary>
@@ -122,6 +122,13 @@ public sealed class ChecklistTemplateVersionRepository(IMongoDatabase database)
 
     public async Task<IReadOnlyList<ChecklistTemplateVersion>> ListAsync(string templateId, CancellationToken cancellationToken = default) =>
         await Find(x => x.TemplateId == templateId).SortByDescending(x => x.Version).ToListAsync(cancellationToken);
+
+    /// <summary>Every version of these templates, newest first, with an empty <see cref="ChecklistTemplateVersion.Content"/>.</summary>
+    public async Task<IReadOnlyList<ChecklistTemplateVersion>> ListWithoutContentAsync(
+        IEnumerable<string> templateIds, CancellationToken cancellationToken = default) =>
+        await Find(Builders<ChecklistTemplateVersion>.Filter.In(x => x.TemplateId, templateIds))
+            .Project<ChecklistTemplateVersion>(Builders<ChecklistTemplateVersion>.Projection.Exclude(x => x.Content))
+            .SortByDescending(x => x.PublishedAt).ToListAsync(cancellationToken);
 
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateOneAsync(

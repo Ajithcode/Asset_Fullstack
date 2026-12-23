@@ -24,6 +24,9 @@ public sealed record HolidayRow(
     string Type, IReadOnlyList<CalendarTarget> ApplicableTo, string ApplicableToLabel, string Status, string? Description, int Days, bool RecursAnnually,
     bool ClosesDay);
 
+/// <summary>Linked Calendars: whether a working calendar takes the holiday as a day off.</summary>
+public sealed record LinkHolidayRequest(bool Linked);
+
 public sealed record HolidayCards(int Total, int Public, int Organization, int Optional, int Cancelled);
 
 /// <summary>
@@ -44,7 +47,75 @@ public static class HolidayEndpoints
         group.MapPost("", CreateAsync).WithName("CreateHoliday");
         group.MapPut("/{holidayCalendarId}/{key}", UpdateAsync).WithName("UpdateHoliday");
         group.MapDelete("/{holidayCalendarId}/{key}", DeleteAsync).WithName("DeleteHoliday");
+        group.MapPut("/{holidayCalendarId}/{key}/calendars/{calendarId}", LinkAsync).WithName("LinkHolidayToWorkingCalendar");
     }
+
+    /// <summary>
+    /// Applies one holiday to a working calendar, or takes it off. A calendar takes whole holiday calendars, so linking the
+    /// first holiday adds its holiday calendar with the others left out, and taking off the last one removes it. Holidays
+    /// added to the holiday calendar later apply to every working calendar that has it.
+    /// </summary>
+    internal static Task<IResult> LinkAsync(
+        string holidayCalendarId, string key, string calendarId, LinkHolidayRequest request, HttpContext context, HolidayListRepository lists,
+        WorkCalendarRepository calendars, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await lists.GetVisibleAsync(holidayCalendarId, caller.ClientId, cancellationToken) is not { } list
+                || list.Holidays.FirstOrDefault(h => h.Key == key) is not { } holiday
+                || await calendars.GetVisibleAsync(calendarId, caller.ClientId, cancellationToken) is not { } calendar
+                || (calendar.ClientId != caller.ClientId && !caller.Actor.FullAccess))
+            {
+                return Results.NotFound();
+            }
+
+            var reference = WorkCalendar.HolidayRef(list.Id, key);
+            var hasList = calendar.HolidayCalendarCodes.Contains(list.Code, StringComparer.OrdinalIgnoreCase);
+            if (request.Linked == (hasList && !calendar.ExcludedHolidays.Contains(reference)))
+            {
+                return Results.Ok(calendar);
+            }
+
+            var all = list.Holidays.Select(h => WorkCalendar.HolidayRef(list.Id, h.Key)).ToList();
+            if (request.Linked)
+            {
+                if (!hasList)
+                {
+                    calendar.HolidayCalendarCodes.Add(list.Code);
+                    calendar.ExcludedHolidays = [.. calendar.ExcludedHolidays.Union(all)];
+                }
+
+                calendar.ExcludedHolidays.Remove(reference);
+            }
+            else
+            {
+                calendar.ExcludedHolidays.Add(reference);
+                if (all.All(calendar.ExcludedHolidays.Contains))
+                {
+                    calendar.HolidayCalendarCodes.RemoveAll(c => c.Equals(list.Code, StringComparison.OrdinalIgnoreCase));
+                    calendar.ExcludedHolidays.RemoveAll(all.Contains);
+                }
+            }
+
+            if (list.ClientId == caller.ClientId || caller.Actor.FullAccess)  // a shared list's history isn't the client's to write
+            {
+                holiday.History.Add(new CalendarAuditEntry
+                {
+                    At = DateTime.UtcNow, Action = request.Linked ? "Linked" : "Unlinked", By = caller.Actor.Name,
+                    Remarks = $"{(request.Linked ? "Linked to" : "Unlinked from")} {calendar.Name}"
+                });
+                if (await SaveAsync(list, caller, lists, cancellationToken) is { } conflict) return conflict;
+            }
+
+            calendar.History.Add(new CalendarAuditEntry
+            {
+                At = DateTime.UtcNow, Action = "Updated", By = caller.Actor.Name, Remarks = $"Holiday {holiday.Name} {(request.Linked ? "applied" : "removed")}"
+            });
+            calendar.UpdatedAt = DateTime.UtcNow;
+            calendar.UpdatedBy = caller.Actor.Name;
+            await calendars.UpdateAsync(calendar.Id, calendar, cancellationToken);
+            await eventLogger.LogAsync("WorkingCalendar", calendar.Id, $"{calendar.Code} {calendar.Name}", EventAction.Updated, cancellationToken);
+            return Results.Ok(calendar);
+        }, A360Actions.Edit);
 
     /// <summary>The Holiday List: the holidays falling in a year (this year by default) for a region; filter by type, status; search.</summary>
     internal static Task<IResult> SearchAsync(
@@ -278,7 +349,7 @@ public static class HolidayEndpoints
         {
             Holiday = Row(list, holiday, date),
             Applicability = holiday.ApplicableTo,
-            LinkedCalendars = await calendars.CodesUsingHolidaysAsync(list.Code, cancellationToken),
+            LinkedCalendars = await calendars.CodesTakingHolidayAsync(list.Code, WorkCalendar.HolidayRef(list.Id, holiday.Key), cancellationToken),
             AuditHistory = holiday.History.OrderByDescending(h => h.At)
         };
     }

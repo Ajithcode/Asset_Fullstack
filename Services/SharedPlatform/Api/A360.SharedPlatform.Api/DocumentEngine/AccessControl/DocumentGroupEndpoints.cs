@@ -38,6 +38,8 @@ public static class DocumentGroupEndpoints
         var access = routes.MapGroup("/api/document-engine/access").WithTags("Document Engine · Access Control");
         access.MapGet("/options", OptionsAsync).WithName("GetDocumentAccessOptions");
         access.MapGet("/check", CheckAsync).WithName("CheckDocumentAccess");
+        access.MapGet("/summary", SummaryAsync).WithName("GetDocumentAccessSummary");
+        access.MapGet("/people", PeopleAsync).WithName("GetDocumentAccessPeople");
 
         var groups = routes.MapGroup("/api/document-engine/groups").WithTags("Document Engine · Access Control");
         groups.MapGet("", ListGroupsAsync).WithName("GetDocumentGroups");
@@ -72,6 +74,7 @@ public static class DocumentGroupEndpoints
                 MemberTypes = DocumentGrantTypes.All,
                 Statuses = DocumentGroupStatus.All,
                 DocumentTypes = settings.DocumentTypes.Union(await documents.CategoriesAsync(caller.ClientId, cancellationToken), StringComparer.OrdinalIgnoreCase),
+                Tags = await documents.TagsAsync(caller.ClientId, cancellationToken),
                 Modules = settings.LinkModules.Select(m => m.Module).Distinct(StringComparer.OrdinalIgnoreCase)
             });
         }, A360Actions.View);
@@ -101,6 +104,59 @@ public static class DocumentGroupEndpoints
                 CanApprove = await versions.CanApproveAsync(document, caller, level, cancellationToken)
             });
         });
+
+    /// <summary>
+    /// The cards. Users: active people in an active group, by themselves or through a role. Controlled folders: those a group's
+    /// permissions or an active policy name, and the ones below. Compliant access: group members that still are active users.
+    /// </summary>
+    internal static Task<IResult> SummaryAsync(
+        HttpContext context, DocumentGroupRepository groups, DocumentPolicyRepository policies, DocumentFolderRepository folders, PlatformUsers users,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var all = await groups.SearchAsync(caller.ClientId, null, null, cancellationToken);
+            var active = all.Where(g => g.Status == DocumentGroupStatus.Active).ToList();
+            var rules = await policies.SearchAsync(caller.ClientId, null, null, null, cancellationToken);
+            var people = await users.ActiveAsync(cancellationToken);
+            var keys = active.SelectMany(g => g.MemberKeys).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            List<string> KeysOf(PlatformUser p) => DocumentAccessPolicy.UserKeys([p.Key, p.UserId, p.UserName, p.Email]);
+            var known = people.SelectMany(KeysOf).ToHashSet();
+            var named = active.SelectMany(g => g.Members).Where(m => m.Type == DocumentGrantTypes.User).ToList();
+            var controlled = active.SelectMany(g => g.Permissions).Where(p => p.Actions.Count > 0).Select(p => p.Scope)
+                .Concat(rules.Where(p => p.Status == DocumentGroupStatus.Active).SelectMany(p => p.Scopes).Where(x => x.Type == DocumentScopeItems.Folder).Select(x => x.Value)).ToHashSet();
+            return Results.Ok(new
+            {
+                Users = people.Count(p => KeysOf(p).Any(keys.Contains) || (p.Role is { } role && keys.Contains("role:" + role))),
+                Groups = all.Count,
+                Policies = rules.Count,
+                ControlledFolders = (await folders.ListAsync(caller.ClientId, cancellationToken)).Count(f => f.AncestorIds.Append(f.Id).Any(controlled.Contains)),
+                CompliantAccessPercent = named.Count == 0 ? (double?)null : Math.Round(named.Count(m => m.Keys.Any(known.Contains)) * 100d / named.Count, 1),
+                CanCreate = caller.Allows(A360Actions.Create),
+                CanEdit = caller.Allows(A360Actions.Edit)
+            });
+        }, A360Actions.View);
+
+    /// <summary>Who can be put in a group: active users, and the roles they have.</summary>
+    internal static Task<IResult> PeopleAsync(
+        HttpContext context, PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async _ =>
+        {
+            var people = await users.ActiveAsync(cancellationToken);
+            return Results.Ok(new
+            {
+                Users = people.Select(p => new { p.Key, Name = p.Name ?? p.UserName ?? p.Key, p.Role }),
+                Roles = people.Select(p => p.Role).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)
+            });
+        }, A360Actions.View);
+
+    private static string Describe(DocumentUserGroup group)
+    {
+        var text = string.Join("; ", group.Permissions.Where(p => p.Actions.Count > 0).Select(p => $"{p.ScopeName}: {string.Join(", ", p.Actions)}"));
+        return text.Length == 0 ? "No permissions" : text.Length > 400 ? text[..400] + "…" : text;
+    }
+
+    private static string Describe(DocumentPolicy policy) =>
+        $"{policy.GroupName}: {string.Join(", ", policy.Permissions)} on {string.Join(", ", policy.Scopes.Select(x => x.Label).Take(10))} ({policy.Status})";
 
     private static Task<IResult> ListGroupsAsync(
         string? search, string? status, int? page, int? pageSize, HttpContext context, DocumentGroupRepository groups, ICurrentUserAccessor currentUser,
@@ -134,7 +190,7 @@ public static class DocumentGroupEndpoints
                 : Results.NotFound(), A360Actions.View);
 
     private static Task<IResult> CreateGroupAsync(
-        SaveGroupRequest request, HttpContext context, DocumentGroupRepository groups, DocumentFolderRepository folders, PlatformUsers users, DocumentNumbers numbers,
+        SaveGroupRequest request, HttpContext context, DocumentRecords records, DocumentGroupRepository groups, DocumentFolderRepository folders, PlatformUsers users, DocumentNumbers numbers,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -147,11 +203,12 @@ public static class DocumentGroupEndpoints
             group.Code = await numbers.GroupAsync(caller.ClientId, cancellationToken);
             group = await groups.CreateAsync(group, cancellationToken);
             await eventLogger.LogAsync(GroupEntity, group.Id, $"{group.Code} {group.Name}", EventAction.Created, cancellationToken);
+            await records.LogEngineAsync(DocumentActions.GroupCreated, group.Name, $"{group.Members.Count} member(s)", caller, cancellationToken);
             return Results.Created($"/api/document-engine/groups/{group.Id}", new { Group = group, Matrix = Matrix(group) });
         }, A360Actions.Create);
 
     private static Task<IResult> UpdateGroupAsync(
-        string id, SaveGroupRequest request, HttpContext context, DocumentGroupRepository groups, DocumentFolderRepository folders, PlatformUsers users,
+        string id, SaveGroupRequest request, HttpContext context, DocumentRecords records, DocumentGroupRepository groups, DocumentFolderRepository folders, PlatformUsers users,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -159,12 +216,13 @@ public static class DocumentGroupEndpoints
             await ApplyGroupAsync(group, request, caller, groups, folders, users, cancellationToken);
             await groups.UpdateAsync(group.Id, group, cancellationToken);
             await eventLogger.LogAsync(GroupEntity, group.Id, $"{group.Code} {group.Name} ({group.Status})", EventAction.Updated, cancellationToken);
+            await records.LogEngineAsync(DocumentActions.GroupChanged, group.Name, $"{group.Status}, {group.Members.Count} member(s)", caller, cancellationToken);
             return Results.Ok(new { Group = group, Matrix = Matrix(group) });
         }, A360Actions.Edit);
 
     /// <summary>"Edit Permissions": replaces the matrix.</summary>
     private static Task<IResult> SetPermissionsAsync(
-        string id, SetGroupPermissionsRequest request, HttpContext context, DocumentGroupRepository groups, DocumentFolderRepository folders, PlatformUsers users,
+        string id, SetGroupPermissionsRequest request, HttpContext context, DocumentRecords records, DocumentGroupRepository groups, DocumentFolderRepository folders, PlatformUsers users,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -172,12 +230,13 @@ public static class DocumentGroupEndpoints
             await ApplyGroupAsync(group, new SaveGroupRequest(null, null, null, null, request.Permissions ?? []), caller, groups, folders, users, cancellationToken);
             await groups.UpdateAsync(group.Id, group, cancellationToken);
             await eventLogger.LogAsync(GroupEntity, group.Id, $"{group.Code} {group.Name} permissions", EventAction.Updated, cancellationToken);
+            await records.LogEngineAsync(DocumentActions.PermissionsChanged, group.Name, Describe(group), caller, cancellationToken);
             return Results.Ok(new { Group = group, Matrix = Matrix(group) });
         }, A360Actions.Edit);
 
     /// <summary>"Copy from Group": takes over another group's matrix (members stay).</summary>
     private static Task<IResult> CopyPermissionsAsync(
-        string id, string sourceId, HttpContext context, DocumentGroupRepository groups, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        string id, string sourceId, HttpContext context, DocumentRecords records, DocumentGroupRepository groups, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -189,11 +248,12 @@ public static class DocumentGroupEndpoints
             group.UpdatedBy = caller.Actor.Name;
             await groups.UpdateAsync(group.Id, group, cancellationToken);
             await eventLogger.LogAsync(GroupEntity, group.Id, $"{group.Code} permissions copied from {source.Name}", EventAction.Updated, cancellationToken);
+            await records.LogEngineAsync(DocumentActions.PermissionsChanged, group.Name, $"Copied from {source.Name}", caller, cancellationToken);
             return Results.Ok(new { Group = group, Matrix = Matrix(group) });
         }, A360Actions.Edit);
 
     private static Task<IResult> DeleteGroupAsync(
-        string id, HttpContext context, DocumentGroupRepository groups, DocumentPolicyRepository policies, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        string id, HttpContext context, DocumentRecords records, DocumentGroupRepository groups, DocumentPolicyRepository policies, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -208,6 +268,7 @@ public static class DocumentGroupEndpoints
             group.UpdatedBy = caller.Actor.Name;
             await groups.UpdateAsync(group.Id, group, cancellationToken);
             await eventLogger.LogAsync(GroupEntity, group.Id, $"{group.Code} {group.Name}", EventAction.Deleted, cancellationToken);
+            await records.LogEngineAsync(DocumentActions.GroupDeleted, group.Name, null, caller, cancellationToken);
             return Results.NoContent();
         }, A360Actions.Delete);
 
@@ -223,7 +284,7 @@ public static class DocumentGroupEndpoints
             await policies.GetVisibleAsync(id, caller.ClientId, cancellationToken) is { } policy ? Results.Ok(policy) : Results.NotFound(), A360Actions.View);
 
     private static Task<IResult> CreatePolicyAsync(
-        SavePolicyRequest request, HttpContext context, DocumentPolicyRepository policies, DocumentGroupRepository groups, DocumentFolderRepository folders,
+        SavePolicyRequest request, HttpContext context, DocumentRecords records, DocumentPolicyRepository policies, DocumentGroupRepository groups, DocumentFolderRepository folders,
         PlatformUsers users, DocumentNumbers numbers, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -234,11 +295,12 @@ public static class DocumentGroupEndpoints
             policy.Code = await numbers.PolicyAsync(caller.ClientId, cancellationToken);
             policy = await policies.CreateAsync(policy, cancellationToken);
             await eventLogger.LogAsync(PolicyEntity, policy.Id, $"{policy.Code} {policy.Name} → {policy.GroupName}", EventAction.Created, cancellationToken);
+            await records.LogEngineAsync(DocumentActions.PolicyCreated, policy.Name, Describe(policy), caller, cancellationToken);
             return Results.Created($"/api/document-engine/policies/{policy.Id}", policy);
         }, A360Actions.Create);
 
     private static Task<IResult> UpdatePolicyAsync(
-        string id, SavePolicyRequest request, HttpContext context, DocumentPolicyRepository policies, DocumentGroupRepository groups, DocumentFolderRepository folders,
+        string id, SavePolicyRequest request, HttpContext context, DocumentRecords records, DocumentPolicyRepository policies, DocumentGroupRepository groups, DocumentFolderRepository folders,
         PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -246,11 +308,12 @@ public static class DocumentGroupEndpoints
             await ApplyPolicyAsync(policy, request, caller, groups, folders, users, cancellationToken);
             await policies.UpdateAsync(policy.Id, policy, cancellationToken);
             await eventLogger.LogAsync(PolicyEntity, policy.Id, $"{policy.Code} {policy.Name} ({policy.Status})", EventAction.Updated, cancellationToken);
+            await records.LogEngineAsync(DocumentActions.PolicyChanged, policy.Name, Describe(policy), caller, cancellationToken);
             return Results.Ok(policy);
         }, A360Actions.Edit);
 
     private static Task<IResult> DeletePolicyAsync(
-        string id, HttpContext context, DocumentPolicyRepository policies, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        string id, HttpContext context, DocumentRecords records, DocumentPolicyRepository policies, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -260,6 +323,7 @@ public static class DocumentGroupEndpoints
             policy.UpdatedBy = caller.Actor.Name;
             await policies.UpdateAsync(policy.Id, policy, cancellationToken);
             await eventLogger.LogAsync(PolicyEntity, policy.Id, $"{policy.Code} {policy.Name}", EventAction.Deleted, cancellationToken);
+            await records.LogEngineAsync(DocumentActions.PolicyDeleted, policy.Name, null, caller, cancellationToken);
             return Results.NoContent();
         }, A360Actions.Delete);
 

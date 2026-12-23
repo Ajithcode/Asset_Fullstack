@@ -60,7 +60,7 @@ public static class StandardCustomEndpoints
         Functions = ReportFunctions.All,
         DateBuckets = ReportDateBuckets.All,
         ChartTypes = ReportChartTypes.All,
-        DateValues = new[] { "2026-12-31", "2026-12-31T08:00:00Z", "today", "today-7", "today+30", "now" },
+        DateValues = new[] { "2026-12-31", "2026-12-31T08:00:00Z", "today", "today-7", "today+30", "now", "monthStart", "yearStart", "lastQuarterStart", "lastQuarterEnd" },
         Limits = new
         {
             settings.MaxRows, settings.MaxExportRows, settings.ApiMaxPageSize, ReportService.PreviewRows, ReportDefinitions.MaxColumns,
@@ -104,15 +104,15 @@ public static class StandardCustomEndpoints
             return Results.Ok(new
             {
                 Counts = new { Standard = all.Count(r => r.Report.Kind == ReportKinds.Standard), Custom = all.Count(r => r.Report.Kind == ReportKinds.Custom) },
-                Result = ReportPaging.Page(found.Skip(skip).Take(size).Select(Row).ToList(), found.Count, number, size)
+                Result = ReportPaging.Page(await service.RowsAsync(found.Skip(skip).Take(size).ToList(), caller, cancellationToken), found.Count, number, size)
             });
         });
 
     /// <summary>A Report Library row: name, module badge, type badge, and what the caller may do.</summary>
-    public static object Row(ReportSummary r) => new
+    public static object Row(ReportSummary r, long runs = 0) => new
     {
         r.Report.Id, r.Report.Code, r.Report.Name, r.Report.Description, r.Module, Type = r.Report.Kind, r.ReportType, r.SourceName, r.Report.Category,
-        r.Report.Visibility, r.Report.Owner, r.Report.UpdatedAt, r.CanRun, r.CanExport, r.CanEdit, Chart = r.Report.Chart?.Type,
+        r.Report.Visibility, r.Report.Owner, r.Report.UpdatedAt, r.CanRun, r.CanExport, r.CanEdit, Chart = r.Report.Chart?.Type, Runs = runs,
         ViewUrl = $"/api/reporting-engine/reports/{r.Report.Code}/data"
     };
 

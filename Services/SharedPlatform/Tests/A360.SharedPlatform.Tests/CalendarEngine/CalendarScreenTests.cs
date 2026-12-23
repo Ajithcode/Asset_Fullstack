@@ -71,7 +71,7 @@ public sealed class CalendarScreenTests(MongoFixture mongo)
     }
 
     private static Task<IResult> CreateCalendarAsync(Engine e, SaveWorkingCalendarRequest request) =>
-        WorkingCalendarEndpoints.CreateAsync(request, Http, e.Calendars, e.Lists, e.Numbers, Admin, Admin, Log, default);
+        WorkingCalendarEndpoints.CreateAsync(request, Http, e.Calendars, e.Lists, new CalendarSettingsRepository(e.Database), e.Numbers, Admin, Admin, Log, default);
 
     private static Task<IResult> UpdateCalendarAsync(Engine e, string id, SaveWorkingCalendarRequest request) =>
         WorkingCalendarEndpoints.UpdateAsync(id, request, Http, e.Calendars, e.Lists, new SlaPolicyRepository(e.Database), new WorkflowDefinitionRepository(e.Database),
@@ -163,6 +163,80 @@ public sealed class CalendarScreenTests(MongoFixture mongo)
         Assert.Equal(204, Status(await HolidayEndpoints.DeleteAsync(listId, key, Http, e.Lists, Admin, Admin, Log, default)));
         Assert.Equal(404, Status(await HolidayEndpoints.GetAsync(listId, key, null, Http, e.Lists, e.Calendars, Admin, Admin, default)));
         Assert.Equal(3, Json(await HolidaysAsync(e)).GetProperty("total").GetInt32());
+    }
+
+    [Fact]
+    public async Task One_holiday_is_linked_to_and_unlinked_from_a_calendar()
+    {
+        var e = await CreateAsync();
+        var calendarId = Json(await CreateCalendarAsync(e, new SaveWorkingCalendarRequest(null, "Office", null, null, "UTC", null, null, null)), 201)
+            .GetProperty("id").GetString()!;
+        var first = Json(await AddHolidayAsync(e, new SaveHolidayRequest(null, "India", "Tuesday off", "2026-11-24", "Public", null, null)), 201).GetProperty("holiday");
+        var second = Json(await AddHolidayAsync(e, new SaveHolidayRequest(null, "India", "Wednesday off", "2026-11-25", "Public", null, null)), 201).GetProperty("holiday");
+        var listId = first.GetProperty("holidayCalendarId").GetString()!;
+        Task<IResult> Link(JsonElement holiday, bool linked) => HolidayEndpoints.LinkAsync(listId, holiday.GetProperty("key").GetString()!, calendarId,
+            new LinkHolidayRequest(linked), Http, e.Lists, e.Calendars, Admin, Admin, Log, default);
+        async Task<string> Source(int day) =>
+            (await e.Service.ScheduleForAsync((await e.Calendars.GetByIdAsync(calendarId))!, "c1", default)).Day(new DateOnly(2026, 11, day)).Source;
+
+        Json(await Link(first, true));
+        Assert.Equal(("Holiday", "Week"), (await Source(24), await Source(25)));   // only the linked one
+        var detail = Json(await HolidayEndpoints.GetAsync(listId, second.GetProperty("key").GetString()!, null, Http, e.Lists, e.Calendars, Admin, Admin, default));
+        Assert.Equal(0, detail.GetProperty("linkedCalendars").GetArrayLength());
+
+        Json(await Link(second, true));
+        Json(await Link(first, false));
+        Assert.Equal(("Week", "Holiday"), (await Source(24), await Source(25)));
+
+        var calendar = Json(await Link(second, false));   // the last one: the holiday calendar goes too
+        Assert.Equal((0, 0), (calendar.GetProperty("holidayCalendarCodes").GetArrayLength(), calendar.GetProperty("excludedHolidays").GetArrayLength()));
+        Assert.Equal(5, calendar.GetProperty("history").GetArrayLength());         // created + four changes
+    }
+
+    [Fact]
+    public async Task Changes_are_noted_and_a_calendar_is_duplicated()
+    {
+        var e = await CreateAsync();
+        var id = Json(await CreateCalendarAsync(e, new SaveWorkingCalendarRequest(null, "Office", null, null, "UTC", null, null, null)), 201).GetProperty("id").GetString()!;
+        var week = Calendars.Week();
+        week[4].Shifts = [];
+        var updated = Json(await UpdateCalendarAsync(e, id, new SaveWorkingCalendarRequest(null, "Head office", null, null, null, week, null, null)));
+        Assert.Equal("Name changed to Head office; Friday set to non-working", updated.GetProperty("history")[1].GetProperty("remarks").GetString());
+
+        var copy = Json(await WorkingCalendarEndpoints.DuplicateAsync(id, Http, e.Calendars, e.Numbers, Admin, Admin, Log, default), 201);
+        Assert.Equal(("CAL-002", "Head office (Copy)", false), (copy.GetProperty("code").GetString(), copy.GetProperty("name").GetString(), copy.GetProperty("isDefault").GetBoolean()));
+        Assert.NotEqual(id, copy.GetProperty("id").GetString());
+        Assert.Equal("Duplicated from CAL-001", Assert.Single(copy.GetProperty("history").EnumerateArray()).GetProperty("remarks").GetString());
+    }
+
+    [Fact]
+    public async Task Shifts_assignments_and_settings_are_kept()
+    {
+        var e = await CreateAsync();
+        var (shifts, assignments, settings) = (new CalendarShiftRepository(e.Database), new CalendarAssignmentRepository(e.Database), new CalendarSettingsRepository(e.Database));
+        await settings.CreateIndexesAsync();
+        Json(await CreateCalendarAsync(e, new SaveWorkingCalendarRequest(null, "Office", null, null, "UTC", null, null, null)), 201);
+        Json(await CreateCalendarAsync(e, new SaveWorkingCalendarRequest(null, "Plant", null, null, "UTC", null, null, null)), 201);
+
+        Json(await CalendarSetupEndpoints.CreateShiftAsync(new SaveCalendarShiftRequest("Night", "CAL-002", "22:00", "06:00", ["monday"], 30), Http, shifts, e.Calendars, e.Numbers,
+            Admin, Admin, Log, default), 201);
+        var shift = Assert.Single(Json(await CalendarSetupEndpoints.ShiftsAsync(Http, shifts, e.Calendars, Admin, Admin, default)).EnumerateArray());
+        Assert.Equal(("SH-01", "CAL-002", "Monday"), (shift.GetProperty("code").GetString(), shift.GetProperty("calendarCode").GetString(), shift.GetProperty("days")[0].GetString()));
+
+        Task<IResult> Assign(string from) => CalendarSetupEndpoints.CreateAssignmentAsync(new SaveCalendarAssignmentRequest("CAL-001", "Chennai", "site", from), Http, assignments,
+            e.Calendars, Admin, Admin, Log, default);
+        Assert.Equal("Assigned", Json(await Assign("2020-01-01"), 201).GetProperty("status").GetString());
+        Assert.Equal("Pending", Json(await Assign("2199-01-01"), 201).GetProperty("status").GetString());
+        Assert.Equal(409, Status(await Assign("2020-01-01")));
+        Assert.Equal(400, Status(await Assign("soon")));
+
+        Json(await AddHolidayAsync(e, new SaveHolidayRequest(null, "India", "Republic Day", "2026-01-26", "Public", null, null)), 201);
+        var saved = Json(await CalendarSetupEndpoints.SaveSettingsAsync(new CalendarSettingsView("Sunday", "Asia/Kolkata", "CAL-002", null, "April", true), Http, settings,
+            e.Calendars, Admin, Admin, Log, default));
+        Assert.Equal(("Sunday", "CAL-002", "24-hour"), (saved.GetProperty("weekStart").GetString(), saved.GetProperty("defaultCalendar").GetString(),
+            saved.GetProperty("timeFormat").GetString()));
+        var next = Json(await CreateCalendarAsync(e, new SaveWorkingCalendarRequest(null, "With holidays", null, null, "UTC", null, null, null)), 201);
+        Assert.Equal(1, next.GetProperty("holidayCalendarCodes").GetArrayLength());   // auto holidays
     }
 
     private static int Status(IResult result) => (result as IStatusCodeHttpResult)?.StatusCode ?? 200;

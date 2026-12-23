@@ -26,6 +26,8 @@ public static class ChecklistEngineModule
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ChecklistTemplateRepository>());
         services.AddScoped<ChecklistTemplateVersionRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ChecklistTemplateVersionRepository>());
+        services.AddScoped<ChecklistTransferRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ChecklistTransferRepository>());
         services.AddScoped<ChecklistBindingRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ChecklistBindingRepository>());
         services.AddScoped<ChecklistCategoryRepository>();
@@ -48,6 +50,7 @@ public static class ChecklistEngineModule
     {
         app.MapChecklistItemEndpoints();       // Checklist Items
         app.MapChecklistTemplateEndpoints();   // Templates
+        app.MapChecklistTemplateActivityEndpoints(); // Templates › versions, usage, history, import / export
         app.MapChecklistCategoryEndpoints();   // Categories
         app.MapChecklistModuleMappingEndpoints(); // Reusable across modules › module mapping
         app.MapChecklistReuseEndpoints();      // Reusable across modules

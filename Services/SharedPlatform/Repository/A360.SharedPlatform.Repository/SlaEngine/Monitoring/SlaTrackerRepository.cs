@@ -20,7 +20,8 @@ public sealed record SlaTrackerQuery(
     string? BusinessService = null,
     string? PriorityLevel = null,
     DateTime? StartedFrom = null,
-    DateTime? StartedTo = null);
+    DateTime? StartedTo = null,
+    IReadOnlyCollection<string>? BusinessServices = null);
 
 /// <summary>Live counts of open clocks.</summary>
 public sealed record SlaTrackerCounts(int Open, int OnTrack, int AtRisk, int Breached, int Paused);
@@ -105,6 +106,7 @@ public sealed class SlaTrackerRepository(IMongoDatabase database)
         if (!string.IsNullOrWhiteSpace(query.DefinitionCode)) filter &= F.Regex(x => x.DefinitionCode, MongoText.Exactly(query.DefinitionCode));
         if (query.AssigneeKeys is not null) filter &= F.AnyIn(x => x.AssigneeKeys, query.AssigneeKeys);
         if (!string.IsNullOrWhiteSpace(query.BusinessService)) filter &= F.Regex(x => x.BusinessService, MongoText.Exactly(query.BusinessService));
+        if (query.BusinessServices is { Count: > 0 } services) filter &= F.Or(services.Select(s => F.Regex(x => x.BusinessService, MongoText.Exactly(s))));
         if (!string.IsNullOrWhiteSpace(query.PriorityLevel)) filter &= F.Regex(x => x.PriorityLevel, MongoText.Exactly(query.PriorityLevel));
         if (query.StartedFrom is { } from) filter &= F.Gte(x => x.StartedAt, from);
         if (query.StartedTo is { } to) filter &= F.Lt(x => x.StartedAt, to);

@@ -12,6 +12,10 @@ namespace A360.SharedPlatform.Domain.NotificationEngine.EventBased;
 /// </summary>
 public sealed class NotificationRule : BaseEntity
 {
+    /// <summary>"NR-001" (Email / SMS / In-App screen) or "ER-001" (Event-Based screen); none on rules made before numbers.</summary>
+    [BsonElement("number")]
+    public string? Number { get; set; }
+
     [BsonElement("name")]
     public string Name { get; set; } = null!;
 
@@ -37,6 +41,18 @@ public sealed class NotificationRule : BaseEntity
     /// <summary>Recipients per channel (Event-Based screen). When set, each channel goes to its own people instead of <see cref="Recipients"/>.</summary>
     [BsonElement("actions")]
     public List<NotificationRuleAction> Actions { get; set; } = [];
+
+    /// <summary>Event-Based screen: Location, Due Date, Status Change, Threshold, Security or Time Exceeded.</summary>
+    [BsonElement("event_category")]
+    public string? EventCategory { get; set; }
+
+    /// <summary>"Suppress repeats": for the same record the rule fires at most once in this many minutes; none: every time.</summary>
+    [BsonElement("throttle_minutes")]
+    public int? ThrottleMinutes { get; set; }
+
+    /// <summary>Who created, changed, paused or tested it (newest last), for the History tab.</summary>
+    [BsonElement("changes")]
+    public List<NotificationRuleChange> Changes { get; set; } = [];
 
     [BsonElement("last_executed_at")]
     public DateTime? LastExecutedAt { get; set; }
@@ -76,6 +92,19 @@ public sealed class NotificationRule : BaseEntity
     /// <summary>Escalate until acknowledged; none: no follow-up.</summary>
     [BsonElement("escalation_policy_code")]
     public string? EscalationPolicyCode { get; set; }
+}
+
+/// <summary>Something a person did to a rule.</summary>
+public sealed class NotificationRuleChange
+{
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("by")]
+    public string By { get; set; } = null!;
+
+    [BsonElement("text")]
+    public string Text { get; set; } = null!;
 }
 
 /// <summary>Who is told: named users / roles / addresses, the people the event names, and people held in the event's data.</summary>
@@ -141,7 +170,13 @@ public static class NotificationExecutionModes
     /// <summary>Sent as soon as the event comes.</summary>
     public const string Realtime = "Realtime";
 
-    public static readonly string[] All = [Realtime];
+    /// <summary>Held to the next quarter of an hour; what a rule has for one person then goes as one message.</summary>
+    public const string Batched = "Batched";
+
+    /// <summary>Held to the next 08:00 (the client's time), as one message per person.</summary>
+    public const string Daily = "Daily";
+
+    public static readonly string[] All = [Realtime, Batched, Daily];
 }
 
 /// <summary>Retries of a failed email / SMS: attempt N+1 waits <see cref="DelaysMinutes"/>[N-1] after attempt N failed.</summary>
@@ -207,6 +242,7 @@ public static class NotificationConditionOperators
     {
         var text = value?.Trim();
         if (string.IsNullOrEmpty(text)) return null;
+        if (text.Equals("is", StringComparison.OrdinalIgnoreCase)) return Equals;
         if (All.FirstOrDefault(o => o.Equals(text, StringComparison.OrdinalIgnoreCase)) is { } named) return named;
         return text switch
         {
@@ -246,5 +282,8 @@ public static class NotificationRuleStatus
     public const string Paused = "Paused";
     public const string Inactive = "Inactive";
 
-    public static readonly string[] All = [Active, Paused, Inactive];
+    /// <summary>Being written: never fires.</summary>
+    public const string Draft = "Draft";
+
+    public static readonly string[] All = [Active, Draft, Paused, Inactive];
 }

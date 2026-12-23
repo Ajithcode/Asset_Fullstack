@@ -7,7 +7,7 @@ namespace A360.SharedPlatform.Api.SlaEngine.BreachAlerts;
 
 public sealed record SlaBreachActionRequest(string? Remarks);
 
-/// <summary>The alert's details panel: Current Status (Open, In Progress, Resolved), Description, Assigned To (a user); Remarks say how it was resolved.</summary>
+/// <summary>The alert's details panel: Current Status (Open, Acknowledged, In Progress, Resolved), Description, Assigned To (a user); Remarks say how it was resolved.</summary>
 public sealed record UpdateSlaBreachRequest(string? Status, string? Description, string? AssignedTo, string? Remarks);
 
 public sealed record SlaTimelineEntry(DateTime At, string Source, string Action, string By, string? TargetKey, string? Remarks);
@@ -18,7 +18,7 @@ public sealed record SlaBreachSummary(
     string? CalendarCode, DateTime DueAt, DateTime RaisedAt, string? AcknowledgedBy, DateTime? AcknowledgedAt, string? ResolvedBy, DateTime? ResolvedAt, string? Resolution,
     bool Excluded, string? ExclusionReason, long Revision,
     string BusinessService, string? Priority, string BoardStatus, string Summary, string SlaTarget, double BreachByMinutes, string BreachBy, string Description,
-    string? AssignedTo, string? AssignedToName)
+    string? AssignedTo, string? AssignedToName, int TargetMinutes, int EscalationLevel, DateTime? EscalatedAt)
 {
     public static SlaBreachSummary From(SlaBreach b) => From(b, DateTime.UtcNow);
 
@@ -38,7 +38,7 @@ public sealed record SlaBreachSummary(
             b.Title, b.Link, b.DefinitionCode, b.DefinitionName, b.TargetKey, b.TargetName, b.CalendarCode, b.DueAt, b.RaisedAt, b.AcknowledgedBy, b.AcknowledgedAt,
             b.ResolvedBy, b.ResolvedAt, b.Resolution, b.Excluded, b.ExclusionReason, b.Revision,
             b.BusinessService ?? b.SourceModule, b.PriorityLevel, SlaBreachBoardStatus.Of(b), summary, $"{b.TargetName} within {SlaTimeUnits.Label(value, unit)}",
-            breachBy, (breachBy >= 0 ? "+" : "") + SlaText.Duration(breachBy), description, b.AssignedTo, b.AssignedToName);
+            breachBy, (breachBy >= 0 ? "+" : "") + SlaText.Duration(breachBy), description, b.AssignedTo, b.AssignedToName, b.TargetMinutes, b.EscalationLevel, b.EscalatedAt);
     }
 }
 
@@ -70,17 +70,24 @@ public static class SlaBreachEndpoints
         group.MapGet("/{id}", GetAsync).WithName("GetSlaBreach");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateSlaBreach");
         group.MapPost("/{id}/acknowledge", AcknowledgeAsync).WithName("AcknowledgeSlaBreach");
+        group.MapPost("/{id}/escalate", EscalateAsync).WithName("EscalateSlaBreach");
         group.MapPost("/{id}/resolve", ResolveAsync).WithName("ResolveSlaBreach");
         group.MapPost("/{id}/exclude", ExcludeAsync).WithName("ExcludeSlaBreach");
         group.MapPost("/{id}/reinstate", ReinstateAsync).WithName("ReinstateSlaBreach");
     }
 
-    private static Task<IResult> SearchAsync(
+    /// <summary>Alerts, newest first, with the names of the people working on them.</summary>
+    internal static Task<IResult> SearchAsync(
         string? status, string? kind, string? severity, string? sourceModule, string? definitionCode, string? search, DateTime? from, DateTime? to, int? limit,
-        HttpContext context, SlaBreachRepository breaches, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        HttpContext context, SlaBreachRepository breaches, PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            Results.Ok((await breaches.SearchAsync(new SlaBreachQuery(caller.ClientId, status, kind, severity, sourceModule, definitionCode, null, search,
-                from?.ToUniversalTime(), to?.ToUniversalTime(), Limit: limit ?? 200), cancellationToken)).Select(SlaBreachSummary.From)), A360Actions.View);
+        {
+            var list = await breaches.SearchAsync(new SlaBreachQuery(caller.ClientId, status, kind, severity, sourceModule, definitionCode, null, search,
+                from?.ToUniversalTime(), to?.ToUniversalTime(), Limit: limit ?? 200), cancellationToken);
+            var now = DateTime.UtcNow;
+            var names = await users.NamesAsync(list.Where(b => b.AssignedToName is null).Select(b => b.AssignedTo), cancellationToken);
+            return Results.Ok(list.Select(b => WithName(SlaBreachSummary.From(b, now), names)));
+        }, A360Actions.View);
 
     /// <summary>Alerts sent to me or a role of mine; unresolved ones by default (status=any for all).</summary>
     private static Task<IResult> MineAsync(
@@ -100,10 +107,11 @@ public static class SlaBreachEndpoints
             Results.Ok(new
             {
                 Open = await breaches.CountAsync(caller.ClientId, SlaBreachStatus.Open, caller.Actor.AssigneeKeys, cancellationToken),
-                Acknowledged = await breaches.CountAsync(caller.ClientId, SlaBreachStatus.Acknowledged, caller.Actor.AssigneeKeys, cancellationToken)
+                Acknowledged = await breaches.CountAsync(caller.ClientId, SlaBreachStatus.Acknowledged, caller.Actor.AssigneeKeys, cancellationToken),
+                InProgress = await breaches.CountAsync(caller.ClientId, SlaBreachStatus.InProgress, caller.Actor.AssigneeKeys, cancellationToken)
             }));
 
-    /// <summary>The Breach Alerts list, a page at a time: filter by business service, priority, status (Open, In Progress, At Risk, Resolved); search.</summary>
+    /// <summary>The Breach Alerts list, a page at a time: filter by business service, priority, status (Open, In Progress, At Risk, Acknowledged, Resolved); search.</summary>
     internal static Task<IResult> BoardAsync(
         string? businessService, string? priority, string? status, string? search, string? kind, DateTime? from, DateTime? to, int? page, int? pageSize,
         HttpContext context, SlaBreachRepository breaches, PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
@@ -157,7 +165,8 @@ public static class SlaBreachEndpoints
                 AverageResolutionHoursBreached = now.AverageBreachedResolutionHours,
                 AverageResolutionChangePercent = SlaStatistics.Change(now.AverageBreachedResolutionHours, before.AverageBreachedResolutionHours),
                 OpenAlerts = await breaches.CountAsync(caller.ClientId, SlaBreachStatus.Open, null, cancellationToken),
-                InProgressAlerts = await breaches.CountAsync(caller.ClientId, SlaBreachStatus.Acknowledged, null, cancellationToken)
+                AcknowledgedAlerts = await breaches.CountAsync(caller.ClientId, SlaBreachStatus.Acknowledged, null, cancellationToken),
+                InProgressAlerts = await breaches.CountAsync(caller.ClientId, SlaBreachStatus.InProgress, null, cancellationToken)
             });
         }, A360Actions.View);
 
@@ -240,6 +249,17 @@ public static class SlaBreachEndpoints
             var breach = await service.AcknowledgeAsync(id, request?.Remarks, caller.Actor, caller.Allows(A360Actions.Edit), caller.ClientId, cancellationToken);
             await eventLogger.LogAsync(Entity, breach.Id, $"{breach.Number} {breach.Reference}", "Acknowledged", cancellationToken);
             return Results.Ok(SlaBreachSummary.From(breach));
+        });
+
+    /// <summary>Tells the next level of the escalation matrix.</summary>
+    internal static Task<IResult> EscalateAsync(
+        string id, HttpContext context, SlaBreachService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var (breach, level) = await service.EscalateAsync(id, caller.Actor, caller.Allows(A360Actions.Edit), caller.ClientId, cancellationToken);
+            await eventLogger.LogAsync(Entity, breach.Id, $"{breach.Number} {breach.Reference}", "Escalated", cancellationToken);
+            return Results.Ok(new { level.Level, level.Notify });
         });
 
     private static Task<IResult> ResolveAsync(

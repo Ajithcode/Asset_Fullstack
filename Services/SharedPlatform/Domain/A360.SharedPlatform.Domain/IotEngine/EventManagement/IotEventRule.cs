@@ -60,6 +60,29 @@ public sealed class IotEventRule : BaseEntity
     [BsonElement("severity")]
     public string Severity { get; set; } = "High";
 
+    /// <summary>One of the client's event types (Event Management › Event Types).</summary>
+    [BsonElement("event_type")]
+    [BsonIgnoreIfNull]
+    public string? EventType { get; set; }
+
+    /// <summary>See <see cref="IotRuleActions"/>.</summary>
+    [BsonElement("action")]
+    public string Action { get; set; } = IotRuleActions.CreateAlert;
+
+    /// <summary>Raise Incident: the user it is assigned to.</summary>
+    [BsonElement("assign_to")]
+    [BsonIgnoreIfNull]
+    public string? AssignTo { get; set; }
+
+    /// <summary>See <see cref="IotCorrelations"/>; none: every rule and device has its own event.</summary>
+    [BsonElement("correlate_by")]
+    [BsonIgnoreIfNull]
+    public string? CorrelateBy { get; set; }
+
+    [BsonElement("correlate_minutes")]
+    [BsonIgnoreIfNull]
+    public int? CorrelateMinutes { get; set; }
+
     [BsonElement("auto_resolve")]
     public bool AutoResolve { get; set; } = true;
 

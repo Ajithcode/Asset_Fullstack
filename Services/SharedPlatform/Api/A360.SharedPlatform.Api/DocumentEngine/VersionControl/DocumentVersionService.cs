@@ -45,10 +45,20 @@ public sealed class DocumentVersionService(
         DocumentVersionTypes.All.FirstOrDefault(t => t.Equals(DocumentText.Clean(type) ?? DocumentVersionTypes.Minor, StringComparison.OrdinalIgnoreCase))
         ?? throw PlatformException.Invalid("Version type is Minor or Major");
 
-    /// <summary>Who may approve, reject or publish versions: managers of the document, Approve permission, or a group / policy with Approve on it.</summary>
+    /// <summary>
+    /// Who may approve, reject or publish versions: managers of the document, Approve permission, or a group / policy with
+    /// Approve on it; also everyone who may edit the document when the client needs no approval.
+    /// </summary>
     public async Task<bool> CanApproveAsync(PlatformDocument document, PlatformCaller caller, string level, CancellationToken cancellationToken) =>
         level == DocumentAccessLevels.Manage || caller.Allows(A360.Security.A360Actions.Approve)
+        || (level == DocumentAccessLevels.Edit && storage.Governance is not null && !(await storage.Governance.SettingsAsync(document.ClientId, cancellationToken)).ApprovalRequired)
         || (records.Groups is not null && DocumentGroupAccess.ActionsOn(document, await records.Groups.GrantsAsync(caller, cancellationToken)).Contains(DocumentPermissions.Approve));
+
+    public Task<string> LevelAsync(PlatformDocument document, PlatformCaller caller, CancellationToken cancellationToken) => records.LevelAsync(document, caller, cancellationToken);
+
+    /// <summary>The client keeps no history: versions that aren't current any more are archived.</summary>
+    private async Task<bool> ArchivesOldAsync(PlatformDocument document, CancellationToken cancellationToken) =>
+        storage.Governance is not null && !(await storage.Governance.SettingsAsync(document.ClientId, cancellationToken)).KeepHistory;
 
     /// <summary>"Create New Version" (see <see cref="CreateVersionCommand"/>).</summary>
     public async Task<(PlatformDocument Document, DocumentVersion Version)> CreateAsync(string id, CreateVersionCommand command, PlatformCaller caller, CancellationToken cancellationToken)
@@ -68,6 +78,8 @@ public sealed class DocumentVersionService(
         }
 
         var latest = await versions.LatestAsync(document.Id, cancellationToken) ?? throw PlatformException.Conflict($"{document.Code} has no versions");
+        var last = await versions.LatestAsync(document.Id, cancellationToken, deletedToo: true) ?? latest;
+        var archiveOld = await ArchivesOldAsync(document, cancellationToken);
         StoredFile file;
         string fileName;
         var shared = command.Content is null;
@@ -87,8 +99,8 @@ public sealed class DocumentVersionService(
         }
 
         var now = DateTime.UtcNow;
-        var (major, minor) = Next(LabelOf(latest, latest.Number), type);
-        var version = NewVersion(document, latest.Number + 1, file, fileName, summary, caller, now);
+        var (major, minor) = Next(LabelOf(last, last.Number), type);
+        var version = NewVersion(document, last.Number + 1, file, fileName, summary, caller, now);
         version.Id = ObjectId.GenerateNewId().ToString();
         (version.Major, version.Minor, version.Label, version.VersionType) = (major, minor, $"v{major}.{minor}", type);
         (version.ChangeSummary, version.Added, version.Removed, version.Modified) = (summary, DocumentText.Lines(command.Added), DocumentText.Lines(command.Removed), DocumentText.Lines(command.Modified));
@@ -113,7 +125,7 @@ public sealed class DocumentVersionService(
                 }
 
                 await versions.CreateAsync(version, token);
-                if (command.SetAsCurrent) await versions.SupersedeOthersAsync(document.Id, version.Id, token);
+                if (command.SetAsCurrent) await versions.SupersedeOthersAsync(document.Id, version.Id, token, archiveOld);
                 await records.SaveAsync(document, caller, token);
                 await records.LogAsync(document, DocumentActions.VersionAdded, caller, token, version.Number,
                     $"{version.Label} ({type.ToLowerInvariant()}, {status.ToLowerInvariant()}{(command.SetAsCurrent ? ", current" : "")}): {summary}");
@@ -176,6 +188,44 @@ public sealed class DocumentVersionService(
         return (document, version);
     }
 
+    /// <summary>Puts a version that isn't current away, or takes it back (approvers).</summary>
+    public async Task<(PlatformDocument Document, DocumentVersion Version)> SetArchivedAsync(string id, int number, bool archived, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var (document, _, version) = await DecidableAsync(id, number, caller, cancellationToken);
+        if (archived && version.Number == document.CurrentVersion) throw PlatformException.Conflict($"{version.DisplayLabel} is the current version; make another one current first");
+        if (version.Archived == archived) return (document, version);
+        (version.Archived, version.UpdatedAt, version.UpdatedBy) = (archived, DateTime.UtcNow, caller.Actor.Name);
+        await versions.SetPlaceAsync(version, cancellationToken);
+        await records.LogAsync(document, DocumentActions.VersionArchived, caller, cancellationToken, version.Number, archived ? version.DisplayLabel : $"{version.DisplayLabel} taken back");
+        return (document, version);
+    }
+
+    /// <summary>
+    /// Deletes a version (Manage): not the current one, one that was signed or is out for signature, or while the document
+    /// is on legal hold. Its number isn't used again.
+    /// </summary>
+    public async Task<PlatformDocument> DeleteAsync(string id, int number, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var (document, _) = await records.GetAsync(id, caller, DocumentAccessLevels.Manage, cancellationToken);
+        DocumentRecords.RequireActive(document);
+        var version = await versions.GetAsync(document.Id, number, cancellationToken) ?? throw PlatformException.NotFound($"{document.Code} has no version {number}");
+        if (version.Number == document.CurrentVersion) throw PlatformException.Conflict($"{version.DisplayLabel} is the current version; make another one current first");
+        if (storage.Governance is not null) await storage.Governance.RequireNoHoldAsync(document, cancellationToken);
+        if (await versions.SignedAsync(document.Id, number, cancellationToken)) throw PlatformException.Conflict($"{version.DisplayLabel} was signed or is out for signature; archive it instead");
+        var latest = (await versions.ForDocumentAsync(document.Id, cancellationToken)).First(v => v.Number != number);
+        (version.IsDeleted, version.UpdatedAt, version.UpdatedBy) = (true, DateTime.UtcNow, caller.Actor.Name);
+        var revision = document.Revision;
+        await MongoTransactions.RunAsync(client, async token =>
+        {
+            document.Revision = revision;
+            (document.LatestVersion, document.LatestVersionLabel) = (latest.Number, latest.DisplayLabel);
+            await versions.SetPlaceAsync(version, token);
+            await records.SaveAsync(document, caller, token);
+            await records.LogAsync(document, DocumentActions.VersionDeleted, caller, token, version.Number, version.DisplayLabel);
+        }, cancellationToken);
+        return document;
+    }
+
     private async Task<(PlatformDocument Document, string Level, DocumentVersion Version)> DecidableAsync(
         string id, int number, PlatformCaller caller, CancellationToken cancellationToken)
     {
@@ -193,6 +243,7 @@ public sealed class DocumentVersionService(
     private async Task DecideAsync(PlatformDocument document, DocumentVersion version, bool makeCurrent, string action, PlatformCaller caller, CancellationToken cancellationToken)
     {
         var revision = document.Revision;
+        var archiveOld = makeCurrent && await ArchivesOldAsync(document, cancellationToken);
         await MongoTransactions.RunAsync(client, async token =>
         {
             document.Revision = revision;
@@ -200,12 +251,13 @@ public sealed class DocumentVersionService(
             {
                 MakeCurrent(document, version);
                 version.Status = DocumentVersionStatus.Current;
+                version.Archived = false;
             }
 
             await versions.SetApprovalAsync(version, token);
             if (makeCurrent)
             {
-                await versions.SupersedeOthersAsync(document.Id, version.Id, token);
+                await versions.SupersedeOthersAsync(document.Id, version.Id, token, archiveOld);
                 await records.SaveAsync(document, caller, token);
             }
 
@@ -329,7 +381,8 @@ public sealed class DocumentVersionService(
         CancellationToken cancellationToken, string type = DocumentVersionTypes.Minor)
     {
         var revision = document.Revision;
-        var latest = await versions.LatestAsync(document.Id, cancellationToken);
+        var latest = await versions.LatestAsync(document.Id, cancellationToken, deletedToo: true);
+        var archiveOld = await ArchivesOldAsync(document, cancellationToken);
         var number = Math.Max(latest?.Number ?? 0, document.CurrentVersion) + 1;
         var now = DateTime.UtcNow;
         var version = NewVersion(document, number, file, fileName, comment, caller, now);
@@ -356,7 +409,7 @@ public sealed class DocumentVersionService(
             document.ApprovalStatus = DocumentApprovalStatus.Approved;
             if (checkIn) ClearCheckOut(document);
             await versions.CreateAsync(version, token);
-            await versions.SupersedeOthersAsync(document.Id, version.Id, token);
+            await versions.SupersedeOthersAsync(document.Id, version.Id, token, archiveOld);
             await records.SaveAsync(document, caller, token);
             await records.LogAsync(document, restoredFrom is null ? DocumentActions.VersionAdded : DocumentActions.VersionRestored, caller, token, number,
                 restoredFrom is null ? $"{fileName} ({DocumentText.Size(file.Size)}){(comment is null ? "" : ": " + comment)}" : $"from version {restoredFrom}");

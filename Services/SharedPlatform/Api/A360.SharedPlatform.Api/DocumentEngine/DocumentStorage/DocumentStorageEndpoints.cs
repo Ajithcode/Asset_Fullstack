@@ -31,7 +31,7 @@ public sealed class UploadDocumentForm
     public int? Pages { get; set; }
     public DateTime? EffectiveDate { get; set; }
     public DateTime? NextReviewDate { get; set; }
-    /// <summary>Active (default) or Archived.</summary>
+    /// <summary>Active (default), Draft or Archived.</summary>
     public string? Status { get; set; }
     public string? LinkedFrom { get; set; }
 }
@@ -39,9 +39,12 @@ public sealed class UploadDocumentForm
 /// <summary>Changes details; FolderId moves the document; DocumentType is the same as Category. Null keeps a value.</summary>
 public sealed record UpdateDocumentRequest(
     string? Title, string? Description, string? Category, List<string>? Tags, DateTime? ExpiresOn, bool? ClearExpiry, string? FolderId = null,
-    string? DocumentType = null, string? Department = null, int? Pages = null, DateTime? EffectiveDate = null, DateTime? NextReviewDate = null);
+    string? DocumentType = null, string? Department = null, int? Pages = null, DateTime? EffectiveDate = null, DateTime? NextReviewDate = null,
+    Dictionary<string, string?>? Metadata = null);
 
 public sealed record MoveDocumentRequest(string? FolderId);
+
+public sealed record ZipDocumentsRequest(List<string>? Ids);
 
 /// <summary>
 /// Document Storage: upload (with details, and optionally straight onto a record), search, details, download (only for
@@ -51,6 +54,9 @@ public static class DocumentStorageEndpoints
 {
     private const string Entity = "Document";
 
+    public const int MaxZipDocuments = 100;
+    private const long MaxZipBytes = 1024L * 1024 * 1024;
+
     public static void MapDocumentStorageEndpoints(this IEndpointRouteBuilder routes, long maxRequestBytes)
     {
         var group = routes.MapGroup("/api/document-engine/documents").WithTags("Document Engine · Document Storage");
@@ -59,6 +65,7 @@ public static class DocumentStorageEndpoints
         group.MapGet("/options", OptionsAsync).WithName("GetDocumentOptions");
         group.MapPost("/upload", UploadManyAsync).WithName("UploadDocuments").DisableAntiforgery()
             .WithMetadata(new RequestSizeLimitAttribute(routes.ServiceProvider.GetRequiredService<DocumentEngineSettings>().UploadRequestBytes));
+        group.MapPost("/zip", ZipAsync).WithName("DownloadDocumentsAsZip");
         group.MapPost("/{id}/move", MoveAsync).WithName("MoveDocument");
         group.MapGet("/{id}", GetAsync).WithName("GetDocument");
         group.MapGet("/{id}/download", DownloadAsync).WithName("DownloadDocument");
@@ -101,8 +108,8 @@ public static class DocumentStorageEndpoints
 
     /// <summary>The cards: Total Documents, Storage Used (of the quota), File Types, and more.</summary>
     private static Task<IResult> SummaryAsync(
-        HttpContext context, PlatformDocumentRepository documents, DocumentFileStore files, DocumentFolderRepository folders, DocumentEngineSettings settings,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        HttpContext context, PlatformDocumentRepository documents, DocumentVersionRepository versions, DocumentRetentionRepository retention, DocumentFileStore files,
+        DocumentFolderRepository folders, DocumentEngineSettings settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var figures = await documents.FiguresAsync(caller.ClientId, DateTime.UtcNow.Date, cancellationToken);
@@ -113,6 +120,9 @@ public static class DocumentStorageEndpoints
                 TotalDocuments = figures.Total,
                 ActiveDocuments = figures.Active,
                 ArchivedDocuments = figures.Archived,
+                DraftDocuments = figures.Draft,
+                TotalVersions = (await versions.FiguresAsync(caller.ClientId, cancellationToken, await documents.DeletedIdsAsync(caller.ClientId, cancellationToken))).Versions,
+                ActivePolicies = (await retention.ListAsync(caller.ClientId, cancellationToken)).Count(p => p.Status == DocumentRetentionStatus.Active),
                 StorageUsedBytes = used,
                 StorageQuotaBytes = quota,
                 StorageUsed = DocumentText.Size(used),
@@ -126,7 +136,7 @@ public static class DocumentStorageEndpoints
         }, A360Actions.View);
 
     private static Task<IResult> OptionsAsync(
-        HttpContext context, PlatformDocumentRepository documents, DocumentEngineSettings settings, ICurrentUserAccessor currentUser,
+        HttpContext context, PlatformDocumentRepository documents, DocumentEngineSettings settings, DocumentGovernanceService governance, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller => Results.Ok(new
         {
@@ -139,8 +149,8 @@ public static class DocumentStorageEndpoints
             Visibilities = DocumentVisibility.All,
             Levels = DocumentAccessLevels.Grantable,
             GrantTypes = DocumentGrantTypes.All,
-            settings.AllowedExtensions,
-            settings.MaxFileSizeMb,
+            AllowedExtensions = (await governance.SettingsAsync(caller.ClientId, cancellationToken)).Extensions,
+            (await governance.SettingsAsync(caller.ClientId, cancellationToken)).MaxFileSizeMb,
             CanUpload = caller.Allows(A360Actions.Create)
         }));
 
@@ -176,6 +186,7 @@ public static class DocumentStorageEndpoints
                     Status = document.Status ?? PlatformDocumentStatus.Active
                 },
                 document.Description,
+                document.Metadata,
                 document.CheckedOutAt,
                 CheckedOutByMe = document.CheckedOutKeys.Intersect(caller.Actor.AssigneeKeys, StringComparer.OrdinalIgnoreCase).Any(),
                 Grants = level == DocumentAccessLevels.Manage ? document.Grants : null,
@@ -193,7 +204,7 @@ public static class DocumentStorageEndpoints
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var download = await storage.OpenAsync(id, version, caller, cancellationToken);
+            var download = await storage.OpenAsync(id, version, caller, cancellationToken, inline == true);
             var name = download.Version.FileName;
             context.Response.Headers["X-Content-Type-Options"] = "nosniff";
             context.Response.Headers["Cache-Control"] = "private, no-store";
@@ -235,7 +246,7 @@ public static class DocumentStorageEndpoints
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var document = await storage.UpdateAsync(id, new UpdateDocumentCommand(request.Title, request.Description, request.Category ?? request.DocumentType, request.Tags,
-                request.ExpiresOn, request.ClearExpiry == true, request.FolderId, request.Department, request.Pages, request.EffectiveDate, request.NextReviewDate),
+                request.ExpiresOn, request.ClearExpiry == true, request.FolderId, request.Department, request.Pages, request.EffectiveDate, request.NextReviewDate, request.Metadata),
                 caller, cancellationToken);
             await eventLogger.LogAsync(Entity, document.Id, $"{document.Code} {document.Title}", EventAction.Updated, cancellationToken);
             return Results.Ok(DocumentSummary.From(document, caller, DateTime.UtcNow.Date));
@@ -269,7 +280,7 @@ public static class DocumentStorageEndpoints
 
             var extras = new DocumentExtras(Field("FolderId"), Field("Department"), int.TryParse(Field("Pages"), out var pages) ? pages : null,
                 DateTime.TryParse(Field("EffectiveDate"), out var effective) ? effective : null, DateTime.TryParse(Field("NextReviewDate"), out var review) ? review : null,
-                Field("Status"));
+                Field("Status"), form.Keys.Where(k => k.StartsWith("Metadata.", StringComparison.OrdinalIgnoreCase)).ToDictionary(k => k[9..], k => (string?)form[k].ToString()));
             var uploaded = new List<DocumentSummary>();
             var failed = new List<object>();
             foreach (var file in files)
@@ -291,6 +302,48 @@ public static class DocumentStorageEndpoints
 
             var body = new { Uploaded = uploaded, Failed = failed };
             return uploaded.Count > 0 ? Results.Json(body, statusCode: StatusCodes.Status201Created) : Results.BadRequest(body);
+        });
+
+    /// <summary>Several documents (their current versions) in one ZIP; every one counts as downloaded.</summary>
+    internal static Task<IResult> ZipAsync(
+        ZipDocumentsRequest request, HttpContext context, DocumentStorageService storage, DocumentRecords records, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var ids = (request.Ids ?? []).Where(i => !string.IsNullOrWhiteSpace(i)).Distinct().ToList();
+            if (ids.Count is 0 or > MaxZipDocuments) throw PlatformException.Invalid($"Choose 1 to {MaxZipDocuments} documents");
+            long bytes = 0;
+            foreach (var id in ids) bytes += (await records.GetAsync(id, caller, DocumentAccessLevels.View, cancellationToken)).Document.Size;
+            if (bytes > MaxZipBytes) throw PlatformException.Invalid($"The documents are {DocumentText.Size(bytes)} together; at most {DocumentText.Size(MaxZipBytes)} go into one ZIP");
+
+            // Built in a temporary file that is removed when the answer was sent.
+            var file = new FileStream(Path.Combine(Path.GetTempPath(), $"a360-{Guid.NewGuid():N}.zip"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920,
+                FileOptions.DeleteOnClose | FileOptions.Asynchronous);
+            try
+            {
+                using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var id in ids)
+                    {
+                        var download = await storage.OpenAsync(id, null, caller, cancellationToken);
+                        await using var content = download.Content;
+                        var name = download.Version.FileName;
+                        for (var n = 2; !names.Add(name); n++) name = $"{Path.GetFileNameWithoutExtension(download.Version.FileName)} ({n}){Path.GetExtension(download.Version.FileName)}";
+                        await using var entry = zip.CreateEntry(name, System.IO.Compression.CompressionLevel.Fastest).Open();
+                        await content.CopyToAsync(entry, cancellationToken);
+                    }
+                }
+
+                file.Position = 0;
+                context.Response.Headers.CacheControl = "private, no-store";
+                return Results.File(file, "application/zip", $"documents-{DateTime.UtcNow:yyyy-MM-dd}.zip");
+            }
+            catch
+            {
+                await file.DisposeAsync();
+                throw;
+            }
         });
 
     private static Task<IResult> MoveAsync(

@@ -38,7 +38,9 @@ public static class ReportingEngineModule
                  {
                      s => s.AddScoped<ReportTemplateRepository>(), s => s.AddScoped<ReportScheduleRepository>(), s => s.AddScoped<ReportDistributionListRepository>(),
                      s => s.AddScoped<ReportDeliveryRepository>(), s => s.AddScoped<LibraryWidgetRepository>(), s => s.AddScoped<ReportKpiRepository>(),
-                     s => s.AddScoped<KpiSnapshotRepository>(), s => s.AddScoped<ReportFileRepository>(), s => s.AddScoped<ReportApiKeyRepository>()
+                     s => s.AddScoped<KpiSnapshotRepository>(), s => s.AddScoped<ReportFileRepository>(), s => s.AddScoped<ReportApiKeyRepository>(),
+                     s => s.AddScoped<ReportRunCountRepository>(), s => s.AddScoped<ReportingClientSettingsRepository>(), s => s.AddScoped<ReportApiCallRepository>(),
+                     s => s.AddScoped<ReportDataFeedRepository>()
                  })
         {
             add(services);
@@ -53,6 +55,10 @@ public static class ReportingEngineModule
         services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<KpiSnapshotRepository>());
         services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportFileRepository>());
         services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportApiKeyRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportRunCountRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportingClientSettingsRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportApiCallRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportDataFeedRepository>());
         services.AddSingleton(sp => new ReportingDatabase(sp.GetRequiredService<MongoDB.Driver.IMongoDatabase>()));
 
         services.AddSingleton<ReportingNumbers>();
@@ -64,6 +70,10 @@ public static class ReportingEngineModule
         services.AddScoped<ReportScheduleService>();
         services.AddScoped<DashboardLibraryService>();
         services.AddScoped<ReportApiKeyService>();
+        services.AddSingleton<DashboardCache>();
+        services.AddScoped<ReportingClientSettingsService>();
+        services.AddScoped<ReportApiUsageService>();
+        services.AddScoped<ReportDataFeedService>();
         if (settings.SchedulesEnabled)
         {
             services.AddHostedService<ReportScheduleWorker>();
@@ -85,6 +95,7 @@ public static class ReportingEngineModule
         app.MapReportScheduleEndpoints();  // Scheduled Reports, Report Distribution
         app.MapDashboardLibraryEndpoints(); // KPIs, Widget Library
         app.MapReportApiEndpoints();       // Report Export, API keys, external API
+        app.MapReportingUsageEndpoints();  // Usage & Logs, Settings, Data Feeds
         return app;
     }
 }

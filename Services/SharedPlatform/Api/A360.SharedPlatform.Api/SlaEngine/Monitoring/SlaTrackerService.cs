@@ -30,7 +30,7 @@ public sealed record SlaStartResult(bool Tracked, bool AlreadyRunning, SlaTracke
 /// </summary>
 public sealed record SlaActionCommand(string? Action, string? TargetKey, DateTime? At, string? Reason, List<string>? Users, List<string>? Roles);
 
-public sealed record SlaScanResult(int Due, int Changed, int AtRisk, int Breached);
+public sealed record SlaScanResult(int Due, int Changed, int AtRisk, int Breached, int Escalated = 0);
 
 /// <summary>
 /// Monitoring: starts a record's clock under the SLA that covers it, applies what the module reports (pause, resume,
@@ -46,6 +46,7 @@ public sealed class SlaTrackerService(
     SlaNumbers numbers,
     SlaTimeSource times,
     SlaEngineSettings settings,
+    SlaSetupRepository setups,
     TimeProvider? clock = null)
 {
     public const string MonitorActor = SlaBreachService.Actor;
@@ -67,8 +68,27 @@ public sealed class SlaTrackerService(
         }
 
         return (await definitions.CandidatesAsync(clientId, sourceModule, recordType, cancellationToken))
-            .FirstOrDefault(d => PriorityMatches(d, data) && SlaConditionMatcher.Matches(d, data));
+            .FirstOrDefault(d => PriorityMatches(d, data) && SlaConditionMatcher.Matches(d, data))
+            ?? DefaultPolicy(await setups.InForceAsync(clientId, cancellationToken), sourceModule, recordType, data);
     }
+
+    public const string DefaultCode = "DEFAULT";
+
+    /// <summary>The saved targets of the record's priority (SLA Rules &amp; Targets) as an SLA, for a record no SLA covers; null when there are none.</summary>
+    private SlaPolicy? DefaultPolicy(SlaSetup? setup, string sourceModule, string recordType, IReadOnlyDictionary<string, string> data) =>
+        data.TryGetValue("priority", out var priority) && setup?.TargetFor(priority) is { } target
+            ? new SlaPolicy
+            {
+                Id = setup.Id, Code = DefaultCode, Name = $"Default targets – {target.Priority}", Status = SlaPolicyStatus.Active, SourceModule = sourceModule,
+                RecordType = recordType, ApplicableTo = [recordType], PriorityLevel = target.Priority, ClientId = setup.ClientId,
+                BusinessService = settings.BusinessServices.FirstOrDefault(b => b.StartsWith(recordType, StringComparison.OrdinalIgnoreCase)),
+                Targets =
+                [
+                    new SlaTargetDefinition { Key = SlaTargetKeys.Response, Name = "Response", TargetMinutes = target.ResponseMinutes },
+                    new SlaTargetDefinition { Key = SlaTargetKeys.Resolution, Name = "Resolution", TargetMinutes = target.ResolutionMinutes }
+                ]
+            }
+            : null;
 
     /// <summary>An SLA for one priority covers only records whose data says that priority.</summary>
     public static bool PriorityMatches(SlaPolicy definition, IReadOnlyDictionary<string, string> data) =>
@@ -116,7 +136,10 @@ public sealed class SlaTrackerService(
         }
 
         var start = command.StartedAt?.ToUniversalTime() is { } startedAt && startedAt < now ? startedAt : now;
-        var (time, calendarWarning) = await times.ForAsync(definition.CalendarCode, clientId, cancellationToken);
+        var setup = await setups.InForceAsync(clientId, cancellationToken);
+        var priority = PriorityOf(definition, data);
+        var defaults = setup?.TargetFor(priority);
+        var (time, calendarWarning) = await times.ForAsync(SlaTimeSource.CalendarOf(definition, setup), clientId, cancellationToken);
         var users = SlaText.List(command.AssignedUsers);
         var roles = SlaText.List(command.AssignedRoles);
         var tracker = new SlaTracker
@@ -128,14 +151,14 @@ public sealed class SlaTrackerService(
             Data = new Dictionary<string, string>(data, StringComparer.Ordinal),
             AssignedUsers = users, AssignedRoles = roles, AssigneeKeys = SlaText.Keys(users, roles),
             DefinitionId = definition.Id, DefinitionCode = definition.Code, DefinitionName = definition.Name, CalendarCode = time.CalendarCode,
-            BusinessService = definition.BusinessService ?? module, PriorityLevel = PriorityOf(definition, data),
+            BusinessService = definition.BusinessService ?? module, PriorityLevel = priority, PauseOnHold = defaults?.PauseOnHold ?? true,
             Alerts = new SlaAlertSettings
             {
                 NotifyAssignees = definition.Alerts.NotifyAssignees, Users = [.. definition.Alerts.Users], Roles = [.. definition.Alerts.Roles],
                 WarnAtRisk = definition.Alerts.WarnAtRisk, BreachSeverity = definition.Alerts.BreachSeverity
             },
             StartedAt = start,
-            Timers = definition.Targets.Select(t => SlaClock.NewTimer(t, start, settings.DefaultAtRiskPercent, time)).ToList(),
+            Timers = definition.Targets.Select(t => SlaClock.NewTimer(t, start, defaults?.AtRiskPercent ?? settings.DefaultAtRiskPercent, time)).ToList(),
             Status = SlaTrackerStatus.Running, IsOpen = true, ClientId = clientId, TenantId = tenantId, CreatedAt = now, CreatedBy = actor.Name,
             UpdatedAt = now, UpdatedBy = actor.Name,
             History =
@@ -199,7 +222,41 @@ public sealed class SlaTrackerService(
             }
         }
 
-        return new SlaScanResult(due.Count, changed, atRisk, breached);
+        return new SlaScanResult(due.Count, changed, atRisk, breached, await breaches.EscalateDueAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// Tells the next level of the escalation matrix about a record: through its worst unresolved alert, or when it has
+    /// none (still in time), on the clock itself.
+    /// </summary>
+    public async Task<(SlaTracker Tracker, SlaEscalationLevel Level)> EscalateAsync(string id, PlatformActor actor, string? clientId, CancellationToken cancellationToken)
+    {
+        var tracker = await trackers.GetVisibleAsync(id, clientId, cancellationToken) ?? throw PlatformException.NotFound("SLA clock not found.");
+        if (!tracker.IsOpen) throw PlatformException.Conflict($"{tracker.Number} is {tracker.Status?.ToLowerInvariant()}.");
+        if ((await breaches.WorstUnresolvedAsync(tracker.Id, cancellationToken))?.Id is { } alert)
+        {
+            return (tracker, (await breaches.EscalateAsync(alert, actor, true, clientId, cancellationToken)).Level);
+        }
+
+        var level = SlaBreachService.NextLevel(await setups.InForceAsync(tracker.ClientId, cancellationToken), tracker.EscalationLevel, tracker.Number);
+        var now = Now();
+        var expected = tracker.Revision;
+        var saved = false;
+        await MongoTransactions.RunAsync(client, async token =>
+        {
+            tracker.EscalationLevel = level.Level;
+            tracker.Revision = expected + 1;
+            tracker.UpdatedAt = now;
+            tracker.UpdatedBy = actor.Name;
+            if (!tracker.History.Any(h => h.Action == SlaTrackerActions.Escalated && h.At == now))  // the work may run again on a retry
+            {
+                tracker.History.Add(new SlaTrackerEntry { At = now, Action = SlaTrackerActions.Escalated, By = actor.Name, Remarks = SlaBreachService.Describe(level) });
+            }
+
+            saved = await trackers.ReplaceIfRevisionAsync(tracker, expected, token);
+            if (saved) await breaches.TellLevelAsync(tracker, level, token);
+        }, cancellationToken);
+        return saved ? (tracker, level) : throw PlatformException.Conflict($"{tracker.Number} is changing right now; try again.");
     }
 
     private async Task<SlaTracker> ApplyAsync(
@@ -246,7 +303,19 @@ public sealed class SlaTrackerService(
             case SlaTrackerActions.Paused:
                 if (tracker.Status == SlaTrackerStatus.Paused) throw PlatformException.Conflict($"{tracker.Number} is already paused.");
                 transitions.AddRange(SlaClock.Evaluate(tracker, now));  // what happened up to now still counts
+                if (!tracker.PauseOnHold)
+                {
+                    action = SlaTrackerActions.OnHold;
+                    remarks = $"The clock keeps running for {tracker.PriorityLevel} priority" + (reason is null ? "" : $" — {reason}");
+                    break;
+                }
+
                 SlaClock.Pause(tracker, now, reason);
+                break;
+
+            case SlaTrackerActions.Resumed when !tracker.PauseOnHold && tracker.Status != SlaTrackerStatus.Paused:
+                action = SlaTrackerActions.OffHold;
+                transitions.AddRange(SlaClock.Evaluate(tracker, now));
                 break;
 
             case SlaTrackerActions.Resumed:

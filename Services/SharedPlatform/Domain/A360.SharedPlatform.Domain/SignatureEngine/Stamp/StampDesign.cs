@@ -93,7 +93,7 @@ public sealed class StampDesign : BaseEntity
 
 public static class StampCategories
 {
-    public static readonly string[] All = ["Approval", "Review", "Security", "Document", "Workflow", "Status", "Received", "Company Seal", "Custom"];
+    public static readonly string[] All = ["Approval", "Review", "Security", "Document", "Workflow", "Finance", "Status", "Received", "Company Seal", "Custom"];
 }
 
 public static class StampKinds

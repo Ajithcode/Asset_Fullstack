@@ -14,7 +14,8 @@ public sealed record SaveChecklistTemplateRequest(
     string? Code, string? Name, string? Description, string? Category, List<string>? Modules, List<string>? AssetCategories, ChecklistTemplateContent? Draft,
     string? ApplicableTo = null, string? Version = null, string? Status = null, string? Frequency = null, int? NumberOfItems = null, List<string>? Tags = null);
 
-public sealed record PublishChecklistTemplateRequest(string? Notes);
+/// <param name="Version">Label of the new version, e.g. "v2.0"; none: the draft's label.</param>
+public sealed record PublishChecklistTemplateRequest(string? Notes, string? Version = null);
 
 public sealed record CloneChecklistTemplateRequest(string? Code, string? Name);
 
@@ -28,7 +29,7 @@ public sealed record ChecklistTemplateSummary(
     string Id, string Code, string Name, string? Description, string? Category, IReadOnlyList<string> Modules, IReadOnlyList<string> AssetCategories,
     string Status, int? PublishedVersion, int LatestVersion, bool HasUnpublishedChanges, int SectionCount, int ItemCount, DateTime? UpdatedAt, string? UpdatedBy,
     string DisplayStatus, string? ApplicableTo, string? Frequency, string Version, string DraftVersion, int? PlannedItemCount, IReadOnlyList<string> Tags,
-    int Assignments)
+    int Assignments, DateTime? CreatedAt, string? CreatedBy)
 {
     public static ChecklistTemplateSummary From(ChecklistTemplate t) => From(t, 0);
 
@@ -36,7 +37,7 @@ public sealed record ChecklistTemplateSummary(
         t.Id, t.Code, t.Name, t.Description, t.Category, t.Modules, t.AssetCategories, t.Status ?? ChecklistTemplateStatus.Draft, t.PublishedVersion,
         t.LatestVersion, t.HasUnpublishedChanges, t.Draft.Sections.Count, ChecklistTemplateFigures.ItemCount(t), t.UpdatedAt ?? t.CreatedAt, t.UpdatedBy,
         ChecklistTemplateStatus.ScreenName(t.Status), t.ApplicableTo, t.Frequency, t.PublishedVersionLabel ?? ChecklistTemplateFigures.DraftLabel(t),
-        ChecklistTemplateFigures.DraftLabel(t), t.PlannedItemCount, t.Tags, assignments);
+        ChecklistTemplateFigures.DraftLabel(t), t.PlannedItemCount, t.Tags, assignments, t.CreatedAt, t.CreatedBy);
 }
 
 /// <param name="InUse">Active module links (assignments) to templates.</param>
@@ -361,6 +362,16 @@ public static class ChecklistTemplateEndpoints
             if (await OwnAsync(id, templates, caller, cancellationToken) is not { } template)
             {
                 return Results.NotFound();
+            }
+
+            if (!string.IsNullOrWhiteSpace(request?.Version))
+            {
+                if (ChecklistTemplateFigures.NormalizeLabel(request.Version) is not { } label)
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["Version"] = ["Version is like v1.0"] });
+                }
+
+                template.VersionLabel = label;
             }
 
             var issues = ChecklistTemplateContentRules.Validate(template.Draft);

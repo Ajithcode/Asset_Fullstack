@@ -6,7 +6,7 @@ namespace A360.SharedPlatform.Domain.IssueExceptionEngine.Incidents;
 /// <summary>
 /// An incident, defect or issue (INC- / DEF- / ISS- numbers from one sequence). It moves through
 /// Reported → Investigation → Root Cause → CAPA → Closure; <see cref="Stage"/> says where it is and
-/// <see cref="BaseEntity.Status"/> (Open, In Progress, Resolved, Closed, Cancelled) what the list shows.
+/// <see cref="BaseEntity.Status"/> (Open, In Progress, Pending Action, Resolved, Closed, Cancelled) what the list shows.
 /// </summary>
 public sealed class IssueRecord : BaseEntity
 {
@@ -66,6 +66,21 @@ public sealed class IssueRecord : BaseEntity
     /// <summary>Resolution target from the priority (IssueExceptionEngine:ResolutionHours).</summary>
     [BsonElement("due_at")]
     public DateTime? DueAt { get; set; }
+
+    /// <summary>1 told to the assignee, 2 close to the target, 3 past it (0 = nobody told yet); see IssueEscalation.</summary>
+    [BsonElement("escalation_level")]
+    public int EscalationLevel { get; set; }
+
+    /// <summary>Files added to the record itself (an investigation and a closure keep their own).</summary>
+    [BsonElement("attachments")]
+    public List<IssueAttachment> Attachments { get; set; } = [];
+
+    /// <summary>When the record became Resolved (null again when it is taken up again).</summary>
+    [BsonElement("resolved_at")]
+    public DateTime? ResolvedAt { get; set; }
+
+    [BsonElement("reopen_count")]
+    public int ReopenCount { get; set; }
 
     [BsonElement("closure")]
     public IssueClosure? Closure { get; set; }
@@ -128,6 +143,10 @@ public sealed class IssueAttachment
     [BsonElement("note")]
     public string? Note { get; set; }
 
+    /// <summary>Where it came from: Upload (default), Sensor Data, Mobile App …</summary>
+    [BsonElement("source")]
+    public string? Source { get; set; }
+
     [BsonElement("added_by")]
     public string? AddedBy { get; set; }
 
@@ -165,11 +184,14 @@ public static class IssueStatus
 {
     public const string Open = "Open";
     public const string InProgress = "In Progress";
+
+    /// <summary>Waiting for something outside: a part, a supplier, an answer.</summary>
+    public const string PendingAction = "Pending Action";
     public const string Resolved = "Resolved";
     public const string Closed = "Closed";
     public const string Cancelled = "Cancelled";
 
-    public static readonly string[] All = [Open, InProgress, Resolved, Closed, Cancelled];
+    public static readonly string[] All = [Open, InProgress, PendingAction, Resolved, Closed, Cancelled];
 
     /// <summary>Not closed or cancelled: work can still be done on it.</summary>
     public static bool IsActive(string? status) => status is not (Closed or Cancelled);

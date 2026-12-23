@@ -32,19 +32,28 @@ public static class IotDataEndpoints
         try
         {
             var key = context.Request.Headers[IotEngineSettings.KeyHeader].ToString();
-            return Results.Ok(await ingest.IngestAsync(key, request, cancellationToken));
+            return Results.Ok(await ingest.IngestAsync(key, request, cancellationToken, IotIngestGuard.IsSecure(context)));
         }
         catch (PlatformException refusal)
         {
+            if (refusal.StatusCode == StatusCodes.Status429TooManyRequests) context.Response.Headers.RetryAfter = "60";
             return Results.Json(new { message = refusal.Message }, statusCode: refusal.StatusCode);
         }
     }
 
+    /// <summary>Data Distribution › API / Data Feeds may be paused.</summary>
+    private static async Task RequireOpenAsync(IotSettingsService settings, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        if (!(await settings.GetAsync(caller.ClientId, cancellationToken)).Processing.ApiOutput)
+            throw PlatformException.Conflict("Reading queries are paused (Data Processing › Data Distribution).");
+    }
+
     private static Task<IResult> SearchAsync(
         string? deviceId, string? metric, DateTime? from, DateTime? to, int? limit, HttpContext context, IotDeviceRepository devices,
-        IotReadingRepository readings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        IotReadingRepository readings, IotSettingsService settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
+            await RequireOpenAsync(settings, caller, cancellationToken);
             if (string.IsNullOrWhiteSpace(deviceId) || await devices.GetVisibleAsync(deviceId, caller.ClientId, cancellationToken) is not { } device)
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["DeviceId"] = ["Choose a device"] });
@@ -62,9 +71,10 @@ public static class IotDataEndpoints
     /// <summary>Min / max / average / last per minute, hour or day (default: hour; last 24 hours).</summary>
     private static Task<IResult> AggregateAsync(
         string? deviceId, string? metric, DateTime? from, DateTime? to, string? interval, HttpContext context, IotDeviceRepository devices,
-        IotReadingRepository readings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        IotReadingRepository readings, IotSettingsService settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
+            await RequireOpenAsync(settings, caller, cancellationToken);
             var errors = new IotErrors();
             var device = string.IsNullOrWhiteSpace(deviceId) ? null : await devices.GetVisibleAsync(deviceId, caller.ClientId, cancellationToken);
             if (device is null) errors.Add("DeviceId", "Choose a device");

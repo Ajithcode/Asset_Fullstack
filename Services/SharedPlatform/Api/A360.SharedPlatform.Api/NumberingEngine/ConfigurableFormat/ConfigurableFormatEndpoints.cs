@@ -26,7 +26,10 @@ public sealed record SaveNumberFormatRequest(
     string? SequenceScope = null,
     string? SiteCode = null,
     IReadOnlyList<FormatSegment>? Segments = null,
-    string? StartFrom = null);
+    string? StartFrom = null,
+    bool? LeadingZeros = null,
+    bool? AllowManualOverride = null,
+    bool? LockAfterGeneration = null);
 
 /// <summary>Try a pattern without saving it: the first numbers it would give.</summary>
 public sealed record PreviewNumberFormatRequest(
@@ -34,7 +37,7 @@ public sealed record PreviewNumberFormatRequest(
     Dictionary<string, string>? Context, int? Count, int? PaddingLength = null, string? SiteCode = null, IReadOnlyList<FormatSegment>? Segments = null);
 
 /// <summary>Optional name / module / entity of a copy (default: "{name} (Copy)", same module and entity).</summary>
-public sealed record DuplicateNumberingRuleRequest(string? Name, string? Module, string? Entity);
+public sealed record DuplicateNumberingRuleRequest(string? Name, string? Module, string? Entity, string? Status = null);
 
 /// <summary>Sets where a counter of the format carries on: the {SEQ} value the next number gets.</summary>
 public sealed record SetNumberFormatCounterRequest(long? NextSequence, Dictionary<string, string>? Context, bool? AllowLower);
@@ -190,7 +193,7 @@ public static class ConfigurableFormatEndpoints
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var saved = await commands.DuplicateAsync(id, request?.Name, request?.Module, request?.Entity, caller, cancellationToken);
+            var saved = await commands.DuplicateAsync(id, request?.Name, request?.Module, request?.Entity, caller, cancellationToken, request?.Status);
             return saved.Format is { } format ? Results.Created($"/api/numbering-engine/formats/{format.Id}", format)
                 : saved.Errors.Count > 0 ? Results.ValidationProblem(saved.Errors) : Results.NotFound();
         }, A360Actions.Create);
@@ -207,7 +210,7 @@ public static class ConfigurableFormatEndpoints
     /// back would give out numbers again, so it needs AllowLower.
     /// </summary>
     private static Task<IResult> SetCounterAsync(
-        string id, SetNumberFormatCounterRequest request, HttpContext context, NumberFormatRepository formats, NumberingService numbering,
+        string id, SetNumberFormatCounterRequest request, HttpContext context, NumberFormatRepository formats, NumberingService numbering, NumberingAudit audit,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -226,6 +229,11 @@ public static class ConfigurableFormatEndpoints
             }
 
             var peek = await numbering.PeekFormatAsync(format.ToBsonDocument(), NumberingText.Context(request.Context), cancellationToken);
+            if (format.LockedCounters.Contains(peek.CounterName!))
+            {
+                return Results.Conflict(new { message = "This sequence is locked; unlock it in Sequence Control first." });
+            }
+
             var position = (sequence - format.StartNumber) / step + 1;
             if (position <= peek.CounterValue && request.AllowLower != true)
             {
@@ -237,6 +245,7 @@ public static class ConfigurableFormatEndpoints
 
             await formats.SetCounterAsync(peek.CounterName!, position, cancellationToken);
             var after = await numbering.PeekFormatAsync(format.ToBsonDocument(), NumberingText.Context(request.Context), cancellationToken);
+            await audit.AddAsync(caller, "Sequence Set", format.Name, $"Next number {after.NextNumber}", cancellationToken);
             await eventLogger.LogAsync(Entity, format.Id, $"{format.Code} counter {peek.CounterName}: next {after.NextNumber}", EventAction.Updated, cancellationToken);
             return Results.Ok(new { Counter = peek.CounterName, Previous = peek.NextNumber, after.NextNumber });
         }, A360Actions.Edit);
@@ -361,6 +370,9 @@ public static class ConfigurableFormatEndpoints
         format.SharedCounter = request.SharedCounter ?? false;
         format.PaddingLength = padding;
         format.SequenceScope = scope;
+        format.LeadingZeros = request.LeadingZeros ?? true;
+        format.AllowManualOverride = request.AllowManualOverride ?? false;
+        format.LockAfterGeneration = request.LockAfterGeneration ?? true;
         return errors;
     }
 

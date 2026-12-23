@@ -11,7 +11,8 @@ public sealed record NotificationEscalationScanResult(int Due, int Escalations, 
 /// Escalation: alerts that must be acknowledged. Raised by a rule with an escalation policy; each level of the policy
 /// tells its people once its minutes have passed, then the last level repeats (if set) until someone told about it
 /// acknowledges it. Every change is conditional on the alert's revision, so scans running side by side apply it once,
-/// and each level's messages are keyed so they go out once.
+/// and each level's messages are keyed so they go out once. The policy's settings say what moves an alert on (time, the event
+/// coming again, or both), which hours count, and what stops it.
 /// </summary>
 public sealed class NotificationAlertService(
     IMongoClient client,
@@ -21,6 +22,7 @@ public sealed class NotificationAlertService(
     NotificationSender sender,
     NotificationNumbers numbers,
     NotificationEngineSettings settings,
+    EscalationClock escalationClock,
     TimeProvider? clock = null)
 {
     public const string Actor = "system (notification escalation)";
@@ -45,6 +47,13 @@ public sealed class NotificationAlertService(
         IReadOnlyList<string> roles, IReadOnlyList<string> addresses, string remarks, CancellationToken cancellationToken)
     {
         var now = Now();
+        if (policy.Settings is { } type && type.Type != EscalationTypes.TimeBased
+            && await alerts.UnresolvedForRecordAsync(ruleId, record.ClientId, record.Reference, record.AssetId, cancellationToken) is { } running)
+        {
+            return await AgainAsync(running, record, now, cancellationToken);
+        }
+
+        var due = await escalationClock.ForAsync(policy.Settings, record.ClientId, cancellationToken);
         var levels = policy.Levels.OrderBy(l => l.AfterMinutes).Select((l, i) => Copy(l, i + 1)).ToList();
         var alert = new NotificationAlert
         {
@@ -54,7 +63,8 @@ public sealed class NotificationAlertService(
             Title = record.Title, Message = record.Message, Reference = record.Reference, AssetId = record.AssetId, Link = record.Link,
             RuleId = ruleId, RuleName = ruleName, TemplateCode = templateCode, PolicyCode = policy.Code, Levels = levels,
             RepeatEveryMinutes = policy.RepeatEveryMinutes, MaxRepeats = policy.MaxRepeats, RaisedAt = now,
-            NextEscalationAt = levels.Count > 0 ? now.AddMinutes(levels[0].AfterMinutes) : null,
+            Settings = policy.Settings,
+            NextEscalationAt = levels.Count == 0 ? null : policy.Settings?.Type == EscalationTypes.EventBased ? now : due(now, levels[0].AfterMinutes),
             Status = NotificationAlertStatus.Open, ClientId = record.ClientId, TenantId = record.TenantId, CreatedAt = now, CreatedBy = record.SourceModule,
             History = [new NotificationAlertEntry { At = now, Action = NotificationAlertActions.Raised, Level = 0, By = record.SourceModule, Remarks = remarks }]
         };
@@ -62,6 +72,25 @@ public sealed class NotificationAlertService(
         await alerts.CreateAsync(alert, cancellationToken);
         return alert;
     }
+
+    /// <summary>The event came again for a record whose alert isn't resolved: its next level is due now, instead of a second alert.</summary>
+    private async Task<NotificationAlert> AgainAsync(NotificationAlert alert, NotificationEventRecord record, DateTime now, CancellationToken cancellationToken)
+    {
+        var expected = alert.Revision;
+        var stopped = alert.Status == NotificationAlertStatus.Acknowledged && StopsOnAcknowledge(alert);
+        if (alert.Level < alert.Levels.Count && !stopped) alert.NextEscalationAt = now;
+        alert.History.Add(new NotificationAlertEntry
+        {
+            At = now, Action = NotificationAlertActions.Again, Level = alert.Level, By = record.SourceModule, Remarks = $"The event came again ({record.EventId})"
+        });
+        alert.Revision = expected + 1;
+        alert.UpdatedAt = now;
+        alert.UpdatedBy = Actor;
+        await alerts.ReplaceIfRevisionAsync(alert, expected, cancellationToken);
+        return alert;
+    }
+
+    private static bool StopsOnAcknowledge(NotificationAlert alert) => alert.Settings is null || alert.Settings.ResetOn == EscalationResets.Acknowledgement;
 
     public async Task<NotificationEscalationScanResult> ScanAsync(CancellationToken cancellationToken)
     {
@@ -84,7 +113,8 @@ public sealed class NotificationAlertService(
         var now = Now();
         foreach (var id in alertIds)
         {
-            if (await alerts.GetByIdAsync(id, cancellationToken) is { Status: NotificationAlertStatus.Open, NextEscalationAt: { } next } alert && next <= now)
+            if (await alerts.GetByIdAsync(id, cancellationToken) is { NextEscalationAt: { } next } alert && next <= now
+                && alert.Status != NotificationAlertStatus.Resolved)
             {
                 await EscalateAsync(alert, now, cancellationToken);
             }
@@ -95,6 +125,8 @@ public sealed class NotificationAlertService(
     {
         var expected = alert.Revision;
         var steps = new List<(EscalationLevel Level, string Key, string Action)>();
+        var due = await escalationClock.ForAsync(alert.Settings, alert.ClientId, cancellationToken);
+        var byEvent = alert.Settings?.Type == EscalationTypes.EventBased;  // only the event coming again moves it on
         while (alert.NextEscalationAt is { } next && next <= now)
         {
             if (alert.Level < alert.Levels.Count)
@@ -102,15 +134,16 @@ public sealed class NotificationAlertService(
                 var level = alert.Levels[alert.Level];
                 alert.Level++;
                 steps.Add((level, $"nta:{alert.Id}:L{level.Level}", NotificationAlertActions.Escalated));
-                alert.NextEscalationAt = alert.Level < alert.Levels.Count ? alert.RaisedAt.AddMinutes(alert.Levels[alert.Level].AfterMinutes)
-                    : alert.RepeatEveryMinutes is > 0 && alert.MaxRepeats > 0 ? next.AddMinutes(alert.RepeatEveryMinutes.Value)
+                alert.NextEscalationAt = byEvent ? null
+                    : alert.Level < alert.Levels.Count ? due(alert.RaisedAt, alert.Levels[alert.Level].AfterMinutes)
+                    : alert.RepeatEveryMinutes is > 0 && alert.MaxRepeats > 0 ? due(next, alert.RepeatEveryMinutes.Value)
                     : null;
             }
             else if (alert.RepeatEveryMinutes is > 0 && alert.Repeats < alert.MaxRepeats && alert.Levels.Count > 0)
             {
                 alert.Repeats++;
                 steps.Add((alert.Levels[^1], $"nta:{alert.Id}:R{alert.Repeats}", NotificationAlertActions.Repeated));
-                alert.NextEscalationAt = alert.Repeats < alert.MaxRepeats ? next.AddMinutes(alert.RepeatEveryMinutes.Value) : null;
+                alert.NextEscalationAt = alert.Repeats < alert.MaxRepeats ? due(next, alert.RepeatEveryMinutes.Value) : null;
             }
             else
             {
@@ -132,15 +165,16 @@ public sealed class NotificationAlertService(
                 {
                     var values = record is null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : NotificationText.Values(record, settings.AppBaseUrl);
                     var (groupUsers, groupRoles) = NotificationRecipientGroups.Expand(level.Groups, values);
-                    var users = level.Users.Concat(groupUsers).Concat(level.NotifyPrevious ? alert.NotifiedUsers : []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    var roles = level.Roles.Concat(groupRoles).Concat(level.NotifyPrevious ? alert.NotifiedRoles : []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    var addresses = level.Addresses.Concat(level.NotifyPrevious ? alert.NotifiedAddresses : []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    var copyEarlier = level.NotifyPrevious || alert.Settings?.NotifyPrevious == true;
+                    var users = level.Users.Concat(groupUsers).Concat(copyEarlier ? alert.NotifiedUsers : []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    var roles = level.Roles.Concat(groupRoles).Concat(copyEarlier ? alert.NotifiedRoles : []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    var addresses = level.Addresses.Concat(copyEarlier ? alert.NotifiedAddresses : []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                     var template = await TemplateAsync(level.TemplateCode ?? alert.TemplateCode, alert.ClientId, token);
                     values["alert.number"] = alert.Number;
                     values["escalation.level"] = level.Level.ToString();
                     values.TryAdd("title", alert.Title);
                     var prefix = level.TemplateCode is not null && template is not null ? null
-                        : action == NotificationAlertActions.Repeated ? $"[Reminder · not acknowledged] " : $"[Escalation L{level.Level}] ";
+                        : action == NotificationAlertActions.Repeated ? $"[Reminder · not {(alert.Status == NotificationAlertStatus.Acknowledged ? "resolved" : "acknowledged")}] " : $"[Escalation L{level.Level}] ";
                     var sent = await sender.SendAsync(new NotificationSendRequest(
                         key, NotificationDeliveryOrigins.Escalation, level.Channels, template, values, users, roles, addresses,
                         NotificationEventTypes.NotificationAlertEscalated, alert.SourceModule, alert.Severity, alert.Reference, alert.AssetId,
@@ -173,7 +207,7 @@ public sealed class NotificationAlertService(
         return (steps.Count(s => s.Action == NotificationAlertActions.Escalated), steps.Count(s => s.Action == NotificationAlertActions.Repeated));
     }
 
-    /// <summary>Stops the escalation: someone told about the alert has it in hand.</summary>
+    /// <summary>Someone told about the alert has it in hand; this stops the escalation unless its policy goes on until it is resolved.</summary>
     public async Task<NotificationAlert> AcknowledgeAsync(string id, string? remarks, PlatformActor actor, bool canManage, string? clientId, CancellationToken cancellationToken)
     {
         var alert = await ForActorAsync(id, actor, canManage, clientId, cancellationToken);
@@ -186,7 +220,7 @@ public sealed class NotificationAlertService(
         alert.Status = NotificationAlertStatus.Acknowledged;
         alert.AcknowledgedBy = actor.Name;
         alert.AcknowledgedAt = now;
-        alert.NextEscalationAt = null;
+        if (StopsOnAcknowledge(alert)) alert.NextEscalationAt = null;
         alert.History.Add(new NotificationAlertEntry { At = now, Action = NotificationAlertActions.Acknowledged, Level = alert.Level, By = actor.Name, Remarks = Clean(remarks) });
         await SaveAsync(alert, actor, now, cancellationToken);
         return alert;
@@ -205,13 +239,15 @@ public sealed class NotificationAlertService(
         return alert;
     }
 
-    /// <summary>The module fixed the cause: resolves the event's open alerts (none: nothing to do).</summary>
+    /// <summary>The module fixed the cause: resolves the event's open alerts, except those only a person may reset (none: nothing to do).</summary>
     public async Task<IReadOnlyList<NotificationAlert>> ResolveForEventAsync(string eventId, string resolution, PlatformActor actor, string? clientId, CancellationToken cancellationToken)
     {
         var resolved = new List<NotificationAlert>();
         foreach (var alert in await alerts.OpenForEventAsync(clientId, eventId.Trim(), cancellationToken))
         {
+            if (alert.Settings?.ResetOn == EscalationResets.Manual) continue;
             Resolve(alert, resolution, actor.Name, Now());
+            alert.AutoResolved = true;
             try
             {
                 await SaveAsync(alert, actor, alert.ResolvedAt!.Value, cancellationToken);
@@ -299,26 +335,16 @@ public sealed class NotificationEscalationWorker(IServiceScopeFactory scopes, No
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            try
+            await RunAsync("escalation", async services =>
             {
-                using var scope = scopes.CreateScope();
-                var result = await scope.ServiceProvider.GetRequiredService<NotificationAlertService>().ScanAsync(stoppingToken);
-                if (result.Escalations + result.Repeats > 0)
-                {
-                    logger.LogInformation("Notification escalation scan: {Escalations} escalations, {Repeats} reminders.", result.Escalations, result.Repeats);
-                }
-
-                // Emails / SMS waiting for their rule's next retry.
-                var retries = await scope.ServiceProvider.GetRequiredService<NotificationSender>().RetryDueAsync(stoppingToken);
-                if (retries > 0)
-                {
-                    logger.LogInformation("Notification retries queued: {Retries}.", retries);
-                }
-            }
-            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
-            {
-                logger.LogWarning(exception, "Notification escalation scan failed; retrying next run.");
-            }
+                var result = await services.GetRequiredService<NotificationAlertService>().ScanAsync(stoppingToken);
+                return result.Escalations + result.Repeats;
+            }, stoppingToken);
+            await RunAsync("schedule", services => services.GetRequiredService<NotificationScheduleService>().RunDueAsync(stoppingToken), stoppingToken);
+            // Batches, daily digests and the end of quiet hours; then emails / SMS waiting for their rule's next retry.
+            await RunAsync("held message", services => services.GetRequiredService<NotificationSender>().ReleaseDueAsync(stoppingToken), stoppingToken);
+            await RunAsync("retry", services => services.GetRequiredService<NotificationSender>().RetryDueAsync(stoppingToken), stoppingToken);
+            await RunAsync("in-app", services => services.GetRequiredService<NotificationSender>().SyncInAppAsync(stoppingToken), stoppingToken);
 
             try
             {
@@ -328,6 +354,25 @@ public sealed class NotificationEscalationWorker(IServiceScopeFactory scopes, No
             {
                 break;
             }
+        }
+    }
+
+    /// <summary>One kind of work; a failure doesn't keep the others from running.</summary>
+    private async Task RunAsync(string what, Func<IServiceProvider, Task<int>> work, CancellationToken stoppingToken)
+    {
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var count = await work(scope.ServiceProvider);
+            if (count > 0) logger.LogInformation("Notification {What} scan: {Count}.", what, count);
+        }
+        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Notification {What} scan failed; retrying next run.", what);
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopping.
         }
     }
 }

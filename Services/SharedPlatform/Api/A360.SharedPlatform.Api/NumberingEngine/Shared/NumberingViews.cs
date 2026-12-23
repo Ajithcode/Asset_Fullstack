@@ -124,14 +124,18 @@ public sealed record NumberingRuleView(
     DateTime? CreatedAt,
     string? CreatedBy,
     DateTime? UpdatedAt,
-    string? UpdatedBy);
+    string? UpdatedBy,
+    long Issued,
+    bool LeadingZeros,
+    bool AllowManualOverride,
+    bool LockAfterGeneration);
 
 public static class NumberingViews
 {
     public static async Task<NumberingRuleView> RuleAsync(NumberFormat format, NumberingService numbering, CancellationToken cancellationToken)
     {
         var next = await numbering.PeekFormatAsync(format.ToBsonDocument(), null, cancellationToken);
-        return Rule(format, next.NextNumber);
+        return Rule(format, next.NextNumber, next.CounterValue);
     }
 
     public static async Task<IReadOnlyList<NumberingRuleView>> RulesAsync(
@@ -146,13 +150,14 @@ public static class NumberingViews
         return views;
     }
 
-    public static NumberingRuleView Rule(NumberFormat format, string? nextNumber)
+    /// <param name="issued">How many numbers the counter in use has given (its next number is start + issued × step).</param>
+    public static NumberingRuleView Rule(NumberFormat format, string? nextNumber, long issued = 0)
     {
         var padding = format.PaddingLength ?? NumberFormatTemplate.SequenceDigits(format.Pattern);
         var local = NumberFormatTemplate.Local(DateTime.UtcNow, format.TimeZone);
         var values = NumberFormatTemplate.ContextValues(format.Pattern, null, format.ContextDefaults);
         var step = Math.Max(1, format.IncrementBy);
-        string Render(long value) => NumberFormatTemplate.Render(format.Pattern, format.Prefix, value, local, values, format.PaddingLength);
+        string Render(long value) => NumberFormatTemplate.Render(format.Pattern, format.Prefix, value, local, values, format.LeadingZeros ? format.PaddingLength : 1);
 
         var first = Render(format.StartNumber);
         var example = padding is { } digits and <= 12
@@ -164,7 +169,8 @@ public static class NumberingViews
             format.Pattern, FormatSegments.Parse(format.Pattern), first, nextNumber, example, format.Status ?? NumberFormatStatus.Inactive,
             format.StartNumber, step, padding, format.ResetFrequency, ScopeOf(format),
             format.ContextDefaults.TryGetValue("site", out var site) ? site : null, format.ContextDefaults, format.TimeZone,
-            format.ClientId is null, format.CreatedAt, format.CreatedBy, format.UpdatedAt, format.UpdatedBy);
+            format.ClientId is null, format.CreatedAt, format.CreatedBy, format.UpdatedAt, format.UpdatedBy, issued, format.LeadingZeros,
+            format.AllowManualOverride, format.LockAfterGeneration);
     }
 
     /// <summary>The sequence scope in screen terms (formats saved before scopes existed: Global or By Context).</summary>

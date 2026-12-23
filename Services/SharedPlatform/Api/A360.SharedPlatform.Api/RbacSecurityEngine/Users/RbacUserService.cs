@@ -5,6 +5,12 @@ public sealed record SaveRbacUserRequest(
     List<string>? RoleCodes, List<string>? SiteIds, bool? AllSites, DateTime? ValidFrom, DateTime? ValidUntil, bool? MfaRequired, string? TimeZone = null,
     bool? SendInvitation = null);
 
+/// <summary>A line of an Import Users file. Role: code or name; none gives Viewer.</summary>
+public sealed record RbacImportRow(
+    string? UserName, string? FullName, string? Email, string? Department, string? Role, string? Designation = null, string? Mobile = null, string? TimeZone = null);
+
+public sealed record RbacImportResult(int Row, string? UserName, bool Ok, string? Message, RbacUser? User = null);
+
 /// <summary>Validation problems (400) as a refusal.</summary>
 public sealed class RbacValidationException(RbacErrors errors) : Exception("Validation failed.")
 {
@@ -16,7 +22,8 @@ public sealed class RbacValidationException(RbacErrors errors) : Exception("Vali
 /// unique, roles must exist and not conflict (separation of duties), and the client always keeps one active
 /// administrator. Every change is written to the audit trail with the fields changed.
 /// </summary>
-public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository roles, RbacNumbers numbers, RbacAuditTrail audit, TimeProvider? clock = null)
+public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository roles, RbacNumbers numbers, RbacAuditTrail audit, TimeProvider? clock = null,
+    IRbacPrivilegeNotifier? notifier = null)
 {
     private const string Entity = "RbacUser";
 
@@ -27,6 +34,7 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
         var now = Now();
         var user = new RbacUser { Status = RbacUserStatus.Active, ClientId = clientId, TenantId = tenantId, CreatedAt = now, CreatedBy = context.Actor };
         await ApplyAsync(user, request, clientId, cancellationToken);
+        StampRoles(user, [], context);
         user.Number = await numbers.UserAsync(clientId, cancellationToken);
         user.UpdatedAt = now;
         user.UpdatedBy = context.Actor;
@@ -40,6 +48,7 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
     {
         var user = await GetAsync(id, clientId, cancellationToken);
         var before = Snapshot(user);
+        var held = user.RoleCodes.ToList();
         var wasAdmin = await IsActiveAdminAsync(user, clientId, cancellationToken);
         await ApplyAsync(user, request, clientId, cancellationToken);
         if (wasAdmin)
@@ -47,10 +56,92 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
             await KeepAnAdministratorAsync(user, clientId, cancellationToken);
         }
 
+        StampRoles(user, held, context);
         var changes = RbacChanges.Between(before, Snapshot(user));
         await SaveAsync(user, context, cancellationToken);
         await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.User,
             changes.Count == 1 && changes[0].Field == "Roles" ? "RolesAssigned" : "Updated", Entity, user.Id, user.UserName, Changes: changes), cancellationToken);
+        await TellAsync(user, held, context, cancellationToken);
+        return user;
+    }
+
+    /// <summary>
+    /// Import Users: adds each line that can be added and says why the others can't. Users already registered are left as
+    /// they are.
+    /// </summary>
+    public async Task<List<RbacImportResult>> ImportAsync(
+        IReadOnlyList<RbacImportRow> rows, string? clientId, string? tenantId, RbacAuditContext context, CancellationToken cancellationToken)
+    {
+        var known = await roles.SearchAsync(clientId, RbacRoleStatus.Active, null, null, cancellationToken);
+        var results = new List<RbacImportResult>();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var wanted = RbacText.Clean(row.Role) ?? RbacStandardCatalogue.ViewerRole;
+            var role = known.FirstOrDefault(r => r.Code.Equals(wanted, StringComparison.OrdinalIgnoreCase)) ?? known.FirstOrDefault(r => r.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase));
+            if (role is null)
+            {
+                results.Add(new RbacImportResult(i + 1, row.UserName, false, $"There is no active role \"{wanted}\""));
+                continue;
+            }
+
+            try
+            {
+                var user = await CreateAsync(new SaveRbacUserRequest(row.UserName, RbacText.Clean(row.FullName) ?? row.UserName, row.Email, row.Mobile, row.Department, row.Designation,
+                    null, null, [role.Code], null, null, null, null, null, row.TimeZone), clientId, tenantId, context, cancellationToken);
+                results.Add(new RbacImportResult(i + 1, user.UserName, true, null, user));
+            }
+            catch (RbacValidationException invalid)
+            {
+                results.Add(new RbacImportResult(i + 1, row.UserName, false, string.Join("; ", invalid.Errors.SelectMany(e => e.Value))));
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>The switch on the user's Security tab.</summary>
+    public async Task<RbacUser> SetMfaAsync(string id, bool required, string? clientId, RbacAuditContext context, CancellationToken cancellationToken)
+    {
+        var user = await GetAsync(id, clientId, cancellationToken);
+        if (user.MfaRequired == required) return user;
+        user.MfaRequired = required;
+        await SaveAsync(user, context, cancellationToken);
+        await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.User, "Updated", Entity, user.Id, user.UserName,
+            Changes: [new RbacAuditChange { Field = "MfaRequired", Before = RbacChanges.Text(!required), After = RbacChanges.Text(required) }]), cancellationToken);
+        return user;
+    }
+
+    /// <summary>Sign out all sessions: those begun until now no longer count (the sign-in service asks with session-check).</summary>
+    public async Task<RbacUser> EndSessionsAsync(string id, string? clientId, RbacAuditContext context, CancellationToken cancellationToken)
+    {
+        var user = await GetAsync(id, clientId, cancellationToken);
+        user.SessionsEndedAt = Now();
+        await SaveAsync(user, context, cancellationToken);
+        await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.User, "SessionsEnded", Entity, user.Id, user.UserName, "All sessions signed out"), cancellationToken);
+        return user;
+    }
+
+    /// <summary>Approves a device waiting for it, or forgets one (it needs approval again, where devices do).</summary>
+    public async Task<RbacUser> SetDeviceAsync(string id, string deviceId, bool approve, string? clientId, RbacAuditContext context, CancellationToken cancellationToken)
+    {
+        var user = await GetAsync(id, clientId, cancellationToken);
+        var device = user.Devices.FirstOrDefault(d => d.Id == deviceId) ?? throw PlatformException.NotFound("Device not found.");
+        if (approve && !RbacDevices.CanApprove(device))
+            throw PlatformException.Conflict(device.Approved ? "The device is already approved." : "The sign-in service gave no id for this device, so it can't be approved.");
+        if (approve)
+        {
+            device.Approved = true;
+            device.ApprovedBy = context.Actor;
+        }
+        else
+        {
+            user.Devices.Remove(device);
+        }
+
+        await SaveAsync(user, context, cancellationToken);
+        await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.User, approve ? "DeviceApproved" : "DeviceRemoved", Entity, user.Id, user.UserName,
+            device.UserAgent ?? device.Id), cancellationToken);
         return user;
     }
 
@@ -65,9 +156,11 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
         if (errors.Count > 0) throw new RbacValidationException(errors);
         if (wasAdmin) await KeepAnAdministratorAsync(user, clientId, cancellationToken);
 
+        StampRoles(user, before, context);
         await SaveAsync(user, context, cancellationToken);
         await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.User, "RolesAssigned", Entity, user.Id, user.UserName,
             Changes: [new RbacAuditChange { Field = "Roles", Before = RbacChanges.Text(before), After = RbacChanges.Text(user.RoleCodes) }]), cancellationToken);
+        await TellAsync(user, before, context, cancellationToken);
         return user;
     }
 
@@ -144,6 +237,24 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
 
     public async Task<RbacUser> GetAsync(string id, string? clientId, CancellationToken cancellationToken) =>
         await users.GetVisibleAsync(id, clientId, cancellationToken) ?? throw PlatformException.NotFound("User not found.");
+
+    /// <summary>Notes since when each role is held; one held before without a date stays without.</summary>
+    private void StampRoles(RbacUser user, IReadOnlyCollection<string> before, RbacAuditContext context)
+    {
+        var now = Now();
+        user.RoleAssignments = user.RoleCodes.Select(code =>
+                user.RoleAssignments.FirstOrDefault(a => a.RoleCode.Equals(code, StringComparison.OrdinalIgnoreCase) && before.Contains(code, StringComparer.OrdinalIgnoreCase))
+                ?? (before.Contains(code, StringComparer.OrdinalIgnoreCase) ? null : new RbacRoleAssignment { RoleCode = code, At = now, By = context.Actor }))
+            .OfType<RbacRoleAssignment>().ToList();
+    }
+
+    private async Task TellAsync(RbacUser user, IReadOnlyCollection<string> before, RbacAuditContext context, CancellationToken cancellationToken)
+    {
+        if (notifier is null || (before.Count == user.RoleCodes.Count && before.All(c => user.RoleCodes.Contains(c, StringComparer.OrdinalIgnoreCase)))) return;
+        string Names(IReadOnlyCollection<string> codes) => codes.Count == 0 ? "none" : RbacChanges.Text(codes)!;
+        await notifier.ChangedAsync(user.ClientId, user.TenantId, $"Roles of {user.UserName} changed",
+            $"{context.Actor} changed the roles of {user.FullName} ({user.UserName}) from {Names(before)} to {Names(user.RoleCodes)}.", user.Number, cancellationToken);
+    }
 
     private async Task SaveAsync(RbacUser user, RbacAuditContext context, CancellationToken cancellationToken)
     {

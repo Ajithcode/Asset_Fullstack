@@ -289,7 +289,7 @@ public sealed partial class ScreenRequestService(
             position++;
             var label = $"Signer {position}";
             var meaning = SignatureText.Meaning(entry.Meaning ?? step?.Meaning) ?? throw PlatformException.Invalid($"{label}: meaning is one of {string.Join(", ", SignatureMeanings.All)}");
-            var order = entry.Order ?? (workflow is null ? position : step?.Order ?? position);
+            var order = workflow?.Mode == SigningModes.Parallel ? 1 : entry.Order ?? (workflow is null ? position : step?.Order ?? position);
             if (order is < 1 or > SignatureRequestService.MaxSigners) throw PlatformException.Invalid($"{label}: order is 1 to {SignatureRequestService.MaxSigners}");
             var signer = new RequestSigner
             {

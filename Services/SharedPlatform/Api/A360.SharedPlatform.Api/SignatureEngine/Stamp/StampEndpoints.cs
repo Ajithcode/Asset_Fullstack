@@ -35,7 +35,7 @@ public static class StampEndpoints
         group.MapGet("/options", () => Results.Ok(new
             {
                 Types = StampTypes.All, Categories = StampCategories.All, StampTypes = StampKinds.All, Shapes = StampShapes.All, BorderStyles = StampBorderStyles.All,
-                Fonts = StampFonts.All, FontSizes = new[] { 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72 }, Statuses = StampDesignStatus.All, StampService.Tokens
+                Fonts = StampFonts.All, FontSizes = new[] { 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 56, 64, 72 }, Statuses = StampDesignStatus.All, StampService.Tokens
             }))
             .WithName("GetStampOptions");
         group.MapGet("/summary", SummaryAsync).WithName("GetStampSummary");
@@ -70,7 +70,8 @@ public static class StampEndpoints
             {
                 Stamp = s, CanApply = StampService.CanApply(s, caller), Shared = s.ClientId is null,
                 Used = usage.TryGetValue(s.Id, out var u) ? u.Count : 0, LastUsedAt = usage.TryGetValue(s.Id, out var l) ? l.LastUsedAt : (DateTime?)null,
-                PreviewUrl = $"/api/signature-engine/stamps/{s.Id}/preview"
+                PreviewUrl = $"/api/signature-engine/stamps/{s.Id}/preview",
+                CanChange = s.ClientId == caller.ClientId || caller.Actor.FullAccess
             }).ToList();
             if (page is null && pageSize is null) return Results.Ok(rows);
             var (p, size, skip) = SignaturePaging.Of(page, pageSize);
@@ -171,13 +172,17 @@ public static class StampEndpoints
         });
 
     private static Task<IResult> GetAsync(
-        string id, HttpContext context, StampService service, StampImpressionRepository impressions, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        string id, HttpContext context, StampService service, StampImpressionRepository impressions, StampImageRepository images, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var stamp = await service.FindAsync(id, null, caller, cancellationToken);
             var recent = caller.Allows(A360Actions.View) ? await impressions.ForStampAsync(stamp.Id, 20, cancellationToken) : [];
-            return Results.Ok(new { Stamp = stamp, CanApply = StampService.CanApply(stamp, caller), Recent = recent });
+            return Results.Ok(new { Stamp = stamp, CanApply = StampService.CanApply(stamp, caller), Recent = recent,
+                // The picture of an image stamp, for the editor and for duplicating.
+                ImageData = stamp.StampKind == StampKinds.Image && await images.GetAsync(stamp.ImageSha256, cancellationToken) is { } png ? "data:image/png;base64," + Convert.ToBase64String(png) : null
+            });
         });
 
     /// <param name="sample">true: fill the signer / date lines with the caller and now (else [USER], [DATE] …).</param>
@@ -225,11 +230,12 @@ public static class StampEndpoints
         }, A360Actions.Delete);
 
     private static Task<IResult> ApplyAsync(
-        ApplyStampRequest r, HttpContext context, StampService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        ApplyStampRequest r, HttpContext context, StampService service, SignedCopyService copies, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var subject = new SubjectInput(r.DocumentId, r.Module, r.RecordType, r.RecordId, r.Reference, r.Title, r.Content, r.ContentHash);
+            if (r.DocumentId is { Length: > 0 } documentId && r.Page is <= 10000 and > 1) await copies.CheckPageAsync(documentId, r.Page.Value, caller, cancellationToken);
             var impression = await service.ApplyAsync(new ApplyStampCommand(r.StampId, r.StampCode, subject, r.Page, r.X, r.Y, r.Comment), caller, cancellationToken);
             await eventLogger.LogAsync(ImpressionEntity, impression.Id,
                 $"{impression.Number} {impression.StampCode} on {impression.Subject.Reference ?? impression.Subject.RecordId}", EventAction.Created, cancellationToken);

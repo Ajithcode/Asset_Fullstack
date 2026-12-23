@@ -21,23 +21,22 @@ public sealed record SlaBreachQuery(
     string? BusinessService = null,
     string? PriorityLevel = null,
     string? RecordId = null,
-    string? BoardStatus = null);
+    string? BoardStatus = null,
+    IReadOnlyCollection<string>? BusinessServices = null);
 
 /// <summary>How an alert shows on the Breach Alerts screen.</summary>
 public static class SlaBreachBoardStatus
 {
     public const string Open = "Open";
-    public const string InProgress = "In Progress";
+    public const string InProgress = SlaBreachStatus.InProgress;
     public const string AtRisk = "At Risk";
+    public const string Acknowledged = "Acknowledged";
     public const string Resolved = "Resolved";
-    public static readonly string[] All = [Open, InProgress, AtRisk, Resolved];
+    public static readonly string[] All = [Open, InProgress, AtRisk, Acknowledged, Resolved];
 
-    /// <summary>An unresolved warning is At Risk; an acknowledged breach is In Progress.</summary>
+    /// <summary>The alert's status; a warning nobody took up yet is At Risk.</summary>
     public static string Of(SlaBreach breach) =>
-        breach.Status == SlaBreachStatus.Resolved ? Resolved
-        : breach.Kind == SlaBreachKinds.AtRisk ? AtRisk
-        : breach.Status == SlaBreachStatus.Acknowledged ? InProgress
-        : Open;
+        breach.Status is null or SlaBreachStatus.Open ? breach.Kind == SlaBreachKinds.AtRisk ? AtRisk : Open : breach.Status;
 }
 
 public sealed class SlaBreachRepository(IMongoDatabase database)
@@ -77,14 +76,16 @@ public sealed class SlaBreachRepository(IMongoDatabase database)
     {
         var filter = Visible(query.ClientId);
         if (!string.IsNullOrWhiteSpace(query.BusinessService)) filter &= F.Regex(x => x.BusinessService, MongoText.Exactly(query.BusinessService));
+        if (query.BusinessServices is { Count: > 0 } services) filter &= F.Or(services.Select(s => F.Regex(x => x.BusinessService, MongoText.Exactly(s))));
         if (!string.IsNullOrWhiteSpace(query.PriorityLevel)) filter &= F.Regex(x => x.PriorityLevel, MongoText.Exactly(query.PriorityLevel));
         if (!string.IsNullOrWhiteSpace(query.RecordId)) filter &= F.Eq(x => x.RecordId, query.RecordId);
         filter &= query.BoardStatus?.Trim().ToLowerInvariant() switch
         {
             null or "" => F.Empty,
             "open" => F.Eq(x => x.Status, SlaBreachStatus.Open) & F.Eq(x => x.Kind, SlaBreachKinds.Breached),
-            "in progress" => F.Eq(x => x.Status, SlaBreachStatus.Acknowledged) & F.Eq(x => x.Kind, SlaBreachKinds.Breached),
-            "at risk" => F.In(x => x.Status, SlaBreachStatus.Unresolved) & F.Eq(x => x.Kind, SlaBreachKinds.AtRisk),
+            "acknowledged" => F.Eq(x => x.Status, SlaBreachStatus.Acknowledged),
+            "in progress" => F.Eq(x => x.Status, SlaBreachStatus.InProgress),
+            "at risk" => F.Eq(x => x.Status, SlaBreachStatus.Open) & F.Eq(x => x.Kind, SlaBreachKinds.AtRisk),
             "resolved" => F.Eq(x => x.Status, SlaBreachStatus.Resolved),
             _ => F.Eq(x => x.Id, "-")  // unknown status: nothing
         };
@@ -123,6 +124,19 @@ public sealed class SlaBreachRepository(IMongoDatabase database)
         return await Find(filter).ToListAsync(cancellationToken);
     }
 
+    /// <summary>Unresolved alerts whose next escalation level is due.</summary>
+    public async Task<IReadOnlyList<SlaBreach>> EscalationsDueAsync(DateTime now, int limit, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false) & F.In(x => x.Status, SlaBreachStatus.Unresolved) & F.Lte(x => x.NextEscalationAt, now))
+            .SortBy(x => x.NextEscalationAt).Limit(limit).ToListAsync(cancellationToken);
+
+    /// <summary>The highest escalation level of each clock's alerts (clocks without an escalated alert are left out).</summary>
+    public async Task<Dictionary<string, int>> EscalationLevelsAsync(IEnumerable<string> trackerIds, CancellationToken cancellationToken = default)
+    {
+        var rows = await Find(F.In(x => x.TrackerId, trackerIds) & F.Gt(x => x.EscalationLevel, 0))
+            .Project(x => new { x.TrackerId, x.EscalationLevel }).ToListAsync(cancellationToken);
+        return rows.GroupBy(r => r.TrackerId).ToDictionary(g => g.Key, g => g.Max(r => r.EscalationLevel));
+    }
+
     /// <summary>Saves the alert only if nobody saved it since it was read.</summary>
     public async Task<bool> ReplaceIfRevisionAsync(SlaBreach breach, long expectedRevision, CancellationToken cancellationToken = default)
     {
@@ -145,6 +159,9 @@ public sealed class SlaBreachRepository(IMongoDatabase database)
                 new CreateIndexOptions { Name = "ix_platform_sla_breach_recipient" }),
             new CreateIndexModel<SlaBreach>(
                 Builders<SlaBreach>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.RaisedAt),
-                new CreateIndexOptions { Name = "ix_platform_sla_breach_raised" })
+                new CreateIndexOptions { Name = "ix_platform_sla_breach_raised" }),
+            new CreateIndexModel<SlaBreach>(
+                Builders<SlaBreach>.IndexKeys.Ascending(x => x.Status).Ascending(x => x.NextEscalationAt),
+                new CreateIndexOptions { Name = "ix_platform_sla_breach_escalation" })
         ], cancellationToken);
 }

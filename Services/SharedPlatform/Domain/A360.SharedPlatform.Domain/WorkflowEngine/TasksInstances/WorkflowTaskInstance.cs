@@ -70,12 +70,59 @@ public sealed class WorkflowTaskInstance : BaseEntity
     [BsonElement("completed_by")]
     public string? CompletedBy { get; set; }
 
+    /// <summary>The assignee's role when it was assigned.</summary>
+    [BsonElement("assignee_role")]
+    public string? AssigneeRole { get; set; }
+
+    /// <summary>The work order it belongs to, e.g. WO-000123.</summary>
+    [BsonElement("work_order")]
+    public string? WorkOrder { get; set; }
+
+    /// <summary>The steps it goes through, first to last; empty on tasks from before stages existed.</summary>
+    [BsonElement("stages")]
+    public List<string> Stages { get; set; } = [];
+
+    /// <summary>The stage in progress.</summary>
+    [BsonElement("stage_index")]
+    public int StageIndex { get; set; }
+
+    /// <summary>When each stage was done, in order.</summary>
+    [BsonElement("stage_log")]
+    public List<WorkflowStageDone> StageLog { get; set; } = [];
+
+    [BsonElement("attachments")]
+    public List<WorkflowAttachment> Attachments { get; set; } = [];
+
+    [BsonElement("comments")]
+    public List<WorkflowComment> Comments { get; set; } = [];
+
     [BsonElement("revision")]
     public long Revision { get; set; } = 1;
 
     public bool IsOpen => Status is WorkflowTaskInstanceStatus.Pending or WorkflowTaskInstanceStatus.InProgress;
 
     public bool IsOverdue(DateTime now) => IsOpen && SlaDueAt < now;
+}
+
+public sealed class WorkflowStageDone
+{
+    [BsonElement("stage")]
+    public string Stage { get; set; } = null!;
+
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("by")]
+    public string? By { get; set; }
+}
+
+public static class WorkflowTaskStages
+{
+    public const string Created = "Task Created";
+    public const string Review = "Final Review";
+    public const string Closed = "Closed";
+
+    public static List<string> For(string task) => [Created, task, Review, Closed];
 }
 
 public static class WorkflowTaskInstanceStatus

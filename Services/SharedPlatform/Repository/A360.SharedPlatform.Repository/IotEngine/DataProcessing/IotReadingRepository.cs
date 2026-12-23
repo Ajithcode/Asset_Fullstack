@@ -1,4 +1,5 @@
 using A360.Repository.Repositories;
+using A360.SharedPlatform.Repository.Common;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -10,6 +11,8 @@ public sealed record IotReadingQuery(string? ClientId, string DeviceId, string? 
 public sealed record IotAggregateBucket(DateTime Start, long Count, double Min, double Max, double Avg, double Last);
 
 public sealed record IotThroughput(DateTime Hour, long Readings);
+
+public sealed record IotMetricWindow(string Metric, string? Unit, double Average, double Highest, long Devices);
 
 /// <summary>Processed device messages. Readings expire <c>retentionDays</c> after they arrived (TTL index).</summary>
 public sealed class IotReadingRepository(IMongoDatabase database, int retentionDays = 90) : IMongoIndexConfigurator
@@ -103,6 +106,34 @@ public sealed class IotReadingRepository(IMongoDatabase database, int retentionD
         return rows.Where(r => r["_id"].IsString).ToDictionary(r => r["_id"].AsString, r => r["count"].ToInt64());
     }
 
+    /// <summary>The device already sent this content (a message without an id) since then.</summary>
+    public Task<bool> SeenAsync(string deviceId, string contentHash, DateTime since, CancellationToken cancellationToken = default) =>
+        Collection.Find(F.Eq(x => x.DeviceId, deviceId) & F.Eq(x => x.ContentHash, contentHash) & F.Gte(x => x.ReceivedAt, since)).AnyAsync(cancellationToken);
+
+    /// <summary>Deletes a client's readings that arrived before then (its Hot retention).</summary>
+    public async Task<long> DeleteBeforeAsync(string? clientId, DateTime before, CancellationToken cancellationToken = default) =>
+        (await Collection.DeleteManyAsync(F.Eq(x => x.ClientId, clientId) & F.Lt(x => x.ReceivedAt, before), cancellationToken)).DeletedCount;
+
+    /// <summary>Good numbers of every device measured in a window, per metric: average, highest and how many devices.</summary>
+    public async Task<IReadOnlyList<IotMetricWindow>> WindowAsync(string? clientId, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+    {
+        var match = new BsonDocument("timestamp", new BsonDocument { ["$gte"] = from, ["$lt"] = to });
+        if (!string.IsNullOrWhiteSpace(clientId)) match["client_id"] = clientId;
+        var rows = await Collection.Aggregate<BsonDocument>(new[]
+        {
+            new BsonDocument("$match", match), new BsonDocument("$unwind", "$values"),
+            new BsonDocument("$match", new BsonDocument { ["values.quality"] = IotQualities.Good, ["values.number"] = new BsonDocument("$type", "number") }),
+            new BsonDocument("$group", new BsonDocument
+            {
+                ["_id"] = "$values.key", ["unit"] = new BsonDocument("$max", "$values.unit"), ["avg"] = new BsonDocument("$avg", "$values.number"),
+                ["max"] = new BsonDocument("$max", "$values.number"), ["devices"] = new BsonDocument("$addToSet", "$device_id")
+            }),
+            new BsonDocument("$project", new BsonDocument { ["unit"] = 1, ["avg"] = 1, ["max"] = 1, ["devices"] = new BsonDocument("$size", "$devices") }),
+            new BsonDocument("$sort", new BsonDocument { ["devices"] = -1, ["_id"] = 1 }), new BsonDocument("$limit", 12)
+        }, cancellationToken: cancellationToken).ToListAsync(cancellationToken);
+        return rows.Select(r => new IotMetricWindow(r["_id"].AsString, r["unit"].IsString ? r["unit"].AsString : null, r["avg"].ToDouble(), r["max"].ToDouble(), r["devices"].ToInt64())).ToList();
+    }
+
     /// <summary>Readings received per hour since <paramref name="from"/>.</summary>
     public async Task<IReadOnlyList<IotThroughput>> ThroughputAsync(string? clientId, DateTime from, CancellationToken cancellationToken = default)
     {
@@ -137,7 +168,10 @@ public sealed class IotReadingRepository(IMongoDatabase database, int retentionD
                     Name = "ux_platform_iot_reading_message",
                     Unique = true,
                     PartialFilterExpression = Builders<IotReading>.Filter.Type(x => x.MessageId, BsonType.String)
-                })
+                }),
+            new CreateIndexModel<IotReading>(
+                Builders<IotReading>.IndexKeys.Ascending(x => x.Timestamp),
+                new CreateIndexOptions { Name = "ix_platform_iot_reading_time" })
         ], cancellationToken);
         await IotTtl.EnsureAsync<IotReading>(database, CollectionName, TtlIndexName, "received_at", retentionDays, cancellationToken);
     }
@@ -196,6 +230,17 @@ public sealed class IotRejectionRepository(IMongoDatabase database, int retentio
         if (!string.IsNullOrWhiteSpace(query.DeviceKey)) filter &= F.Eq(x => x.DeviceKey, query.DeviceKey.Trim());
         return await Collection.Find(filter).SortByDescending(x => x.ReceivedAt).Limit(Math.Clamp(query.Limit, 1, 1000)).ToListAsync(cancellationToken);
     }
+
+    /// <summary>The messages set aside for a device for these reasons, oldest first, to process them again.</summary>
+    public async Task<IReadOnlyList<IotRejectedMessage>> SetAsideAsync(
+        string connectionId, string deviceKey, IReadOnlyCollection<string> reasons, int limit, CancellationToken cancellationToken = default)
+    {
+        var filter = F.Eq(x => x.ConnectionId, connectionId) & F.Regex(x => x.DeviceKey, MongoText.Exactly(deviceKey)) & F.In(x => x.Reason, reasons);
+        return await Collection.Find(filter).SortBy(x => x.ReceivedAt).Limit(limit).ToListAsync(cancellationToken);
+    }
+
+    public Task DeleteAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default) =>
+        ids.Count == 0 ? Task.CompletedTask : Collection.DeleteManyAsync(F.In(x => x.Id, ids), cancellationToken);
 
     /// <summary>Rejections since <paramref name="from"/>, per integration (connection).</summary>
     public async Task<Dictionary<string, long>> CountByConnectionSinceAsync(string? clientId, DateTime from, CancellationToken cancellationToken = default)

@@ -6,7 +6,7 @@ namespace A360.SharedPlatform.Api.RbacSecurityEngine.AccessPolicy;
 
 public sealed record SaveRbacAccessPolicyRequest(
     string? Name, string? Description, string? Type, string? Effect, bool? AllRoles, List<string>? RoleCodes, bool? Enabled, List<string>? IpRanges,
-    RbacTimeWindow? TimeWindow, string? ModuleKey, List<string>? Fields);
+    RbacTimeWindow? TimeWindow, string? ModuleKey, List<string>? Fields, int? MaxSessions = null);
 
 public sealed record SetRbacPolicyEnabledRequest(bool Enabled);
 
@@ -17,12 +17,13 @@ public sealed record EvaluateRbacPoliciesRequest(string? User, string? IpAddress
 public sealed record RbacAccessPolicyView(
     string Id, string Code, string Name, string? Description, string Type, string TypeLabel, string Effect, bool AllRoles, IReadOnlyList<string> RoleCodes,
     string AppliesTo, bool Enabled, IReadOnlyList<string> IpRanges, RbacTimeWindow? TimeWindow, string? TimeLabel, string? ModuleKey, IReadOnlyList<string> Fields,
-    DateTime? UpdatedAt, string? UpdatedBy)
+    DateTime? UpdatedAt, string? UpdatedBy, int? MaxSessions)
 {
     public static RbacAccessPolicyView From(RbacAccessPolicy p, IReadOnlyDictionary<string, RbacRole> roles) => new(
         p.Id, p.Code, p.Name, p.Description, p.Type, RbacPolicyTypes.Label(p.Type), p.Effect, p.AllRoles, p.RoleCodes,
         p.AllRoles ? "All Roles" : string.Join(", ", p.RoleCodes.Select(c => roles.GetValueOrDefault(c.ToUpperInvariant())?.Name ?? c)),
-        p.Enabled, p.IpRanges, p.TimeWindow, p.Type == RbacPolicyTypes.TimeAccess ? RbacTime.Describe(p.TimeWindow) : null, p.ModuleKey, p.Fields, p.UpdatedAt, p.UpdatedBy);
+        p.Enabled, p.IpRanges, p.TimeWindow, p.Type == RbacPolicyTypes.TimeAccess ? RbacTime.Describe(p.TimeWindow) : null, p.ModuleKey, p.Fields, p.UpdatedAt, p.UpdatedBy,
+        p.MaxSessions);
 }
 
 /// <summary>
@@ -189,7 +190,7 @@ public static class RbacAccessPolicyEndpoints
             var security = await securitySettings.GetAsync(caller.ClientId, cancellationToken);
             var active = RbacAccessEvaluator.ActiveRoles(user, await roles.GetByCodesAsync(user.RoleCodes, caller.ClientId, cancellationToken));
             var filter = RbacPolicyEvaluator.FilterRoles(active, await accessService.EnabledPoliciesAsync(caller.ClientId, cancellationToken),
-                new RbacRequestContext(RbacText.Clean(request.IpAddress), request.At?.ToUniversalTime() ?? DateTime.UtcNow, security.BusinessHours), user, request.SiteId);
+                RbacRequestContext.Of(request.IpAddress, request.At?.ToUniversalTime() ?? DateTime.UtcNow, security), user, request.SiteId);
             return Results.Ok(new
             {
                 UserId = user.Id, user.UserName, Kept = filter.Kept.Select(r => r.Code), filter.Blocked, filter.AppliedPolicies, NotEvaluated = filter.Unevaluated
@@ -218,6 +219,7 @@ public static class RbacAccessPolicyEndpoints
         RbacTimeWindow? window = null;
         string? moduleKey = null;
         List<string> fields = [];
+        int? sessions = null;
         switch (type)
         {
             case RbacPolicyTypes.IpRestriction:
@@ -228,6 +230,14 @@ public static class RbacAccessPolicyEndpoints
             case RbacPolicyTypes.TimeAccess:
                 window = RbacTime.Check(request.TimeWindow ?? policy.TimeWindow, "TimeWindow", errors);
                 if (window is null || window.Mode == RbacTimeModes.Always) errors.Add("TimeWindow", "Choose business hours or days and hours");
+                break;
+            case RbacPolicyTypes.Session:
+                sessions = request.MaxSessions ?? policy.MaxSessions;
+                if (sessions is null or < 1 or > 100) errors.Add("MaxSessions", "1 to 100 sessions at once");
+                effect = RbacPolicyEffects.Allow;   // so many sessions are allowed
+                break;
+            case RbacPolicyTypes.Device:
+                effect = RbacPolicyEffects.Deny;    // devices nobody approved are refused
                 break;
             case RbacPolicyTypes.DataScope:
                 moduleKey = RbacText.Clean(request.ModuleKey ?? policy.ModuleKey)?.ToLowerInvariant();
@@ -257,6 +267,7 @@ public static class RbacAccessPolicyEndpoints
         policy.TimeWindow = window;
         policy.ModuleKey = moduleKey;
         policy.Fields = fields;
+        policy.MaxSessions = sessions;
         return errors;
     }
 
@@ -264,6 +275,6 @@ public static class RbacAccessPolicyEndpoints
     {
         ["Name"] = p.Name, ["Description"] = p.Description, ["Type"] = p.Type, ["Effect"] = p.Effect, ["AppliesTo"] = p.AllRoles ? "All roles" : RbacChanges.Text(p.RoleCodes),
         ["Enabled"] = RbacChanges.Text(p.Enabled), ["IpRanges"] = RbacChanges.Text(p.IpRanges), ["Time"] = p.TimeWindow is null ? null : RbacTime.Describe(p.TimeWindow),
-        ["Module"] = p.ModuleKey, ["Fields"] = RbacChanges.Text(p.Fields)
+        ["Module"] = p.ModuleKey, ["Fields"] = RbacChanges.Text(p.Fields), ["MaxSessions"] = p.MaxSessions?.ToString()
     };
 }

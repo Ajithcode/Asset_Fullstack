@@ -105,8 +105,11 @@ public static class SlaReportEndpoints
             var period = SlaPeriod.Of(request.From, request.To, now);
             var service = SlaText.Clean(request.BusinessService);
             var priority = SlaText.Clean(request.Priority);
-            var table = await builder.BuildAsync(kind!, period, caller.ClientId, service, priority, groupBy, now, cancellationToken);
-            var content = SlaReportBuilder.Write(table, format!);
+            var services = SlaText.List(request.BusinessServices);
+            if (services.Count > 50) throw PlatformException.Invalid("At most 50 business services.");
+            var table = await builder.BuildAsync(kind!, period, caller.ClientId, service, priority, groupBy, now, cancellationToken, services);
+            var content = SlaReportBuilder.Write(table, format!, $"{period.From:dd MMM yyyy} – {period.LastDay:dd MMM yyyy}"
+                + (services.Count == 0 ? "" : $" · {string.Join(", ", services)}"));
             if (content.Length > SlaReportBuilder.MaxFileBytes)
             {
                 return Results.Json(new { message = "The report is too large; choose a shorter period or a filter." }, statusCode: StatusCodes.Status413PayloadTooLarge);
@@ -114,6 +117,7 @@ public static class SlaReportEndpoints
 
             var filters = new Dictionary<string, string>();
             if (service is not null) filters["businessService"] = service;
+            if (services.Count > 0) filters["businessServices"] = string.Join("; ", services);
             if (priority is not null) filters["priority"] = priority;
             if (groupBy is not null) filters["groupBy"] = groupBy;
             var names = await users.NamesAsync(caller.Actor.Keys, cancellationToken);

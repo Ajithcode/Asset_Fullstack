@@ -59,19 +59,49 @@ public static class IntegrationLabels
 }
 
 /// <summary>
-/// A job's schedule. Screen labels: Manual, Every 5 min, Every 15 min, Every 30 min, Hourly, Every 6 hours, Daily (01:00).
-/// Interval schedules run that long after the last run; daily ones at the time in the job's time zone (UTC when none).
+/// A job's schedule. Screen labels: Manual, Real-time, Every 5 min, Every 15 min, Every 30 min, Hourly, Every 6 hours,
+/// Daily (01:00), Weekly (Sun 02:00), Monthly (day 1 03:00). Interval schedules run that long after the last run; daily,
+/// weekly and monthly ones at the time in the job's time zone (UTC when none).
 /// </summary>
 public static class SyncSchedule
 {
     public const string Manual = "Manual";
+    public const string RealTime = "Real-time";
 
-    public static readonly string[] Presets = [Manual, "Every 5 min", "Every 15 min", "Every 30 min", "Hourly", "Every 6 hours", "Daily (01:00)"];
+    /// <summary>What a label says; everything empty: only by hand.</summary>
+    public sealed record Parts(int? IntervalMinutes = null, string? DailyAt = null, int? WeeklyOn = null, int? MonthlyOn = null, bool RealTime = false);
+
+    public static readonly string[] Presets =
+        [Manual, RealTime, "Every 5 min", "Every 15 min", "Every 30 min", "Hourly", "Every 6 hours", "Daily (01:00)", "Weekly (Sun 02:00)", "Monthly (day 1 03:00)"];
+
+    private static readonly string[] Days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    private static readonly Regex Weekly = new(@"^weekly\s*\(\s*(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s+(\d{1,2}:\d{2})\s*\)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex Monthly = new(@"^monthly(?:\s*\(\s*(?:day\s+)?(\d{1,2})\s+(\d{1,2}:\d{2})\s*\))?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>Reads any schedule label; null when it isn't one.</summary>
+    public static Parts? Parse(string label)
+    {
+        var text = label.Trim();
+        if (text.Equals(RealTime, StringComparison.OrdinalIgnoreCase)) return new Parts(RealTime: true);
+        if (Weekly.Match(text) is { Success: true } weekly)
+            return TryClock(weekly.Groups[2].Value, out var at) ? new Parts(DailyAt: at, WeeklyOn: Array.FindIndex(Days, d => d.Equals(weekly.Groups[1].Value, StringComparison.OrdinalIgnoreCase))) : null;
+        if (Monthly.Match(text) is { Success: true } monthly)
+        {
+            if (!monthly.Groups[1].Success) return new Parts(DailyAt: "03:00", MonthlyOn: 1);
+            var day = int.Parse(monthly.Groups[1].Value, CultureInfo.InvariantCulture);
+            return day is >= 1 and <= 31 && TryClock(monthly.Groups[2].Value, out var at) ? new Parts(DailyAt: at, MonthlyOn: day) : null;
+        }
+
+        return TryParse(text, out var interval, out var daily) ? new Parts(interval, daily) : null;
+    }
+
+    /// <summary>How a job starts: Real-time, Scheduled, or Event-based (when records are pushed or handed in, or by hand).</summary>
+    public static string Trigger(SyncJob job) => job.RealTime ? RealTime : job.DailyAt is not null || job.IntervalMinutes is not null ? "Scheduled" : "Event-based";
 
     private static readonly Regex Every = new(@"^every\s+(\d{1,5})\s*(min|mins|minutes?|h|hrs?|hours?)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex Daily = new(@"^daily(?:\s*\(?\s*(?:at\s*)?(\d{1,2}:\d{2})\s*\)?)?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    /// <summary>Reads a label: (interval, daily time); false when it isn't one.</summary>
+    /// <summary>Reads an interval or daily label: (interval, daily time); false when it isn't one.</summary>
     public static bool TryParse(string label, out int? intervalMinutes, out string? dailyAt)
     {
         intervalMinutes = null;
@@ -109,7 +139,8 @@ public static class SyncSchedule
     }
 
     public static string Label(SyncJob job) =>
-        job.DailyAt is { } at ? $"Daily ({at})"
+        job.RealTime ? RealTime
+        : job.DailyAt is { } at ? job.WeeklyOn is { } day ? $"Weekly ({Days[day]} {at})" : job.MonthlyOn is { } date ? $"Monthly (day {date} {at})" : $"Daily ({at})"
         : job.IntervalMinutes switch
         {
             null => Manual,
@@ -125,12 +156,15 @@ public static class SyncSchedule
     /// <summary>When a job should next run after <paramref name="now"/> (null: only by hand).</summary>
     public static DateTime? Next(SyncJob job, DateTime now)
     {
+        if (job.RealTime) return now.AddMinutes(1);
         if (job.DailyAt is { } at && TimeOnly.TryParseExact(at, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
         {
             var zone = Zone(job.ScheduleTimeZone);
             var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(now, DateTimeKind.Utc), zone);
             var candidate = local.Date + time.ToTimeSpan();
             if (candidate <= local) candidate = candidate.AddDays(1);
+            if (job.WeeklyOn is { } day) candidate = candidate.AddDays((day - (int)candidate.DayOfWeek + 7) % 7);
+            else if (job.MonthlyOn is { } date) while (candidate.Day != Math.Min(date, DateTime.DaysInMonth(candidate.Year, candidate.Month))) candidate = candidate.AddDays(1);
             if (zone.IsInvalidTime(candidate)) candidate = candidate.AddHours(1);   // the clock skipped that hour
             return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(candidate, DateTimeKind.Unspecified), zone);
         }
@@ -227,6 +261,71 @@ public static class SyncFilters
         return result;
     }
 
+    private static readonly (string Text, string Operator)[] Words =
+    [
+        ("≠", SyncFilterOperators.IsNot), ("!=", SyncFilterOperators.IsNot), ("<>", SyncFilterOperators.IsNot), ("=", SyncFilterOperators.Is),
+        (" not in ", SyncFilterOperators.NotIn), (" in ", SyncFilterOperators.In), (" starts with ", SyncFilterOperators.StartsWith), (" contains ", SyncFilterOperators.Contains)
+    ];
+
+    /// <summary>
+    /// Reads what people write: "Department ≠ Contractors and Status in (Active, On Leave) and Email is set". Fields by their
+    /// label or name. Problems go to <paramref name="errors"/>.
+    /// </summary>
+    public static List<SyncFilter> Parse(string text, IntegrationDataObject? data, IntegrationErrors errors, string field)
+    {
+        var result = new List<SyncFilter>();
+        if (text.Trim().Length == 0 || text.Trim().Equals("None", StringComparison.OrdinalIgnoreCase)) return result;
+        foreach (var part in Regex.Split(text.Trim(), @"\s+and\s+|\s*;\s*", RegexOptions.IgnoreCase).Where(p => p.Length > 0))
+        {
+            string name;
+            var filter = new SyncFilter();
+            if (Regex.Match(part, @"^(.+?)\s+is\s+(set|empty)$", RegexOptions.IgnoreCase) is { Success: true } state)
+            {
+                name = state.Groups[1].Value;
+                filter.Operator = state.Groups[2].Value.Equals("set", StringComparison.OrdinalIgnoreCase) ? SyncFilterOperators.Exists : SyncFilterOperators.Missing;
+            }
+            else
+            {
+                var found = Words.Select(w => (w.Text, w.Operator, At: part.IndexOf(w.Text, StringComparison.OrdinalIgnoreCase))).Where(w => w.At > 0)
+                    .OrderBy(w => w.At).ThenByDescending(w => w.Text.Length).FirstOrDefault();
+                if (found.Text is null)
+                {
+                    errors.Add(field, $"\"{IntegrationText.Cut(part, 60)}\": write a condition such as Status = Active, Status ≠ Closed or Site in (A, B)");
+                    continue;
+                }
+
+                name = part[..found.At];
+                filter.Operator = found.Operator;
+                filter.Value = part[(found.At + found.Text.Length)..].Trim();
+                if (found.Operator is SyncFilterOperators.In or SyncFilterOperators.NotIn) filter.Value = filter.Value.TrimStart('(').TrimEnd(')').Trim();
+            }
+
+            name = name.Trim();
+            filter.Field = data?.Fields.FirstOrDefault(f => f.Label.Equals(name, StringComparison.OrdinalIgnoreCase) || f.Key.Equals(name, StringComparison.OrdinalIgnoreCase))?.Key ?? name;
+            result.Add(filter);
+        }
+
+        return result;
+    }
+
+    /// <summary>The filters as people write them (read back by <see cref="Parse"/>).</summary>
+    public static string Readable(IReadOnlyCollection<SyncFilter> filters, IntegrationDataObject? data) =>
+        filters.Count == 0 ? "None" : string.Join(" and ", filters.Select(f =>
+        {
+            var name = IntegrationDataObjects.LabelOf(data, f.Field) ?? f.Field;
+            return f.Operator switch
+            {
+                SyncFilterOperators.Exists => $"{name} is set",
+                SyncFilterOperators.Missing => $"{name} is empty",
+                SyncFilterOperators.IsNot => $"{name} ≠ {f.Value}",
+                SyncFilterOperators.In => $"{name} in ({f.Value})",
+                SyncFilterOperators.NotIn => $"{name} not in ({f.Value})",
+                SyncFilterOperators.StartsWith => $"{name} starts with {f.Value}",
+                SyncFilterOperators.Contains => $"{name} contains {f.Value}",
+                _ => $"{name} = {f.Value}"
+            };
+        }));
+
     public static string Describe(IReadOnlyCollection<SyncFilter> filters) =>
         filters.Count == 0 ? "None" : string.Join(" and ", filters.Select(f => f.Operator is SyncFilterOperators.Exists or SyncFilterOperators.Missing
             ? $"{f.Field} {(f.Operator == SyncFilterOperators.Exists ? "is set" : "is empty")}" : $"{f.Field} {f.Operator} {f.Value}"));
@@ -271,7 +370,7 @@ public static class IntegrationDataObjects
             new("siteCode", "Site Code", true), new("siteName", "Site Name"), new("address", "Address"), new("city", "City"), new("country", "Country"),
             new("latitude", "Latitude"), new("longitude", "Longitude"), new("status", "Status")
         ]),
-        new("Vendor", "Asset360", "Vendor",
+        new("Vendor Master", "Asset360", "Vendor",
         [
             new("vendorCode", "Vendor Code", true), new("vendorName", "Vendor Name"), new("taxNumber", "Tax Number"), new("email", "Email"), new("phone", "Phone"),
             new("country", "Country"), new("status", "Status")
@@ -280,6 +379,16 @@ public static class IntegrationDataObjects
         [
             new("poNumber", "PO Number", true), new("vendorCode", "Vendor Code"), new("orderDate", "Order Date"), new("totalAmount", "Total Amount"),
             new("currency", "Currency"), new("status", "Status")
+        ]),
+        new("GL Account", "Asset360", "GL Account",
+        [
+            new("accountCode", "Account Code", true), new("accountName", "Account Name"), new("accountType", "Account Type"), new("companyCode", "Company Code"),
+            new("currency", "Currency"), new("status", "Status")
+        ]),
+        new("Security Event", "Asset360", "Security Event",
+        [
+            new("eventId", "Event ID", true), new("eventTime", "Event Time"), new("eventType", "Event Type"), new("severity", "Severity"), new("deviceId", "Device ID"),
+            new("assetCode", "Asset Code"), new("siteCode", "Location (Site)"), new("description", "Description"), new("status", "Status")
         ]),
         new("Employee Master", "People360", "Employee",
         [
@@ -296,6 +405,31 @@ public static class IntegrationDataObjects
         [
             new("certificationId", "Certification ID", true), new("employeeCode", "Employee / Contractor Code"), new("certificate", "Certificate"),
             new("issuedOn", "Issued On"), new("expiresOn", "Expires On"), new("issuer", "Issuer")
+        ]),
+        new("Access Card Holder", "People360", "Access Card Holder",
+        [
+            new("cardNumber", "Card Number", true), new("employeeCode", "Employee Code"), new("fullName", "Full Name"), new("accessGroup", "Access Group"),
+            new("validFrom", "Valid From"), new("validTo", "Valid To"), new("status", "Status")
+        ]),
+        new("Visitor", "People360", "Visitor",
+        [
+            new("visitId", "Visit ID", true), new("fullName", "Full Name"), new("company", "Company"), new("host", "Host"), new("siteCode", "Location (Site)"),
+            new("checkIn", "Check In"), new("checkOut", "Check Out"), new("status", "Status")
+        ]),
+        new("Meter Reading", "Environment360", "Meter Reading",
+        [
+            new("readingId", "Reading ID", true), new("meterCode", "Meter Code"), new("readAt", "Read At"), new("value", "Value"), new("unit", "Unit"),
+            new("siteCode", "Location (Site)")
+        ]),
+        new("Energy Consumption", "Environment360", "Energy Consumption",
+        [
+            new("recordId", "Record ID", true), new("siteCode", "Location (Site)"), new("source", "Energy Source"), new("periodStart", "Period Start"),
+            new("periodEnd", "Period End"), new("consumption", "Consumption"), new("unit", "Unit"), new("cost", "Cost")
+        ]),
+        new("Waste Record", "Environment360", "Waste Record",
+        [
+            new("recordId", "Record ID", true), new("siteCode", "Location (Site)"), new("wasteType", "Waste Type"), new("quantity", "Quantity"), new("unit", "Unit"),
+            new("collectedOn", "Collected On"), new("disposalMethod", "Disposal Method"), new("contractor", "Contractor")
         ])
     ];
 

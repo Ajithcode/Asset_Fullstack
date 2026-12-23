@@ -50,6 +50,75 @@ public sealed class EscalationPolicy : BaseEntity
     /// <summary>Most repeats of the last level.</summary>
     [BsonElement("max_repeats")]
     public int MaxRepeats { get; set; } = 3;
+
+    /// <summary>The Escalation Settings card; none: by time, every hour counts, acknowledging stops it.</summary>
+    [BsonElement("settings")]
+    public EscalationSettings? Settings { get; set; }
+}
+
+/// <summary>How a policy's alerts escalate (the Escalation Settings card).</summary>
+public sealed class EscalationSettings
+{
+    /// <summary>See <see cref="EscalationTypes"/>.</summary>
+    [BsonElement("type")]
+    public string Type { get; set; } = EscalationTypes.TimeBased;
+
+    /// <summary>See <see cref="EscalationResets"/>.</summary>
+    [BsonElement("reset_on")]
+    public string ResetOn { get; set; } = EscalationResets.Acknowledgement;
+
+    /// <summary>See <see cref="EscalationWorkHours"/>.</summary>
+    [BsonElement("work_hours")]
+    public string WorkHours { get; set; } = EscalationWorkHours.Always;
+
+    /// <summary>Days off and holidays of the default working calendar don't count.</summary>
+    [BsonElement("skip_weekends")]
+    public bool SkipWeekends { get; set; }
+
+    /// <summary>Each level also tells the people of the levels before it.</summary>
+    [BsonElement("notify_previous")]
+    public bool NotifyPrevious { get; set; }
+}
+
+public static class EscalationTypes
+{
+    /// <summary>The next level comes when its wait time is over.</summary>
+    public const string TimeBased = "Time-Based";
+
+    /// <summary>The next level comes when the event happens again for the same record.</summary>
+    public const string EventBased = "Event-Based";
+
+    /// <summary>Whichever comes first.</summary>
+    public const string Hybrid = "Hybrid";
+
+    public static readonly string[] All = [TimeBased, EventBased, Hybrid];
+}
+
+public static class EscalationResets
+{
+    /// <summary>Acknowledging the alert stops it.</summary>
+    public const string Acknowledgement = "Acknowledgement";
+
+    /// <summary>It goes on until the alert is resolved, by a person or by the module once the cause is fixed.</summary>
+    public const string Resolution = "Resolution";
+
+    /// <summary>Only a person resolving the alert stops it.</summary>
+    public const string Manual = "Manual Reset";
+
+    public static readonly string[] All = [Acknowledgement, Resolution, Manual];
+}
+
+public static class EscalationWorkHours
+{
+    /// <summary>The working hours of the client's default working calendar.</summary>
+    public const string Business = "Business Hours";
+
+    public const string Always = "24 x 7";
+
+    /// <summary>Round the clock (three shifts of eight hours) on working days.</summary>
+    public const string Shifts = "Shift-Based";
+
+    public static readonly string[] All = [Business, Always, Shifts];
 }
 
 public sealed class EscalationLevel
@@ -160,6 +229,14 @@ public sealed class NotificationAlert : BaseEntity
     [BsonElement("repeats")]
     public int Repeats { get; set; }
 
+    /// <summary>The policy's settings as they were when the alert was raised.</summary>
+    [BsonElement("settings")]
+    public EscalationSettings? Settings { get; set; }
+
+    /// <summary>Resolved by the module itself once the cause was fixed.</summary>
+    [BsonElement("auto_resolved")]
+    public bool AutoResolved { get; set; }
+
     [BsonElement("raised_at")]
     public DateTime RaisedAt { get; set; }
 
@@ -212,7 +289,7 @@ public sealed class NotificationAlertEntry
     [BsonElement("at")]
     public DateTime At { get; set; }
 
-    /// <summary>Raised, Escalated, Repeated, Acknowledged, Resolved.</summary>
+    /// <summary>Raised, Again, Escalated, Repeated, Acknowledged, Resolved.</summary>
     [BsonElement("action")]
     public string Action { get; set; } = null!;
 
@@ -238,6 +315,9 @@ public static class NotificationAlertStatus
 public static class NotificationAlertActions
 {
     public const string Raised = "Raised";
+
+    /// <summary>The event came again for the same record.</summary>
+    public const string Again = "Again";
     public const string Escalated = "Escalated";
     public const string Repeated = "Repeated";
     public const string Acknowledged = "Acknowledged";

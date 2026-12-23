@@ -2,6 +2,7 @@ using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
 using A360.Security;
+using MongoDB.Driver;
 
 namespace A360.SharedPlatform.Api.WorkflowEngine.Approvals;
 
@@ -14,7 +15,14 @@ namespace A360.SharedPlatform.Api.WorkflowEngine.Approvals;
 /// <param name="EstimatedCost">In the currency of <see cref="WorkflowEngineSettings.Currency"/>; conditions read it as "estimatedCost".</param>
 /// <param name="Description">* What is asked for and why.</param>
 public sealed record NewApprovalRequest(
-    string? Title, string? Module, string? Workflow, string? Priority, DateTime? RequiredBy, decimal? EstimatedCost, string? Description);
+    string? Title, string? Module, string? Workflow, string? Priority, DateTime? RequiredBy, decimal? EstimatedCost, string? Description,
+    string? AssetCode = null, string? Location = null, string? RequestType = null);
+
+/// <summary>The requester's answer to a request that was sent back.</summary>
+/// <param name="Remarks">* What was changed.</param>
+/// <param name="Description">New description; none = unchanged.</param>
+/// <param name="EstimatedCost">New cost; none = unchanged.</param>
+public sealed record ResubmitApprovalRequest(string? Remarks, string? Description, decimal? EstimatedCost);
 
 /// <summary>Approve or reject several requests at once (the list's check boxes): ids of the caller's open approval tasks.</summary>
 public sealed record BulkDecideRequest(List<string>? TaskIds, string? Outcome, string? Remarks);
@@ -22,7 +30,7 @@ public sealed record BulkDecideRequest(List<string>? TaskIds, string? Outcome, s
 public sealed record BulkDecideResult(string TaskId, bool Done, string? Number, string? Error);
 
 /// <summary>One row of the Approvals list.</summary>
-/// <param name="Status">Pending, Approved, Rejected or Cancelled.</param>
+/// <param name="Status">Pending, Sent Back, Approved, Rejected or Cancelled.</param>
 /// <param name="MyTaskId">The caller's open approval task on the request (approve / reject it); null when nothing awaits them.</param>
 public sealed record ApprovalRow(
     string Id, string RequestId, string DefinitionCode, string Workflow, string? Title, string? Module, string? Requester, DateTime SubmittedOn,
@@ -45,7 +53,10 @@ public static class ApprovalRequestEndpoints
         public const string Rejected = "Rejected";
         public const string Cancelled = "Cancelled";
 
-        public static readonly string[] All = [Pending, Approved, Rejected, Cancelled];
+        /// <summary>Waiting for the requester's changes.</summary>
+        public const string SentBack = WorkflowOutcomes.SentBack;
+
+        public static readonly string[] All = [Pending, SentBack, Approved, Rejected, Cancelled];
 
         public static string Of(string? runStatus) => runStatus switch
         {
@@ -57,7 +68,7 @@ public static class ApprovalRequestEndpoints
 
         public static string? RunStatus(string? status) => status?.Trim().ToLowerInvariant() switch
         {
-            "pending" => WorkflowInstanceStatus.Running,
+            "pending" or "sent back" => WorkflowInstanceStatus.Running,
             "approved" => WorkflowInstanceStatus.Completed,
             "rejected" => WorkflowInstanceStatus.Rejected,
             "cancelled" => WorkflowInstanceStatus.Cancelled,
@@ -86,6 +97,7 @@ public static class ApprovalRequestEndpoints
         group.MapGet("/summary", SummaryAsync).WithName("GetApprovalRequestSummary");
         group.MapGet("", SearchAsync).WithName("GetApprovalRequests");
         group.MapPost("", CreateAsync).WithName("CreateApprovalRequest");
+        group.MapPost("/{id}/resubmit", ResubmitAsync).WithName("ResubmitApprovalRequest");
         group.MapPost("/decide", BulkDecideAsync).WithName("DecideApprovalRequests");
         return group;
     }
@@ -134,10 +146,16 @@ public static class ApprovalRequestEndpoints
 
             var waitingForMe = await tasks.InstanceIdsForAsync(caller.Actor.AssigneeKeys, caller.ClientId, cancellationToken,
                 WorkflowTaskStatus.Open, WorkflowStepTypes.Approval);
+            // This month's finished requests (at most 1,000) for the average time, and the finished tasks with a due time for the SLA.
+            var finished = (await instances.SearchAsync(query with { CompletedFrom = monthStart, CompletedTo = monthEnd, Limit = 1000 }, cancellationToken))
+                .Where(i => i.Status is WorkflowInstanceStatus.Completed or WorkflowInstanceStatus.Rejected).ToList();
+            var sla = everything ? await tasks.CountSlaAsync(caller.ClientId, null, monthStart, monthEnd, cancellationToken) : null;
             return Results.Ok(new
             {
+                AverageApprovalHours = finished.Count == 0 ? (double?)null : Math.Round(finished.Average(i => (i.CompletedAt!.Value - i.StartedAt).TotalHours), 1),
+                SlaCompliantPercent = sla is not { CompletedWithSla: > 0 } ? (double?)null : Math.Round(100.0 * sla.CompletedOnTime / sla.CompletedWithSla, 1),
                 Scope = everything ? Tabs.All : Tabs.Mine,
-                Pending = await instances.CountAsync(query with { Status = WorkflowInstanceStatus.Running }, cancellationToken),
+                Pending = await instances.CountAsync(query with { Status = WorkflowInstanceStatus.Running, SentBack = false }, cancellationToken),
                 ApprovedThisMonth = await instances.CountAsync(
                     query with { Status = WorkflowInstanceStatus.Completed, CompletedFrom = monthStart, CompletedTo = monthEnd }, cancellationToken),
                 RejectedThisMonth = await instances.CountAsync(
@@ -148,7 +166,7 @@ public static class ApprovalRequestEndpoints
         });
 
     /// <param name="tab">mine (default): waiting for me by name; team: waiting for one of my roles; all: every request (view permission).</param>
-    /// <param name="status">Pending (default), Approved, Rejected, Cancelled or All.</param>
+    /// <param name="status">Pending (default), Sent Back, Approved, Rejected, Cancelled or All.</param>
     /// <param name="workflow">Workflow code.</param>
     private static Task<IResult> SearchAsync(
         string? tab, string? module, string? workflow, string? status, string? priority, string? search, int? limit, HttpContext context,
@@ -171,7 +189,7 @@ public static class ApprovalRequestEndpoints
             }
 
             var query = new WorkflowInstanceQuery(caller.ClientId, runStatus, Clean(workflow), Clean(module), Search: search, Limit: limit ?? 200,
-                Priority: Clean(priority));
+                Priority: Clean(priority), SentBack: runStatus == WorkflowInstanceStatus.Running ? chosenStatus.Equals(Statuses.SentBack, StringComparison.OrdinalIgnoreCase) : null);
             if (chosenTab == Tabs.All)
             {
                 if (!caller.Allows(A360Actions.View))
@@ -213,6 +231,9 @@ public static class ApprovalRequestEndpoints
             if (request.RequiredBy is null) errors["RequiredBy"] = ["Required By is required"];
             else if (request.RequiredBy.Value.Date < DateTime.UtcNow.Date.AddDays(-1)) errors["RequiredBy"] = ["Required By can't be in the past"];
             if (request.EstimatedCost is < 0) errors["EstimatedCost"] = ["Estimated cost can't be negative"];
+            if (request.AssetCode?.Length > 100) errors["AssetCode"] = ["Asset is at most 100 characters"];
+            if (request.Location?.Length > 200) errors["Location"] = ["Location is at most 200 characters"];
+            if (request.RequestType?.Length > 100) errors["RequestType"] = ["Request type is at most 100 characters"];
             var priority = request.Priority is null ? "Medium" : Priorities.FirstOrDefault(p => p.Equals(request.Priority.Trim(), StringComparison.OrdinalIgnoreCase));
             if (priority is null) errors["Priority"] = [$"Priority is {string.Join(", ", Priorities)}"];
             if (errors.Count > 0)
@@ -228,12 +249,46 @@ public static class ApprovalRequestEndpoints
             }
 
             var result = await runner.StartAsync(new StartWorkflowCommand(
-                definition.Code, module, null, null, null, null, request.Title!.Trim(), null, priority, null, null, caller.ClientId, caller.TenantId,
-                request.Description!.Trim(), WorkflowInstanceEndpoints.AsUtc(request.RequiredBy), request.EstimatedCost), caller.Actor, cancellationToken);
+                definition.Code, module, null, Clean(request.RequestType), null, null, request.Title!.Trim(), null, priority, null, null, caller.ClientId, caller.TenantId,
+                request.Description!.Trim(), WorkflowInstanceEndpoints.AsUtc(request.RequiredBy), request.EstimatedCost, AssetCode: request.AssetCode, Location: request.Location), caller.Actor, cancellationToken);
             await eventLogger.LogAsync(EntityName, result.Instance.Id, $"{result.Instance.Number} {result.Instance.Title}", EventAction.Submitted, cancellationToken);
             var response = await WorkflowInstanceEndpoints.ResponseAsync(
                 result.Instance, await tasks.ForInstanceAsync(result.Instance.Id, cancellationToken), runner, caller, true, cancellationToken);
             return Results.Created($"/api/workflow-engine/instances/{result.Instance.Id}", response);
+        });
+
+    private static Task<IResult> ResubmitAsync(
+        string id, ResubmitApprovalRequest request, HttpContext context, WorkflowInstanceRepository instances, WorkflowTaskRepository tasks, WorkflowRunner runner,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var errors = new Dictionary<string, string[]>();
+            if (string.IsNullOrWhiteSpace(request.Remarks) || request.Remarks.Length > 2000) errors["Remarks"] = ["Say what was changed (at most 2000 characters)"];
+            if (request.Description is { } text && (string.IsNullOrWhiteSpace(text) || text.Length > 4000)) errors["Description"] = ["Description is 1 to 4000 characters"];
+            if (request.EstimatedCost is < 0) errors["EstimatedCost"] = ["Estimated cost can't be negative"];
+            if (errors.Count > 0)
+            {
+                return Results.ValidationProblem(errors);
+            }
+
+            if (await instances.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } run) return Results.NotFound();
+            var task = run.SentBack ? (await tasks.OpenForInstancesAsync([run.Id], cancellationToken)).FirstOrDefault() : null;
+            if (task is null) return Results.Conflict(new { message = $"{run.Number} isn't waiting for changes." });
+            if (!caller.Actor.CanAct(task)) return PlatformAccess.Forbidden($"Only {run.StartedBy} can resubmit {run.Number}.");
+
+            if (request.Description is not null || request.EstimatedCost is not null)
+            {
+                var update = MongoDB.Driver.Builders<WorkflowInstance>.Update;
+                await instances.ChangeNotesAsync(run.Id, update.Set(x => x.Description, request.Description?.Trim() ?? run.Description)
+                    .Set(x => x.EstimatedCost, request.EstimatedCost ?? run.EstimatedCost), cancellationToken);
+            }
+
+            var data = request.EstimatedCost is { } cost
+                ? new Dictionary<string, string?> { [WorkflowRunner.EstimatedCostField] = cost.ToString(System.Globalization.CultureInfo.InvariantCulture) }
+                : null;
+            var result = await runner.DecideAsync(task.Id, WorkflowOutcomes.Resubmitted, request.Remarks!.Trim(), data, caller.Actor, caller.ClientId, cancellationToken);
+            await eventLogger.LogAsync(EntityName, run.Id, $"{run.Number} {run.Title} resubmitted", EventAction.Submitted, cancellationToken);
+            return Results.Ok(WorkflowInstanceSummary.From(result.Instance));
         });
 
     private static Task<IResult> BulkDecideAsync(
@@ -316,7 +371,7 @@ public static class ApprovalRequestEndpoints
         var canDecide = myTask is not null && WorkflowTaskResponse.From(myTask, actor).CanAct;
         return new ApprovalRow(
             i.Id, i.Number, i.DefinitionCode, i.WorkflowName, i.Title, i.SourceModule, i.StartedBy, i.StartedAt, i.Priority, i.RequiredBy, i.EstimatedCost,
-            i.Description, Statuses.Of(i.Status), i.CurrentStepName, i.CompletedAt, canDecide ? myTask!.Id : null, canDecide, myTask?.DueAt, myTask?.SlaState);
+            i.Description, i.Status == WorkflowInstanceStatus.Running && i.SentBack ? Statuses.SentBack : Statuses.Of(i.Status), i.CurrentStepName, i.CompletedAt, canDecide ? myTask!.Id : null, canDecide, myTask?.DueAt, myTask?.SlaState);
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

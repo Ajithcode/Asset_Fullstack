@@ -18,7 +18,7 @@ public sealed record EscalationRuleLevelRequest(List<string>? EscalateTo, List<s
 /// </summary>
 public sealed record EscalationRuleFormRequest(
     string? Name, string? Module, string? Priority, string? TriggerCondition, string? TriggeringEvent, string? WaitTimeUnit, string? Status,
-    List<EscalationRuleLevelRequest>? Levels, string? Description, int? RepeatEveryMinutes, int? MaxRepeats);
+    List<EscalationRuleLevelRequest>? Levels, string? Description, int? RepeatEveryMinutes, int? MaxRepeats, EscalationSettings? Settings = null);
 
 public sealed record EscalationRuleLevel(
     int Level, string Label, IReadOnlyList<string> EscalateTo, IReadOnlyList<string> Channels, IReadOnlyList<string> ChannelLabels, double From, double? To,
@@ -28,7 +28,7 @@ public sealed record EscalationRuleLevel(
 public sealed record EscalationRuleResponse(
     string Id, string Code, string Name, string? Module, string? Priority, string? TriggerCondition, string? TriggeringEvent, string? TriggeringEventLabel,
     string WaitTimeUnit, string EscalationLevels, int LevelCount, string Status, string? Description, IReadOnlyList<EscalationRuleLevel> Levels,
-    int? RepeatEveryMinutes, int MaxRepeats, DateTime? CreatedAt, string? CreatedBy, DateTime? UpdatedAt, string? UpdatedBy)
+    int? RepeatEveryMinutes, int MaxRepeats, DateTime? CreatedAt, string? CreatedBy, DateTime? UpdatedAt, string? UpdatedBy, EscalationSettings Settings)
 {
     public static EscalationRuleResponse From(EscalationPolicy p)
     {
@@ -48,7 +48,7 @@ public sealed record EscalationRuleResponse(
             p.Id, p.Code, p.Name, p.Module, p.Priority, p.TriggerCondition, p.TriggeringEvent,
             p.TriggeringEvent is null ? null : NotificationCatalog.EventLabel(p.TriggeringEvent), p.WaitTimeUnit, string.Join(" → ", levels.Select(l => l.Label)),
             levels.Count, p.Status ?? EscalationPolicyStatus.Active, p.Description, levels, p.RepeatEveryMinutes, p.MaxRepeats, p.CreatedAt, p.CreatedBy, p.UpdatedAt,
-            p.UpdatedBy);
+            p.UpdatedBy, p.Settings ?? new EscalationSettings());
     }
 }
 
@@ -73,6 +73,7 @@ public static class EscalationRuleScreenEndpoints
         group.MapPost("", CreateAsync).WithName("CreateEscalationRule");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateEscalationRule");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteEscalationRule");
+        group.MapPost("/{id}/status", StatusAsync).WithName("SetEscalationRuleStatus");
     }
 
     /// <summary>The list: search (name, code, trigger, event, module), module, priority and status; paged.</summary>
@@ -90,7 +91,8 @@ public static class EscalationRuleScreenEndpoints
             return Results.Ok(NotificationPage<EscalationRuleResponse>.Slice(rows, page, pageSize));
         }, A360Actions.View);
 
-    /// <summary>Tiles: Total Escalation Rules, Active, Paused, Inactive, and alerts Breached in the last <c>days</c> (30 by default).</summary>
+    /// <summary>Tiles: Total Escalation Rules, Active, Paused, Inactive, and over the last <c>days</c> (30 by default) the alerts
+    /// Breached, the average minutes until someone acknowledged or resolved an alert, and the share of resolved alerts their module resolved itself.</summary>
     private static Task<IResult> SummaryAsync(
         int? days, HttpContext context, EscalationPolicyRepository policies, NotificationAlertRepository alerts, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
@@ -99,8 +101,13 @@ public static class EscalationRuleScreenEndpoints
             var all = await policies.SearchAsync(caller.ClientId, null, null, cancellationToken);
             var period = Math.Clamp(days ?? 30, 1, 365);
             var since = DateTime.UtcNow.AddDays(-period);
+            var outcomes = await alerts.OutcomesAsync(caller.ClientId, since, cancellationToken);
+            var handled = outcomes.Select(o => (o.AcknowledgedAt ?? o.ResolvedAt) - o.RaisedAt).OfType<TimeSpan>().Select(t => t.TotalMinutes).ToList();
+            var resolved = outcomes.Count(o => o.ResolvedAt is not null);
             return Results.Ok(new
             {
+                AverageMinutes = handled.Count == 0 ? (double?)null : Math.Round(handled.Average(), 1),
+                AutoResolvedPercent = resolved == 0 ? (double?)null : Math.Round(100.0 * outcomes.Count(o => o.AutoResolved) / resolved, 1),
                 TotalEscalationRules = all.Count, ActiveRules = all.Count(p => (p.Status ?? EscalationPolicyStatus.Active) == EscalationPolicyStatus.Active),
                 PausedRules = all.Count(p => p.Status == EscalationPolicyStatus.Paused), InactiveRules = all.Count(p => p.Status == EscalationPolicyStatus.Inactive),
                 Breached = await alerts.CountBreachedAsync(caller.ClientId, since, cancellationToken), BreachedDays = period,
@@ -180,6 +187,26 @@ public static class EscalationRuleScreenEndpoints
             return Results.Ok(EscalationRuleResponse.From(policy));
         }, A360Actions.Edit);
 
+    private static Task<IResult> StatusAsync(
+        string id, NotificationRuleStatusRequest request, HttpContext context, EscalationPolicyRepository policies, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await policies.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } policy || (policy.ClientId != caller.ClientId && !caller.Actor.FullAccess))
+            {
+                return Results.NotFound();
+            }
+
+            var status = EscalationPolicyStatus.All.FirstOrDefault(s => s.Equals(request.Status?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (status is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["Status"] = [$"Status is one of {string.Join(", ", EscalationPolicyStatus.All)}"] });
+            policy.Status = status;
+            policy.UpdatedAt = DateTime.UtcNow;
+            policy.UpdatedBy = caller.Actor.Name;
+            await policies.UpdateAsync(policy.Id, policy, cancellationToken);
+            await eventLogger.LogAsync(EntityName, policy.Id, $"{policy.Code} {policy.Name}: {status}", EventAction.Updated, cancellationToken);
+            return Results.Ok(EscalationRuleResponse.From(policy));
+        }, A360Actions.Edit);
+
     /// <summary>Deletes a rule nothing uses; one that notification rules or open alerts use is refused (pause it instead).</summary>
     private static Task<IResult> DeleteAsync(
         string id, HttpContext context, EscalationPolicyRepository policies, NotificationRuleRepository rules, NotificationAlertRepository alerts,
@@ -240,7 +267,8 @@ public static class EscalationRuleScreenEndpoints
         // ApplyAsync says when there are no levels, or a level has nobody or no channel.
         return (new SaveEscalationPolicyRequest(
             null, form.Name, form.Description, form.Status, levels, form.RepeatEveryMinutes ?? policy.RepeatEveryMinutes, form.MaxRepeats ?? policy.MaxRepeats,
-            form.Module ?? "", form.Priority ?? NotificationPriorities.High, form.TriggerCondition ?? "", form.TriggeringEvent ?? "", unit), errors);
+            form.Module ?? "", form.Priority ?? NotificationPriorities.High, form.TriggerCondition ?? "", form.TriggeringEvent ?? "", unit,
+            form.Settings), errors);
     }
 
     private static void Merge(Dictionary<string, string[]> into, Dictionary<string, string[]> more)

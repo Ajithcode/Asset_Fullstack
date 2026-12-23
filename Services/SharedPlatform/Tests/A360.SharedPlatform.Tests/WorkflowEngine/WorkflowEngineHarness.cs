@@ -33,6 +33,10 @@ public sealed class WorkflowEngineHarness
     public required WorkflowSlaRuleRepository SlaRules { get; init; }
     public required WorkflowEscalationTemplateRepository EscalationTemplates { get; init; }
 
+    public required WorkflowSetupRepository Setups { get; init; }
+    public required WorkflowDelegationRepository DelegationRows { get; init; }
+    public required WorkflowDelegations Delegations { get; init; }
+
     public static async Task<WorkflowEngineHarness> CreateAsync(MongoFixture mongo)
     {
         var database = mongo.NewDatabase();
@@ -60,12 +64,20 @@ public sealed class WorkflowEngineHarness
         var escalationTemplates = new WorkflowEscalationTemplateRepository(database);
         await slaRules.CreateIndexesAsync();
         await escalationTemplates.CreateIndexesAsync();
-        var taskSla = new WorkflowTaskSla(slaCalendar, slaRules, escalationTemplates, settings);
+        var setups = new WorkflowSetupRepository(database);
+        var delegationRows = new WorkflowDelegationRepository(database);
+        await setups.CreateIndexesAsync();
+        await delegationRows.CreateIndexesAsync();
+        var users = new PlatformUsers(database);
+        var delegations = new WorkflowDelegations(delegationRows, users, clock);
+        var people = new WorkflowPeople(database, users, new A360.SharedPlatform.Repository.DocumentEngine.AccessControl.DocumentGroupRepository(database));
+        var taskSla = new WorkflowTaskSla(slaCalendar, slaRules, escalationTemplates, settings, setups);
         return new WorkflowEngineHarness
         {
             Database = database, Clock = clock, Settings = settings, Definitions = definitions, Versions = versions, Instances = instances,
             Tasks = tasks, Notifier = notifier, Calendars = calendars, SlaCalendar = slaCalendar, SlaRules = slaRules, EscalationTemplates = escalationTemplates,
-            Runner = new WorkflowRunner(mongo.Client, definitions, versions, instances, tasks, numbers, notifier, taskSla, settings, clock)
+            Setups = setups, DelegationRows = delegationRows, Delegations = delegations,
+            Runner = new WorkflowRunner(mongo.Client, definitions, versions, instances, tasks, numbers, notifier, taskSla, settings, clock, people, delegations, setups)
         };
     }
 

@@ -11,7 +11,10 @@ public sealed class IssueExceptionEngineSettings
     public List<string> Categories { get; set; } =
         ["Equipment", "Sensor", "Data / Mapping", "Access Control", "Safety", "Software", "Network", "Facility", "Quality", "Process", "Other"];
 
-    public List<string> InvestigationTypes { get; set; } = ["Technical", "Process", "Safety", "Quality", "Compliance", "Security", "Environmental"];
+    public List<string> InvestigationTypes { get; set; } = ["Technical", "Process", "Safety", "Quality", "Data Quality", "Compliance", "Security", "Environmental"];
+
+    /// <summary>Current Phase choices of an investigation; a new one starts in the first.</summary>
+    public List<string> InvestigationPhases { get; set; } = ["Evidence Collection", "Data Analysis", "Hypothesis Testing", "Review"];
 
     public List<string> VerificationMethods { get; set; } =
         ["On-site Inspection", "Remote Monitoring", "Test / Validation", "Document Review", "User Confirmation"];
@@ -24,6 +27,36 @@ public sealed class IssueExceptionEngineSettings
 
     /// <summary>Closing needs an approval after verification.</summary>
     public bool RequireClosureApproval { get; set; } = true;
+
+    /// <summary>Who signs a closure off, each once (none given: Asset Owner, Maintenance Manager, Quality / HSE).</summary>
+    public List<string> ClosureApprovalRoles { get; set; } = [];
+
+    /// <summary>The sign-offs a closure needs; none when approval isn't required.</summary>
+    public IReadOnlyList<string> SignOffRoles =>
+        !RequireClosureApproval ? [] : ClosureApprovalRoles.Count > 0 ? ClosureApprovalRoles : ["Asset Owner", "Maintenance Manager", "Quality / HSE"];
+
+    /// <summary>Days after a CAPA is completed before its effectiveness counts.</summary>
+    public int ObservationDays { get; set; } = 30;
+
+    public bool NotificationsEnabled { get; set; } = true;
+
+    /// <summary>Also raise the events in the Notification Engine, whose rules may add email, SMS and escalation.</summary>
+    public bool PublishToNotificationEngine { get; set; } = true;
+
+    public bool EscalationWorkerEnabled { get; set; } = true;
+    public int EscalationScanSeconds { get; set; } = 60;
+
+    /// <summary>Level 2: this long before the target the supervisors are told.</summary>
+    public int EscalateMinutesBefore { get; set; } = 120;
+
+    /// <summary>Roles told at level 2 (none given: Supervisor).</summary>
+    public List<string> SupervisorRoles { get; set; } = [];
+
+    /// <summary>Roles told at level 3, once the target has passed (none given: Manager).</summary>
+    public List<string> ManagerRoles { get; set; } = [];
+
+    /// <summary>The page a notification opens.</summary>
+    public string RecordLink { get; set; } = "/platform-services/issue-exception-engine/incidents";
 
     /// <summary>Closing needs every CAPA completed, verified or cancelled.</summary>
     public bool RequireCapasDone { get; set; } = true;
@@ -121,9 +154,10 @@ public static class IssueTimes
     public static string? SlaStatus(IssueRecord record, DateTime now, IssueExceptionEngineSettings settings)
     {
         if (record.DueAt is not { } due || record.CreatedAt is not { } opened) return null;
-        var end = record.ClosedAt ?? record.Closure?.ResolvedAt ?? now;
+        var resolved = record.ResolvedAt ?? record.Closure?.ResolvedAt;
+        var end = resolved ?? record.ClosedAt ?? now;
         if (end > due) return Breached;
-        if (record.ClosedAt is null && record.Closure?.ResolvedAt is null && (now - opened).TotalMinutes >= (due - opened).TotalMinutes * settings.AtRiskShare)
+        if (record.ClosedAt is null && resolved is null && (now - opened).TotalMinutes >= (due - opened).TotalMinutes * settings.AtRiskShare)
             return AtRisk;
         return WithinSla;
     }
@@ -177,11 +211,15 @@ public static class IssueHistory
 }
 
 /// <summary>Request for an attachment (evidence or closure file) already uploaded to the Media service.</summary>
-public sealed record AddIssueAttachmentRequest(string? MediaId, string? FileName, string? Url, long? SizeBytes, string? Note);
+public sealed record AddIssueAttachmentRequest(string? MediaId, string? FileName, string? Url, long? SizeBytes, string? Note, string? Source = null);
 
 public static class IssueAttachments
 {
     public const int MaxPerRecord = 50;
+
+    /// <summary>The screens open it, so nothing but http(s) (or a path of this site's uploads).</summary>
+    private static bool IsWebAddress(string url) =>
+        url.Length <= 1000 && (url.StartsWith("/uploads/", StringComparison.Ordinal) || (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"));
 
     public static IssueAttachment Create(AddIssueAttachmentRequest request, PlatformCaller caller, DateTime now)
     {
@@ -189,11 +227,15 @@ public static class IssueAttachments
             throw PlatformException.Invalid("File name is required (at most 255 characters).");
         if (string.IsNullOrWhiteSpace(request.MediaId) && string.IsNullOrWhiteSpace(request.Url))
             throw PlatformException.Invalid("Give the uploaded file's media id or URL.");
+        if (!string.IsNullOrWhiteSpace(request.Url) && !IsWebAddress(request.Url.Trim()))
+            throw PlatformException.Invalid("The file's URL must be an http(s) address.");
+        if (request.Note?.Length > 500 || request.Source?.Length > 100) throw PlatformException.Invalid("A note is at most 500 characters, a source at most 100.");
         return new IssueAttachment
         {
             Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(), MediaId = request.MediaId?.Trim(), FileName = request.FileName.Trim(),
             Url = request.Url?.Trim(), SizeBytes = request.SizeBytes is > 0 ? request.SizeBytes : null,
-            Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(), AddedBy = caller.Actor.Name, AddedAt = now
+            Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(), Source = string.IsNullOrWhiteSpace(request.Source) ? null : request.Source.Trim(),
+            AddedBy = caller.Actor.Name, AddedAt = now
         };
     }
 }

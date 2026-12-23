@@ -27,7 +27,7 @@ public sealed class RbacRoleRepository(IMongoDatabase database)
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = MongoText.Containing(search);
-            query &= F.Regex(x => x.Code, pattern) | F.Regex(x => x.Name, pattern);
+            query &= F.Regex(x => x.Code, pattern) | F.Regex(x => x.Name, pattern) | F.Regex(x => x.Description, pattern);
         }
 
         return await Find(query).SortByDescending(x => x.IsSystem).ThenBy(x => x.Name).ToListAsync(cancellationToken);
@@ -50,6 +50,14 @@ public sealed class RbacRoleRepository(IMongoDatabase database)
     {
         // A client's code may not shadow a shared (system) role either.
         var query = F.Eq(x => x.IsDeleted, false) & (F.Eq(x => x.ClientId, clientId) | F.Eq(x => x.ClientId, null)) & F.Regex(x => x.Code, MongoText.Exactly(code));
+        if (exceptId is not null) query &= F.Ne(x => x.Id, exceptId);
+        return await Find(query).AnyAsync(cancellationToken);
+    }
+
+    /// <summary>Whether another role the client sees already has this name (ignoring case).</summary>
+    public async Task<bool> NameTakenAsync(string name, string? clientId, string? exceptId, CancellationToken cancellationToken = default)
+    {
+        var query = F.Eq(x => x.IsDeleted, false) & (F.Eq(x => x.ClientId, clientId) | F.Eq(x => x.ClientId, null)) & F.Regex(x => x.Name, MongoText.Exactly(name));
         if (exceptId is not null) query &= F.Ne(x => x.Id, exceptId);
         return await Find(query).AnyAsync(cancellationToken);
     }

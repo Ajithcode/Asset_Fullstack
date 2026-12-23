@@ -109,6 +109,14 @@ public sealed class SlaTracker : BaseEntity
     /// <summary>The record's priority (its data's "priority", else the SLA's).</summary>
     [BsonElement("priority_level")]
     public string? PriorityLevel { get; set; }
+
+    /// <summary>Off (SLA Rules &amp; Targets, when the clock started): the clock keeps running while the record is on hold.</summary>
+    [BsonElement("pause_on_hold")]
+    public bool PauseOnHold { get; set; } = true;
+
+    /// <summary>The highest level it was escalated to by hand while it had no alert (its alerts keep their own).</summary>
+    [BsonElement("escalation_level")]
+    public int EscalationLevel { get; set; }
 }
 
 /// <summary>The clock of one target of a record.</summary>
@@ -242,6 +250,11 @@ public static class SlaTrackerActions
     public const string Completed = "Completed";
     public const string Cancelled = "Cancelled";
     public const string Excluded = "Excluded";
+    public const string Escalated = "Escalated";
+
+    /// <summary>On hold with the clock still running, and off hold again.</summary>
+    public const string OnHold = "OnHold";
+    public const string OffHold = "OffHold";
 
     /// <summary>What a module (or a person with edit rights) may do to a running clock.</summary>
     public static readonly string[] ModuleActions = [Paused, Resumed, Met, Reassigned, Completed, Cancelled];

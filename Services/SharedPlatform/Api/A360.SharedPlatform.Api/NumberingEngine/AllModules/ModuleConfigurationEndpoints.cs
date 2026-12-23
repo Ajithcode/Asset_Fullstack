@@ -21,14 +21,15 @@ public sealed record ModuleConfigurationRequest(
     long? StartingNumber = null,
     string? RuleName = null,
     string? Description = null,
-    IReadOnlyList<FormatSegment>? Segments = null)
+    IReadOnlyList<FormatSegment>? Segments = null,
+    Dictionary<string, string>? ContextDefaults = null)
 {
     public SaveNumberFormatRequest ToSave() => new(
-        null, RuleName, Description, Status, ModuleGroup, ModuleEntity, NumberFormat, null, StartingNumber, null, ResetPolicy, null, null, null,
+        null, RuleName, Description, Status, ModuleGroup, ModuleEntity, NumberFormat, null, StartingNumber, null, ResetPolicy, null, ContextDefaults, null,
         PaddingLength, SequenceScope, ScopeCode, Segments);
 }
 
-/// <summary>A row of "Module Numbering Configuration". Status: Active (numbered by a format or an Administration sequence), Inactive (only inactive formats) or Pending (nothing set up: the module's built-in default).</summary>
+/// <summary>A row of "Module Numbering Configuration". Status: Active (numbered by a format or an Administration sequence), Inactive (only inactive formats) or Pending (nothing set up, or a format still marked Pending: the module's built-in default).</summary>
 public sealed record ModuleConfigurationRow(
     int Index,
     string? Id,
@@ -244,7 +245,7 @@ public static class ModuleConfigurationEndpoints
                 ? all.FirstOrDefault(f => f.Id == peek.Rule.Id)
                 : all.Where(f => Same(f.Module, type.Module) && Same(f.RecordType, type.RecordType)).OrderByDescending(f => f.UpdatedAt).FirstOrDefault();
             var status = peek.Rule.Source != NumberingRule.DefaultSource ? ModuleConfigurationStatus.Active
-                : format is not null ? ModuleConfigurationStatus.Inactive
+                : format is not null && format.Status != NumberFormatStatus.Pending ? ModuleConfigurationStatus.Inactive
                 : ModuleConfigurationStatus.Pending;
             var view = format is null ? null : NumberingViews.Rule(format, peek.Rule.Source == NumberingRule.FormatSource ? peek.NextNumber : null);
             rows.Add(new ModuleConfigurationRow(

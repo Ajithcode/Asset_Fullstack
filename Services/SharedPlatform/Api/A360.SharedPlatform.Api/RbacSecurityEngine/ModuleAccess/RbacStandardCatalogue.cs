@@ -11,14 +11,14 @@ public static class RbacStandardCatalogue
     public const string AuditorRole = "AUDITOR";
     public const string ViewerRole = "VIEWER";
 
-    private static readonly string[] Crud = [RbacActions.View, RbacActions.Create, RbacActions.Edit, RbacActions.Delete, RbacActions.Export];
+    private static readonly string[] Crud = [RbacActions.View, RbacActions.Create, RbacActions.Edit, RbacActions.Delete, RbacActions.Export, RbacActions.Configure];
     private static readonly string[] WithApprove = [.. Crud, RbacActions.Approve];
 
     public static readonly (string Key, string Name, string Category, string[] Actions)[] Modules =
     [
         ("dashboard", "Dashboard", "General", [RbacActions.View, RbacActions.Export]),
         ("asset-management", "Asset Management", "Operations", [.. WithApprove, "transfer", "dispose", "bulk-import"]),
-        ("maintenance", "Maintenance", "Operations", [.. WithApprove, "assign", "close"]),
+        ("maintenance", "Maintenance", "Operations", [.. WithApprove, "assign", "close", "reopen-closed", "override-approval"]),
         ("inspection", "Inspection", "Operations", WithApprove),
         ("movement-custody", "Movement & Custody", "Operations", [.. WithApprove, "check-out", "check-in", "transfer"]),
         ("wip-operations", "WIP / Operations", "Operations", WithApprove),
@@ -28,7 +28,13 @@ public static class RbacStandardCatalogue
         ("report-analytics", "Report & Analytics", "Insight", [RbacActions.View, RbacActions.Create, RbacActions.Edit, RbacActions.Delete, RbacActions.Export, "schedule"]),
         ("notifications", "Notifications", "General", Crud),
         ("administration", "Administration", "Configuration", [.. WithApprove, "reset-password"]),
-        ("shared-platform", "Shared Platform Services", "Platform", [.. WithApprove, "manage-security"])
+        ("shared-platform", "Shared Platform Services", "Platform", [.. WithApprove, "manage-security"]),
+        ("people-identity", "People & Identity Management", "People", [.. WithApprove, "bulk-import", "export-personal"]),
+        ("physical-access", "Physical Access Control", "Security", [.. WithApprove, "emergency-unlock"]),
+        ("visitor-management", "Visitor Management", "Security", [.. WithApprove, "manage-watchlist", "reopen-closed"]),
+        ("time-attendance", "Time & Attendance", "People", [.. WithApprove, "override-approval"]),
+        ("patrol-guard", "Patrol & Guard Management", "Security", [.. WithApprove, "reopen-closed"]),
+        ("environment-monitoring", "Environment Monitoring", "Operations", WithApprove)
     ];
 
     /// <summary>Sub-modules: (key, name, parent, actions). A role that doesn't list one follows its permission on the parent.</summary>
@@ -44,7 +50,17 @@ public static class RbacStandardCatalogue
         ("master-organization", "Organization", "master-data", WithApprove),
         ("master-people", "People", "master-data", [.. WithApprove, "bulk-import"]),
         ("master-vendor", "Vendor", "master-data", WithApprove),
-        ("user-management", "User Management", "administration", [.. WithApprove, "reset-password"])
+        ("user-management", "User Management", "administration", [.. WithApprove, "reset-password"]),
+        ("people-master", "People Master", "people-identity", [.. WithApprove, "bulk-import", "export-personal"]),
+        ("biometric-credentials", "Biometric & Credentials", "people-identity", WithApprove),
+        ("shifts-rosters", "Shifts & Rosters", "time-attendance", WithApprove),
+        ("attendance-logs", "Attendance Logs", "time-attendance", [.. WithApprove, "override-approval"]),
+        ("access-zones", "Access Zones", "physical-access", WithApprove),
+        ("door-controllers", "Door Controllers", "physical-access", [.. WithApprove, "emergency-unlock"]),
+        ("visitor-registration", "Visitor Registration", "visitor-management", [.. WithApprove, "reopen-closed"]),
+        ("visitor-passes", "Visitor Passes", "visitor-management", WithApprove),
+        ("sensors-readings", "Sensors & Readings", "environment-monitoring", WithApprove),
+        ("environment-alerts", "Environment Alerts", "environment-monitoring", WithApprove)
     ];
 
     /// <summary>Fields field rules and data-scope policies work on: (module key, field key, label, sensitive).</summary>
@@ -63,8 +79,44 @@ public static class RbacStandardCatalogue
         ("master-people", "personal_phone", "Personal phone", true),
         ("master-people", "date_of_birth", "Date of birth", true),
         ("master-vendor", "bank_account", "Bank account", true),
-        ("master-vendor", "tax_number", "Tax number", true)
+        ("master-vendor", "tax_number", "Tax number", true),
+        ("people-identity", "aadhaar_number", "Aadhaar number", true),
+        ("people-identity", "mobile_number", "Mobile number", true),
+        ("people-identity", "basic_salary", "Basic salary", true),
+        ("visitor-management", "passport_number", "Visitor passport number", true),
+        ("visitor-management", "mobile_number", "Visitor mobile number", true),
+        ("physical-access", "card_number", "Card number", false),
+        ("time-attendance", "overtime_hours", "Overtime hours", false)
     ];
+
+    /// <summary>Modules whose sensitive fields are about people (the others are financial).</summary>
+    private static readonly string[] PersonalModules = ["master-people", "people-identity", "visitor-management"];
+
+    public static bool IsPersonal(RbacModule module, string field) =>
+        PersonalModules.Contains(module.Key) && module.Fields.Any(f => f.Sensitive && f.Key.Equals(field, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>What a special action is called on screen and what it lets somebody do.</summary>
+    public static (string Label, string? Note) Describe(string action) => action switch
+    {
+        "bulk-import" => ("Bulk import records", "Upload CSV / Excel files"),
+        "override-approval" => ("Override approvals", "Approve on behalf of an absent approver"),
+        "export-personal" => ("Export personal data", "Include personal fields in exports"),
+        "reopen-closed" => ("Re-open closed records", "Work again on records that were closed"),
+        "emergency-unlock" => ("Emergency door unlock", "Trigger a site-wide door release"),
+        "manage-watchlist" => ("Manage visitor watch list", "Add or remove people on the watch list"),
+        "manage-security" => ("Manage security", "Change users, roles and security settings"),
+        "reset-password" => ("Reset passwords", "Send password reset links"),
+        "transfer" => ("Transfer", "Move records between sites or holders"),
+        "dispose" => ("Dispose", "Retire and write off records"),
+        "assign" => ("Assign", "Give work to people"),
+        "close" => ("Close", "Close finished work"),
+        "check-out" => ("Check out", "Hand items out"),
+        "check-in" => ("Check in", "Take items back"),
+        "sync" => ("Synchronise", "Start an exchange with the ERP"),
+        "schedule" => ("Schedule", "Plan automatic runs"),
+        RbacActions.Configure => ("Configure", "Change how the module works"),
+        _ => (char.ToUpperInvariant(action[0]) + action[1..].Replace('-', ' '), null)
+    };
 
     public static async Task SeedAsync(RbacModuleRepository modules, RbacRoleRepository roles, CancellationToken cancellationToken)
     {

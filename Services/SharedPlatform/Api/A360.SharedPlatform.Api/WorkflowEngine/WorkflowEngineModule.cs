@@ -32,6 +32,14 @@ public static class WorkflowEngineModule
         services.AddScoped<WorkflowTaskRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<WorkflowTaskRepository>());
 
+        services.AddScoped<WorkflowSetupRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<WorkflowSetupRepository>());
+        services.AddScoped<WorkflowDelegationRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<WorkflowDelegationRepository>());
+        services.AddScoped<WorkflowDelegations>();
+        services.AddScoped<WorkflowPeople>();
+        services.AddSingleton<A360.Repository.Outbox.IOutboxHandler, WorkflowAlertHandler>(); // overdue messages by email / SMS
+
         services.AddSingleton<WorkflowNumbers>();
         services.AddScoped<WorkflowNotifier>();
         services.AddScoped<WorkflowSlaCalendar>(); // business-hours SLAs through the Calendar Engine
@@ -51,13 +59,17 @@ public static class WorkflowEngineModule
     public static WebApplication MapWorkflowEngineModule(this WebApplication app)
     {
         app.MapWorkflowDefinitionEndpoints();   // Workflow Builder
+        app.MapWorkflowSetupEndpoints();        // Workflow Builder: settings, and what forms pick from
         app.MapWorkflowTaskEndpoints();         // Approvals
+        app.MapWorkflowDelegationEndpoints();   // Approvals: delegation
+        app.MapWorkflowRunRowEndpoints();       // Approvals and Tasks / Instances: the lists, and the approval history
         app.MapWorkflowInstanceEndpoints();     // Tasks / Instances: workflow runs
         app.MapWorkflowTaskInstanceEndpoints(); // Tasks / Instances: tasks created by hand (Create Task)
         app.MapApprovalRequestEndpoints();      // Approvals screen: new request, tabs, cards, bulk decide
         app.MapWorkflowSlaEndpoints();          // SLA & Escalation
         app.MapWorkflowSlaRuleEndpoints();      // SLA & Escalation: SLA rules (policies)
         app.MapEscalationTemplateEndpoints();   // SLA & Escalation: escalation templates
+        app.MapWorkflowNoteEndpoints(app.Services.GetRequiredService<A360.SharedPlatform.Api.DocumentEngine.Shared.DocumentEngineSettings>().UploadRequestBytes);
         return app;
     }
 }

@@ -5,7 +5,8 @@ namespace A360.SharedPlatform.Domain.DocumentEngine.LinkToRecords;
 
 /// <summary>
 /// A document attached to a record of any module (an asset, a work order, a contract …). One document may be linked to
-/// many records and a record may have many documents; a document is linked to a record once.
+/// many records and a record may have many documents; a document is linked to a record once. Status (BaseEntity) Active
+/// (also when none) or Inactive: still listed on the record, but no longer in use there.
 /// </summary>
 public sealed class DocumentLink : BaseEntity
 {
@@ -49,4 +50,12 @@ public sealed class DocumentLink : BaseEntity
     /// <summary>What the module says about the record for the header (Category, Site / Location, Image …).</summary>
     [BsonElement("record_info")]
     public Dictionary<string, string> RecordInfo { get; set; } = [];
+}
+
+public static class DocumentLinkStatus
+{
+    public const string Active = "Active";
+    public const string Inactive = "Inactive";
+
+    public static readonly string[] All = [Active, Inactive];
 }

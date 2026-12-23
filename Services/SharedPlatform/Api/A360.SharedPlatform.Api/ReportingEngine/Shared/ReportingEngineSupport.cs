@@ -50,6 +50,12 @@ public sealed class ReportingEngineSettings
     /// <summary>Public address of the export API shown on the API Integration panel (sample request).</summary>
     public string PublicApiBaseUrl { get; set; } = "/api/reporting-engine/external/v1";
 
+    /// <summary>Calls an API key may make in an hour, unless the client has set its own limit.</summary>
+    public int ApiCallsPerHour { get; set; } = 1_000;
+
+    /// <summary>The log of API calls is kept this long (at least 62 days, for the month before).</summary>
+    public int KeepApiCallsDays { get; set; } = 90;
+
     /// <summary>API keys live at most this many days.</summary>
     public int MaxApiKeyDays { get; set; } = 730;
 }
@@ -74,6 +80,9 @@ public sealed class ReportingNumbers(INumberingService numbering)
     private static readonly NumberingDefault Kpi = new("platform_report_kpi", n => $"KPI-{n:D3}");
     private static readonly NumberingDefault Widget = new("platform_report_widget", n => $"WGT-{n:D3}");
 
+    private static readonly NumberingDefault Feed = new("platform_report_feed", n => $"FED-{n:D3}");
+
+    public Task<string> FeedAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report Data Feed", Feed, clientId, cancellationToken);
     public Task<string> TemplateAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report Template", Template, clientId, cancellationToken);
     public Task<string> ScheduleAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report Schedule", Schedule, clientId, cancellationToken);
     public Task<string> ListAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report Distribution List", List, clientId, cancellationToken);

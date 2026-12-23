@@ -106,6 +106,20 @@ public sealed class NotificationEventRepository(IMongoDatabase database)
         return await Find(query).SortByDescending(x => x.ReceivedAt).Limit(Math.Clamp(limit, 1, 1000)).ToListAsync(cancellationToken);
     }
 
+    /// <summary>How often each rule fired since <paramref name="since"/> (suppressed repeats left out).</summary>
+    public async Task<Dictionary<string, int>> FiredByRuleAsync(string? clientId, DateTime since, CancellationToken cancellationToken = default)
+    {
+        var found = await Collection.Aggregate().Match(Visible(clientId) & F.Gte(x => x.ReceivedAt, since))
+            .AppendStage<BsonDocument>(new BsonDocument("$unwind", "$matches"))
+            .AppendStage<BsonDocument>(new BsonDocument("$match", new BsonDocument("matches.suppressed", new BsonDocument("$ne", true))))
+            .AppendStage<BsonDocument>(new BsonDocument("$group", new BsonDocument { { "_id", "$matches.rule_id" }, { "n", new BsonDocument("$sum", 1) } }))
+            .ToListAsync(cancellationToken);
+        return found.ToDictionary(x => x["_id"].ToString()!, x => x["n"].ToInt32());
+    }
+
+    public async Task<long> CountSinceAsync(string? clientId, DateTime since, CancellationToken cancellationToken = default) =>
+        await Collection.CountDocumentsAsync(Visible(clientId) & F.Gte(x => x.ReceivedAt, since), cancellationToken: cancellationToken);
+
     /// <summary>The latest events a rule (or an escalation policy's own trigger) fired for.</summary>
     public async Task<IReadOnlyList<NotificationEventRecord>> ForRuleAsync(string? clientId, string ruleId, int limit, CancellationToken cancellationToken = default) =>
         await Find(Visible(clientId) & F.ElemMatch(x => x.Matches, Builders<NotificationRuleMatch>.Filter.Eq(m => m.RuleId, ruleId)))

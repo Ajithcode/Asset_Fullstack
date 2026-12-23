@@ -78,6 +78,10 @@ public sealed class NotificationRuleMatch
 
     [BsonElement("alert_id")]
     public string? AlertId { get; set; }
+
+    /// <summary>The rule matched but told nobody: it had already fired for the same record within its "suppress repeats" time.</summary>
+    [BsonElement("suppressed")]
+    public bool Suppressed { get; set; }
 }
 
 public static class NotificationEventStatus

@@ -124,11 +124,18 @@ public static class RbacDataScopes
     public const string OperationalData = "OperationalData";
     public const string FinancialData = "FinancialData";
     public const string PersonalData = "PersonalData";
+    public const string MaintenanceData = "MaintenanceData";
+    public const string HrData = "HrData";
+    public const string InventoryData = "InventoryData";
+    public const string NonConfidentialData = "NonConfidentialData";
 
     /// <summary>Only records the user created or owns.</summary>
     public const string OwnData = "OwnData";
 
-    public static readonly string[] All = [AllData, OperationalData, FinancialData, PersonalData, OwnData];
+    public static readonly string[] All = [AllData, OperationalData, MaintenanceData, FinancialData, HrData, InventoryData, PersonalData, NonConfidentialData, OwnData];
+
+    /// <summary>Roles for HR work: they see personal data when it is masked for the others (Security Settings).</summary>
+    public static bool SeesPersonalData(string? scope) => scope is HrData or PersonalData;
 }
 
 /// <summary>How a role sees one field of a module's records.</summary>
@@ -148,11 +155,15 @@ public sealed class RbacFieldRule
 public static class RbacFieldAccess
 {
     public const string Hidden = "Hidden";
+
+    /// <summary>Shown in part only, e.g. •••• 1234; never editable.</summary>
+    public const string Masked = "Masked";
+
     public const string ReadOnly = "ReadOnly";
     public const string Editable = "Editable";
 
     /// <summary>Narrowest first.</summary>
-    public static readonly string[] Ordered = [Hidden, ReadOnly, Editable];
+    public static readonly string[] Ordered = [Hidden, Masked, ReadOnly, Editable];
 
     public static int Rank(string access) => Array.IndexOf(Ordered, access);
 }
@@ -163,6 +174,7 @@ public sealed class RbacPermission
     [BsonElement("module_key")]
     public string ModuleKey { get; set; } = null!;
 
+    /// <summary>None: only for a sub-module, which then allows nothing although its parent module does.</summary>
     [BsonElement("actions")]
     public List<string> Actions { get; set; } = [];
 

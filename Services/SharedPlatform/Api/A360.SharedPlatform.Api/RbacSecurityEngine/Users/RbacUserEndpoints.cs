@@ -8,6 +8,10 @@ public sealed record AssignRbacRolesRequest(List<string>? RoleCodes);
 
 public sealed record RbacUserActionRequest(string? Remarks);
 
+public sealed record SetRbacUserMfaRequest(bool Required);
+
+public sealed record ImportRbacUsersRequest(List<RbacImportRow>? Rows, bool? SendInvitation);
+
 /// <param name="Action">Activate, Deactivate, Lock, Unlock or Delete.</param>
 public sealed record RbacBulkUserRequest(List<string>? UserIds, string? Action, string? Remarks);
 
@@ -50,6 +54,15 @@ public static class RbacUserEndpoints
         group.MapGet("/options", OptionsAsync).WithName("GetRbacUserOptions");
         group.MapGet("/export", ExportAsync).WithName("ExportRbacUsers");
         group.MapPost("/bulk", BulkAsync).WithName("BulkRbacUsers");
+        group.MapPost("/import", ImportAsync).WithName("ImportRbacUsers");
+        group.MapGet("/{id}/activity", ActivityAsync).WithName("GetRbacUserActivity");
+        group.MapPut("/{id}/mfa", SetMfaAsync).WithName("SetRbacUserMfa");
+        group.MapPost("/{id}/password-reset", ResetPasswordAsync).WithName("SendRbacUserPasswordReset");
+        group.MapPost("/{id}/sessions/end", EndSessionsAsync).WithName("EndRbacUserSessions");
+        group.MapPost("/{id}/devices/{deviceId}/approve", (string id, string deviceId, HttpContext c, RbacUserService s, ICurrentUserAccessor u, ICallerAccessProvider p, CancellationToken ct) =>
+            DeviceAsync(id, deviceId, true, c, s, u, p, ct)).WithName("ApproveRbacUserDevice");
+        group.MapDelete("/{id}/devices/{deviceId}", (string id, string deviceId, HttpContext c, RbacUserService s, ICurrentUserAccessor u, ICallerAccessProvider p, CancellationToken ct) =>
+            DeviceAsync(id, deviceId, false, c, s, u, p, ct)).WithName("RemoveRbacUserDevice");
         group.MapGet("/{id}", GetAsync).WithName("GetRbacUser");
         group.MapPost("/{id}/invitation", InviteAsync).WithName("SendRbacUserInvitation");
         group.MapDelete("/{id}/invitation", RevokeInvitationAsync).WithName("RevokeRbacUserInvitation");
@@ -94,7 +107,7 @@ public static class RbacUserEndpoints
             return Results.Ok(new RbacPage<RbacUserRow>(items.Select(u => RbacUserRow.From(u, names, now)).ToList(), total, number, size));
         }, A360Actions.View);
 
-    /// <summary>The tiles: total, active, inactive, locked, pending invitations, MFA required.</summary>
+    /// <summary>The tiles: total, active, inactive, locked, new in the last 30 days, MFA required; and pending invitations.</summary>
     private static Task<IResult> SummaryAsync(
         HttpContext context, RbacUserRepository users, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -181,6 +194,72 @@ public static class RbacUserEndpoints
             return Results.Ok(new { Action = action, Succeeded = results.Count(r => r.Ok), Failed = results.Count(r => !r.Ok), Results = results });
         });
 
+    /// <summary>Import Users: the lines of the file; answers for each. With invitations, each user added gets one.</summary>
+    private static Task<IResult> ImportAsync(
+        ImportRbacUsersRequest request, HttpContext context, RbacUserService service, RbacInvitationService invitations, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var rows = request.Rows ?? [];
+            if (rows.Count is 0 or > 500)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["Rows"] = ["A file has 1 to 500 users"] });
+            }
+
+            var audit = RbacAuditContext.Of(caller, context);
+            var results = await service.ImportAsync(rows, caller.ClientId, caller.TenantId, audit, cancellationToken);
+            foreach (var added in results.Where(r => r.Ok))
+            {
+                if (request.SendInvitation == true) await invitations.SendAsync(added.User!, audit, cancellationToken);
+                await eventLogger.LogAsync(Entity, added.User!.Id, $"{added.User.Number} {added.User.UserName}", EventAction.Created, cancellationToken);
+            }
+
+            return Results.Ok(new { Added = results.Count(r => r.Ok), Refused = results.Count(r => !r.Ok), Results = results.Select(r => new { r.Row, r.UserName, r.Ok, r.Message }) });
+        }, A360Actions.Create);
+
+    /// <summary>The latest audit entries by the user or about them, and how many failed or were refused in the last 30 days.</summary>
+    private static Task<IResult> ActivityAsync(
+        string id, int? limit, HttpContext context, RbacUserRepository users, RbacAuditRepository audit, RbacModuleRepository modules, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await users.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } user) return Results.NotFound();
+            var query = new RbacAuditQuery(caller.ClientId, Limit: Math.Clamp(limit ?? 6, 1, 100)) { Person = (user.UserName, user.Id) };
+            var names = await RbacAuditEndpoints.ModuleNamesAsync(modules, caller.ClientId, cancellationToken);
+            var recent = query with { From = DateTime.UtcNow.AddDays(-30) };
+            return Results.Ok(new
+            {
+                Items = (await audit.SearchAsync(query, cancellationToken)).Select(e => RbacAuditEndpoints.Row(e, names)),
+                FailedOrDenied30Days = await audit.CountAsync(recent, cancellationToken) - await audit.CountAsync(recent with { Outcome = RbacAuditOutcomes.Success }, cancellationToken)
+            });
+        }, A360Actions.View);
+
+    private static Task<IResult> SetMfaAsync(
+        string id, SetRbacUserMfaRequest request, HttpContext context, RbacUserService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        Run(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(await service.SetMfaAsync(id, request.Required, caller.ClientId, RbacAuditContext.Of(caller, context), cancellationToken)), A360Actions.Edit);
+
+    private static Task<IResult> ResetPasswordAsync(
+        string id, HttpContext context, RbacUserService service, RbacPasswordResetService resets, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        Run(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var user = await resets.SendAsync(await service.GetAsync(id, caller.ClientId, cancellationToken), RbacAuditContext.Of(caller, context), cancellationToken);
+            return Results.Ok(new { user.Id, user.Email, user.PasswordReset!.ExpiresAt });
+        }, A360Actions.Edit);
+
+    private static Task<IResult> EndSessionsAsync(
+        string id, HttpContext context, RbacUserService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        Run(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(new { (await service.EndSessionsAsync(id, caller.ClientId, RbacAuditContext.Of(caller, context), cancellationToken)).SessionsEndedAt }), A360Actions.Edit);
+
+    private static Task<IResult> DeviceAsync(
+        string id, string deviceId, bool approve, HttpContext context, RbacUserService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        Run(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok((await service.SetDeviceAsync(id, deviceId, approve, caller.ClientId, RbacAuditContext.Of(caller, context), cancellationToken)).Devices), A360Actions.Edit);
+
     private static async Task<RbacUser> DeleteOneAsync(RbacUserService service, string id, string? clientId, RbacAuditContext audit, CancellationToken cancellationToken)
     {
         var user = await service.GetAsync(id, clientId, cancellationToken);
@@ -232,7 +311,15 @@ public static class RbacUserEndpoints
             return Results.Ok(new
             {
                 User = user,
-                Roles = user.RoleCodes.Select(c => held.GetValueOrDefault(c.ToUpperInvariant())).OfType<RbacRole>().Select(r => new { r.Id, r.Code, r.Name, r.Status, r.FullAccess }),
+                Roles = user.RoleCodes.Select(c => held.GetValueOrDefault(c.ToUpperInvariant())).OfType<RbacRole>().Select(r => new
+                {
+                    r.Id, r.Code, r.Name, r.Status, r.FullAccess, AccessScope = RbacRoleEndpoints.AccessScope(r)
+                }),
+                Invitation = user.Invitation is null ? null : RbacInvitationService.StatusOf(user.Invitation, DateTime.UtcNow),
+                Devices = user.Devices.OrderByDescending(d => d.LastSeenAt).Select(d => new
+                {
+                    d.Id, d.UserAgent, d.IpAddresses, d.FirstSeenAt, d.LastSeenAt, d.Approved, d.ApprovedBy, CanApprove = RbacDevices.CanApprove(d)
+                }),
                 Blocked = RbacAccessEvaluator.UserBlock(user, DateTime.UtcNow)
             });
         }, A360Actions.View);

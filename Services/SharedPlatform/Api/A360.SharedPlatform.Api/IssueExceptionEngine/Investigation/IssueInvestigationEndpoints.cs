@@ -7,9 +7,12 @@ namespace A360.SharedPlatform.Api.IssueExceptionEngine.Investigation;
 /// <summary>The Start Investigation form (and later edits). On update, fields left out keep their value; the record can't change.</summary>
 /// <param name="Record">Record id or number (ISS-100254).</param>
 /// <param name="Owner">Investigation Owner: an active user.</param>
+/// <param name="CurrentPhase">Evidence Collection, Data Analysis, Hypothesis Testing or Review.</param>
+/// <param name="Preliminary">The Preliminary Analysis panel, as a whole.</param>
 /// <param name="Status">Investigation, In Progress, Awaiting Input, Analysis, Audit, Completed or Cancelled.</param>
 public sealed record SaveIssueInvestigationRequest(
-    string? Record, string? Owner, string? InvestigationType, string? Severity, string? Notes = null, string? Findings = null, string? Status = null);
+    string? Record, string? Owner, string? InvestigationType, string? Severity, string? Notes = null, string? Findings = null, string? Status = null,
+    string? CurrentPhase = null, DateTime? StartedAt = null, IssuePreliminary? Preliminary = null);
 
 public sealed record IssueInvestigationSummary(
     string Id, string Number, IssueRecordRef Record, IssuePerson Owner, string InvestigationType, string Severity, string Status, int EvidenceCount,
@@ -20,7 +23,8 @@ public sealed record IssueInvestigationSummary(
         i.CompletedAt, i.UpdatedAt ?? i.CreatedAt);
 }
 
-public sealed record IssueInvestigationResponse(IssueInvestigationSummary Investigation, string? Notes, string? Findings, IReadOnlyList<IssueAttachment> Evidence);
+public sealed record IssueInvestigationResponse(IssueInvestigationSummary Investigation, string? Notes, string? Findings, IReadOnlyList<IssueAttachment> Evidence,
+    string? CurrentPhase, IssuePreliminary? Preliminary);
 
 public sealed record IssueInvestigationCards(int UnderInvestigation, int InProgress, int AwaitingInput, int Analysis, int Completed, int Total);
 
@@ -39,7 +43,7 @@ public static class IssueInvestigationEndpoints
         group.MapGet("/summary", CardsAsync).WithName("GetIssueInvestigationSummary");
         group.MapGet("/options", (IssueExceptionEngineSettings settings) => Results.Ok(new
         {
-            settings.InvestigationTypes, Severities = IssuePriorities.All, Statuses = IssueInvestigationStatus.All, RecordTypes = IssueTypes.All
+            settings.InvestigationTypes, settings.InvestigationPhases, Severities = IssuePriorities.All, Statuses = IssueInvestigationStatus.All, RecordTypes = IssueTypes.All
         })).WithName("GetIssueInvestigationOptions");
         group.MapGet("/{id}", GetAsync).WithName("GetIssueInvestigation");
         group.MapPost("", CreateAsync).WithName("StartIssueInvestigation");
@@ -246,7 +250,7 @@ public static class IssueInvestigationEndpoints
             return Results.NoContent();
         });
 
-    private static IssueInvestigationResponse Response(IssueInvestigation i) => new(IssueInvestigationSummary.From(i), i.Notes, i.Findings, i.Evidence);
+    private static IssueInvestigationResponse Response(IssueInvestigation i) => new(IssueInvestigationSummary.From(i), i.Notes, i.Findings, i.Evidence, i.CurrentPhase, i.Preliminary);
 
     public static async Task<Dictionary<string, string[]>> ApplyAsync(
         IssueInvestigation investigation, SaveIssueInvestigationRequest request, bool isNew, IssuePeople people, IssueExceptionEngineSettings settings,
@@ -265,11 +269,31 @@ public static class IssueInvestigationEndpoints
         var notes = IssueText.Clean(request.Notes, 4000, "Notes", "Investigation Notes", false, errors);
         var findings = IssueText.Clean(request.Findings, 8000, "Findings", "Findings", false, errors);
         var status = request.Status is null ? investigation.Status : IssueText.OneOf(request.Status, IssueInvestigationStatus.All, "Status", "Status", true, errors);
+        var phase = request.CurrentPhase is null
+            ? isNew ? settings.InvestigationPhases.FirstOrDefault() : investigation.CurrentPhase
+            : IssueText.OneOf(request.CurrentPhase, settings.InvestigationPhases, "CurrentPhase", "Current Phase", false, errors);
+        var started = request.StartedAt is { } given ? DateTime.SpecifyKind(given, given.Kind == DateTimeKind.Unspecified ? DateTimeKind.Utc : given.Kind).ToUniversalTime() : investigation.StartedAt;
+        if (started > now.AddMinutes(5)) errors["StartedAt"] = ["Start Time can't be in the future"];
+        IssuePreliminary? preliminary = null;
+        if (request.Preliminary is { } p)
+        {
+            string? Part(string? value, int max, string label) => IssueText.Clean(value, max, "Preliminary", label, false, errors);
+            preliminary = new IssuePreliminary
+            {
+                OperatingState = Part(p.OperatingState, 100, "Latest Operating State"), FaultCode = Part(p.FaultCode, 100, "Last Fault Code"),
+                Temperature = Part(p.Temperature, 100, "Temperature"), Pressure = Part(p.Pressure, 100, "Pressure"), RunHours = Part(p.RunHours, 100, "Run Hours"),
+                Observation = Part(p.Observation, 1000, "Observation")
+            };
+        }
+
         if (errors.Count > 0)
         {
             return errors;
         }
 
+        investigation.CurrentPhase = phase;
+        investigation.StartedAt = started;
+        if (preliminary is not null) investigation.Preliminary = preliminary;
         investigation.Owner = owner!;
         investigation.InvestigationType = type!;
         investigation.Severity = severity!;

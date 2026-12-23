@@ -11,6 +11,8 @@ namespace A360.SharedPlatform.Api.DocumentEngine;
 /// <item>AccessControl — Everyone / Restricted, grants to users and roles (View / Edit / Manage), owner, activity:
 /// /api/document-engine/documents/{id}/access, /owner, /activity</item>
 /// <item>LinkToRecords — documents on records of any module: /api/document-engine/links</item>
+/// <item>Governance — metadata fields and the search index (/metadata), retention with legal hold (/retention), the audit
+/// trail (/audit) and the client's settings (/settings)</item>
 /// <item>Folders (/folders), approvals of versions, user groups with a permission matrix (/groups) and access policies (/policies).</item>
 /// </list>
 /// Shared holds settings ("DocumentEngine"), numbering (DOC-), file rules, the access policy and <see cref="DocumentRecords"/>.
@@ -41,6 +43,14 @@ public static class DocumentEngineModule
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<DocumentGroupRepository>());
         services.AddScoped<DocumentPolicyRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<DocumentPolicyRepository>());
+        services.AddScoped<DocumentMetadataFieldRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<DocumentMetadataFieldRepository>());
+        services.AddScoped<DocumentRetentionRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<DocumentRetentionRepository>());
+        services.AddScoped<DocumentOptionsRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<DocumentOptionsRepository>());
+        services.AddScoped<DocumentGovernanceService>();
+        services.AddScoped<DocumentRecordSources>();
         services.AddSingleton<DocumentFileStore>();
         services.AddScoped<DocumentGroupAccess>();
         if (configuration.GetValue(DocumentEngineSettings.SectionName + ":SeedFolders", true))
@@ -68,6 +78,7 @@ public static class DocumentEngineModule
         app.MapDocumentFolderEndpoints();                  // Document Storage › folders
         app.MapVersionControlSummaryEndpoints();           // Version Control cards, approval queue
         app.MapDocumentGroupEndpoints();                   // Access Control › user groups, permissions, policies
+        app.MapDocumentGovernanceEndpoints();              // Metadata & Indexing, Retention & Archival, Audit Trail, Settings
         return app;
     }
 }

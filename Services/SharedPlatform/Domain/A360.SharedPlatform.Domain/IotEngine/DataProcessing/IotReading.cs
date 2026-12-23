@@ -35,6 +35,15 @@ public sealed class IotReading
     [BsonIgnoreIfNull]
     public string? MessageId { get; set; }
 
+    [BsonElement("site_id")]
+    [BsonIgnoreIfNull]
+    public string? SiteId { get; set; }
+
+    /// <summary>Of a message without an id: what it said, to recognise repeats.</summary>
+    [BsonElement("content_hash")]
+    [BsonIgnoreIfNull]
+    public string? ContentHash { get; set; }
+
     /// <summary>When the device measured (its timestamp, or arrival when it sent none).</summary>
     [BsonElement("timestamp")]
     public DateTime Timestamp { get; set; }

@@ -82,8 +82,13 @@ public sealed class IntegrationSystem : BaseEntity
     [BsonElement("headers")]
     public Dictionary<string, string> Headers { get; set; } = [];
 
+    /// <summary>None: the engine's setting.</summary>
     [BsonElement("timeout_seconds")]
-    public int TimeoutSeconds { get; set; } = 30;
+    public int? TimeoutSeconds { get; set; }
+
+    /// <summary>The connector's version, as its maker numbers it.</summary>
+    [BsonElement("connector_version")]
+    public string? ConnectorVersion { get; set; }
 
     /// <summary>Path checked for reachability (GET, any 2xx/3xx is healthy); none: not checked.</summary>
     [BsonElement("health_path")]
@@ -143,12 +148,13 @@ public static class IntegrationSystemTypes
     public const string Erp = "ERP";
     public const string Crm = "CRM";
     public const string Finance = "Finance / Accounting";
+    public const string Itsm = "ITSM / Service Desk";
     public const string Cmms = "CMMS / Maintenance";
     public const string Iot = "IoT Platform";
     public const string Document = "Document Management";
     public const string Other = "Other";
 
-    public static readonly string[] All = [Vms, Acs, Bms, Grms, Nms, Gis, Hris, Erp, Crm, Finance, Cmms, Iot, Document, Other];
+    public static readonly string[] All = [Vms, Acs, Bms, Grms, Nms, Gis, Hris, Itsm, Erp, Crm, Finance, Cmms, Iot, Document, Other];
 
     /// <summary>The architecture panel's groups: VMS / Video, Access Control (ACS), BMS / GRMS, GIS / Map, Network / NMS, Other Systems.</summary>
     public static string GroupOf(string? type) => type switch
@@ -176,6 +182,7 @@ public static class IntegrationSystemTypes
         Erp => IntegrationCategories.Erp,
         Crm => IntegrationCategories.Crm,
         Finance => IntegrationCategories.Finance,
+        Itsm => IntegrationCategories.Itsm,
         Cmms => IntegrationCategories.Cmms,
         Iot => IntegrationCategories.Iot,
         Document => IntegrationCategories.Document,
@@ -198,9 +205,11 @@ public static class IntegrationCategories
     public const string Facilities = "Facilities";
     public const string Location = "Location";
     public const string Network = "IT / Network";
+    public const string Itsm = "ITSM";
+    public const string Enterprise = "Enterprise";
     public const string Other = "Other";
 
-    public static readonly string[] All = [Erp, Crm, Hr, Finance, Gis, Cmms, Iot, Document, Partner, Security, Facilities, Location, Network, Other];
+    public static readonly string[] All = [Security, Facilities, Location, Network, Hr, Itsm, Cmms, Enterprise, Erp, Crm, Finance, Gis, Iot, Document, Partner, Other];
 }
 
 public static class IntegrationEnvironments

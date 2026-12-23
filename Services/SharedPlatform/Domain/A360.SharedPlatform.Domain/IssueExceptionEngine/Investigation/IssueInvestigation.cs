@@ -26,6 +26,13 @@ public sealed class IssueInvestigation : BaseEntity
     [BsonElement("severity")]
     public string Severity { get; set; } = IssuePriorities.Medium;
 
+    /// <summary>What is being done now: Evidence Collection, Data Analysis, Hypothesis Testing, Review.</summary>
+    [BsonElement("current_phase")]
+    public string? CurrentPhase { get; set; }
+
+    [BsonElement("preliminary")]
+    public IssuePreliminary? Preliminary { get; set; }
+
     [BsonElement("notes")]
     public string? Notes { get; set; }
 
@@ -45,6 +52,28 @@ public sealed class IssueInvestigation : BaseEntity
 
     [BsonElement("completed_at")]
     public DateTime? CompletedAt { get; set; }
+}
+
+/// <summary>The Preliminary Analysis panel: how the asset was found.</summary>
+public sealed class IssuePreliminary
+{
+    [BsonElement("operating_state")]
+    public string? OperatingState { get; set; }
+
+    [BsonElement("fault_code")]
+    public string? FaultCode { get; set; }
+
+    [BsonElement("temperature")]
+    public string? Temperature { get; set; }
+
+    [BsonElement("pressure")]
+    public string? Pressure { get; set; }
+
+    [BsonElement("run_hours")]
+    public string? RunHours { get; set; }
+
+    [BsonElement("observation")]
+    public string? Observation { get; set; }
 }
 
 /// <summary>A copy of the record's key facts, so lists need no join.</summary>
