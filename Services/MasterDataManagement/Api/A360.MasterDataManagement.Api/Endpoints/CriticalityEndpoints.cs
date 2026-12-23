@@ -137,6 +137,13 @@ public static class CriticalityEndpoints
             return bandError;
         }
 
+        var rangeErrors = await RangeErrorsAsync(repository, criticality, cancellationToken);
+
+        if (rangeErrors.Count > 0)
+        {
+            return Results.ValidationProblem(rangeErrors);
+        }
+
         criticality = await repository.CreateAsync(
             criticality,
             cancellationToken);
@@ -209,6 +216,13 @@ public static class CriticalityEndpoints
         if (bandError is not null)
         {
             return bandError;
+        }
+
+        var rangeErrors = await RangeErrorsAsync(repository, criticality, cancellationToken);
+
+        if (rangeErrors.Count > 0)
+        {
+            return Results.ValidationProblem(rangeErrors);
         }
 
         var updated = await repository.UpdateAsync(
@@ -461,6 +475,38 @@ public static class CriticalityEndpoints
             {
                 message = $"Score band {min}-{max} overlaps '{clash.CriticalityName}' ({clash.RiskImpact!.MinScore}-{clash.RiskImpact.MaxScore})."
             });
+    }
+
+    // A level (MinScore/MaxScore) may not overlap the other active levels of its client. Gaps are only checked when the
+    // whole set is saved (ranges/check and PUT ranges), since a set is built one level at a time.
+    private static async Task<Dictionary<string, string[]>> RangeErrorsAsync(
+        ICriticalityRepository repository,
+        CriticalityEntity level,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+
+        if ((level.MinScore is null) != (level.MaxScore is null))
+        {
+            errors["MinScore"] = ["Enter both the minimum and the maximum score, or neither."];
+            return errors;
+        }
+
+        if (level.MinScore is null || !CriticalityRanges.IsActive(level))
+        {
+            return errors;
+        }
+
+        var others = (await repository.SearchAsync(new CriticalityFilter(null, null, null, null, null, level.ClientId), cancellationToken))
+            .Where(other => other.Id != level.Id);
+        var problems = CriticalityRanges.Check(others.Append(level), requireFullCoverage: false);
+
+        if (problems.Count > 0)
+        {
+            errors["MinScore"] = [.. problems];
+        }
+
+        return errors;
     }
 
     // Do the active level ranges of the client cover 20-100 without overlap or gaps?
