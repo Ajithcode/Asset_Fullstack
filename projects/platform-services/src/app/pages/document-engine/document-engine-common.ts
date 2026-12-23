@@ -1,8 +1,15 @@
-import { mockOnly, sampleDMY } from 'shared-ui';
-import { Component, EventEmitter, Injectable, Input, Output, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { isMockMode, mockOnly, sampleDMY } from 'shared-ui';
+import { Component, EventEmitter, Injectable, Input, Output, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Observable, forkJoin } from 'rxjs';
 import { Archive, FolderOpen, History, Layers, Link, ListChecks, LucideAngularModule, LucideIconData, Settings, Users } from 'lucide-angular';
-import { dateTimeLabel } from '../../kit';
+import { Toast, dateTimeLabel, num } from '../../kit';
+import { platformApi, platformError } from '../../shared/platform-api';
+import {
+  ApiAudit, ApiField, ApiIndex, ApiRetention, ApiRetentionRun, ApiRetentionSummary, ApiSettings, NO_SETTINGS, actionLabel, fieldFromApi, retentionFromApi,
+  settingsFromApi, settingsToApi, stampOf
+} from './document-engine-api';
 
 /* ===== Tab bar shared by every Document Engine page ===== */
 
@@ -129,7 +136,7 @@ export function stamp(d = new Date()): string {
 /* ===== Engine-wide state (survives switching between the engine pages) ===== */
 
 export interface AuditEntry {
-  id: number;
+  id: number | string;
   time: string;
   user: string;
   action: string;
@@ -138,6 +145,8 @@ export interface AuditEntry {
 }
 
 export interface MetaField {
+  /** Id on the server (api mode) */
+  id?: string;
   name: string;
   type: 'Text' | 'Number' | 'Date' | 'List' | 'Boolean';
   required: boolean;
@@ -146,6 +155,8 @@ export interface MetaField {
 }
 
 export interface RetentionPolicy {
+  /** Id on the server (api mode) */
+  id?: string;
   name: string;
   docType: string;
   years: number;
@@ -216,19 +227,179 @@ export const SEED_SETTINGS: DocSettings = {
   defaultRetention: '7 years'
 };
 
+export const DOC_API = platformApi('document-engine');
+
+/**
+ * What every Document Engine page shares: the in-page tabs, and reading from and saving to the server. Mock mode: sample
+ * data the pages change themselves, kept for the session. Api mode: read from the server; every change goes there and what
+ * it touches is read again.
+ */
 @Injectable({ providedIn: 'root' })
 export class DocEngineStore {
-  readonly audit = signal<AuditEntry[]>(SEED_AUDIT);
-  readonly metaFields = signal<MetaField[]>(SEED_META_FIELDS.map((f) => ({ ...f })));
-  readonly retention = signal<RetentionPolicy[]>(SEED_RETENTION.map((p) => ({ ...p })));
-  readonly settings = signal<DocSettings>({ ...SEED_SETTINGS, fileTypes: [...SEED_SETTINGS.fileTypes] });
-  /** Last full re-index (Metadata & Indexing tab) */
-  readonly indexed = signal({ done: 12410, at: `${sampleDMY(0)} 02:00` });
+  private readonly http = inject(HttpClient);
+  private readonly toast = inject(Toast);
+  readonly api = !isMockMode();
 
-  /** Records an action in the Audit Trail */
+  readonly audit = signal<AuditEntry[]>(this.api ? [] : SEED_AUDIT);
+  /** There are older audit events than the ones read */
+  readonly auditLimited = signal(false);
+  readonly metaFields = signal<MetaField[]>(this.api ? [] : SEED_META_FIELDS.map((f) => ({ ...f })));
+  readonly retention = signal<RetentionPolicy[]>(this.api ? [] : SEED_RETENTION.map((p) => ({ ...p })));
+  readonly settings = signal<DocSettings>(this.api ? NO_SETTINGS : { ...SEED_SETTINGS, fileTypes: [...SEED_SETTINGS.fileTypes] });
+  /** Last full re-index (Metadata & Indexing tab) */
+  readonly indexed = signal(this.api ? { done: 0, total: 0, at: '–' } : { done: 12410, total: 12680, at: `${sampleDMY(0)} 02:00` });
+  readonly retentionFigures = signal<ApiRetentionSummary | null>(null);
+  /** The server's settings with what it allows (api mode) */
+  readonly limits = signal<ApiSettings | null>(null);
+
+  // ---------- server ----------
+
+  readonly saving = signal(false);
+  private readonly reading = signal<Record<string, number>>({});
+  private readonly errors = signal<Record<string, string>>({});
+  private reads = 0;
+
+  readonly busy = (key: string): boolean => !!this.reading()[key];
+
+  /** Text of an empty table: `none` once the server has answered */
+  emptyText(key: string, none: string): string {
+    return this.busy(key) ? 'Loading…' : this.errors()[key] ?? none;
+  }
+
+  /** Reads something; a later read of the same `key` replaces this one */
+  read<T>(key: string, call: Observable<T>, ok: (value: T) => void): void {
+    if (!this.api || typeof window === 'undefined') return;
+    const mine = ++this.reads;
+    this.reading.update((r) => ({ ...r, [key]: mine }));
+    this.errors.update(({ [key]: _, ...rest }) => rest);
+    const last = () => this.reading()[key] === mine;
+    const done = () => this.reading.update((r) => ({ ...r, [key]: 0 }));
+    call.subscribe({
+      next: (value) => { if (last()) { done(); ok(value); } },
+      error: (e) => { if (last()) { done(); this.errors.update((all) => ({ ...all, [key]: platformError(e) })); this.toast.show(platformError(e)); } }
+    });
+  }
+
+  /** One change at a time. `ok` runs when it was saved; `again` (reading what it touches) also after a refusal. */
+  save<T>(call: Observable<T>, ok: (value: T) => void, again?: () => void): void {
+    if (this.saving()) { this.toast.show('Still saving the last change – try again in a moment'); again?.(); return; }
+    this.saving.set(true);
+    call.subscribe({
+      next: (value) => { this.saving.set(false); ok(value); again?.(); },
+      error: (e) => { this.saving.set(false); this.toast.show(platformError(e)); again?.(); }
+    });
+  }
+
+  /** Reads what a tab shows */
+  openTab(view: DocView): void {
+    const get = <T>(path: string) => this.http.get<T>(`${DOC_API}/${path}`);
+    if (view === 'metadata') {
+      this.readFields();
+      this.read('index', get<ApiIndex>('metadata/index'), (i) => this.indexed.set({ done: i.indexed, total: i.total, at: stampOf(i.lastIndexedAt) }));
+    } else if (view === 'retention') {
+      this.readSettings();
+      this.read('retention', forkJoin([get<ApiRetention[]>('retention'), get<ApiRetentionSummary>('retention/summary')]), ([rows, figures]) => {
+        this.retention.set(rows.map(retentionFromApi));
+        this.retentionFigures.set(figures);
+      });
+    } else if (view === 'audit') {
+      this.read('audit', get<ApiAudit>('audit'), (a) => {
+        this.audit.set(a.items.map((r) => ({ id: r.id, time: stampOf(r.at), user: r.by, action: actionLabel(r.action), document: r.subject, details: r.detail ?? r.documentCode ?? '' })));
+        this.auditLimited.set(a.limited);
+      });
+    } else if (view === 'settings') this.readSettings();
+  }
+
+  readFields(): void {
+    this.read('fields', this.http.get<ApiField[]>(`${DOC_API}/metadata/fields`), (rows) => this.metaFields.set(rows.map(fieldFromApi)));
+  }
+
+  readSettings(): void {
+    this.read('settings', this.http.get<ApiSettings>(`${DOC_API}/settings`), (s) => this.takeSettings(s));
+  }
+
+  private takeSettings(s: ApiSettings): void {
+    this.limits.set(s);
+    this.settings.set(settingsFromApi(s));
+  }
+
+  saveSettings(s: DocSettings, ok: () => void): void {
+    this.save(this.http.put<ApiSettings>(`${DOC_API}/settings`, settingsToApi(s)), (saved) => { this.takeSettings(saved); ok(); });
+  }
+
+  addField(f: MetaField, ok: () => void): void {
+    this.save(this.http.post(`${DOC_API}/metadata/fields`, { name: f.name, type: f.type, required: f.required, indexed: f.indexed, usedIn: f.modules }), ok, () => this.openTab('metadata'));
+  }
+
+  changeField(f: MetaField, change: { required?: boolean; indexed?: boolean }, after: () => void): void {
+    this.save(this.http.put<ApiField>(`${DOC_API}/metadata/fields/${f.id}`, change),
+      (saved) => this.metaFields.update((rows) => rows.map((x) => (x.id === saved.id ? fieldFromApi(saved) : x))), () => { after(); this.openTab('metadata'); });
+  }
+
+  removeField(f: MetaField, ok: () => void): void {
+    this.save(this.http.delete(`${DOC_API}/metadata/fields/${f.id}`), ok, () => this.openTab('metadata'));
+  }
+
+  reindex(ok: (text: string) => void): void {
+    this.save(this.http.post<ApiIndex>(`${DOC_API}/metadata/index`, {}), (i) => ok(`${num(i.indexed)} documents indexed`), () => this.openTab('metadata'));
+  }
+
+  addRetention(p: RetentionPolicy, ok: () => void): void {
+    this.save(this.http.post(`${DOC_API}/retention`, { name: p.name, documentType: p.docType, years: p.years, after: p.after, legalHold: p.legalHold }), ok, () => this.openTab('retention'));
+  }
+
+  changeRetention(p: RetentionPolicy, change: { legalHold?: boolean }, after: () => void): void {
+    this.save(this.http.put<ApiRetention>(`${DOC_API}/retention/${p.id}`, change),
+      (saved) => this.retention.update((rows) => rows.map((x) => (x.id === saved.id ? retentionFromApi(saved) : x))), () => { after(); this.openTab('retention'); });
+  }
+
+  removeRetention(p: RetentionPolicy, ok: () => void): void {
+    this.save(this.http.delete(`${DOC_API}/retention/${p.id}`), ok, () => this.openTab('retention'));
+  }
+
+  runRetention(ok: (text: string) => void): void {
+    this.save(this.http.post<ApiRetentionRun>(`${DOC_API}/retention/run`, {}), (r) =>
+      ok(`${r.archived} archived, ${r.deleted} deleted, ${r.reviews} marked for review${r.skipped ? `, ${r.skipped} skipped` : ''}${r.problems.length ? ` – ${r.problems[0]}` : ''}`),
+    () => this.openTab('retention'));
+  }
+
+  /** Saves files on the user's computer: one as it is, several as a ZIP */
+  download(files: { id: string; name: string; version?: number }[], ok: (text: string) => void): void {
+    const one = files.length === 1 ? files[0] : null;
+    const call = one
+      ? this.http.get(`${DOC_API}/documents/${one.id}/download`, { params: one.version ? { version: one.version } : {}, responseType: 'blob' })
+      : this.http.post(`${DOC_API}/documents/zip`, { ids: files.map((f) => f.id) }, { responseType: 'blob' });
+    call.subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = one ? one.name : 'documents.zip';
+        a.click();
+        URL.revokeObjectURL(url);
+        ok(one ? `${one.name} downloaded` : `${files.length} documents downloaded as ZIP`);
+      },
+      error: (e) => this.failBlob(e)
+    });
+  }
+
+  /** A refused download answers its reason as a blob */
+  private failBlob(e: { error?: unknown }): void {
+    if (!(e.error instanceof Blob)) { this.toast.show(platformError(e)); return; }
+    e.error.text().then((text) => {
+      let message = '';
+      try { message = JSON.parse(text).message ?? ''; } catch { /* not a JSON answer */ }
+      this.toast.show(message || platformError(e));
+    });
+  }
+
+  // ---------- mock ----------
+
+  /** Records an action in the Audit Trail (the server does it itself) */
   log(action: string, document: string, details: string): void {
+    if (this.api) return;
     this.audit.update((rows) => [
-      { id: (rows[0]?.id ?? 0) + 1, time: stamp(), user: CURRENT_USER, action, document, details },
+      { id: Number(rows[0]?.id ?? 0) + 1, time: stamp(), user: CURRENT_USER, action, document, details },
       ...rows
     ]);
   }

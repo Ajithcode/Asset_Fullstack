@@ -1,6 +1,7 @@
 import { mockOnly, sampleDMY, sampleDay } from 'shared-ui';
-export type Priority = 'High' | 'Medium' | 'Low';
-export type ApprovalStatus = 'Pending' | 'Approved' | 'Rejected' | 'Sent Back';
+import type { FileRef } from '../workflow-api';
+export type Priority = 'Critical' | 'High' | 'Medium' | 'Low';
+export type ApprovalStatus = 'Pending' | 'Approved' | 'Rejected' | 'Sent Back' | 'Cancelled';
 
 export interface TrailEntry {
   label: string;
@@ -11,6 +12,8 @@ export interface TrailEntry {
 
 export interface ApprovalRequest {
   id: string;
+  /** The number shown (in mock mode the id) */
+  no: string;
   title: string;
   module: string;
   workflow: string;
@@ -28,21 +31,34 @@ export interface ApprovalRequest {
   requiredBy: string;
   cost: number;
   description: string;
-  slaHrs: number;
-  attachments: string[];
+  /** null: no due time */
+  slaHrs: number | null;
+  attachments: FileRef[];
   trail: TrailEntry[];
+  // Of the server (api mode)
+  /** Hours the current step has been waiting */
+  stepHrs?: number;
+  slaState?: string;
+  approver?: string;
+  taskId?: string | null;
+  /** Whose approver the user stands in for */
+  actingFor?: string | null;
+  mine?: boolean;
+  /** What the user may do now */
+  can?: { approve: boolean; reject: boolean; back: boolean; resubmit: boolean };
 }
 
 export interface HistoryEntry {
   id: string;
   title: string;
-  action: ApprovalStatus | 'Submitted';
+  action: string;
   by: string;
   at: string;
   comment: string;
 }
 
 export interface Delegation {
+  id: string;
   to: string;
   scope: string;
   from: string;
@@ -139,9 +155,10 @@ const OLDER: [string, string, string, string, string, Priority, string, number][
 function toRequest(s: Seed): ApprovalRequest {
   return {
     ...s,
+    no: s.id,
     status: 'Pending',
     slaHrs: s.priority === 'High' ? 24 : s.priority === 'Medium' ? 48 : 72,
-    attachments: [`${s.refNo}-request.pdf`, 'Supporting-quotation.pdf'],
+    attachments: [`${s.refNo}-request.pdf`, 'Supporting-quotation.pdf'].map((name) => ({ id: name, name })),
     trail: trail(s.requester, s.submitted, s.stage)
   };
 }
@@ -167,8 +184,8 @@ export const SEED_HISTORY: HistoryEntry[] = mockOnly<HistoryEntry[]>(() => [
 ], []);
 
 export const SEED_DELEGATIONS: Delegation[] = mockOnly<Delegation[]>(() => [
-  { to: 'Isha Verma', scope: 'Finance Approval', from: sampleDay(44), until: sampleDay(54), reason: 'Annual leave', status: 'Scheduled' },
-  { to: 'Sanjay Patil', scope: 'All Workflows', from: sampleDay(6), until: sampleDay(10), reason: 'Business travel', status: 'Ended' }
+  { id: 'd1', to: 'Isha Verma', scope: 'Finance Approval', from: sampleDay(44), until: sampleDay(54), reason: 'Annual leave', status: 'Scheduled' },
+  { id: 'd2', to: 'Sanjay Patil', scope: 'All Workflows', from: sampleDay(6), until: sampleDay(10), reason: 'Business travel', status: 'Ended' }
 ], []);
 
 export const DELEGATES = ['Isha Verma', 'Sanjay Patil', 'Vikram Joshi', 'Neha Joseph', 'Neha Kulkarni', 'Aarav Mehta'];

@@ -1,11 +1,10 @@
-import { sampleDay } from 'shared-ui';
-import { Component, Injectable, input, output, signal } from '@angular/core';
+import { Component, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
-  Box, BriefcaseBusiness, Building2, ClipboardList, FileText, HardHat, Hash, Leaf, ListChecks, LucideAngularModule, LucideIconData,
+  Box, BriefcaseBusiness, Building2, CalendarDays, Camera, CircleCheckBig, ClipboardList, FileText, HardHat, Hash, Leaf, ListChecks, LucideAngularModule, LucideIconData,
   Paperclip, Settings, Shield, Signature, ToggleRight, Type, Zap
 } from 'lucide-angular';
-import { CATEGORY_TONE, ChecklistTemplate, ItemType, TEMPLATES, TemplateIconKey } from './checklist-common.data';
+import { CATEGORY_TONE, ItemType, TemplateIconKey } from './checklist-common.data';
 
 export * from './checklist-common.data';
 
@@ -52,7 +51,8 @@ export const TEMPLATE_ICONS: Record<TemplateIconKey, LucideIconData> = {
 };
 
 export const ITEM_TYPE_ICONS: Record<ItemType, LucideIconData> = {
-  Numeric: Hash, 'Single Select': ListChecks, 'Yes / No': ToggleRight, Text: Type, Attachment: Paperclip, Signature: Signature
+  Numeric: Hash, 'Single Select': ListChecks, 'Yes / No': ToggleRight, Text: Type, Attachment: Paperclip, Signature: Signature,
+  'Pass / Fail': CircleCheckBig, Date: CalendarDays, Photo: Camera
 };
 
 /** Category pill class */
@@ -76,8 +76,9 @@ export function stamp(iso: string): string {
 }
 
 /** Local "YYYY-MM-DDTHH:mm" for now */
-export function nowIso(): string {
-  const d = new Date();
+export const nowIso = (): string => localIso(new Date());
+
+export function localIso(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
@@ -118,10 +119,4 @@ export function pageList(current: number, total: number): number[] {
   if (current <= 4) return [1, 2, 3, 4, 5, 0, total];
   if (current >= total - 3) return [1, 0, total - 4, total - 3, total - 2, total - 1, total];
   return [1, 0, current - 1, current, current + 1, 0, total];
-}
-
-/** Templates shared by the Templates and Reusable pages (kept for the session) */
-@Injectable({ providedIn: 'root' })
-export class ChecklistStore {
-  readonly templates = signal<ChecklistTemplate[]>(TEMPLATES);
 }

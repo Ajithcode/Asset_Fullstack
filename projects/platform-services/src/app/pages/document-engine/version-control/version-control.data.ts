@@ -1,5 +1,5 @@
 import { mockOnly, sampleDMY, sampleDay } from 'shared-ui';
-export type VersionStatus = 'Approved' | 'Pending' | 'Draft' | 'Archived';
+export type VersionStatus = 'Approved' | 'Pending' | 'Draft' | 'Archived' | 'Rejected';
 
 export interface VersionChanges {
   added: string[];
@@ -15,6 +15,11 @@ export interface DocVersion {
   status: VersionStatus;
   /** Changes compared to the previous version */
   changes: VersionChanges;
+  /** Api mode: its number, file, and decision (also when archived) */
+  number?: number;
+  file?: string;
+  bytes?: number;
+  approval?: string;
 }
 
 export interface VersionedDoc {
@@ -28,7 +33,11 @@ export interface VersionedDoc {
   /** ISO dates (yyyy-mm-dd) */
   effective: string;
   nextReview: string;
-  status: 'Active' | 'Archived';
+  status: 'Active' | 'Archived' | 'Draft';
+  /** Api mode: number shown, decision on the current version, and metadata by field name */
+  code?: string;
+  approval?: string;
+  meta?: Record<string, string>;
   description: string;
   current: string;
   /** Oldest first */
@@ -95,3 +104,8 @@ export const SEED_DOCS: VersionedDoc[] = mockOnly<VersionedDoc[]>(() => [
 
 export const VERSION_STATUSES: VersionStatus[] = ['Approved', 'Pending', 'Draft'];
 export const EMPTY_CHANGES = none;
+
+/** Shown while there is no document (api mode) */
+export const NO_DOC: VersionedDoc = {
+  id: '', name: '', path: '', size: '', pages: 0, type: '', owner: '', effective: '', nextReview: '', status: 'Active', description: '', current: '', versions: []
+};

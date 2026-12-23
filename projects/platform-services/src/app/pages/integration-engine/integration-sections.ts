@@ -1,23 +1,27 @@
 import { Component, Injectable, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, isMockMode } from 'shared-ui';
 import {
   ChartNoAxesColumnIncreasing, Download, Layers, Link, LucideAngularModule, Pause, Play, Plus, Search, Send, Settings, Trash2, Waypoints, Workflow, Zap
 } from 'lucide-angular';
 import { MkCard, Toast, downloadCsv, nextId, num } from '../../kit';
 import { IeSectionKey, randomInt, stampNow } from './integration-common';
+import { IeSectionLive } from './integration-live';
 import {
   CONNECTORS, CONNECTOR_TYPES, Connector, ConnectorType, DEFAULT_SETTINGS, EngineSettings, FLOWS, FLOW_TRIGGERS, FieldMapping, FlowTrigger,
   IntegrationFlow, LOGS, LogEntry, LogLevel, MAPPINGS, TOPICS, TRANSFORMATIONS, Transformation
 } from './integration-sections.data';
 
+/** Copies of the sample rows; none with a server */
+const sample = <T extends object>(rows: T[]): T[] => (isMockMode() ? rows.map((r) => ({ ...r })) : []);
+
 /** Engine-wide state shared by all Integration Engine pages, so in-page tabs keep their edits when moving between pages. */
 @Injectable({ providedIn: 'root' })
 export class IntegrationStore {
-  readonly connectors = signal<Connector[]>(CONNECTORS.map((c) => ({ ...c })));
-  readonly mappings = signal<FieldMapping[]>(MAPPINGS.map((m) => ({ ...m })));
-  readonly flows = signal<IntegrationFlow[]>(FLOWS.map((f) => ({ ...f })));
-  readonly topics = signal(TOPICS.map((t) => ({ ...t })));
+  readonly connectors = signal<Connector[]>(sample(CONNECTORS));
+  readonly mappings = signal<FieldMapping[]>(sample(MAPPINGS));
+  readonly flows = signal<IntegrationFlow[]>(sample(FLOWS));
+  readonly topics = signal(sample(TOPICS));
   readonly logs = signal<LogEntry[]>(LOGS.map((l) => ({ ...l })));
   readonly settings = signal<EngineSettings>({ ...DEFAULT_SETTINGS });
 
@@ -40,12 +44,14 @@ const SECTION_TITLES: Record<IeSectionKey, string> = {
 @Component({
   selector: 'ie-section',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkCard],
+  imports: [FormsModule, LucideAngularModule, MkCard, IeSectionLive],
   styleUrls: ['../../shared/mnt-base.css', '../../kit/kit.css', './integration-common.css', './integration-sections.css'],
   templateUrl: './integration-sections.html'
 })
 export class IeSection {
   readonly key = input.required<IeSectionKey>();
+  /** With a server the tabs show its data (IeSectionLive) */
+  protected readonly api = !isMockMode();
   protected readonly store = inject(IntegrationStore);
   private readonly toast = inject(Toast);
   /** Date range chosen in the header (logs, by log time) */
@@ -196,7 +202,7 @@ export class IeSection {
   protected readonly throughput = computed(() => this.store.topics().reduce((a, t) => a + t.ratePerMin, 0));
   protected readonly consumers = computed(() => this.store.topics().reduce((a, t) => a + t.consumers, 0));
   protected readonly lagging = computed(() => this.store.topics().filter((t) => t.lag >= 100).length);
-  protected pubTopic = TOPICS[0].name;
+  protected pubTopic = TOPICS[0]?.name ?? '';
   protected pubPayload = '{\n  "event": "asset.updated",\n  "assetId": "AS-10045"\n}';
   protected readonly pubError = signal('');
 

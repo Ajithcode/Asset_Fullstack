@@ -9,6 +9,32 @@
   } @else {
     <mk-kpis [items]="kpis()" />
 
+    @if (conflicts().total) {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.TriangleAlert" [size]="20" />Conflicts to Review ({{ num(conflicts().total) }})<small>both sides changed the same record – choose which values to keep</small></h2>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Record</th><th>Sync Job</th><th>Differences</th><th>Since</th><th class="right">Keep</th></tr></thead>
+            <tbody>
+              @for (c of conflicts().items; track c.id) {
+                <tr>
+                  <td><strong>{{ c.key }}</strong></td><td>{{ c.jobName }}</td>
+                  <td>@for (d of c.differences; track d.field) { <span class="cell-sub">{{ d.field }}: {{ d.asset360 ?? 'empty' }} (Asset360) · {{ d.source ?? 'empty' }} ({{ c.systemCode }})</span> }</td>
+                  <td class="nowrap">{{ stamp(c.since) }}</td>
+                  <td class="right nowrap">
+                    <button type="button" class="btn btn-outline btn-sm" [disabled]="live.saving()" (click)="resolve(c, 'Asset360')">Asset360</button>
+                    <button type="button" class="btn btn-outline btn-sm" [disabled]="live.saving()" (click)="resolve(c, 'Source')">{{ c.systemCode }}</button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
     <div class="row" style="grid-template-columns: minmax(0, 1.65fr) minmax(0, 0.95fr)">
       <!-- Data Sync Jobs -->
       <section class="card">
@@ -27,13 +53,14 @@
             <input placeholder="Search sync job (name, source, target)..." [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" />
           </div>
           <select class="select-sm" [ngModel]="sourceFilter()" (ngModelChange)="setFilter('source', $event)" aria-label="Source">
-            <option value="">All Sources</option>@for (s of sources; track s) { <option [value]="s">{{ sourceName(s) }}</option> }
+            <option value="">All Sources</option>@for (s of options().sourceSystems; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
           </select>
           <select class="select-sm" [ngModel]="targetFilter()" (ngModelChange)="setFilter('target', $event)" aria-label="Target">
-            <option value="">All Targets</option>@for (t of targets; track t) { <option [value]="t">{{ t }}</option> }
+            <option value="">All Targets</option>@for (t of targets(); track t) { <option [value]="t">{{ t }}</option> }
           </select>
           <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
             <option value="">All Status</option><option>Success</option><option>Running</option><option>Failed</option><option>Disabled</option>
+            @if (api) { <option>Partial</option><option>Never Run</option><option>Setup Needed</option> }
           </select>
         </div>
         <div class="table-scroll">
@@ -49,7 +76,7 @@
                 <tr class="clickable" [class.selected]="j.id === selectedId()" (click)="selectedId.set(j.id)">
                   <td><input type="checkbox" [checked]="checked().has(j.id)" (click)="toggleCheck(j, $event)" [attr.aria-label]="'Select ' + j.name" /></td>
                   <td class="nowrap"><span class="row-icon"><lucide-icon [img]="iconOf(j)" [size]="18" />{{ j.name }}</span></td>
-                  <td class="center"><span [title]="sourceName(j.source)"><ie-logo [vendor]="j.source" /></span></td>
+                  <td class="center"><span [title]="sourceName(j)"><ie-logo [vendor]="logo(j)" /></span></td>
                   <td>{{ j.target }}</td>
                   <td class="nowrap">
                     <span class="dir"><lucide-icon [img]="j.direction === 'Bi-directional' ? i.ArrowLeftRight : j.direction === 'Inbound' ? i.ArrowRight : i.ArrowLeft" [size]="18" /><span>{{ j.direction }}</span></span>
@@ -67,13 +94,14 @@
                       <div class="menu" (click)="$event.stopPropagation()">
                         <button type="button" (click)="runNow(j); menuFor.set(null)">Run now</button>
                         <button type="button" (click)="openEdit(j); menuFor.set(null)">Edit</button>
+                        @if (api) { <button type="button" (click)="setupFor.set(j.id); menuFor.set(null)">Mapping &amp; API</button> }
                         <button type="button" (click)="toggleEnabled(j); menuFor.set(null)">{{ j.enabled ? 'Disable' : 'Enable' }}</button>
-                        <button type="button" class="danger" (click)="remove(j); menuFor.set(null)">Delete</button>
+                        <button type="button" class="danger" (click)="remove(j)">{{ confirmDelete() === j.id ? 'Click again to delete' : 'Delete' }}</button>
                       </div>
                     }
                   </td>
                 </tr>
-              } @empty { <tr><td colspan="9" class="empty">No sync jobs match the filters.</td></tr> }
+              } @empty { <tr><td colspan="9" class="empty">{{ live.emptyText('sync-jobs', 'No sync jobs match the filters.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -99,15 +127,19 @@
         @if (selected(); as j) {
           <dl class="kvs config-kvs">
             <dt>Job Name</dt><dd>{{ j.name }}</dd>
-            <dt>Source System</dt><dd>{{ sourceName(j.source) }}</dd>
+            <dt>Source System</dt><dd>{{ sourceName(j) }}</dd>
             <dt>Target Module</dt><dd>{{ targetName(j.target) }}</dd>
             <dt>Sync Type</dt><dd>{{ directionDetail(j) }}</dd>
             <dt>Schedule</dt><dd>{{ j.schedule }}</dd>
             <dt>Conflict Rule</dt><dd>{{ j.conflictRule }}</dd>
             <dt>Data Scope</dt><dd>{{ j.dataScope }}</dd>
-            <dt>Field Mapping</dt><dd>{{ j.fields }} Fields (Mapped)</dd>
+            <dt>Field Mapping</dt><dd>{{ j.fields }} Fields (Mapped)@if (api) { <button type="button" class="link" (click)="setupFor.set(j.id)">{{ j.row?.ready ? 'Edit mapping' : 'Set up' }} ›</button> }</dd>
             <dt>Filters</dt><dd>{{ j.filters }}</dd>
             <dt>Retry Policy</dt><dd>{{ j.retryPolicy }}</dd>
+            @if (j.row; as r) {
+              @if (r.missing.length) { <dt>Still Needs</dt><dd class="t-warn">{{ r.missing.join(', ') }}</dd> }
+              <dt>Next Run</dt><dd>{{ stamp(r.nextRunAt) }}</dd>
+            }
           </dl>
         } @else {
           <p class="empty">Select a sync job to see its configuration.</p>
@@ -146,7 +178,7 @@
       <section class="card">
         <div class="card-head">
           <h2 class="card-title"><lucide-icon [img]="i.CalendarDays" [size]="20" />Recent Sync Runs</h2>
-          <button type="button" class="link" (click)="showAllRuns.set(!showAllRuns())">{{ showAllRuns() ? 'Show Latest 5' : 'View All Runs (' + scopedRuns().length + ')' }} ›</button>
+          <button type="button" class="link" (click)="showAllRuns.set(!showAllRuns())">{{ showAllRuns() ? 'Show Latest 5' : 'View All Runs (' + runTotal() + ')' }} ›</button>
         </div>
         <div class="table-scroll runs-scroll">
           <table class="tbl tbl-compact">
@@ -157,10 +189,10 @@
                   <td class="nowrap">{{ r.time }}</td>
                   <td class="nowrap">{{ r.job }}</td>
                   <td class="num">{{ num(r.records) }}</td>
-                  <td><span class="status" [class]="'status status--' + (r.result === 'Success' ? 'green' : 'red')"><lucide-icon [img]="r.result === 'Success' ? i.CircleCheck : i.TriangleAlert" [size]="13" />{{ r.result }}</span></td>
+                  <td><span class="status" [class]="'status status--' + (r.result === 'Success' ? 'green' : r.result === 'Partial' ? 'amber' : r.result === 'Running' ? 'blue' : 'red')" [title]="r.message ?? ''"><lucide-icon [img]="r.result === 'Success' ? i.CircleCheck : i.TriangleAlert" [size]="13" />{{ r.result }}</span></td>
                   <td class="num">{{ hms(r.seconds) }}</td>
                 </tr>
-              }
+              } @empty { <tr><td colspan="5" class="empty">{{ live.emptyText('sync-runs', 'No runs in this period.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -171,14 +203,15 @@
       <!-- Sync Monitoring -->
       <section class="card">
         <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.ChartNoAxesColumnIncreasing" [size]="20" />Sync Monitoring (Last 7 Days)</h2></div>
-        <ra-cartesian-chart [labels]="monitorLabels" [series]="monitorSeries" kind="bar" [height]="200" [max]="5000000" [rightMin]="95" [rightMax]="100" [rightFormat]="pctFormat" />
+        <ra-cartesian-chart [labels]="monitorLabels()" [series]="monitorSeries()" kind="bar" [height]="200" [max]="api ? null : 5000000" [rightMin]="rateFrom()" [rightMax]="100" [rightFormat]="pctFormat" />
+        @if (idleDays()) { <p class="field-hint">Days without runs are drawn at 0%.</p> }
       </section>
 
       <!-- Sync Summary -->
       <section class="card">
         <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Layers" [size]="20" />Sync Summary (Last 7 Days)</h2></div>
         <div class="summary">
-          @for (s of summary; track s.label; let k = $index) {
+          @for (s of summary(); track s.label; let k = $index) {
             <div class="sum-tile" [class]="'sum-tile sum--' + s.tone">
               <lucide-icon [img]="k === 0 ? i.Database : k === 1 ? i.CircleCheck : k === 2 ? i.TriangleAlert : k === 3 ? i.RefreshCw : i.Clock" [size]="26" />
               <span class="sum-label">{{ s.label }}</span>
@@ -206,23 +239,43 @@
           @if (errors()['name']) { <span class="field-error">{{ errors()['name'] }}</span> }
         </label>
         <label class="field"><span class="field-label">Source System <span class="req">*</span></span>
-          <select class="control" [(ngModel)]="form.source">@for (s of sources; track s) { <option [value]="s">{{ sourceName(s) }}</option> }</select>
+          <select class="control" [class.invalid]="errors()['source']" [disabled]="api && !!editingId()" [(ngModel)]="form.source">
+            @if (api) { <option value="">Choose…</option> }@for (s of options().sourceSystems; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
+          </select>
+          @if (errors()['source']) { <span class="field-error">{{ errors()['source'] }}</span> }
+          @else if (api && !options().sourceSystems.length) { <span class="field-hint">Add a system first, on the Connectors tab.</span> }
         </label>
         <label class="field"><span class="field-label">Target Module <span class="req">*</span></span>
-          <select class="control" [(ngModel)]="form.target">@for (t of targets; track t) { <option [value]="t">{{ t }}</option> }</select>
+          <select class="control" [(ngModel)]="form.target">@for (t of withOwn(targets(), form.target); track t) { <option [value]="t">{{ t }}</option> }</select>
         </label>
         <label class="field"><span class="field-label">Sync Type</span>
-          <select class="control" [(ngModel)]="form.direction">@for (d of directions; track d) { <option [value]="d">{{ d }}</option> }</select>
+          <select class="control" [disabled]="api && !!editingId()" [(ngModel)]="form.direction">@for (d of directions; track d) { <option [value]="d">{{ d }}</option> }</select>
         </label>
         <label class="field"><span class="field-label">Schedule</span>
-          <select class="control" [(ngModel)]="form.schedule">@for (s of schedules; track s) { <option [value]="s">{{ s }}</option> }</select>
+          <select class="control" [(ngModel)]="form.schedule">@for (s of withOwn(options().schedules, form.schedule); track s) { <option [value]="s">{{ s }}</option> }</select>
         </label>
-        <label class="field"><span class="field-label">Record Type</span>
-          <select class="control" [(ngModel)]="form.icon">@for (c of iconChoices; track c.key) { <option [value]="c.key">{{ c.label }}</option> }</select>
-        </label>
+        @if (api) {
+          <label class="field"><span class="field-label">Data Object <span class="req">*</span></span>
+            <select class="control" [class.invalid]="errors()['entity']" [ngModel]="form.entity" (ngModelChange)="chooseEntity($event)"><option value="">Choose…</option>@for (e of entities(); track e) { <option [value]="e">{{ e }}</option> }</select>
+            @if (errors()['entity']) { <span class="field-error">{{ errors()['entity'] }}</span> }
+          </label>
+        } @else {
+          <label class="field"><span class="field-label">Record Type</span>
+            <select class="control" [(ngModel)]="form.icon">@for (c of iconChoices; track c.key) { <option [value]="c.key">{{ c.label }}</option> }</select>
+          </label>
+        }
         <label class="field"><span class="field-label">Conflict Rule</span>
-          <select class="control" [(ngModel)]="form.conflictRule">@for (c of conflictRules; track c) { <option [value]="c">{{ c }}</option> }</select>
+          <select class="control" [(ngModel)]="form.conflictRule">@for (c of options().conflictRules; track c.value) { <option [value]="c.value">{{ c.label }}</option> }</select>
         </label>
+        @if (api) {
+          <label class="field"><span class="field-label">Data Scope</span>
+            <select class="control" [(ngModel)]="form.dataScope">@for (d of options().dataScopes; track d) { <option [value]="d">{{ d }}</option> }</select>
+          </label>
+          @if (editingId() && (form.dataScope === 'Changed Records Only' || form.conflictRule === 'LatestUpdate')) {
+            <label class="field"><span class="field-label">Change Time Field</span><input class="control" [(ngModel)]="form.changeField" placeholder="Mapped field, e.g. updatedAt" /></label>
+            <label class="field"><span class="field-label">Change Time Parameter</span><input class="control" [(ngModel)]="form.changeParam" placeholder="Query parameter, e.g. changedSince" /></label>
+          }
+        } @else {
         <label class="field"><span class="field-label">Data Scope <span class="req">*</span></span>
           <input class="control" [class.invalid]="errors()['scope']" [(ngModel)]="form.dataScope" />
           @if (errors()['scope']) { <span class="field-error">{{ errors()['scope'] }}</span> }
@@ -231,11 +284,12 @@
           <input class="control" type="number" min="1" [class.invalid]="errors()['fields']" [(ngModel)]="form.fields" />
           @if (errors()['fields']) { <span class="field-error">{{ errors()['fields'] }}</span> }
         </label>
+        }
         <label class="field span-2"><span class="field-label">Filters</span>
           <input class="control" [(ngModel)]="form.filters" placeholder="e.g. Employment Status = Active" />
         </label>
         <label class="field"><span class="field-label">Retry Policy</span>
-          <select class="control" [(ngModel)]="form.retryPolicy">@for (r of retryPolicies; track r) { <option [value]="r">{{ r }}</option> }</select>
+          <select class="control" [(ngModel)]="form.retryPolicy">@for (r of withOwn(options().retryPolicies, form.retryPolicy); track r) { <option [value]="r">{{ r }}</option> }</select>
         </label>
         <div class="field"><span class="field-label">Status</span>
           <label class="switch"><input type="checkbox" [(ngModel)]="form.enabled" /><span class="track"></span>{{ form.enabled ? 'Enabled' : 'Disabled' }}</label>
@@ -244,9 +298,11 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="save()">{{ editingId() ? 'Save Changes' : 'Create Sync Job' }}</button>
+      <button type="button" class="btn btn-primary" [disabled]="live.saving()" (click)="save()">{{ editingId() ? 'Save Changes' : 'Create Sync Job' }}</button>
     </div>
   </aside>
 }
+
+@if (setupFor(); as id) { <ie-job-setup [jobId]="id" (closed)="setupFor.set(null)" (saved)="refresh()" /> }
 
 <mk-toast />

@@ -1,8 +1,9 @@
 import { mockOnly } from 'shared-ui';
+import type { ApiJobRow } from '../integration-api';
 /** Seed data for Integration Engine – Data Sync (design: "PurpleIQ Integration Engine Dashboard"). */
 
 export type SyncDirection = 'Bi-directional' | 'Inbound' | 'Outbound';
-export type SyncResult = 'Success' | 'Running' | 'Failed';
+export type SyncResult = 'Success' | 'Running' | 'Failed' | 'Partial' | 'Never Run';
 export type JobIcon = 'people' | 'asset' | 'location' | 'workorder' | 'attendance' | 'finance' | 'inventory' | 'environment' | 'security';
 
 export interface SyncJob {
@@ -22,6 +23,8 @@ export interface SyncJob {
   fields: number;
   filters: string;
   retryPolicy: string;
+  /** The server's row (api mode) */
+  row?: ApiJobRow;
 }
 
 export interface SyncRun {
@@ -30,6 +33,8 @@ export interface SyncRun {
   records: number;
   result: SyncResult;
   seconds: number;
+  /** What went wrong */
+  message?: string | null;
 }
 
 export const SOURCE_SYSTEMS: Record<string, string> = {

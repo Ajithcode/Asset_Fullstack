@@ -6,6 +6,13 @@
   <cal-tabs [tabs]="tabs" [active]="view()" (pick)="view.set($event)" />
 
   @if (view() === 'working') {
+    @if (!calendars().length) {
+      <section class="card empty" role="status">
+        @if (store.loading()) { Loading working calendars… }
+        @else if (store.error(); as e) { {{ e }} <button type="button" class="btn btn-sm btn-outline" (click)="store.loadCalendars()">Try again</button> }
+        @else { No working calendars yet. Create the first one; it becomes the default. }
+      </section>
+    } @else {
     <mk-kpis [items]="kpis()" />
 
     <div class="row wc-layout">
@@ -70,7 +77,7 @@
             </select></label>
           <label class="field"><span class="field-label">Time Zone <span class="req">*</span></span>
             <select class="control" [disabled]="!editing()" [ngModel]="editing() ? header().timezone : cal().timezone" (ngModelChange)="patchHeader({ timezone: $event })">
-              @for (t of timezones; track t) { <option [value]="t">{{ t }}</option> }
+              @for (t of timezones(); track t) { <option [value]="t">{{ t }}</option> }
             </select></label>
         </div>
 
@@ -90,7 +97,7 @@
                       @for (d of cal().schedule; track d.day; let i = $index) {
                         <tr>
                           <td>{{ d.day }}</td>
-                          <td><label class="switch"><input type="checkbox" [checked]="d.working" (change)="toggleWorking(i)" [attr.aria-label]="d.day + ' working'" /><span class="track"></span></label></td>
+                          <td><label class="switch"><input type="checkbox" [checked]="d.working" (change)="toggleWorking(i, $event)" [attr.aria-label]="d.day + ' working'" /><span class="track"></span></label></td>
                           <td>
                             @if (!d.working) { Non-Working }
                             @else if (editDay() === i) {
@@ -101,11 +108,11 @@
                                 <button type="button" class="icon-btn" (click)="editDay.set(null)" aria-label="Cancel"><lucide-icon [img]="I.X" [size]="16" /></button>
                               </span>
                             } @else {
-                              <span class="hours"><lucide-icon [img]="I.Clock" [size]="16" />{{ timeRange(d.start, d.end) }}
+                              <span class="hours"><lucide-icon [img]="I.Clock" [size]="16" />{{ hoursLabel(d) }}
                                 <button type="button" class="icon-btn" (click)="startDayEdit(i)" [attr.aria-label]="'Edit ' + d.day + ' hours'"><lucide-icon [img]="I.Pencil" [size]="15" /></button></span>
                             }
                           </td>
-                          <td>{{ d.working ? fmtHours(shiftMinutes(d.start, d.end)) : '–' }}</td>
+                          <td>{{ d.working ? fmtHours(hoursMinutes(d)) : '–' }}</td>
                         </tr>
                       }
                     </tbody>
@@ -169,9 +176,9 @@
             @case ('Applicability') {
               <p class="muted small">Sites and departments that follow this calendar.</p>
               <div class="app-grid">
-                @for (o of applicabilityOptions; track o) {
+                @for (o of applicabilityOptions(); track $index) {
                   <label class="check"><input type="checkbox" [checked]="applicability().includes(o)" (change)="toggleApplicability(o)" />{{ o }}</label>
-                }
+                } @empty { <span class="empty">{{ store.targetsFailed() ? 'Sites and departments could not be loaded from Master Data.' : 'No sites or departments in Master Data yet.' }}</span> }
               </div>
               <div class="inline end">
                 <button type="button" class="btn btn-outline" (click)="applicability.set(cal().applicability.slice())">Cancel</button>
@@ -186,7 +193,7 @@
                   @for (e of cal().exceptions; track e.date) {
                     <tr><td class="nowrap">{{ dayLabel(e.date) }}</td><td>{{ e.name }}</td>
                       <td><span class="pill" [class.pill--amber]="e.working" [class.pill--red]="!e.working">{{ e.working ? 'Special Day' : 'Non-Working' }}</span></td>
-                      <td>{{ e.working ? timeRange(e.start, e.end) : '–' }}</td>
+                      <td>{{ e.working ? hoursLabel(e) : '–' }}</td>
                       <td><button type="button" class="icon-btn" (click)="removeException(e.date)" aria-label="Remove exception"><lucide-icon [img]="I.Trash2" [size]="16" /></button></td></tr>
                   } @empty { <tr><td colspan="5" class="empty">No exception days for this calendar.</td></tr> }
                 </tbody>
@@ -213,6 +220,7 @@
         </div>
       </section>
     </div>
+    }
 
   } @else {
     <cal-engine-views [view]="view()" />
@@ -238,7 +246,7 @@
           </select></label>
         <label class="field"><span class="field-label">Time Zone <span class="req">*</span></span>
           <select class="control" [ngModel]="createForm().timezone" (ngModelChange)="patchCreate({ timezone: $event })">
-            @for (t of timezones; track t) { <option [value]="t">{{ t }}</option> }
+            @for (t of timezones(); track t) { <option [value]="t">{{ t }}</option> }
           </select></label>
         <label class="field span-2"><span class="field-label">Copy weekly schedule from</span>
           <select class="control" [ngModel]="createForm().copyFrom" (ngModelChange)="patchCreate({ copyFrom: $event })">

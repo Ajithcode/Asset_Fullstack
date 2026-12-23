@@ -36,6 +36,8 @@ export const MODULE_ICONS: Record<string, LucideIconData> = {
   IoT: RadioTower, Project: BriefcaseBusiness
 };
 
+export const moduleIcon = (module: string): LucideIconData => MODULE_ICONS[module] ?? Boxes;
+
 export const KEY_BENEFITS = [
   'Single source of checklist templates',
   'Consistent standards across modules',
@@ -45,6 +47,7 @@ export const KEY_BENEFITS = [
 ];
 
 export interface ReusableTemplate {
+  id: string;
   code: string;
   name: string;
   category: string;
@@ -93,7 +96,7 @@ const FROM_TEMPLATES: Seed[] = TEMPLATES.slice(6).map((t, i) => [
 ]);
 
 export const REUSABLE: ReusableTemplate[] = [...DESIGN, ...FROM_TEMPLATES].map(([name, category, modules, status, updated, version, usage], i) => ({
-  code: `CHK-${String(i + 1).padStart(5, '0')}`, name, category, modules, status, updated, version, usage: spread(usage, modules)
+  id: `CHK-${String(i + 1).padStart(5, '0')}`, code: `CHK-${String(i + 1).padStart(5, '0')}`, name, category, modules, status, updated, version, usage: spread(usage, modules)
 }));
 
 export const MONTHS = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];

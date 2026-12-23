@@ -28,6 +28,7 @@
 .who { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .id-link { color: var(--mp-accent); font-weight: 700; text-decoration: underline; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 .prio { display: inline-flex; justify-content: center; min-width: 62px; padding: 3px 8px; border-radius: 5px; font-size: 12px; font-weight: 700; }
+.prio--Critical { background: #dc2626; color: #fff; }
 .prio--High { background: #fde3e3; color: #dc2626; }
 .prio--Medium { background: #fff1c7; color: #a16207; }
 .prio--Low { background: #dff5e6; color: #15803d; }

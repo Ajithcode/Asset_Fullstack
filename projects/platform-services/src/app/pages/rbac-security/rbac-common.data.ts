@@ -10,6 +10,10 @@ export type RoleStatus = 'Active' | 'Inactive';
 export type RoleTone = 'pink' | 'blue' | 'amber' | 'rose' | 'teal' | 'purple' | 'green' | 'grey';
 
 export interface RbacUser {
+  /** Server only: its id, and the roles held (codes and names) */
+  id?: string;
+  roleCodes?: string[];
+  roleNames?: string[];
   username: string;
   fullName: string;
   email: string;
@@ -166,7 +170,7 @@ export function accessMatrix(role: RbacRole): AccessEntry[] {
   });
 }
 
-export interface OrgSite { name: string; checked: boolean }
+export interface OrgSite { id?: string; name: string; checked: boolean }
 export interface OrgGroup { name: string; open: boolean; sites: OrgSite[] }
 
 export const ORG_TREE: OrgGroup[] = [
@@ -179,6 +183,11 @@ export type AuditResult = 'Success' | 'Denied' | 'Failed';
 
 export interface AuditEntry {
   id: string;
+  /** Server only: its number, what changed, whom or what it is about, the browser */
+  number?: number;
+  changes?: { field: string; before: string | null; after: string | null }[];
+  about?: string;
+  agent?: string;
   /** ISO timestamp, local time */
   at: string;
   user: string;
@@ -235,7 +244,8 @@ export function pageList(current: number, total: number): (number | '…')[] {
 /* ===== In-page tabs: Access Policy, Authentication, Security Settings ===== */
 
 export type PolicyType = 'IP Restriction' | 'Time Access' | 'Data Scope' | 'Session' | 'Device';
-export interface PolicyRule { id: string; name: string; type: PolicyType; appliesTo: string; effect: 'Allow' | 'Deny'; enabled: boolean }
+/** `key`: its id at the server */
+export interface PolicyRule { key?: string; id: string; name: string; type: PolicyType; appliesTo: string; effect: 'Allow' | 'Deny'; enabled: boolean }
 
 export const POLICY_TYPES: PolicyType[] = ['IP Restriction', 'Time Access', 'Data Scope', 'Session', 'Device'];
 export const POLICY_RULES: PolicyRule[] = mockOnly<PolicyRule[]>(() => [

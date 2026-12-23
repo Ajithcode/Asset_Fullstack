@@ -13,10 +13,10 @@
               @for (r of filteredRules(); track r.id) {
                 <tr>
                   <td class="strong">{{ r.name }}</td><td>{{ r.module }}</td><td><span class="fmt">{{ r.format }}</span></td>
-                  <td class="mono">{{ nextNumber(r) }}</td><td>{{ r.reset }}</td><td>{{ r.scope }}</td>
+                  <td class="mono">{{ savedNext(r) }}</td><td>{{ r.reset }}</td><td>{{ r.scope }}</td>
                   <td><span class="status" [class]="'status status--' + (r.status === 'Active' ? 'green' : 'grey')">{{ r.status }}</span></td>
                 </tr>
-              } @empty { <tr><td colspan="7" class="empty">No rules match your search</td></tr> }
+              } @empty { <tr><td colspan="7" class="empty">{{ store.emptyText('No rules match your search') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -34,19 +34,19 @@
   }
 
   @case ('series') {
-    <mk-card title="Number Series" [note]="'(' + series.length + ')'">
+    <mk-card title="Number Series" [note]="'(' + series().length + ')'">
       <div class="table-scroll">
         <table class="tbl">
           <thead><tr><th>Series</th><th>Numbering Rule</th><th>Scope</th><th class="num">Range</th><th class="num">Current</th><th>Utilisation</th><th>Status</th></tr></thead>
           <tbody>
-            @for (s of series; track s.code) {
+            @for (s of series(); track $index) {
               <tr>
                 <td class="mono strong">{{ s.code }}</td><td>{{ s.rule }}</td><td>{{ s.scopeValue }}</td>
-                <td class="num">{{ num(s.start) }} – {{ num(s.end) }}</td><td class="num">{{ num(s.current) }}</td>
+                <td class="num">{{ num(s.start) }} – {{ s.end ? num(s.end) : 'no limit' }}</td><td class="num">{{ num(s.current) }}</td>
                 <td><div class="util"><div class="bar"><span [style.width.%]="usage(s.current, s.end)"></span></div><small>{{ pct(usage(s.current, s.end), 2) }}</small></div></td>
                 <td><span class="status" [class]="'status status--' + (s.status === 'Active' ? 'green' : s.status === 'Reserved' ? 'blue' : 'grey')">{{ s.status }}</span></td>
               </tr>
-            }
+            } @empty { <tr><td colspan="7" class="empty">{{ store.emptyText('No number series yet') }}</td></tr> }
           </tbody>
         </table>
       </div>
@@ -59,7 +59,7 @@
         <table class="tbl">
           <thead><tr><th>Sequence</th><th>Scope</th><th class="num">Current Value</th><th>Last Generated</th><th>Lock</th><th>Actions</th></tr></thead>
           <tbody>
-            @for (s of sequences(); track s.name + s.scope) {
+            @for (s of sequences(); track s.counter ?? s.name + s.scope) {
               <tr>
                 <td class="strong">{{ s.name }}</td><td>{{ s.scope }}</td><td class="num">{{ num(s.current) }}</td><td>{{ s.lastGenerated }}</td>
                 <td>
@@ -72,7 +72,7 @@
                   <button type="button" class="btn btn-outline btn-sm" (click)="resetSeq(s)"><lucide-icon [img]="RotateCcw" [size]="14" />Reset</button>
                 </td>
               </tr>
-            }
+            } @empty { <tr><td colspan="6" class="empty">{{ store.emptyText('No sequences yet – activate a numbering rule first') }}</td></tr> }
           </tbody>
         </table>
       </div>
@@ -85,14 +85,14 @@
         <table class="tbl">
           <thead><tr><th>Module / Entity</th><th>Prefix</th><th>Separator</th><th>Suffix</th><th>Example</th><th></th></tr></thead>
           <tbody>
-            @for (p of prefixes(); track p.module + p.prefix) {
+            @for (p of prefixes(); track p.id ?? p.module + p.prefix) {
               <tr>
                 <td>{{ p.module }}</td><td><span class="fmt">{{ p.prefix }}</span></td><td class="mono">{{ p.separator || '–' }}</td>
                 <td>@if (p.suffix) { <span class="fmt">{{ p.suffix }}</span> } @else { <span class="muted">None</span> }</td>
                 <td class="mono">{{ p.prefix }}{{ p.separator }}000001{{ p.suffix }}</td>
                 <td class="menu-cell"><button type="button" class="icon-btn" (click)="removePrefix(p)" aria-label="Remove prefix"><lucide-icon [img]="Trash2" [size]="16" /></button></td>
               </tr>
-            }
+            } @empty { <tr><td colspan="6" class="empty">No prefixes yet</td></tr> }
           </tbody>
         </table>
       </div>
@@ -100,7 +100,7 @@
         <label class="field"><span class="field-label">Module <span class="req">*</span></span>
           <select class="control" [class.invalid]="prefixTried() && !prefixDraft().module" [ngModel]="prefixDraft().module" (ngModelChange)="setPrefix('module', $event)">
             <option value="">Select module</option>
-            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+            @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
           </select>
           @if (prefixTried() && !prefixDraft().module) { <span class="field-error">Module is required</span> }
         </label>
@@ -140,7 +140,7 @@
                 <td><span class="pill" [class]="'pill pill--' + (a.action.includes('Reset') ? 'amber' : a.action.includes('Deactivated') ? 'red' : 'purple')">{{ a.action }}</span></td>
                 <td>{{ a.target }}</td><td>{{ a.detail }}</td>
               </tr>
-            } @empty { <tr><td colspan="5" class="empty">No log entries match your search</td></tr> }
+            } @empty { <tr><td colspan="5" class="empty">{{ store.emptyText('No log entries match your search') }}</td></tr> }
           </tbody>
         </table>
       </div>

@@ -4,6 +4,8 @@ import { Channel } from '../common/notification-common.data';
 export type TemplateStatus = 'Active' | 'Draft' | 'Archived';
 
 export interface NotificationTemplate {
+  /** The record's key (api mode) */
+  id?: string;
   code: string;
   name: string;
   channel: Channel;
@@ -95,6 +97,7 @@ export const LIBRARY: LibraryItem[] = [
 ];
 
 export interface VersionEntry {
+  templateId?: string;
   code: string;
   version: number;
   changedBy: string;

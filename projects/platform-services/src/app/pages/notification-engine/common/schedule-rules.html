@@ -14,11 +14,11 @@
         </label>
         <label class="field">
           <span class="field-label">Module</span>
-          <select class="control" name="module" [(ngModel)]="form.module">@for (m of modules; track m) { <option>{{ m }}</option> }</select>
+          <select class="control" name="module" [(ngModel)]="form.module">@for (m of modules(); track m) { <option>{{ m }}</option> }</select>
         </label>
         <label class="field">
           <span class="field-label">Recipients</span>
-          <select class="control" name="recipients" [(ngModel)]="form.recipients">@for (r of recipientGroups; track r) { <option>{{ r }}</option> }</select>
+          <select class="control" name="recipients" [(ngModel)]="form.recipients">@for (r of recipientGroups(); track r.value) { <option [value]="r.value">{{ r.label }}</option> }</select>
         </label>
         <label class="field">
           <span class="field-label">Frequency</span>
@@ -29,6 +29,18 @@
           <input class="control" type="time" name="time" [class.invalid]="submitted() && !form.time" [(ngModel)]="form.time" />
           @if (submitted() && !form.time) { <span class="field-error">Time is required</span> }
         </label>
+        @if (store.api && form.frequency === 'Weekly') {
+          <label class="field">
+            <span class="field-label">Day</span>
+            <select class="control" name="dayOfWeek" [(ngModel)]="form.dayOfWeek">@for (d of days; track d) { <option>{{ d }}</option> }</select>
+          </label>
+        }
+        @if (store.api && form.frequency === 'Monthly') {
+          <label class="field">
+            <span class="field-label">Day of the Month (1 – 28)</span>
+            <input class="control" type="number" min="1" max="28" name="dayOfMonth" [(ngModel)]="form.dayOfMonth" />
+          </label>
+        }
         <div class="field">
           <span class="field-label">Channels <span class="req">*</span></span>
           <div class="ne-checks">
@@ -38,10 +50,17 @@
           </div>
           @if (submitted() && !form.channels.length) { <span class="field-error">Pick at least one channel</span> }
         </div>
+        @if (store.api) {
+          <label class="field" style="grid-column: 1 / -1">
+            <span class="field-label">Message</span>
+            <textarea class="control" name="message" rows="2" maxlength="2000" [(ngModel)]="form.message"></textarea>
+            <span class="field-hint">The text people get. Left empty, only the schedule's name is sent.</span>
+          </label>
+        }
       </div>
       <div class="ne-foot">
         <button type="button" class="btn btn-outline btn-sm" (click)="showForm.set(false)">Cancel</button>
-        <button type="submit" class="btn btn-primary btn-sm">Create Schedule</button>
+        <button type="submit" class="btn btn-primary btn-sm" [disabled]="store.saving()">Create Schedule</button>
       </div>
     </form>
   }
@@ -61,15 +80,15 @@
       <tbody>
         @for (s of rows(); track s.id) {
           <tr>
-            <td class="strong">{{ s.id }}</td>
+            <td class="strong">{{ s.no ?? s.id }}</td>
             <td>{{ s.name }}</td>
             <td><span [class]="modulePill(s.module)">{{ s.module }}</span></td>
-            <td>{{ s.frequency }}</td>
+            <td>{{ s.frequency }}@if (s.day) { · {{ s.day }} }</td>
             <td>{{ s.time }}</td>
             <td class="nowrap">{{ s.status === 'Active' ? s.nextRun : '–' }}</td>
             <td><ne-channels [channels]="s.channels" /></td>
             <td>{{ s.recipients }}</td>
-            <td><span [class]="statusPill(s.status)">{{ s.status }}</span></td>
+            <td [title]="s.last ?? ''"><span [class]="statusPill(s.status)">{{ s.status }}</span></td>
             <td class="ne-actions">
               <button type="button" class="icon-btn" [attr.aria-label]="s.status === 'Active' ? 'Pause' : 'Resume'" [title]="s.status === 'Active' ? 'Pause' : 'Resume'" (click)="toggle(s)">
                 <lucide-icon [img]="s.status === 'Active' ? Pause : Play" [size]="16" />
@@ -78,7 +97,7 @@
             </td>
           </tr>
         } @empty {
-          <tr><td colspan="10" class="empty">No scheduled notifications match the search.</td></tr>
+          <tr><td colspan="10" class="empty">{{ store.emptyText('No scheduled notifications match the search.') }}</td></tr>
         }
       </tbody>
     </table>

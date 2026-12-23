@@ -42,7 +42,7 @@
                     }
                   </td>
                 </tr>
-              } @empty { <tr><td colspan="5" class="empty">No roles match.</td></tr> }
+              } @empty { <tr><td colspan="5" class="empty">{{ store.emptyText('roles', 'No roles match.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -94,9 +94,10 @@
                   <div class="between sub-head">
                     <h3 class="sub-title"><lucide-icon [img]="I.Target" [size]="18" />Module Permissions</h3>
                     <div class="inline">
+                      @if (fullAccess()) { <span class="muted">Full access: everything is allowed</span> }
                       @if (dirty()) { <span class="unsaved">Unsaved changes</span> }
                       <button type="button" class="btn btn-outline btn-sm" [disabled]="!dirty()" (click)="resetPermissions()"><lucide-icon [img]="I.RotateCcw" [size]="15" />Reset</button>
-                      <button type="button" class="btn btn-primary btn-sm" [disabled]="!dirty()" (click)="savePermissions()"><lucide-icon [img]="I.Save" [size]="15" />Save Changes</button>
+                      <button type="button" class="btn btn-primary btn-sm" [disabled]="!dirty() || store.saving()" (click)="savePermissions()"><lucide-icon [img]="I.Save" [size]="15" />Save Changes</button>
                     </div>
                   </div>
                   <div class="table-scroll">
@@ -110,14 +111,14 @@
                         </tr>
                       </thead>
                       <tbody>
-                        @for (m of roleModules; track m.name; let i = $index) {
+                        @for (m of gridRows(); track m.key; let i = $index) {
                           <tr>
-                            <td><span class="role-cell"><lucide-icon [img]="m.icon" [size]="18" />{{ m.name }}</span></td>
+                            <td>@if (m.parent) { <span class="sub-name">{{ m.name }}</span> } @else { <span class="role-cell"><lucide-icon [img]="m.icon" [size]="18" />{{ m.name }}</span> }@if (m.off) { <span class="cell-sub">Switched off</span> }</td>
                             @for (a of actions; track a; let c = $index) {
-                              <td class="center"><input type="checkbox" class="perm-box" [checked]="matrix()[i]?.[c]" (change)="toggleCell(i, c)" [attr.aria-label]="a + ' – ' + m.name" /></td>
+                              <td class="center">@if (m.available[c]) { <input type="checkbox" class="perm-box" [checked]="matrix()[i]?.[c]" [disabled]="fullAccess()" (change)="toggleCell(i, c)" [attr.aria-label]="a + ' – ' + m.name" /> } @else { <span class="muted">–</span> }</td>
                             }
                           </tr>
-                        }
+                        } @empty { <tr><td colspan="7" class="empty">{{ store.emptyText('grid', 'No modules.') }}</td></tr> }
                       </tbody>
                     </table>
                   </div>
@@ -127,10 +128,10 @@
                   <section class="sub-card">
                     <h3 class="sub-title"><lucide-icon [img]="I.Target" [size]="18" />Permission Summary</h3>
                     <div class="summary">
-                      <ra-donut-chart [slices]="slices()" [centerValue]="granted() + ' / ' + permissionItems" centerLabel="Permissions Granted" legend="none" [showPercent]="false" [size]="150" [thickness]="22" />
+                      <ra-donut-chart [slices]="slices()" [centerValue]="granted() + ' / ' + permissionItems()" centerLabel="Permissions Granted" legend="none" [showPercent]="false" [size]="150" [thickness]="22" />
                       <ul class="legend">
                         <li><i class="sw sw--green"></i>Granted ({{ granted() }})</li>
-                        <li><i class="sw sw--grey"></i>Not Granted ({{ permissionItems - granted() }})</li>
+                        <li><i class="sw sw--grey"></i>Not Granted ({{ permissionItems() - granted() }})</li>
                       </ul>
                     </div>
                   </section>
@@ -157,13 +158,13 @@
                 <table class="tbl">
                   <thead><tr><th>Module</th><th>Sub-modules</th><th>Access</th></tr></thead>
                   <tbody>
-                    @for (m of accessModules; track m.name; let i = $index) {
+                    @for (m of moduleRows(); track m.key; let i = $index) {
                       <tr>
-                        <td><strong>{{ m.name }}</strong></td>
-                        <td>{{ (m.subs ?? []).join(', ') }}</td>
-                        <td><label class="switch"><input type="checkbox" [checked]="moduleOn()[r.id]?.[i]" (change)="toggleModule(i)" [attr.aria-label]="'Access to ' + m.name" /><span class="track"></span>{{ moduleOn()[r.id]?.[i] ? 'Enabled' : 'Disabled' }}</label></td>
+                        <td><strong>{{ m.name }}</strong>@if (m.off) { <span class="cell-sub">Switched off</span> }</td>
+                        <td>{{ m.subs }}</td>
+                        <td><label class="switch"><input type="checkbox" [checked]="m.on" [disabled]="fullAccess() || store.saving()" (change)="toggleModule(i)" [attr.aria-label]="'Access to ' + m.name" /><span class="track"></span>{{ m.on ? 'Enabled' : 'Disabled' }}</label></td>
                       </tr>
-                    }
+                    } @empty { <tr><td colspan="3" class="empty">{{ store.emptyText('grid', 'No modules.') }}</td></tr> }
                   </tbody>
                 </table>
               </section>
@@ -172,6 +173,20 @@
             @case ('Data Access') {
               <section class="sub-card">
                 <h3 class="sub-title"><lucide-icon [img]="I.Database" [size]="18" />Data Access Scope</h3>
+                @if (api) {
+                  <div class="form-grid">
+                    <label class="field"><span class="field-label">Organization Scope</span>
+                      <select class="control" [(ngModel)]="dataAccess.organizationScope">@for (o of orgChoices; track o.value) { <option [value]="o.value">{{ o.name }}</option> }</select></label>
+                    <label class="field"><span class="field-label">Data Scope</span>
+                      <select class="control" [(ngModel)]="dataAccess.dataScope">@for (o of dataChoices; track o.value) { <option [value]="o.value">{{ o.name }}</option> }</select></label>
+                    @if (dataAccess.organizationScope === 'SpecificSites') { <div class="field span-2"><span class="field-label">Sites</span><sps-rbac-sites [(chosen)]="dataAccess.siteIds" /></div> }
+                    <label class="field"><span class="field-label">IP Restriction</span>
+                      <input class="control" [(ngModel)]="ranges" placeholder="Not configured (from anywhere)" /><span class="field-hint">Addresses or ranges, e.g. 10.20.0.0/16, 192.168.1.5</span></label>
+                    <label class="field"><span class="field-label">Time Access</span>
+                      <select class="control" [(ngModel)]="dataAccess.timeAccess.mode">@for (o of hoursChoices; track o.value) { <option [value]="o.value">{{ o.name }}</option> }</select></label>
+                    @if (dataAccess.timeAccess.mode === 'Custom') { <div class="field span-2"><sps-rbac-hours [hours]="dataAccess.timeAccess" /></div> }
+                  </div>
+                } @else {
                 <div class="form-grid">
                   <label class="field"><span class="field-label">Organization Scope</span>
                     <select class="control" [(ngModel)]="scope.orgScope">@for (o of orgScopes; track o) { <option [value]="o">{{ o }}</option> }</select></label>
@@ -182,9 +197,10 @@
                   <label class="field"><span class="field-label">Time Access</span>
                     <select class="control" [(ngModel)]="scope.timeAccess">@for (o of timeAccess; track o) { <option [value]="o">{{ o }}</option> }</select></label>
                 </div>
+                }
                 <div class="inline form-actions">
                   <button type="button" class="btn btn-outline btn-sm" (click)="resetScope()">Cancel</button>
-                  <button type="button" class="btn btn-primary btn-sm" (click)="saveScope()">Save Data Access</button>
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="api && (!detail() || store.saving())" (click)="saveScope()">Save Data Access</button>
                 </div>
               </section>
             }
@@ -193,14 +209,18 @@
               <section class="sub-card">
                 <div class="between sub-head">
                   <h3 class="sub-title"><lucide-icon [img]="I.SquarePen" [size]="18" />Special Action Rights</h3>
-                  <button type="button" class="btn btn-primary btn-sm" (click)="saveRights()">Save</button>
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="fullAccess() || store.saving()" (click)="saveRights()">Save</button>
                 </div>
                 <ul class="rights">
-                  @for (a of actionRights; track a.key) {
+                  @if (api) {
+                    @for (a of rightRows(); track a.module + a.action) {
+                      <li><label class="check"><input type="checkbox" [checked]="a.on" [disabled]="fullAccess()" (change)="toggleRightRow(a)" /><span><strong>{{ a.label }}</strong><span class="cell-sub">{{ a.note }}</span></span></label></li>
+                    } @empty { <li class="muted">{{ store.emptyText('grid', 'No special rights.') }}</li> }
+                  } @else { @for (a of actionRights; track a.key) {
                     <li>
                       <label class="check"><input type="checkbox" [checked]="hasRight(a.key)" (change)="toggleRight(a.key)" /><span><strong>{{ a.label }}</strong><span class="cell-sub">{{ a.note }}</span></span></label>
                     </li>
-                  }
+                  } }
                 </ul>
               </section>
             }
@@ -209,12 +229,22 @@
               <section class="sub-card">
                 <div class="between sub-head">
                   <h3 class="sub-title"><lucide-icon [img]="I.Eye" [size]="18" />Field-level Rules</h3>
-                  <button type="button" class="btn btn-primary btn-sm" (click)="saveRights()">Save</button>
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="fullAccess() || store.saving()" (click)="saveRights()">Save</button>
                 </div>
                 <table class="tbl">
                   <thead><tr><th>Field</th><th>Module</th><th>Visibility</th></tr></thead>
                   <tbody>
-                    @for (f of selectedFieldRules(); track f.field; let i = $index) {
+                    @if (api) {
+                      @for (f of fieldRows(); track f.module + f.field) {
+                        <tr>
+                          <td><strong>{{ f.label }}</strong></td>
+                          <td>{{ f.moduleName }}</td>
+                          <td><select class="select-sm" [ngModel]="f.access" (ngModelChange)="setFieldAccess(f, $event)" [disabled]="fullAccess()" [attr.aria-label]="'Visibility of ' + f.label">
+                            @for (m of fieldAccess; track m.value) { <option [value]="m.value">{{ m.name }}</option> }
+                          </select></td>
+                        </tr>
+                      } @empty { <tr><td colspan="3" class="empty">{{ store.emptyText('grid', 'No fields to set rules for.') }}</td></tr> }
+                    } @else { @for (f of selectedFieldRules(); track f.field; let i = $index) {
                       <tr>
                         <td><strong>{{ f.field }}</strong></td>
                         <td>{{ f.module }}</td>
@@ -222,7 +252,7 @@
                           @for (m of fieldModes; track m) { <option [value]="m">{{ m }}</option> }
                         </select></td>
                       </tr>
-                    }
+                    } }
                   </tbody>
                 </table>
               </section>
@@ -240,7 +270,7 @@
                     @for (u of assignedUsers(); track u.username) {
                       <tr><td>{{ u.username }}</td><td>{{ u.fullName }}</td><td>{{ u.department }}</td>
                         <td><span [class]="'status status--' + (u.status === 'Active' ? 'green' : u.status === 'Locked' ? 'red' : 'grey')">{{ u.status }}</span></td><td>{{ u.lastLogin }}</td></tr>
-                    } @empty { <tr><td colspan="5" class="empty">No sample users hold this role.</td></tr> }
+                    } @empty { <tr><td colspan="5" class="empty">{{ api ? store.emptyText('grid', 'Nobody holds this role.') : 'No sample users hold this role.' }}</td></tr> }
                   </tbody>
                 </table>
               </section>
@@ -278,7 +308,7 @@
           <label class="field"><span class="field-label">Copy Permissions From</span>
             <select class="control" [(ngModel)]="form.copyFrom">
               <option value="">None (start empty)</option>
-              @for (x of roles(); track x.id) { <option [value]="x.id">{{ x.name }}</option> }
+              @for (x of copyChoices(); track x.id) { <option [value]="x.id">{{ x.name }}</option> }
             </select>
           </label>
         }
@@ -286,7 +316,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="save()">{{ editing ? 'Save Changes' : 'Create Role' }}</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="save()">{{ editing ? 'Save Changes' : 'Create Role' }}</button>
     </div>
   </aside>
 }

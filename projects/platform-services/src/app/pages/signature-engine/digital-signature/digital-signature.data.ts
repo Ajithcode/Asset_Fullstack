@@ -10,6 +10,9 @@ export interface RequestSigner {
   email: string;
   status: SignerStatus;
   at?: string;
+  /** The signed-in user can sign now (api mode) */
+  myTurn?: boolean;
+  reason?: string;
 }
 
 export interface AuditEntry {
@@ -20,6 +23,8 @@ export interface AuditEntry {
 
 export interface SigningRequest {
   id: string;
+  /** Number shown, when the id is the server's */
+  no?: string;
   title: string;
   module: string;
   record: string;
@@ -32,6 +37,10 @@ export interface SigningRequest {
   hash: string;
   signers: RequestSigner[];
   audit: AuditEntry[];
+  /** Api mode: the stored file and what the signed-in user may do */
+  documentId?: string;
+  file?: { name: string; size: number };
+  can?: { remind: boolean; cancel: boolean; send: boolean };
 }
 
 /** Headline figures; page counts move from these as requests change status */

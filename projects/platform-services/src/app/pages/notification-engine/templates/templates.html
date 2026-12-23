@@ -70,7 +70,7 @@
                 </thead>
                 <tbody>
                   @for (t of rows(); track t.code) {
-                    <tr class="clickable" [class.selected]="t.code === selectedCode()" (click)="select(t)">
+                    <tr class="clickable" [class.selected]="t.code === selected()?.code" (click)="select(t)">
                       <td class="ne-check" (click)="$event.stopPropagation()">
                         <input type="checkbox" [attr.aria-label]="'Select ' + t.code" [checked]="checked().has(t.code)" (change)="toggleCheck(t.code, $any($event.target).checked); select(t)" />
                       </td>
@@ -96,7 +96,7 @@
                       </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="9" class="empty">No templates match the filters.</td></tr>
+                    <tr><td colspan="9" class="empty">{{ store.emptyText('No templates match the filters.') }}</td></tr>
                   }
                 </tbody>
               </table>
@@ -104,14 +104,14 @@
           } @else {
             <div class="ne-grid">
               @for (t of rows(); track t.code) {
-                <button type="button" class="ne-gcard" [class.selected]="t.code === selectedCode()" (click)="select(t)">
+                <button type="button" class="ne-gcard" [class.selected]="t.code === selected()?.code" (click)="select(t)">
                   <span class="between"><span class="link">{{ t.code }}</span><span [class]="statusPill(t.status)">{{ t.status }}</span></span>
                   <strong>{{ t.name }}</strong>
                   <span class="inline"><ne-channels [channels]="[t.channel]" [labels]="true" /><span [class]="modulePill(t.category)">{{ t.category }}</span></span>
                   <span class="muted">{{ previewOf(t) }}</span>
                 </button>
               } @empty {
-                <p class="empty">No templates match the filters.</p>
+                <p class="empty">{{ store.emptyText('No templates match the filters.') }}</p>
               }
             </div>
           }
@@ -180,15 +180,15 @@
                       <button type="button" class="icon-btn" title="Insert link" aria-label="Insert link" (click)="addLink()"><lucide-icon [img]="icons.Link" [size]="16" /></button>
                     </div>
                     <div class="ne-email">
-                      <div class="ne-email-banner">Asset360</div>
+                      @if (!api) { <div class="ne-email-banner">Asset360</div> }
                       <div #editor class="ne-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Email message"
                         [style.font-family]="font" [style.font-size.px]="fontSize" [innerHTML]="editorSeed()" (input)="onEditorInput(editor)"></div>
-                      @if (previewRows().length) {
+                      @if (!api && previewRows().length) {
                         <table class="ne-email-table">
                           @for (r of previewRows(); track r.token) { <tr><td>{{ r.label }}</td><td>{{ '{' + '{' + r.token + '}' + '}' }}</td></tr> }
                         </table>
                       }
-                      <div class="center"><button type="button" class="btn btn-primary btn-sm ne-email-cta">{{ s.category === 'Maintenance' ? 'View Work Order' : 'Open in Asset360' }}</button></div>
+                      @if (!api) { <div class="center"><button type="button" class="btn btn-primary btn-sm ne-email-cta">{{ s.category === 'Maintenance' ? 'View Work Order' : 'Open in Asset360' }}</button></div> }
                     </div>
                   } @else {
                     <label class="field">
@@ -201,7 +201,7 @@
                   <div class="ne-foot">
                     <button type="button" class="btn btn-outline btn-sm" (click)="sendTest()">Send Test</button>
                     <button type="button" class="btn btn-outline btn-sm" (click)="cancelContent()">Cancel</button>
-                    <button type="button" class="btn btn-primary btn-sm" (click)="saveContent()">Save</button>
+                    <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveContent()">Save</button>
                   </div>
                 </div>
               }
@@ -289,7 +289,7 @@
           <label class="field"><span class="field-label">Description</span>
             <textarea class="control" name="catDesc" rows="3" [(ngModel)]="newCategory.description"></textarea>
           </label>
-          <div class="ne-foot"><button type="submit" class="btn btn-primary btn-sm"><lucide-icon [img]="icons.Plus" [size]="14" />Add Category</button></div>
+          <div class="ne-foot"><button type="submit" class="btn btn-primary btn-sm" [disabled]="store.saving()"><lucide-icon [img]="icons.Plus" [size]="14" />Add Category</button></div>
         </form>
       </div>
     }
@@ -350,7 +350,7 @@
                   <td>@if (!isCurrent(v)) { <button type="button" class="btn btn-accent-outline btn-sm" (click)="restore(v)">Restore</button> }</td>
                 </tr>
               } @empty {
-                <tr><td colspan="6" class="empty">No versions match the search.</td></tr>
+                <tr><td colspan="6" class="empty">{{ store.emptyText('No versions match the search.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -429,7 +429,7 @@
       </div>
       <div class="drawer-foot">
         <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-        <button type="submit" class="btn btn-primary">{{ editingCode() ? 'Save Changes' : 'Create Template' }}</button>
+        <button type="submit" class="btn btn-primary" [disabled]="store.saving()">{{ editingCode() ? 'Save Changes' : 'Create Template' }}</button>
       </div>
     </form>
   }

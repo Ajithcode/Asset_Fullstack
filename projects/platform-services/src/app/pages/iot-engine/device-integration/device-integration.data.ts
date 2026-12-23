@@ -1,6 +1,7 @@
 import { mockOnly, sampleDMY } from 'shared-ui';
-export type IntegrationStatus = 'Connected' | 'Degraded' | 'Disconnected';
-export type Health = 'Healthy' | 'Warning' | 'Critical';
+import { ApiIntegration } from '../iot-store';
+export type IntegrationStatus = 'Connected' | 'Degraded' | 'Disconnected' | 'No Data';
+export type Health = 'Healthy' | 'Warning' | 'Critical' | 'No Data';
 export type DeviceIcon =
   | 'face' | 'ble' | 'lora' | 'cctv' | 'door' | 'thermo' | 'meter' | 'fire' | 'truck' | 'vibration' | 'lift' | 'hvac' | 'water' | 'lock' | 'parking' | 'rfid' | 'ups' | 'people';
 
@@ -19,16 +20,20 @@ export interface Integration {
   lastData: string;
   health: Health;
   site: string;
+  /** Devices sending data (api mode; mock: devices less offline) */
+  online?: number;
+  /** The server's record (api mode) */
+  row?: ApiIntegration;
 }
 
-export interface RegistryDevice { id: string; name: string; integration: string; site: string; firmware: string; lastSeen: string; online: boolean; }
-export interface Mapping { source: string; target: string; transform: string; }
-export interface IntegrationLog { time: string; integration: string; level: 'Info' | 'Warning' | 'Error'; message: string; }
+export interface RegistryDevice { id: string; name: string; integration: string; site: string; firmware: string; lastSeen: string; online: boolean; key?: string; state?: string; }
+export interface Mapping { source: string; target: string; transform: string; id?: string; options?: unknown; }
+export interface IntegrationLog { time: string; integration: string; level: 'Info' | 'Warning' | 'Error'; message: string; detail?: string; }
 
 export const HEADLINE = { ingestion: '28.4', ingestionUnit: 'M records', health: '98.7%' };
 
 /** Pill colour per device type */
-export const TYPE_PILL: Record<string, string> = {
+export const TYPE_PILL: Record<string, string | undefined> = {
   'Access / Biometric': 'pill--purple',
   'Tracking (BLE)': 'pill--sky',
   'IoT Gateway': 'pill--green',

@@ -22,7 +22,7 @@
           </div>
           <select class="select-sm" [ngModel]="moduleFilter()" (ngModelChange)="setFilter('module', $event)" aria-label="Module filter">
             <option value="">All Modules</option>
-            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+            @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
           </select>
           <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status filter">
             <option value="">All Status</option><option value="Active">Active</option><option value="Inactive">Inactive</option>
@@ -53,7 +53,7 @@
                   <td>{{ r.name }}</td>
                   <td>{{ r.module }}</td>
                   <td><span class="fmt">{{ r.format }}</span></td>
-                  <td class="mono">{{ nextNumber(r) }}</td>
+                  <td class="mono">{{ savedNext(r) }}</td>
                   <td>
                     <span class="status" [class]="'status status--' + (r.status === 'Active' ? 'green' : 'grey')">
                       <lucide-icon [img]="r.status === 'Active' ? CircleCheck : CircleX" [size]="14" />{{ r.status }}
@@ -72,7 +72,7 @@
                   </td>
                 </tr>
               } @empty {
-                <tr><td colspan="7" class="empty">No numbering rules match the filters</td></tr>
+                <tr><td colspan="7" class="empty">{{ store.emptyText('No numbering rules match the filters') }}</td></tr>
               }
             </tbody>
           </table>
@@ -115,7 +115,7 @@
               </label>
               <label class="field"><span class="field-label">Module / Entity <span class="req">*</span></span>
                 <select class="control" [ngModel]="draft().module" (ngModelChange)="setDraft('module', $event)">
-                  @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+                  @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
                 </select>
               </label>
               <label class="field"><span class="field-label">Status</span>
@@ -209,7 +209,7 @@
         <label class="field"><span class="field-label">Module / Entity <span class="req">*</span></span>
           <select class="control" [class.invalid]="formTried() && !form().module" [ngModel]="form().module" (ngModelChange)="setForm('module', $event)">
             <option value="">Select module</option>
-            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+            @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
           </select>
           @if (formTried() && !form().module) { <span class="field-error">Module is required</span> }
         </label>

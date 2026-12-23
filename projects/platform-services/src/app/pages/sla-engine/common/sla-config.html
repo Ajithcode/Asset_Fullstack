@@ -4,7 +4,7 @@
       <mk-card title="Priority Targets" [icon]="icons.Target" note="(default per priority)">
         <div card-actions class="inline">
           <button type="button" class="btn btn-outline btn-sm" (click)="resetTargets()"><lucide-icon [img]="icons.Undo2" [size]="15" />Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" (click)="saveTargets()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveTargets()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
         </div>
         <div class="table-scroll">
           <table class="tbl">
@@ -46,7 +46,7 @@
           </table>
         </div>
         @for (e of targetErrors(); track e) { <p class="field-error">{{ e }}</p> }
-        <p class="muted hint">An SLA turns <b>At Risk</b> once the threshold share of the target has elapsed. "Pause on Hold" stops the clock while a record waits on the requester or parts.</p>
+        <p class="muted hint">An SLA turns <b>At Risk</b> once the threshold share of the target has elapsed. "Pause on Hold" stops the clock while a record waits on the requester or parts.@if (!store.targetsSaved()) { These defaults are not in use yet: save them to time records that no SLA covers. }</p>
       </mk-card>
 
       <mk-card title="Policy Targets" [icon]="icons.Clock" [note]="'(' + policyRows().length + ')'">
@@ -67,7 +67,7 @@
                   <td><span [class]="'pill pill--' + slaStatusTone(p.status)">{{ p.status }}</span></td>
                 </tr>
               } @empty {
-                <tr><td colspan="5" class="empty">No policies match "{{ policySearch() }}"</td></tr>
+                <tr><td colspan="5" class="empty">{{ policySearch() ? 'No policies match "' + policySearch() + '"' : store.emptyText('No SLA policies yet') }}</td></tr>
               }
             </tbody>
           </table>
@@ -81,7 +81,7 @@
       <mk-card title="Applicability Matrix" [icon]="icons.Network" note="(record types each SLA policy applies to)">
         <div card-actions class="inline">
           <button type="button" class="btn btn-outline btn-sm" (click)="resetApplicability()"><lucide-icon [img]="icons.Undo2" [size]="15" />Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" (click)="saveApplicability()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveApplicability()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
         </div>
         @if (applySubmitted() && applyMissing().length) {
           <p class="field-error">Every policy needs at least one record type ({{ applyMissing().length }} without).</p>
@@ -91,20 +91,22 @@
             <thead>
               <tr>
                 <th>SLA Name</th><th>Business Service</th>
-                @for (t of recordTypes; track t) { <th class="center">{{ t }}</th> }
+                @for (t of recordTypes(); track t) { <th class="center">{{ t }}</th> }
               </tr>
             </thead>
             <tbody>
               @for (p of policies(); track p.id) {
-                <tr [class.invalid-row]="applySubmitted() && !applyCount(p.id)">
+                <tr [class.invalid-row]="applySubmitted() && !typesOf(p).length">
                   <td><span class="strong">{{ p.name }}</span>@if (p.status !== 'Active') { <span class="cell-sub">{{ p.status }}</span> }</td>
                   <td>{{ p.service }}</td>
-                  @for (t of recordTypes; track t) {
+                  @for (t of recordTypes(); track t) {
                     <td class="center">
-                      <input type="checkbox" [checked]="applies(p.id, t)" (change)="toggleApply(p.id, t)" [attr.aria-label]="p.name + ' applies to ' + t" />
+                      <input type="checkbox" [checked]="typesOf(p).includes(t)" (change)="toggleApply(p, t)" [attr.aria-label]="p.name + ' applies to ' + t" />
                     </td>
                   }
                 </tr>
+              } @empty {
+                <tr><td [attr.colspan]="recordTypes().length + 2" class="empty">{{ store.emptyText('No SLA policies yet') }}</td></tr>
               }
             </tbody>
           </table>
@@ -119,7 +121,7 @@
               <b>{{ c.count }}</b>
             </div>
           }
-          <p class="note">Records without a matching policy fall back to the default priority targets from SLA Rules &amp; Targets.</p>
+          <p class="note">Records without a matching policy {{ store.targetsSaved() ? 'fall back to the default priority targets from SLA Rules & Targets.' : 'are not timed until the default priority targets are saved in SLA Rules & Targets.' }}</p>
         </div>
       </mk-card>
     </div>
@@ -141,11 +143,14 @@
                 <td class="right"><button type="button" class="icon-btn" (click)="removeLevel(l.level)" [attr.aria-label]="'Remove level ' + l.level"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
               </tr>
             } @empty {
-              <tr><td colspan="6" class="empty">No escalation levels yet</td></tr>
+              <tr><td colspan="6" class="empty">{{ store.emptyText('No escalation levels yet') }}</td></tr>
             }
           </tbody>
         </table>
       </div>
+      @if (store.api) {
+        <p class="muted hint">Alerts already raised keep their level. A level below an SLA's at-risk threshold is told once the record becomes at risk. "Assigned Technician" is whoever the record is assigned to.</p>
+      }
       <h3 class="sub-title">Add Level {{ levels().length + 1 }}</h3>
       <div class="add-grid">
         <label class="field">
@@ -157,14 +162,14 @@
           <span class="field-label">Notify <span class="req">*</span></span>
           <select class="control" [class.invalid]="levelSubmitted() && levelErrors().notify" [ngModel]="newLevel().notify" (ngModelChange)="patchLevel({ notify: $event })">
             <option value="">Select role</option>
-            @for (r of roles; track r) { <option [value]="r">{{ r }}</option> }
+            @for (r of roles(); track r) { <option [value]="r">{{ r }}</option> }
           </select>
           @if (levelSubmitted() && levelErrors().notify) { <span class="field-error">{{ levelErrors().notify }}</span> }
         </label>
         <label class="field">
           <span class="field-label">Channel</span>
           <select class="control" [ngModel]="newLevel().channel" (ngModelChange)="patchLevel({ channel: $event })">
-            @for (c of channels; track c) { <option [value]="c">{{ c }}</option> }
+            @for (c of channels(); track c) { <option [value]="c">{{ c }}</option> }
           </select>
         </label>
         <label class="field grow-2">
@@ -172,7 +177,7 @@
           <input class="control" [class.invalid]="levelSubmitted() && levelErrors().action" placeholder="e.g. Escalate to vendor account manager" [ngModel]="newLevel().action" (ngModelChange)="patchLevel({ action: $event })" />
           @if (levelSubmitted() && levelErrors().action) { <span class="field-error">{{ levelErrors().action }}</span> }
         </label>
-        <button type="button" class="btn btn-primary add-btn" (click)="addLevel()"><lucide-icon [img]="icons.Plus" [size]="16" />Add Level</button>
+        <button type="button" class="btn btn-primary add-btn" [disabled]="store.saving()" (click)="addLevel()"><lucide-icon [img]="icons.Plus" [size]="16" />Add Level</button>
       </div>
     </mk-card>
   }
@@ -182,7 +187,7 @@
       <mk-card title="Business Hours" [icon]="icons.Clock" [note]="'(' + weeklyHours() + ' hrs / week)'">
         <div card-actions class="inline">
           <button type="button" class="btn btn-outline btn-sm" (click)="resetCalendar()"><lucide-icon [img]="icons.Undo2" [size]="15" />Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" (click)="saveCalendar()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveCalendar()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
         </div>
         <div class="table-scroll">
           <table class="tbl tbl-compact">
@@ -200,7 +205,15 @@
           </table>
         </div>
         @if (hoursError()) { <p class="field-error">{{ hoursError() }}</p> }
-        <label class="switch pause"><input type="checkbox" [ngModel]="pauseDraft()" (ngModelChange)="pauseDraft.set($event)" /><span class="track"></span>Pause SLA clocks outside business hours and on holidays</label>
+        <label class="switch pause"><input type="checkbox" [ngModel]="pauseDraft()" (ngModelChange)="pauseEdit.set($event)" /><span class="track"></span>Pause SLA clocks outside business hours and on holidays</label>
+        @if (store.api) {
+          <label class="label-inline pause">Time zone:
+            <select class="select-sm" [ngModel]="zoneDraft()" (ngModelChange)="zoneEdit.set($event)">
+              @for (z of zones(); track z) { <option [value]="z">{{ z }}</option> }
+            </select>
+          </label>
+          <p class="muted hint">Applies to records started from now on, unless their SLA has its own working calendar.</p>
+        }
       </mk-card>
 
       <mk-card title="Holidays" [icon]="icons.CalendarDays" [note]="'(' + holidays().length + ')'">
@@ -212,7 +225,7 @@
               <button type="button" class="icon-btn" (click)="removeHoliday(h.date)" [attr.aria-label]="'Remove ' + h.name"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
             </li>
           } @empty {
-            <li class="empty">No holidays defined</li>
+            <li class="empty">{{ store.emptyText('No holidays defined') }}</li>
           }
         </ul>
         <div class="holiday-form">
@@ -226,7 +239,7 @@
             <input class="control" placeholder="e.g. Eid Al Adha" [class.invalid]="holidaySubmitted() && !newHoliday().name.trim()" [ngModel]="newHoliday().name" (ngModelChange)="patchHoliday({ name: $event })" />
             @if (holidaySubmitted() && !newHoliday().name.trim()) { <span class="field-error">Name is required</span> }
           </label>
-          <button type="button" class="btn btn-accent-outline add-btn" (click)="addHoliday()"><lucide-icon [img]="icons.Plus" [size]="16" />Add</button>
+          <button type="button" class="btn btn-accent-outline add-btn" [disabled]="store.saving()" (click)="addHoliday()"><lucide-icon [img]="icons.Plus" [size]="16" />Add</button>
         </div>
       </mk-card>
     </div>

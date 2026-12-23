@@ -4,18 +4,22 @@ import { OWNERS, RecordType, SERVICE_OF, SlaPriority, pick, seededRandom } from 
 export type LiveStatus = 'Within SLA' | 'At Risk' | 'Breached';
 
 export interface LiveRecord {
+  id: string;
   ref: string;
   title: string;
   type: RecordType;
   service: string;
   priority: SlaPriority;
-  /** Minutes left on the resolution target (overdue records keep the minutes since breach) */
-  minutesLeft: number;
+  /** Minutes left on the resolution target (overdue records keep the minutes since breach). From the server: of the next target, negative once overdue, null when none runs */
+  minutesLeft: number | null;
   status: LiveStatus;
   owner: string;
+  /** User key of the owner ('' when nobody) */
+  ownerKey: string;
   asset: string;
   opened: string;
   escalated: boolean;
+  paused?: boolean;
 }
 
 /** Headline figures that are not derivable from the live list */
@@ -39,7 +43,9 @@ export const AGING = [
   { label: '≤ 1 hr', value: 59, color: '#d9ccfa' }
 ];
 
-const DESIGN_ROWS: LiveRecord[] = [
+type SeedRecord = Omit<LiveRecord, 'id' | 'ownerKey'>;
+
+const DESIGN_ROWS: SeedRecord[] = [
   { ref: 'INC-100478', title: 'UPS switched to bypass unexpectedly', type: 'Incident', service: 'Incident Management', priority: 'High', minutesLeft: 12, status: 'At Risk', owner: 'Demo Admin', asset: 'AST-0011 UPS 100 kVA', opened: `${sampleDMY(0)} 07:40`, escalated: false },
   { ref: 'DEF-100331', title: 'Temperature sensor reading out of range', type: 'Defect', service: 'Defect Management', priority: 'Medium', minutesLeft: 200, status: 'Within SLA', owner: 'Isha Verma', asset: 'PMP-0087 Chilled Water Pump', opened: `${sampleDMY(0)} 06:55`, escalated: false },
   { ref: 'SR-100290', title: 'Access request for plant room', type: 'Service Request', service: 'Service Request', priority: 'Normal', minutesLeft: 370, status: 'Within SLA', owner: 'Neha Kulkarni', asset: 'AST-0028 CCTV Camera - Dome', opened: `${sampleDMY(0)} 09:48`, escalated: false },
@@ -108,5 +114,5 @@ export function buildLiveRecords(): LiveRecord[] {
       }
     }
   }
-  return rows;
+  return rows.map((r) => ({ ...r, id: r.ref, ownerKey: r.owner }));
 }

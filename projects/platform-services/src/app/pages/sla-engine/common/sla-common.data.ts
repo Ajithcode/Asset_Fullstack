@@ -1,8 +1,8 @@
 import { sampleDMY, sampleDM, sampleDay } from 'shared-ui';
 /** SLA Engine: shared types, seed data and helpers used by all four SLA pages. */
 
-export type SlaPriority = 'High' | 'Medium' | 'Normal' | 'Low';
-export type PolicyStatus = 'Active' | 'Draft' | 'Expired';
+export type SlaPriority = 'Critical' | 'High' | 'Medium' | 'Normal' | 'Low';
+export type PolicyStatus = 'Active' | 'Draft' | 'Expired' | 'Inactive';
 export type RecordType = 'Incident' | 'Defect' | 'Service Request' | 'Maintenance';
 
 export const PRIORITIES: SlaPriority[] = ['High', 'Medium', 'Normal', 'Low'];
@@ -22,6 +22,7 @@ export const DAY = 1440;
 
 /** 15 → "15 min", 240 → "4 hrs", 1440 → "1 day", 90 → "1.5 hrs" */
 export function fmtDur(minutes: number): string {
+  if (!minutes) return '—';
   if (minutes < HOUR) return `${minutes} min`;
   if (minutes < DAY) {
     const h = +(minutes / HOUR).toFixed(1);
@@ -59,7 +60,7 @@ export function splitDur(minutes: number): { value: number; unit: DurUnit } {
 
 /** Pill colour per priority, matching the designs */
 export function priorityTone(p: string): string {
-  return { High: 'red', Medium: 'amber', Normal: 'sky', Low: 'lilac' }[p] ?? 'grey';
+  return { Critical: 'red', High: 'red', Medium: 'amber', Normal: 'sky', Low: 'lilac' }[p] ?? 'grey';
 }
 
 /** Pill colour per record type */
@@ -268,6 +269,21 @@ export const SERVICE_OF: Record<RecordType, string> = {
   Maintenance: 'Maintenance',
   Defect: 'Defect Management'
 };
+
+export const percentText = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${v}%`);
+export const hoursText = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${v} hrs`);
+
+/** Bottom of a percent axis: 90 while every value fits, else 0 */
+export function percentMin(values: number[]): number {
+  return values.every((v) => v >= 90) ? 90 : 0;
+}
+
+/** "+2.8 pts" / "-24%" against the previous period; nothing without a previous figure */
+export function changeText(now: number | null | undefined, before: number | null | undefined, unit: 'pts' | '%'): string | undefined {
+  if (now === null || now === undefined || before === null || before === undefined || (unit === '%' && !before)) return undefined;
+  const d = unit === 'pts' ? now - before : ((now - before) / before) * 100;
+  return `${d >= 0 ? '+' : ''}${+d.toFixed(1)}${unit === 'pts' ? ' pts' : '%'}`;
+}
 
 /** Page buttons with gaps: pageList(1, 262) → [1, 2, 3, 4, 5, '…', 262] */
 export function pageList(current: number, total: number): (number | '…')[] {

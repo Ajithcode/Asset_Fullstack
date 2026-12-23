@@ -24,7 +24,7 @@ export interface SampleValues {
 }
 
 export type ResetPolicy = 'Yearly' | 'Monthly' | 'Daily' | 'Continuous';
-export type SequenceScope = 'By Site' | 'By Organisation' | 'By Department' | 'Global';
+export type SequenceScope = 'By Site' | 'By Warehouse' | 'By Organisation' | 'By Department' | 'By Type' | 'By Context' | 'Global';
 
 export const RESET_POLICIES: ResetPolicy[] = ['Yearly', 'Monthly', 'Daily', 'Continuous'];
 export const SEQUENCE_SCOPES: SequenceScope[] = ['By Site', 'By Organisation', 'By Department', 'Global'];

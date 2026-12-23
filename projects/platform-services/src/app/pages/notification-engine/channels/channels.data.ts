@@ -7,6 +7,8 @@ export interface NotificationRule {
   id: string;
   name: string;
   event: string;
+  /** The event's module (api mode) */
+  module?: string;
   channels: Channel[];
   template: string;
   status: RuleStatus;

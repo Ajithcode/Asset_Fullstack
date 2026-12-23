@@ -1,9 +1,13 @@
 import { mockOnly, sampleDMY } from 'shared-ui';
+import type { ApiStep } from '../workflow-api';
 export type NodeKind =
   | 'start' | 'end' | 'user' | 'system' | 'service' | 'decision' | 'parallel' | 'exclusive' | 'join'
   | 'timer' | 'notification' | 'integration' | 'data';
 export type Side = 'top' | 'bottom' | 'left' | 'right';
-export type Priority = 'High' | 'Medium' | 'Low';
+export type Priority = 'Critical' | 'High' | 'Medium' | 'Low';
+
+/** What a decision checks: a value of the run, e.g. estimatedCost gt 10000 */
+export interface WfCondition { field: string; operator: string; value: string | null }
 
 export interface WfNode {
   id: string;
@@ -27,6 +31,8 @@ export interface WfNode {
   actions: string[];
   reminderHrs: number;
   escalateTo: string;
+  /** The saved step (api mode): what the canvas doesn't show is sent back unchanged */
+  step?: ApiStep;
 }
 
 export interface WfEdge {
@@ -35,6 +41,9 @@ export interface WfEdge {
   fromSide: Side;
   toSide: Side;
   label?: string;
+  /** Decision of the approval / task this arrow follows, e.g. "Rejected" */
+  outcome?: string;
+  condition?: WfCondition;
 }
 
 export interface PaletteItem {
@@ -48,6 +57,7 @@ export interface PaletteGroup {
 }
 
 export interface WorkflowSummary {
+  id: string;
   name: string;
   module: string;
   type: string;
@@ -131,7 +141,7 @@ export const WORKFLOW_FORM = {
   description: 'Create, review and approve maintenance work orders.'
 };
 
-export const SEED_WORKFLOWS: WorkflowSummary[] = mockOnly<WorkflowSummary[]>(() => [
+export const SEED_WORKFLOWS: WorkflowSummary[] = mockOnly<WorkflowSummary[]>(() => ([
   { name: 'Maintenance Work Order Approval', module: 'Maintenance', type: 'Approval Workflow', version: 'v1.0', status: 'Draft', instances: 0, updated: `${sampleDMY(0)}` },
   { name: 'Spare Parts Release', module: 'Inventory', type: 'Approval Workflow', version: 'v2.1', status: 'Published', instances: 214, updated: `${sampleDMY(-9)}` },
   { name: 'Asset Disposal', module: 'Assets', type: 'Approval Workflow', version: 'v1.3', status: 'Published', instances: 37, updated: `${sampleDMY(-25)}` },
@@ -140,7 +150,7 @@ export const SEED_WORKFLOWS: WorkflowSummary[] = mockOnly<WorkflowSummary[]>(() 
   { name: 'Contract Renewal', module: 'Contract', type: 'Approval Workflow', version: 'v1.0', status: 'Published', instances: 41, updated: `${sampleDMY(-48)}` },
   { name: 'Vendor Onboarding', module: 'Vendor / AMC', type: 'Process Workflow', version: 'v2.0', status: 'Published', instances: 58, updated: `${sampleDMY(-54)}` },
   { name: 'Breakdown Alert Escalation', module: 'Maintenance', type: 'Notification Workflow', version: 'v1.2', status: 'Inactive', instances: 312, updated: `${sampleDMY(-73)}` }
-], []);
+] as Omit<WorkflowSummary, 'id'>[]).map((w) => ({ ...w, id: w.name })), []);
 
 export const SETTINGS = {
   defaultSla: '2 Business Days',

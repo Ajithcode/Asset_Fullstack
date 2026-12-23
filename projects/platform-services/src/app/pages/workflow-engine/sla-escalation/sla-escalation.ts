@@ -6,6 +6,8 @@ import {
   LucideIconData, Network, Pencil, Plus, Search, Target, Timer, Trash2, TrendingUp, TriangleAlert, User, Users, Wrench, X, Box, ChartLine
 } from 'lucide-angular';
 import { CartesianChart, GaugeChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, downloadCsv, num, pct, toneOf } from '../../../kit';
+import { ALL_HOURS, Choice, templateLevels } from '../workflow-api';
+import { WorkflowStore } from '../workflow-store';
 import { WF_ROUTES, WfTab, WfTabs, wfCrumbs } from '../workflow-common';
 import {
   CHANNELS, COMPLIANCE_TREND, ESCALATION_TEMPLATES, EscalationLevel, LADDER, MODULES, PolicyIcon, SEED_VIOLATIONS, SLA_KPI_BASE, SLA_LIBRARY,
@@ -28,6 +30,12 @@ const POLICY_ICONS: Record<PolicyIcon, LucideIconData> = { wrench: Wrench, alert
 const LEVEL_ICONS: LucideIconData[] = [User, Users, BriefcaseBusiness, Network, User];
 const EMPTY_RULE: RuleForm = { name: '', module: '', workflow: '', targetHrs: 24, template: ESCALATION_TEMPLATES[0].name };
 
+/** Shown while there is no rule (api mode) */
+const NO_POLICY: SlaPolicy = {
+  id: '', name: 'No SLA rule yet', icon: 'file', status: 'Inactive', module: '', workflow: '', targetHrs: 0, startEvent: '', stopEvent: '', warnAtPct: 80, businessHours: '', exclude: '',
+  autoEscalation: true, notifyOnBreach: true, channels: [], recipients: '', levels: []
+};
+
 function clone(p: SlaPolicy): SlaPolicy {
   return { ...p, channels: [...p.channels], levels: p.levels.map((l) => ({ ...l })) };
 }
@@ -41,6 +49,8 @@ function clone(p: SlaPolicy): SlaPolicy {
 })
 export class SlaEscalationPage {
   private readonly toast = inject(Toast);
+  protected readonly store = inject(WorkflowStore);
+  protected readonly api = this.store.api;
 
   protected readonly crumbs = wfCrumbs('SLA & Escalation');
   protected readonly icons = { Clock, Layers, Network, Plus, Search, FileText, Pencil, CircleCheck, ArrowRight, X, Trash2, CircleArrowUp, Check, Download, Bell };
@@ -52,23 +62,28 @@ export class SlaEscalationPage {
     { label: 'Reports', icon: ChartLine, key: 'reports' }
   ];
   protected readonly instancesRoute = WF_ROUTES.instances;
-  protected readonly modules = MODULES;
-  protected readonly channels = CHANNELS;
-  protected readonly startEvents = START_EVENTS;
-  protected readonly stopEvents = STOP_EVENTS;
+  protected readonly modules = computed(() => (this.api ? this.store.modules() : MODULES));
+  protected readonly channels = this.api ? CHANNELS.filter((c) => c !== 'Microsoft Teams') : CHANNELS;
+  protected readonly startEvents = this.api ? ['Task assigned'] : START_EVENTS;
+  protected readonly stopEvents = this.api ? ['Task completed'] : STOP_EVENTS;
+  protected readonly workflows = computed<Choice[]>(() => (this.store.options()?.workflows ?? []).map((w) => ({ key: w.code, name: w.name })));
+  protected readonly calendars = computed<Choice[]>(() => [{ key: '', name: ALL_HOURS }, ...this.store.calendars().map((c) => ({ key: c.code, name: c.name }))]);
   protected readonly library = SLA_LIBRARY;
-  protected readonly templates = ESCALATION_TEMPLATES;
-  protected readonly ladder = LADDER;
+  protected readonly templates = computed(() =>
+    this.api ? [...this.store.templates().map((t) => ({ name: t.name, levels: templateLevels(t) })), ...ESCALATION_TEMPLATES] : ESCALATION_TEMPLATES);
+
   protected readonly toneOf = toneOf;
   protected readonly policyIcon = (k: PolicyIcon) => POLICY_ICONS[k];
   protected readonly levelIcon = (i: number) => LEVEL_ICONS[i % LEVEL_ICONS.length];
 
   // ----- State -----
-  protected readonly policies = signal<SlaPolicy[]>(seedPolicies());
-  protected readonly violations = signal<Violation[]>(SEED_VIOLATIONS);
+  private readonly mockPolicies = signal<SlaPolicy[]>(seedPolicies());
+  protected readonly policies = computed(() => (this.api ? this.store.policies() : this.mockPolicies()));
+  private readonly mockViolations = signal<Violation[]>(SEED_VIOLATIONS);
+  protected readonly violations = computed(() => (this.api ? this.store.violations() : this.mockViolations()));
   protected readonly tab = signal<TabKey>('escalation');
   protected readonly policyQuery = signal('');
-  protected readonly selectedId = signal('SLA-001');
+  protected readonly selectedId = signal(this.api ? '' : 'SLA-001');
   protected readonly detailTab = signal<DetailTab>('general');
   protected readonly editing = signal(false);
   protected draft: SlaPolicy = clone(seedPolicies()[0]);
@@ -78,15 +93,19 @@ export class SlaEscalationPage {
   protected rule: RuleForm = { ...EMPTY_RULE };
   protected ruleTried = false;
 
-  protected readonly breachFilters: ('All' | Violation['status'])[] = ['All', 'Escalated', 'At Risk', 'Resolved'];
+  protected readonly breachFilters: ('All' | Violation['status'])[] = this.api ? ['All', 'Breached', 'Escalated', 'At Risk', 'Resolved'] : ['All', 'Escalated', 'At Risk', 'Resolved'];
   protected readonly breachFilter = signal<'All' | Violation['status']>('All');
+
+  constructor() {
+    this.store.open('sla');
+  }
 
   // ----- Derived -----
   protected readonly filteredPolicies = computed(() => {
     const q = this.policyQuery().trim().toLowerCase();
     return this.policies().filter((p) => !q || `${p.name} ${p.module} ${p.workflow}`.toLowerCase().includes(q));
   });
-  protected readonly selected = computed(() => this.policies().find((p) => p.id === this.selectedId()) ?? this.policies()[0]);
+  protected readonly selected = computed(() => this.policies().find((p) => p.id === this.selectedId()) ?? this.policies()[0] ?? NO_POLICY);
   /** What the right panel shows: the draft while editing */
   protected view(): SlaPolicy {
     return this.editing() ? this.draft : this.selected();
@@ -99,7 +118,29 @@ export class SlaEscalationPage {
     return list.filter((v) => v.status === s).length;
   }
 
+  protected levelName(v: Violation): string {
+    return v.levelName ?? LADDER[v.level - 1];
+  }
+
+  /** "+6 hrs" late, or how long is left */
+  protected delay(v: Violation): string {
+    const hrs = Math.abs(v.delayHrs);
+    return v.delayHrs < 0 ? `in ${hrs} hrs` : `+${hrs} ${hrs === 1 ? 'hr' : 'hrs'}`;
+  }
+
   protected readonly kpis = computed<Kpi[]>(() => {
+    if (this.api) {
+      const o = this.store.overview();
+      const gain = o?.improvement;
+      return [
+        { label: 'SLA Compliance', value: this.compliance().text, icon: Target, tone: 'green' },
+        { label: 'Completed within SLA', value: o ? num(o.completedWithin) : '—', icon: CircleCheck, tone: 'green' },
+        { label: 'SLA Breach', value: o ? num(o.breached) : '—', icon: TriangleAlert, tone: 'red' },
+        { label: 'At Risk', value: o ? num(o.atRisk) : '—', icon: Hourglass, tone: 'amber' },
+        { label: 'Avg. Resolution Time', value: o?.averageResolutionHours == null ? '—' : `${o.averageResolutionHours} hrs`, icon: Timer, tone: 'blue' },
+        { label: '% Improvement (vs. last month)', value: gain == null ? '—' : `${gain > 0 ? '+' : ''}${gain}%`, icon: TrendingUp, tone: gain != null && gain < 0 ? 'red' : 'green' }
+      ];
+    }
     const v = this.violations();
     const breach = SLA_KPI_BASE.breach + this.countOf(v, 'Escalated') - this.countOf(SEED_VIOLATIONS, 'Escalated');
     const atRisk = SLA_KPI_BASE.atRisk + this.countOf(v, 'At Risk') - this.countOf(SEED_VIOLATIONS, 'At Risk');
@@ -126,11 +167,21 @@ export class SlaEscalationPage {
     return `${p.levels.length} Levels (${p.levels[0]?.role ?? '—'} → ${short(p.levels[p.levels.length - 1]?.role ?? '—')})`;
   }
 
-  protected readonly trend = COMPLIANCE_TREND;
-  protected readonly trendSeries = [
-    { name: 'Breaches', values: COMPLIANCE_TREND.breaches, color: RA_COLORS.red },
-    { name: 'Compliance %', values: COMPLIANCE_TREND.compliance, color: RA_COLORS.green, type: 'line' as const, axis: 'right' as const }
-  ];
+  protected readonly compliance = computed(() => {
+    const value = this.api ? this.store.overview()?.compliance ?? null : SLA_KPI_BASE.compliance;
+    return { value: value ?? 0, text: value === null ? '—' : pct(value) };
+  });
+
+  /** Months without any measured task are left out: they have no compliance */
+  protected readonly trend = computed(() => {
+    if (!this.api) return COMPLIANCE_TREND;
+    const months = (this.store.overview()?.trend ?? []).filter((m) => m.compliance !== null);
+    return { labels: months.map((m) => m.month), compliance: months.map((m) => m.compliance ?? 0), breaches: months.map((m) => m.breaches) };
+  });
+  protected readonly trendSeries = computed(() => [
+    { name: 'Breaches', values: this.trend().breaches, color: RA_COLORS.red },
+    { name: 'Compliance %', values: this.trend().compliance, color: RA_COLORS.green, type: 'line' as const, axis: 'right' as const }
+  ]);
 
   // ----- Selection / tabs -----
   protected setTab(key: string): void {
@@ -148,6 +199,8 @@ export class SlaEscalationPage {
 
   // ----- Edit policy -----
   protected startEdit(): void {
+    if (!this.selected().id) return;
+    this.selectedId.set(this.selected().id);
     this.draft = clone(this.selected());
     this.draftTried = false;
     this.editing.set(true);
@@ -157,6 +210,25 @@ export class SlaEscalationPage {
     this.draft = clone(this.selected());
     this.draftTried = false;
     this.editing.set(false);
+  }
+
+  protected setWorkflow(code: string): void {
+    this.draft.workflowCode = code;
+    this.draft.workflow = this.workflows().find((w) => w.key === code)?.name ?? code;
+  }
+
+  protected setCalendar(code: string): void {
+    this.draft.calendarCode = code;
+    this.draft.businessHours = this.calendars().find((c) => c.key === code)?.name ?? code;
+    this.draft.exclude = code ? 'Non-working hours and holidays of the calendar' : 'Nothing';
+  }
+
+  /** One change to a saved rule, outside the edit form */
+  private change(p: SlaPolicy, part: Partial<SlaPolicy>, said: string): void {
+    this.store.savePolicy({ ...clone(p), ...part }, () => {
+      if (this.editing() && this.draft.id === p.id) Object.assign(this.draft, part);  // the open form keeps it
+      this.toast.show(said);
+    });
   }
 
   protected draftValid(): boolean {
@@ -172,7 +244,15 @@ export class SlaEscalationPage {
     }
     const saved = clone(this.draft);
     saved.levels = saved.levels.map((l, i, all) => ({ ...l, upTo: i === all.length - 1 ? null : l.upTo ?? 0 }));
-    this.policies.update((list) => list.map((p) => (p.id === saved.id ? saved : p)));
+    if (this.api) {
+      const sent = JSON.stringify(this.draft);
+      this.store.savePolicy(saved, () => {
+        if (this.draft.id === saved.id && JSON.stringify(this.draft) === sent) this.editing.set(false);
+        this.toast.show(`${saved.name} saved`);
+      });
+      return;
+    }
+    this.mockPolicies.update((list) => list.map((p) => (p.id === saved.id ? saved : p)));
     this.editing.set(false);
     this.toast.show(`${saved.name} saved`);
   }
@@ -203,22 +283,38 @@ export class SlaEscalationPage {
       return;
     }
     const p = this.selected();
-    this.policies.update((list) => list.map((x) => (x.id === p.id ? { ...x, [flag]: value } : x)));
-    this.toast.show(`${flag === 'autoEscalation' ? 'Auto escalation' : 'Notify on breach'} ${value ? 'enabled' : 'disabled'} for ${p.name}`);
+    const said = `${flag === 'autoEscalation' ? 'Auto escalation' : 'Notify on breach'} ${value ? 'enabled' : 'disabled'} for ${p.name}`;
+    if (this.api) {
+      this.change(p, { [flag]: value }, said);
+      return;
+    }
+    this.mockPolicies.update((list) => list.map((x) => (x.id === p.id ? { ...x, [flag]: value } : x)));
+    this.toast.show(said);
   }
 
   protected toggleStatus(p: SlaPolicy): void {
     const status = p.status === 'Active' ? 'Inactive' : 'Active';
-    this.policies.update((list) => list.map((x) => (x.id === p.id ? { ...x, status } : x)));
+    if (this.api) {
+      this.change(p, { status }, `${p.name} is now ${status}`);
+      return;
+    }
+    this.mockPolicies.update((list) => list.map((x) => (x.id === p.id ? { ...x, status } : x)));
     this.toast.show(`${p.name} is now ${status}`);
   }
 
   protected deletePolicy(p: SlaPolicy): void {
+    if (this.api) {
+      this.store.deletePolicy(p.id, () => {
+        if (this.draft.id === p.id) this.editing.set(false);
+        this.toast.show(`${p.name} deleted`);
+      });
+      return;
+    }
     if (this.policies().length <= 1) {
       this.toast.show('At least one SLA policy is required');
       return;
     }
-    this.policies.update((list) => list.filter((x) => x.id !== p.id));
+    this.mockPolicies.update((list) => list.filter((x) => x.id !== p.id));
     if (this.selectedId() === p.id) this.selectedId.set(this.policies()[0]?.id ?? '');
     this.toast.show(`${p.name} deleted`);
   }
@@ -232,22 +328,31 @@ export class SlaEscalationPage {
 
   // ----- Violations -----
   protected escalate(v: Violation): void {
+    if (this.api) {
+      if (!v.canEscalate) this.toast.show(`${v.instance} can't be escalated further`);
+      else this.store.escalate(v, (r) => this.toast.show(`${v.instance} escalated to L${r.level} – ${r.levelName}`));
+      return;
+    }
     if (v.level >= LADDER.length) {
       this.toast.show(`${v.instance} is already at the top level`);
       return;
     }
-    this.violations.update((list) => list.map((x) => (x === v ? { ...x, level: x.level + 1, status: 'Escalated' } : x)));
+    this.mockViolations.update((list) => list.map((x) => (x === v ? { ...x, level: x.level + 1, status: 'Escalated' } : x)));
     this.toast.show(`${v.instance} escalated to L${v.level + 1} – ${LADDER[v.level]}`);
   }
 
   protected resolve(v: Violation): void {
-    this.violations.update((list) => list.map((x) => (x === v ? { ...x, status: 'Resolved' } : x)));
+    if (this.api) {
+      this.store.resolve(v, () => this.toast.show(`${v.instance} marked as resolved`));
+      return;
+    }
+    this.mockViolations.update((list) => list.map((x) => (x === v ? { ...x, status: 'Resolved' } : x)));
     this.toast.show(`${v.instance} marked as resolved`);
   }
 
   // ----- Drawers -----
   protected openCreate(prefill?: { name: string; module: string; targetHrs: number }): void {
-    this.rule = { ...EMPTY_RULE, ...(prefill ? { name: prefill.name, module: prefill.module, targetHrs: prefill.targetHrs } : {}) };
+    this.rule = { ...EMPTY_RULE, template: this.templates()[0].name, ...(prefill ? { name: prefill.name, module: prefill.module, targetHrs: prefill.targetHrs } : {}) };
     this.ruleTried = false;
     this.drawer.set('create');
   }
@@ -256,12 +361,26 @@ export class SlaEscalationPage {
     this.ruleTried = true;
     const r = this.rule;
     if (!r.name.trim() || !r.module || !r.workflow.trim() || !r.targetHrs || r.targetHrs <= 0) return;
+    const levels = (this.templates().find((t) => t.name === r.template) ?? this.templates()[0]).levels.map((l) => ({ ...l }));
+    if (this.api) {
+      const created: SlaPolicy = {
+        ...NO_POLICY, name: r.name.trim(), status: 'Active', module: r.module, workflowCode: r.workflow, targetHrs: r.targetHrs, levels, channels: ['In-App'], recipients: 'Assignee',
+        calendarCode: this.store.calendars().find((c) => c.isDefault)?.code ?? ''
+      };
+      this.store.savePolicy(created, (id) => {
+        this.selectedId.set(id);
+        this.editing.set(false);
+        this.drawer.set(null);
+        this.tab.set('escalation');
+        this.toast.show(`SLA rule "${created.name}" created`);
+      });
+      return;
+    }
     const ids = this.policies().map((p) => Number(p.id.slice(4)));
     const id = `SLA-${String(Math.max(0, ...ids) + 1).padStart(3, '0')}`;
-    const levels = (ESCALATION_TEMPLATES.find((t) => t.name === r.template) ?? ESCALATION_TEMPLATES[0]).levels.map((l) => ({ ...l }));
     const base = seedPolicies()[0];
     const created: SlaPolicy = { ...base, id, name: r.name.trim(), icon: 'file', module: r.module, workflow: r.workflow.trim(), targetHrs: r.targetHrs, levels, channels: [...base.channels] };
-    this.policies.update((list) => [...list, created]);
+    this.mockPolicies.update((list) => [...list, created]);
     this.selectedId.set(id);
     this.editing.set(false);
     this.drawer.set(null);
@@ -272,7 +391,19 @@ export class SlaEscalationPage {
   protected applyTemplate(t: { name: string; levels: EscalationLevel[] }): void {
     const p = this.selected();
     const levels = t.levels.map((l) => ({ ...l }));
-    this.policies.update((list) => list.map((x) => (x.id === p.id ? { ...x, levels } : x)));
+    if (this.api) {
+      if (!p.id) {
+        this.toast.show('Create an SLA rule first');
+        return;
+      }
+      this.store.savePolicy({ ...clone(p), levels }, () => {
+        if (this.editing() && this.draft.id === p.id) this.draft.levels = levels.map((l) => ({ ...l }));
+        this.drawer.set(null);
+        this.toast.show(`"${t.name}" applied to ${p.name}`);
+      });
+      return;
+    }
+    this.mockPolicies.update((list) => list.map((x) => (x.id === p.id ? { ...x, levels } : x)));
     if (this.editing()) this.draft.levels = levels.map((l) => ({ ...l }));
     this.drawer.set(null);
     this.toast.show(`"${t.name}" applied to ${p.name}`);
@@ -290,7 +421,7 @@ export class SlaEscalationPage {
     downloadCsv(
       'sla-violations',
       ['Task / Instance', 'Workflow', 'Due Time', 'Delay (hrs)', 'Escalation Level', 'Status'],
-      this.breachRows().map((v) => [v.instance, v.workflow, v.due, v.delayHrs, `L${v.level} – ${LADDER[v.level - 1]}`, v.status])
+      this.breachRows().map((v) => [v.instance, v.workflow, v.due, v.delayHrs, `L${v.level} – ${this.levelName(v)}`, v.status])
     );
   }
 }

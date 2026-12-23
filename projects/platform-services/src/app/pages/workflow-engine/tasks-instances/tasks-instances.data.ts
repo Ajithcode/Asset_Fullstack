@@ -1,6 +1,7 @@
 import { sampleDMY, sampleDay } from 'shared-ui';
-export type InstanceStatus = 'In Progress' | 'Pending' | 'Overdue' | 'Completed';
-export type Priority = 'High' | 'Medium' | 'Low';
+import type { FileRef } from '../workflow-api';
+export type InstanceStatus = 'In Progress' | 'Pending' | 'Overdue' | 'Completed' | 'Rejected' | 'Cancelled';
+export type Priority = 'Critical' | 'High' | 'Medium' | 'Low';
 export type RelatedKind = 'wrench' | 'package' | 'laptop' | 'cart' | 'gear' | 'file' | 'zap' | 'box' | 'clipboard' | 'users';
 
 export interface ActivityEntry {
@@ -17,6 +18,8 @@ export interface TaskComment {
 
 export interface WorkflowInstance {
   id: string;
+  /** The number shown (in mock mode the id) */
+  no: string;
   workflow: string;
   task: string;
   module: string;
@@ -28,7 +31,7 @@ export interface WorkflowInstance {
   requester: string;
   status: InstanceStatus;
   priority: Priority;
-  /** ISO local date time */
+  /** ISO local date time; empty: no due time */
   due: string;
   created: string;
   workOrder: string;
@@ -36,8 +39,20 @@ export interface WorkflowInstance {
   /** Index into `stages` of the step in progress */
   stageIndex: number;
   description: string;
-  attachments: string[];
+  attachments: FileRef[];
   comments: TaskComment[];
+  // Of the server (api mode)
+  /** A workflow run, or a task made on this page */
+  source?: 'run' | 'task';
+  completed?: string;
+  steps?: ActivityEntry[];
+  /** Waiting for the user */
+  mine?: boolean;
+  /** Open workflow task of a run */
+  taskId?: string | null;
+  outcomes?: string[];
+  /** What the user may do now; `decide`: an approval, done on the Approvals page */
+  can?: { advance: boolean; complete: boolean; reassign: boolean; cancel: boolean; decide: boolean };
 }
 
 /** The design's "now": SLA remaining / overdue figures are measured from here */
@@ -82,7 +97,7 @@ export function roleOf(name: string): string {
 
 export function seedInstances(): WorkflowInstance[] {
   return ROWS.map(([id, workflow, task, module, relatedCode, relatedName, relatedKind, assignee, status, priority, due, created], i) => ({
-    id, workflow, task, module, relatedCode, relatedName, relatedKind, assignee, status, priority, due, created,
+    id, no: id, workflow, task, module, relatedCode, relatedName, relatedKind, assignee, status, priority, due, created,
     assigneeRole: roleOf(assignee),
     requester: i === 0 ? 'Aarav Mehta S.' : ASSIGNEES[(i + 3) % ASSIGNEES.length],
     workOrder: i === 0 ? 'WO-2026-03421' : `WO-2026-03${410 - i}`,
@@ -92,7 +107,7 @@ export function seedInstances(): WorkflowInstance[] {
       i === 0
         ? 'Review and approve the maintenance work order for chiller (300 TR) – corrective maintenance.'
         : `${task} for ${workflow.toLowerCase()} – ${relatedName}.`,
-    attachments: i === 0 ? ['WO-2026-03421.pdf', 'Chiller-inspection-photos.zip'] : [`${relatedCode}-details.pdf`, 'Supporting-document.pdf'],
+    attachments: (i === 0 ? ['WO-2026-03421.pdf', 'Chiller-inspection-photos.zip'] : [`${relatedCode}-details.pdf`, 'Supporting-document.pdf']).map((name) => ({ id: name, name })),
     comments: i === 0 ? [{ by: 'Aarav Mehta S.', at: `${sampleDMY(0)} 10:32`, text: 'Vendor quotation attached, please review.' }] : []
   }));
 }

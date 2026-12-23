@@ -1,5 +1,6 @@
 import { sampleDMY } from 'shared-ui';
-export type Severity = 'Critical' | 'High' | 'Medium' | 'Low';
+import { ApiEvent } from '../iot-store';
+export type Severity = 'Critical' | 'High' | 'Medium' | 'Low' | 'Info';
 export type EventStatus = 'Active' | 'Acknowledged' | 'In Progress' | 'Escalated' | 'Resolved';
 export type EventIcon = 'temp' | 'geofence' | 'offline' | 'battery' | 'movement' | 'vibration';
 
@@ -14,11 +15,13 @@ export interface IotEvent {
   site: string;
   severity: Severity;
   status: EventStatus;
+  /** The server's record (api mode) */
+  row?: ApiEvent;
 }
 
 export interface EventType { name: string; icon: EventIcon; severity: Severity; }
-export interface EventRule { name: string; type: string; threshold: string; correlation: string; enabled: boolean; }
-export interface Channel { name: string; enabled: boolean; }
+export interface EventRule { name: string; type: string; threshold: string; correlation: string; enabled: boolean; id?: string; canChange?: boolean; }
+export interface Channel { name: string; enabled: boolean; key?: string; available?: boolean; note?: string | null; }
 export interface EscalationLevel { level: string; afterMin: number | null; notify: string; }
 
 export const SEVERITIES: Severity[] = ['Critical', 'High', 'Medium', 'Low'];
@@ -70,7 +73,7 @@ export const SITES = ['Riverside Plant', 'Central Warehouse', 'Tech Park Office'
 
 /** Daily events by severity, oldest first (the design shows the last 7 days, 14–20 Nov) */
 export const TREND_LABELS = ['07 Nov', '08 Nov', '09 Nov', '10 Nov', '11 Nov', '12 Nov', '13 Nov', '14 Nov', '15 Nov', '16 Nov', '17 Nov', '18 Nov', '19 Nov', '20 Nov'];
-export const TREND: Record<Severity, number[]> = {
+export const TREND: Record<Exclude<Severity, 'Info'>, number[]> = {
   Critical: [14, 19, 12, 16, 22, 15, 18, 18, 20, 17, 17, 20, 35, 35],
   High: [16, 18, 15, 20, 24, 17, 21, 15, 25, 18, 28, 35, 30, 50],
   Medium: [24, 30, 21, 26, 33, 25, 28, 25, 40, 22, 30, 35, 45, 60],

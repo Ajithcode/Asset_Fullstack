@@ -9,24 +9,37 @@
   } @else {
     <section class="kpis" style="--kpi-count: 5" aria-label="Key figures">
       <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Layers" [size]="28" /></span>
-        <div class="kpi-text"><span class="kpi-label">Total Documents</span><span class="kpi-value">{{ num(kpi.totalDocs) }}</span></div></div>
+        <div class="kpi-text"><span class="kpi-label">Total Documents</span><span class="kpi-value">{{ num(kpi().totalDocs) }}</span></div></div>
       <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.GitBranch" [size]="28" /></span>
-        <div class="kpi-text"><span class="kpi-label">Documents with Versions</span><span class="kpi-value">{{ num(kpi.docsWithVersions) }}</span></div></div>
+        <div class="kpi-text"><span class="kpi-label">Documents with Versions</span><span class="kpi-value">{{ num(kpi().docsWithVersions) }}</span></div></div>
       <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Layers" [size]="28" /></span>
         <div class="kpi-text"><span class="kpi-label">Total Versions</span><span class="kpi-value">{{ num(totalVersions()) }}</span></div></div>
       <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.History" [size]="28" /></span>
         <div class="kpi-text"><span class="kpi-label">Latest Updates</span><span class="kpi-value kpi-value--sm">{{ latestUpdate() }}</span></div></div>
       <div class="kpi kpi--white kpi--green-icon"><span class="kpi-icon"><lucide-icon [img]="i.ShieldCheck" [size]="28" /></span>
-        <div class="kpi-text"><span class="kpi-label">Versioned Compliance</span><span class="kpi-value">{{ compliance() }}%</span></div></div>
+        <div class="kpi-text"><span class="kpi-label">Versioned Compliance</span><span class="kpi-value">{{ compliance() }}{{ compliance() === '–' ? '' : '%' }}</span></div></div>
     </section>
 
+    @if (api && !docs().length) {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.FileText" [size]="20" />Document Details</h2>
+          @if (choices().length) {
+            <select class="select-sm" [ngModel]="docId()" (ngModelChange)="selectDoc($event)" aria-label="Document">
+              @for (d of choices(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
+            </select>
+          }
+        </div>
+        <p class="empty">{{ choices().length ? store.emptyText('document', 'Choose a document') : store.emptyText('docs', 'No documents yet. Upload the first one on Document Storage.') }}</p>
+      </section>
+    } @else {
     <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 2.15fr)">
       <!-- Document Details -->
       <section class="card">
         <div class="card-head">
           <h2 class="card-title"><lucide-icon [img]="i.FileText" [size]="20" />Document Details</h2>
           <select class="select-sm" [ngModel]="docId()" (ngModelChange)="selectDoc($event)" aria-label="Document">
-            @for (d of docs(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
+            @for (d of choices(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
           </select>
         </div>
         <div class="doc-head">
@@ -37,7 +50,8 @@
               <span class="status" [class]="'status status--' + toneOf(doc().status)"><lucide-icon [img]="i.CircleCheck" [size]="14" />{{ doc().status }}</span>
             </div>
             <div class="muted">{{ doc().path }}</div>
-            <div class="muted inline"><lucide-icon [img]="i.FileText" [size]="14" />{{ doc().size }} <span>|</span> {{ doc().pages }} Pages</div>
+            <div class="muted inline"><lucide-icon [img]="i.FileText" [size]="14" />{{ doc().size }} @if (!api || doc().pages) { <span>|</span> {{ doc().pages }} Pages }</div>
+            @if (limited()) { <div class="muted">Only the 1,000 newest documents can be chosen here.</div> }
           </div>
           <span class="acts">
             <button type="button" class="icon-btn" (click)="$event.stopPropagation(); docMenu.set(!docMenu())" aria-label="Document actions"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
@@ -50,14 +64,15 @@
           </span>
         </div>
         <dl class="details">
-          <dt>Document ID</dt><dd>{{ doc().id }}</dd>
+          <dt>Document ID</dt><dd>{{ doc().code ?? doc().id }}</dd>
           <dt>Document Type</dt><dd>{{ doc().type }}</dd>
           <dt>Owner</dt><dd>{{ doc().owner }}</dd>
           <dt>Current Version</dt><dd><span class="ver">{{ doc().current }}</span> @if (doc().current === latest()) { (Latest) }</dd>
           <dt>Effective Date</dt><dd class="inline"><lucide-icon [img]="i.Calendar" [size]="15" />{{ isoLabel(doc().effective) }}</dd>
           <dt>Next Review Date</dt><dd class="inline"><lucide-icon [img]="i.Calendar" [size]="15" />{{ isoLabel(doc().nextReview) }}</dd>
-          <dt>Status</dt><dd><span class="status status--green"><lucide-icon [img]="i.CircleCheck" [size]="14" />Approved</span></dd>
+          <dt>Status</dt><dd><span class="status" [class]="'status status--' + toneOf(doc().approval ?? 'Approved')"><lucide-icon [img]="(doc().approval ?? 'Approved') === 'Approved' ? i.CircleCheck : i.Clock" [size]="14" />{{ doc().approval ?? 'Approved' }}</span></dd>
           <dt>Description</dt><dd><div class="desc">{{ doc().description }}</div></dd>
+          @if (api) { @for (f of store.metaFields(); track f.id) { @if (doc().meta?.[f.name]; as value) { <dt>{{ f.name }}</dt><dd>{{ value }}</dd> } } }
         </dl>
       </section>
 
@@ -93,7 +108,7 @@
                           <div class="menu" role="menu">
                             @if (v.status === 'Pending' || v.status === 'Draft') { <button type="button" (click)="setVersionStatus(v.v, 'Approved')">Approve</button> }
                             @if (v.v !== doc().current) {
-                              <button type="button" (click)="restore(v.v)">Restore as current</button>
+                              @if (v.approval !== 'Rejected') { <button type="button" (click)="restore(v.v)">Restore as current</button> }
                               @if (v.status !== 'Archived') { <button type="button" (click)="setVersionStatus(v.v, 'Archived')">Archive</button> }
                               <button type="button" class="c-bad" (click)="deleteVersion(v.v)">Delete version</button>
                             } @else {
@@ -119,7 +134,7 @@
                 <li [class.cur]="v.v === doc().current" [class.sel]="selectedV() === v.v">
                   <button type="button" class="vt-dot" (click)="selectedV.set(v.v)" [attr.aria-label]="'Select ' + v.v"></button>
                   <strong>{{ v.v }}</strong>
-                  <span>{{ v.createdOn.slice(0, 11) }}</span>
+                  <span>{{ dayOf(v.createdOn) }}</span>
                   <span>{{ first ? 'Created' : 'Updated' }}@if (v.v === doc().current) { <br />(Current) }</span>
                 </li>
               }
@@ -160,6 +175,7 @@
         </div>
       </div>
     </div>
+    }
   }
 </div>
 
@@ -173,11 +189,14 @@
       <button type="button" class="icon-btn" (click)="preview.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
     </div>
     <div class="drawer-body">
-      <div class="paper">
-        <h3>{{ docTitle(doc().name) }}</h3>
-        <span class="paper-meta">{{ doc().id }} · {{ v.v }} · {{ v.createdOn }} · {{ v.createdBy }}</span>
-        <i></i><i class="mid"></i><i></i><i class="short"></i><i></i><i class="mid"></i><i class="short"></i>
-      </div>
+      @if (api) { <sps-doc-preview [doc]="doc().id" [version]="v.number" [name]="v.file ?? doc().name" [bytes]="v.bytes ?? 0" /> }
+      @else {
+        <div class="paper">
+          <h3>{{ docTitle(doc().name) }}</h3>
+          <span class="paper-meta">{{ doc().id }} · {{ v.v }} · {{ v.createdOn }} · {{ v.createdBy }}</span>
+          <i></i><i class="mid"></i><i></i><i class="short"></i><i></i><i class="mid"></i><i class="short"></i>
+        </div>
+      }
       <dl class="kvs kvs--muted">
         <dt>Change Summary</dt><dd>{{ v.summary }}</dd>
         <dt>Status</dt><dd>{{ v.status }}</dd>
@@ -247,7 +266,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawer.set(null)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveVersion()">Save Version</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveVersion()">Save Version</button>
     </div>
   </aside>
 }
@@ -283,10 +302,11 @@
         <span class="field-label">Description</span>
         <textarea class="control" [ngModel]="f.description" (ngModelChange)="patchDetails({ description: $event })"></textarea>
       </label>
+      @if (api) { <sps-doc-meta [folderPath]="doc().path" [docType]="doc().type" [tried]="detailsTried()" [(values)]="meta" /> }
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="details.set(null)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveDetails()">Save</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveDetails()">Save</button>
     </div>
   </aside>
 }

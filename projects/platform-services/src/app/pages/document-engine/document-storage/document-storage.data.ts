@@ -12,6 +12,13 @@ export interface StoredDoc {
   status: DocStatus;
   /** Folder id from FOLDERS */
   folder: string;
+  /** Api mode: number shown, folder path, type, exact size and date (for sorting), and records it is linked to */
+  code?: string;
+  folderPath?: string;
+  docType?: string;
+  bytes?: number;
+  at?: string | null;
+  links?: number;
 }
 
 export interface FolderNode {
@@ -20,6 +27,8 @@ export interface FolderNode {
   /** Count shown in the tree (documents in the whole repository) */
   count?: number;
   children?: FolderNode[];
+  /** Api mode: documents can't be added to an inactive folder */
+  inactive?: boolean;
 }
 
 export const FOLDERS: FolderNode[] = [

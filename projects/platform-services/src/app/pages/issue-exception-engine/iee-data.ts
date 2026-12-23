@@ -2,12 +2,12 @@ import { mockOnly, sampleDMY, sampleDay } from 'shared-ui';
 /** Shared records and types of the Issue & Exception Engine (incident → investigation → RCA → CAPA → closure). */
 
 export type RecType = 'Incident' | 'Defect' | 'Issue';
-export type Priority = 'High' | 'Medium' | 'Low';
-export type RecStatus = 'Open' | 'In Progress' | 'Pending Action' | 'Resolved' | 'Closed';
-export type InvPhase = 'Investigation' | 'Analysis' | 'Audit' | 'Completed';
-export type RcaStatus = 'Completed' | 'In Progress' | 'Awaiting Approval';
+export type Priority = 'Critical' | 'High' | 'Medium' | 'Low';
+export type RecStatus = 'Open' | 'In Progress' | 'Pending Action' | 'Resolved' | 'Closed' | 'Cancelled';
+export type InvPhase = 'Investigation' | 'In Progress' | 'Awaiting Input' | 'Analysis' | 'Audit' | 'Completed' | 'Cancelled';
+export type RcaStatus = 'Open' | 'Completed' | 'In Progress' | 'Awaiting Approval';
 export type CapaType = 'Corrective' | 'Preventive';
-export type CapaStatus = 'Open' | 'In Progress' | 'Completed';
+export type CapaStatus = 'Open' | 'In Progress' | 'Completed' | 'Verified' | 'Cancelled';
 export type ClosureStatus = 'Ready to Close' | 'Pending Closure' | 'Closed';
 export type EvidenceKind = 'log' | 'chart' | 'photo' | 'doc' | 'pdf';
 
@@ -32,6 +32,8 @@ export interface Evidence {
   source: string;
   addedOn: string;
   kind: EvidenceKind;
+  /** Where the file is (api mode) */
+  url?: string | null;
 }
 
 export interface Investigation {
@@ -44,6 +46,10 @@ export interface Investigation {
   currentPhase: string;
   notes: string;
   age: string;
+  /* api mode */
+  id?: string;
+  ownerKey?: string;
+  hours?: number | null;
 }
 
 export interface TimelineEntry {
@@ -70,7 +76,12 @@ export interface Why {
 }
 
 export interface Rca {
+  /** Shown number (RCA-100478); `key` is the server's id */
   id: string;
+  key?: string;
+  /** The problem stayed away since (null: not known yet), and days from opening to completing the RCA */
+  prevented?: boolean | null;
+  days?: number | null;
   status: RcaStatus;
   owner: string;
   date: string;
@@ -87,10 +98,15 @@ export interface CapaTask {
   label: string;
   owner: string;
   done: boolean;
+  id?: string;
 }
 
 export interface Capa {
+  /** Shown number (CAPA-100478); `key` is the server's id */
   id: string;
+  key?: string;
+  ownerKey?: string;
+  overdue?: boolean;
   title: string;
   type: CapaType;
   priority: Priority;
@@ -100,7 +116,8 @@ export interface Capa {
   owner: string;
   description: string;
   tasks: CapaTask[];
-  effectiveness: number;
+  /** Percent; 0 (mock) or null = not known yet */
+  effectiveness: number | null;
   observationDays: number;
   recurrence: string;
 }
@@ -109,6 +126,7 @@ export interface Attachment {
   name: string;
   size: string;
   kind: EvidenceKind;
+  url?: string | null;
 }
 
 export interface Approval {
@@ -119,8 +137,8 @@ export interface Approval {
 }
 
 export interface Closure {
-  capaStatus: 'Completed' | 'In Progress';
-  resolution: 'Resolved' | 'Under Validation';
+  capaStatus: 'Completed' | 'In Progress' | 'Open' | 'None';
+  resolution: 'Resolved' | 'Under Validation' | 'Not Started';
   status: ClosureStatus;
   summary: string;
   method: string;
@@ -131,9 +149,14 @@ export interface Closure {
   openedOn: string;
   closedOn: string;
   totalTime: string;
-  slaStatus: 'Within SLA' | 'Breached';
+  slaStatus: 'Within SLA' | 'At Risk' | 'Breached' | '–';
   attachments: Attachment[];
   approvals: Approval[];
+  /* api mode: the verifier's key, the exact time (the form has minutes), why it can't be closed yet, days it took */
+  verifiedByKey?: string;
+  verifiedAt?: string | null;
+  blockers?: string[];
+  days?: number | null;
 }
 
 export interface HistoryEntry {
@@ -167,6 +190,19 @@ export interface IeeRecord {
   rca?: Rca;
   capa?: Capa;
   closure?: Closure;
+  /* api mode */
+  id?: string;
+  assigneeKey?: string;
+  sla?: string | null;
+  level?: number;
+  /** Files added to the record itself */
+  files?: Attachment[];
+  /** Every CAPA of the record (`capa` is the one that counts most) */
+  capas?: Capa[];
+  createdAt?: string | null;
+  resolvedAt?: string | null;
+  closedAt?: string | null;
+  reopened?: number;
 }
 
 const fb = (man: string[], machine: string[], method: string[], material: string[], measurement: string[], environment: string[]): Record<FishboneKey, string[]> => ({

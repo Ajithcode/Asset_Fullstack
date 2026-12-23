@@ -82,6 +82,12 @@ export function stampLabel(iso: string): string {
   return `${date} ${time}`;
 }
 
+/** A UTC time as the local "yyyy-MM-ddThh:mm" the pages and date fields use */
+export function localIso(at: string | number | Date): string {
+  const d = new Date(at);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 /** Reads a small CSV file into rows of cells (header row included). */
 export function readCsv(file: File): Promise<string[][]> {
   return file.text().then((text) =>

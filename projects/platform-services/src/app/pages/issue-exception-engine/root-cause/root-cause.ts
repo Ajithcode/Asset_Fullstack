@@ -7,8 +7,9 @@ import {
   Package, Plus, RefreshCw, Search, Settings, Target, Trash2, Users, X
 } from 'lucide-angular';
 import { Kpi, MkKpis, MkPageHead, MkToast, Toast, dateTimeLabel, num } from '../../../kit';
-import { FISHBONE_KEYS, FishboneKey, IeeRecord, PEOPLE, RCA_STATUSES, Why } from '../iee-data';
-import { IEE_BASE, IEE_CRUMBS, IeeExtraView, IeePager, IeeStatus, IeeStore, IeeTabs, IeeView, avatarOf, ieeTone, isoDateLabel, pageRows, zeroBase } from '../iee-common';
+import { FISHBONE_KEYS, FishboneKey, IeeRecord, RcaStatus, Why } from '../iee-data';
+import { Filled, IEE_BASE, IEE_CRUMBS, IeeExtraView, IeePager, IeeStatus, IeeStore, IeeTabs, IeeView, avatarOf, ieeTone, isoDateLabel, pageRows, zeroBase } from '../iee-common';
+import { average, figure, rcaStatusToApi, share } from '../iee-api';
 import {
   AVG_RCA_CLOSURE, EMPTY_RCA, FISHBONE_BOTTOM, FISHBONE_TOP, NewRcaForm, RCA_KPI_BASE, RCA_PAGE_SIZE, RCA_TABS, RECURRENCE_PREVENTED, RcaTab
 } from './root-cause.data';
@@ -38,8 +39,8 @@ export class RootCausePage {
   protected readonly fishBottom = FISHBONE_BOTTOM;
   protected readonly fishKeys = FISHBONE_KEYS;
   protected readonly rcaTabs = RCA_TABS;
-  protected readonly statuses = RCA_STATUSES;
-  protected readonly people = PEOPLE;
+  protected readonly statuses = this.store.rcaStatuses;
+  protected readonly people = this.store.people;
   protected readonly avatarOf = avatarOf;
   protected readonly tone = ieeTone;
   protected readonly isoDateLabel = isoDateLabel;
@@ -65,11 +66,22 @@ export class RootCausePage {
     );
   });
   protected readonly paged = computed(() => pageRows(this.filtered(), this.page(), this.size()));
-  protected readonly selected = this.store.selected;
+  protected readonly selected = computed(() => (this.store.api && !this.store.selected()?.rca ? this.withRca()[0] ?? null : this.store.selected()));
 
   protected readonly kpis = computed<Kpi[]>(() => {
     const rows = this.withRca();
     const count = (s: string) => rows.filter((r) => r.rca!.status === s).length;
+    if (this.store.api) {
+      const known = rows.filter((r) => typeof r.rca!.prevented === 'boolean');
+      return [
+        { label: 'Total RCAs', value: num(rows.length), icon: ClipboardList, tone: 'white' },
+        { label: 'Completed', value: num(count('Completed')), icon: CircleCheck, tone: 'white' },
+        { label: 'In Progress', value: num(count('In Progress') + count('Open')), icon: RefreshCw, tone: 'white' },
+        { label: 'Awaiting Approval', value: num(count('Awaiting Approval')), icon: Hourglass, tone: 'white' },
+        { label: 'Recurrence Prevented', value: share(known.filter((r) => r.rca!.prevented).length, known.length), icon: Target, tone: 'white' },
+        { label: 'Avg. Closure Time', value: figure(average(rows.map((r) => r.rca!.days)), ' days'), icon: ChartColumnIncreasing, tone: 'white' }
+      ];
+    }
     // The base figures are for all dates; a header date range counts only its records
     const b = this.dateScope.isAll() ? RCA_KPI_BASE : zeroBase(RCA_KPI_BASE);
     return [
@@ -86,6 +98,11 @@ export class RootCausePage {
   protected whys: Why[] = [];
   protected rootCause = '';
   protected readonly whysSubmitted = signal(false);
+  private readonly filledWhys = new Filled<Why[]>(this.store.api);
+  private readonly filledCause = new Filled<string>(this.store.api);
+  /** Outcome & Impact (typed in here in api mode) */
+  protected readonly outcomeRef = signal<string | null>(null);
+  protected outcome = { downtime: '', impact: '', risk: '' };
   protected factorKey: FishboneKey = 'Man (People)';
   protected factorText = '';
 
@@ -93,9 +110,10 @@ export class RootCausePage {
   protected readonly drawerOpen = signal(false);
   protected newRca: NewRcaForm = { ...EMPTY_RCA };
   protected readonly newSubmitted = signal(false);
-  protected readonly candidates = computed(() => this.store.records().filter((r) => !r.rca && r.status !== 'Closed'));
+  protected readonly candidates = computed(() => this.store.records().filter((r) => !r.rca && r.status !== 'Closed' && r.status !== 'Cancelled'));
 
   constructor() {
+    this.store.open();
     // New header date range: back to page 1
     effect(() => {
       this.dateScope.value();
@@ -104,9 +122,12 @@ export class RootCausePage {
     effect(() => {
       const rca = this.selected()?.rca;
       untracked(() => {
-        this.whys = rca ? rca.whys.map((w) => ({ ...w })) : [];
-        this.rootCause = rca?.rootCause ?? '';
-        this.whysSubmitted.set(false);
+        const whys = this.filledWhys.fill(rca?.id, this.whys, this.whysOf(rca));
+        if (whys !== this.whys) {
+          this.whys = whys;
+          this.whysSubmitted.set(false);
+        }
+        this.rootCause = this.filledCause.fill(rca?.id, this.rootCause, rca?.rootCause ?? '');
       });
     });
   }
@@ -121,20 +142,54 @@ export class RootCausePage {
   }
 
   protected whysComplete(): boolean {
-    return this.whys.every((w) => w.q.trim() && w.a.trim());
+    // Fewer than five may do (api mode): rows left empty don't count
+    return this.whys.every((w) => (w.q.trim() && w.a.trim()) || (this.store.api && !w.q.trim() && !w.a.trim()));
   }
 
   protected saveWhys(): void {
     this.whysSubmitted.set(true);
     const r = this.selected();
     if (!r?.rca || !this.whysComplete()) return;
+    if (this.store.api) {
+      const whys = this.whys.filter((w) => w.q.trim()).map((w) => ({ question: w.q.trim(), answer: w.a.trim() }));
+      this.send(r, { whys }, `5 Whys saved for ${r.rca.id}`, () => this.resetWhys());
+      return;
+    }
     this.patchRca(r.ref, { whys: this.whys.map((w) => ({ q: w.q.trim(), a: w.a.trim() })) }, '5 Whys updated');
     this.toast.show(`5 Whys saved for ${r.rca.id}`);
   }
 
   protected resetWhys(): void {
-    this.whys = this.selected()?.rca?.whys.map((w) => ({ ...w })) ?? [];
+    const rca = this.selected()?.rca;
+    this.whys = this.filledWhys.again(rca?.id, this.whysOf(rca));
     this.whysSubmitted.set(false);
+  }
+
+  /** The rows of the 5 Whys form: five of them, also when fewer are saved (api mode) */
+  private whysOf(rca: IeeRecord['rca']): Why[] {
+    const whys = rca?.whys.map((w) => ({ ...w })) ?? [];
+    while (rca && this.store.api && whys.length < 5) whys.push({ q: '', a: '' });
+    return whys;
+  }
+
+  protected resetRootCause(): void {
+    const rca = this.selected()?.rca;
+    this.rootCause = this.filledCause.again(rca?.id, rca?.rootCause ?? '');
+  }
+
+  protected editOutcome(r: IeeRecord): void {
+    const text = (v: string) => (v === '–' ? '' : v);
+    this.outcome = { downtime: text(r.rca!.downtime), impact: text(r.rca!.impact), risk: text(r.rca!.recurrenceRisk) };
+    this.outcomeRef.set(r.ref);
+  }
+
+  protected saveOutcome(r: IeeRecord): void {
+    const o = this.outcome;
+    this.send(r, { downtime: o.downtime, productionImpact: o.impact, recurrenceRisk: o.risk }, `Outcome saved for ${r.rca!.id}`, () => this.outcomeRef.set(null));
+  }
+
+  private send(r: IeeRecord, body: object, done: string, ok?: () => void, after?: () => void): void {
+    this.store.change('root-causes', r.rca!.key!, r.id!, body, () => { ok?.(); this.toast.show(done); }, after);
   }
 
   protected saveRootCause(): void {
@@ -144,6 +199,7 @@ export class RootCausePage {
       this.toast.show('Root cause cannot be empty');
       return;
     }
+    if (this.store.api) { this.send(r, { rootCause: this.rootCause.trim() }, `Root cause saved for ${r.rca.id}`, () => this.resetRootCause()); return; }
     this.patchRca(r.ref, { rootCause: this.rootCause.trim() }, 'Root cause updated');
     this.toast.show(`Root cause saved for ${r.rca.id}`);
   }
@@ -153,6 +209,7 @@ export class RootCausePage {
     const text = this.factorText.trim();
     if (!r?.rca || !text) return;
     const fishbone = { ...r.rca.fishbone, [this.factorKey]: [...r.rca.fishbone[this.factorKey].filter((f) => f !== '–'), text] };
+    if (this.store.api) { this.sendFactors(r, fishbone, 'Contributing factor added', () => { this.factorText = ''; }); return; }
     this.patchRca(r.ref, { fishbone }, `Contributing factor added (${this.factorKey})`);
     this.factorText = '';
     this.toast.show('Contributing factor added');
@@ -162,14 +219,24 @@ export class RootCausePage {
     const r = this.selected();
     if (!r?.rca) return;
     const fishbone = { ...r.rca.fishbone, [key]: r.rca.fishbone[key].filter((f) => f !== factor) };
+    if (this.store.api) { this.sendFactors(r, fishbone, 'Contributing factor removed'); return; }
     this.patchRca(r.ref, { fishbone }, `Contributing factor removed (${key})`);
   }
 
-  protected setStatus(status: string): void {
+  private sendFactors(r: IeeRecord, fishbone: Record<FishboneKey, string[]>, done: string, ok?: () => void): void {
+    this.send(r, { fishbone: FISHBONE_KEYS.map((category) => ({ category, causes: fishbone[category] })) }, done, ok);
+  }
+
+  protected setStatus(status: string, list?: HTMLSelectElement): void {
     const r = this.selected();
     if (!r?.rca) return;
-    const s = this.statuses.find((x) => x === status);
+    const s = this.statuses.find((x) => x === status) as RcaStatus | undefined;
     if (!s) return;
+    if (this.store.api) {
+      // The list goes back to what the RCA is when the server refuses
+      this.send(r, { status: rcaStatusToApi(s) }, `${r.rca.id} set to ${s}`, undefined, () => { if (list) list.value = this.store.find(r.ref)?.rca?.status ?? ''; });
+      return;
+    }
     this.patchRca(r.ref, { status: s, closureDate: s === 'Completed' ? dateTimeLabel().replace(',', '') : r.rca.closureDate }, `RCA status set to ${s}`);
     this.toast.show(`${r.rca.id} set to ${s}`);
   }
@@ -188,6 +255,15 @@ export class RootCausePage {
     this.newSubmitted.set(true);
     const f = this.newRca;
     if (!f.ref || !f.owner || !f.rootCause.trim()) return;
+    const r = this.store.find(f.ref);
+    if (this.store.api) {
+      if (r) this.store.create<{ rootCause: { number: string } }>('root-causes', '', r.id!, { relatedRecord: r.id, owner: f.owner, status: rcaStatusToApi(f.status), rootCause: f.rootCause.trim() }, (saved) => {
+        this.store.selectedRef.set(f.ref);
+        this.drawerOpen.set(false);
+        this.toast.show(`${saved.rootCause.number} created`);
+      });
+      return;
+    }
     const now = dateTimeLabel().replace(',', '');
     const id = `RCA-${f.ref.replace(/\D/g, '')}`;
     const empty = Object.fromEntries(FISHBONE_KEYS.map((k) => [k, [] as string[]])) as unknown as Record<FishboneKey, string[]>;

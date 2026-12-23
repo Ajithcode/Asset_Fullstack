@@ -28,13 +28,13 @@
           <label class="label-inline">Service:
             <select class="select-sm" [ngModel]="serviceFilter()" (ngModelChange)="setFilter('service', $event)">
               <option value="All">All</option>
-              @for (s of services; track s) { <option [value]="s">{{ s }}</option> }
+              @for (s of services(); track s) { <option [value]="s">{{ s }}</option> }
             </select>
           </label>
           <label class="label-inline">Status:
             <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)">
               <option value="All">All</option>
-              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+              @for (s of statuses(); track s) { <option [value]="s">{{ s }}</option> }
             </select>
           </label>
           <div class="view-toggle">
@@ -49,7 +49,7 @@
             <button type="button" class="btn btn-outline btn-sm" (click)="setStatus(checked(), 'Active')">Activate</button>
             <button type="button" class="btn btn-outline btn-sm" (click)="setStatus(checked(), 'Expired')">Expire</button>
             <button type="button" class="btn btn-outline btn-sm danger" (click)="askDelete(checked())">Delete</button>
-            <button type="button" class="link" (click)="checked.set([])">Clear</button>
+            <button type="button" class="link" (click)="clearChecked()">Clear</button>
           </div>
         }
         @if (confirmDelete(); as ids) {
@@ -107,7 +107,7 @@
                     </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="9" class="empty">No SLA policies match the filters</td></tr>
+                  <tr><td colspan="9" class="empty">{{ policies().length ? 'No SLA policies match the filters' : store.emptyText('No SLA policies yet – create the first one') }}</td></tr>
                 }
               </tbody>
             </table>
@@ -128,7 +128,7 @@
                 </span>
               </button>
             } @empty {
-              <p class="empty">No SLA policies match the filters</p>
+              <p class="empty">{{ policies().length ? 'No SLA policies match the filters' : store.emptyText('No SLA policies yet – create the first one') }}</p>
             }
           </div>
         }
@@ -176,19 +176,19 @@
                 <label class="d-label" for="d-svc">Business Service <span class="req">*</span></label>
                 <div class="field">
                   <select id="d-svc" class="control" [disabled]="!detailEditing()" [class.invalid]="detailSubmitted() && detailErrors().service" [ngModel]="detailForm().service" (ngModelChange)="patchDetail({ service: $event })">
-                    @for (s of services; track s) { <option [value]="s">{{ s }}</option> }
+                    @for (s of services(); track s) { <option [value]="s">{{ s }}</option> }
                   </select>
                 </div>
                 <label class="d-label" for="d-pri">Priority <span class="req">*</span></label>
                 <div class="field">
                   <select id="d-pri" class="control" [class]="'control pri pri--' + priorityTone(detailForm().priority)" [disabled]="!detailEditing()" [ngModel]="detailForm().priority" (ngModelChange)="patchDetail({ priority: $event })">
-                    @for (s of priorities; track s) { <option [value]="s">{{ s }}</option> }
+                    @for (s of priorities(); track s) { <option [value]="s">{{ s }}</option> }
                   </select>
                 </div>
                 <span class="d-label">Applicable To <span class="req">*</span></span>
                 <div class="field">
                   <div class="inline-checks">
-                    @for (t of recordTypes; track t) {
+                    @for (t of recordTypes(); track t) {
                       <label class="check"><input type="checkbox" [disabled]="!detailEditing()" [checked]="detailForm().applicableTo.includes(t)" (change)="toggleDetailType(t)" />{{ t }}</label>
                     }
                   </div>
@@ -200,7 +200,7 @@
                 <div>
                   @if (detailEditing()) {
                     <select class="control status-select" [ngModel]="detailForm().status" (ngModelChange)="patchDetail({ status: $event })" aria-label="Status">
-                      @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+                      @for (s of statuses(); track s) { <option [value]="s">{{ s }}</option> }
                     </select>
                   } @else {
                     <span [class]="'status status--' + slaStatusTone(p.status) + ' big'"><lucide-icon [img]="icons.CircleCheck" [size]="18" />{{ p.status }}</span>
@@ -210,7 +210,7 @@
               @if (detailEditing()) {
                 <div class="detail-foot">
                   <button type="button" class="btn btn-outline btn-sm" (click)="cancelDetail()">Cancel</button>
-                  <button type="button" class="btn btn-primary btn-sm" (click)="saveDetail()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveDetail()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
                 </div>
               }
             }
@@ -235,7 +235,7 @@
             }
             @case ('applicability') {
               <ul class="checks apply-list">
-                @for (t of recordTypes; track t) {
+                @for (t of recordTypes(); track t) {
                   <li>
                     <lucide-icon [class]="p.applicableTo.includes(t) ? 'tick' : 'tick-off'" [img]="p.applicableTo.includes(t) ? icons.CircleCheck : icons.CircleSlash" [size]="18" />
                     {{ t }} <span class="muted">{{ p.applicableTo.includes(t) ? '– applies' : '– not applicable' }}</span>
@@ -259,13 +259,15 @@
                       <span class="cell-sub">{{ l.action }}</span>
                     </div>
                   </li>
+                } @empty {
+                  <li class="empty">No escalation levels yet</li>
                 }
               </ol>
               <button type="button" class="link" (click)="view.set('escalation')">Open Escalation Matrix →</button>
             }
           }
         } @else {
-          <p class="empty">Select an SLA policy to see its definition</p>
+          <p class="empty">{{ store.emptyText('Select an SLA policy to see its definition') }}</p>
         }
       </section>
     </div>
@@ -310,12 +312,12 @@
       <section class="card">
         <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Compliance (Last 30 Days)</h2></div>
         <div class="compliance">
-          <ra-donut-chart [slices]="complianceSlices" [centerValue]="c30.rate" centerLabel="Compliance" legend="none" [size]="150" [thickness]="16" [showPercent]="false" />
+          <ra-donut-chart [slices]="complianceSlices()" [centerValue]="c30().rate" centerLabel="Compliance" legend="none" [size]="150" [thickness]="16" [showPercent]="false" />
           <ul class="legend-list">
-            <li><lucide-icon class="t-good" [img]="icons.CircleCheck" [size]="18" />Within SLA<b>{{ num(c30.within) }}</b></li>
-            <li><lucide-icon class="t-bad" [img]="icons.TriangleAlert" [size]="18" />Breached<b>{{ num(c30.breached) }}</b></li>
-            <li><lucide-icon class="t-muted" [img]="icons.CircleSlash" [size]="18" />Excluded<b>{{ num(c30.excluded) }}</b></li>
-            <li class="total">Total Records<b>{{ num(c30.total) }}</b></li>
+            <li><lucide-icon class="t-good" [img]="icons.CircleCheck" [size]="18" />Within SLA<b>{{ num(c30().within) }}</b></li>
+            <li><lucide-icon class="t-bad" [img]="icons.TriangleAlert" [size]="18" />Breached<b>{{ num(c30().breached) }}</b></li>
+            <li><lucide-icon class="t-muted" [img]="icons.CircleSlash" [size]="18" />Excluded<b>{{ num(c30().excluded) }}</b></li>
+            <li class="total">Total Records<b>{{ num(c30().total) }}</b></li>
           </ul>
         </div>
       </section>
@@ -342,7 +344,7 @@
           <span class="field-label">Business Service <span class="req">*</span></span>
           <select class="control" [class.invalid]="submitted() && errors().service" [ngModel]="form().service" (ngModelChange)="patch({ service: $event })">
             <option value="">Select service</option>
-            @for (s of services; track s) { <option [value]="s">{{ s }}</option> }
+            @for (s of services(); track s) { <option [value]="s">{{ s }}</option> }
           </select>
           @if (submitted() && errors().service) { <span class="field-error">{{ errors().service }}</span> }
         </label>
@@ -350,7 +352,7 @@
           <span class="field-label">Priority <span class="req">*</span></span>
           <select class="control" [class.invalid]="submitted() && errors().priority" [ngModel]="form().priority" (ngModelChange)="pickPriority($event)">
             <option value="">Select priority</option>
-            @for (s of priorities; track s) { <option [value]="s">{{ s }}</option> }
+            @for (s of priorities(); track s) { <option [value]="s">{{ s }}</option> }
           </select>
           @if (submitted() && errors().priority) { <span class="field-error">{{ errors().priority }}</span> }
         </label>
@@ -376,7 +378,7 @@
         <div class="field span-2">
           <span class="field-label">Applicable To <span class="req">*</span></span>
           <div class="inline-checks">
-            @for (t of recordTypes; track t) {
+            @for (t of recordTypes(); track t) {
               <label class="check"><input type="checkbox" [checked]="form().applicableTo.includes(t)" (change)="toggleFormType(t)" />{{ t }}</label>
             }
           </div>
@@ -385,7 +387,7 @@
         <label class="field">
           <span class="field-label">Status</span>
           <select class="control" [ngModel]="form().status" (ngModelChange)="patch({ status: $event })">
-            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            @for (s of statuses(); track s) { <option [value]="s">{{ s }}</option> }
           </select>
         </label>
         <label class="field span-2">
@@ -396,7 +398,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveDrawer()"><lucide-icon [img]="icons.Save" [size]="16" />{{ editingId() ? 'Save Changes' : 'Create SLA' }}</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveDrawer()"><lucide-icon [img]="icons.Save" [size]="16" />{{ editingId() ? 'Save Changes' : 'Create SLA' }}</button>
     </div>
   </aside>
 }

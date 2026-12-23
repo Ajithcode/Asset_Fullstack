@@ -5,7 +5,7 @@
   @if (inPageTab(); as t) {
     <sps-rbac-extra [kind]="t" />
   } @else {
-    <mk-kpis [items]="kpis" />
+    <mk-kpis [items]="kpis()" />
 
     <section class="card">
       <div class="card-head">
@@ -17,7 +17,7 @@
             @if (exportOpen()) {
               <div class="menu" role="menu" (click)="$event.stopPropagation()">
                 <button type="button" (click)="exportCsv(false)">Filtered entries (CSV)</button>
-                <button type="button" (click)="exportCsv(true)">All loaded entries (CSV)</button>
+                <button type="button" (click)="exportCsv(true)">{{ api ? 'All entries (CSV)' : 'All loaded entries (CSV)' }}</button>
               </div>
             }
           </div>
@@ -37,16 +37,18 @@
         </label>
         <select class="select-sm" [ngModel]="moduleFilter()" (ngModelChange)="setFilter('module', $event)" aria-label="Module">
           <option value="">All Modules</option>
-          @for (m of moduleOptions; track m) { <option [value]="m">{{ m }}</option> }
+          @for (m of moduleOptions(); track m.value) { <option [value]="m.value">{{ m.name }}</option> }
         </select>
         <select class="select-sm" [ngModel]="actionFilter()" (ngModelChange)="setFilter('action', $event)" aria-label="Action">
           <option value="">All Actions</option>
-          @for (a of actionOptions; track a) { <option [value]="a">{{ a }}</option> }
+          @for (a of actionOptions(); track a.value) { <option [value]="a.value">{{ a.name }}</option> }
         </select>
         <select class="select-sm" [ngModel]="resultFilter()" (ngModelChange)="setFilter('result', $event)" aria-label="Result">
           <option value="">All Results</option>
           @for (r of resultOptions; track r) { <option [value]="r">{{ r }}</option> }
         </select>
+        @if (archivedCount()) { <label class="check"><input type="checkbox" [checked]="archived()" (change)="setArchived(!archived())" />Archive ({{ num(archivedCount()) }})</label> }
+        @if (eventLabel()) { <span class="rp rp--amber">{{ eventLabel() }}</span> }
         @if (hasFilters()) { <button type="button" class="link" (click)="clearFilters()">Clear filters</button> }
       </div>
 
@@ -87,7 +89,7 @@
                   }
                 </td>
               </tr>
-            } @empty { <tr><td colspan="9" class="empty">No log entries match the filters.</td></tr> }
+            } @empty { <tr><td colspan="9" class="empty">{{ store.emptyText('logs', 'No log entries match the filters.') }}</td></tr> }
           </tbody>
         </table>
       </div>
@@ -109,34 +111,36 @@
         <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.ChartColumn" [size]="24" />Log Insights (Last 7 Days)</h2></div>
         <div class="insights">
           <div class="ins-total">
-            <strong>{{ num(insights.total) }}</strong>
+            <strong>{{ num(insights().total) }}</strong>
             <span>Total Events</span>
-            <span class="t-good up"><lucide-icon [img]="I.ArrowUp" [size]="16" />{{ insights.change }}</span>
+            @if (api) { <span class="muted">{{ insights().change ? insights().change + ' vs. previous 7 days' : 'No entries in the 7 days before' }}</span> } @else {
+            <span class="t-good up"><lucide-icon [img]="I.ArrowUp" [size]="16" />{{ insights().change }}</span>
             <span class="muted">vs. previous 7 days</span>
+            }
           </div>
-          <ra-donut-chart [slices]="insightSlices" [centerValue]="insights.successPct" centerLabel="Success" legend="none" [showPercent]="false" [size]="130" [thickness]="22" />
+          <ra-donut-chart [slices]="insightSlices()" [centerValue]="insights().successPct" centerLabel="Success" legend="none" [showPercent]="false" [size]="130" [thickness]="22" />
           <ul class="legend">
-            <li><i class="sw" style="background:#15803d"></i>Success ({{ num(insights.success) }})</li>
-            <li><i class="sw" style="background:#ef4444"></i>Failed ({{ num(insights.failed) }})</li>
+            <li><i class="sw" style="background:#15803d"></i>Success ({{ num(insights().success) }})</li>
+            <li><i class="sw" style="background:#ef4444"></i>Failed ({{ num(insights().failed) }})</li>
           </ul>
         </div>
       </section>
 
       <section class="card">
         <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.ClipboardList" [size]="24" />Top Activities</h2></div>
-        @for (a of topActivities; track a.label; let i = $index) {
+        @for (a of topActivities(); track a.label; let i = $index) {
           <div class="hbar-row">
             <span>{{ a.label }}</span>
-            <div class="bar act-bar"><span [style.width.%]="(a.pct / topMax) * 100" [style.opacity]="1 - i * 0.16"></span></div>
+            <div class="bar act-bar"><span [style.width.%]="(a.pct / topMax()) * 100" [style.opacity]="1 - i * 0.16"></span></div>
             <span class="num">{{ a.pct }}%</span>
           </div>
-        }
+        } @empty { <p class="empty">{{ store.emptyText('insights', 'Nothing in the last 7 days.') }}</p> }
       </section>
 
       <section class="card">
         <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.ShieldCheck" [size]="24" />Security Events</h2></div>
         <ul class="events">
-          @for (e of securityEvents; track e.key) {
+          @for (e of securityEvents(); track e.key) {
             <li>
               <button type="button" (click)="showEvent(e.key)">
                 <lucide-icon [class]="'ev-ic ev-ic--' + e.tone" [img]="eventIcons[e.key]" [size]="20" />
@@ -156,7 +160,7 @@
   <div class="backdrop" (click)="detail.set(null)"></div>
   <aside class="drawer" role="dialog" aria-modal="true" aria-label="Log entry details">
     <div class="drawer-head">
-      <h2 class="grow">Log Entry {{ l.id }}</h2>
+      <h2 class="grow">Log Entry {{ l.number ? '#' + l.number : l.id }}</h2>
       <button type="button" class="icon-btn" (click)="detail.set(null)" aria-label="Close"><lucide-icon [img]="I.X" [size]="18" /></button>
     </div>
     <div class="drawer-body">
@@ -168,7 +172,15 @@
         <dt>Module / Area</dt><dd>{{ l.module }}</dd>
         <dt>Details</dt><dd>{{ l.details }}</dd>
         <dt>IP Address</dt><dd>{{ l.ip }}</dd>
+        @if (l.about) { <dt>About</dt><dd>{{ l.about }}</dd> }
+        @if (l.agent) { <dt>Browser</dt><dd>{{ l.agent }}</dd> }
       </dl>
+      @if (l.changes?.length) {
+        <table class="tbl tbl-compact">
+          <thead><tr><th>Changed</th><th>Before</th><th>After</th></tr></thead>
+          <tbody>@for (c of l.changes; track $index) { <tr><td>{{ c.field }}</td><td>{{ c.before ?? '–' }}</td><td>{{ c.after ?? '–' }}</td></tr> }</tbody>
+        </table>
+      }
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="filterUser(l); detail.set(null)">Show entries for {{ l.user }}</button>
@@ -187,7 +199,7 @@
     <div class="drawer-body">
       <div class="form-grid">
         <label class="field span-2"><span class="field-label">Keep Logs For <span class="req">*</span></span>
-          <select class="control" [(ngModel)]="retention.days">@for (d of retentionDays; track d) { <option [value]="d">{{ d }} days</option> }</select>
+          <select class="control" [(ngModel)]="retention.days">@if (api) { <option value="0">Keep everything</option> }@for (d of retentionDays; track d) { <option [value]="d">{{ d }} days</option> }</select>
         </label>
         <div class="field span-2"><label class="switch"><input type="checkbox" [(ngModel)]="retention.archive" /><span class="track"></span>Move older entries to archive storage</label></div>
         @if (retention.archive) {
@@ -195,13 +207,16 @@
             <input class="control" type="number" [(ngModel)]="retention.archiveAfter" [class.invalid]="retentionTried && retentionError()" />
           </label>
         }
+        @if (inForce(); as r) {
+          <span class="muted span-2">{{ num(r.archived) }} archived entries{{ r.lastAppliedAt ? ' · last applied ' + when(r.lastAppliedAt) : '' }}. The policy is applied once a day.</span>
+        }
         @if (retentionTried && retentionError()) { <span class="field-error span-2">{{ retentionError() }}</span> }
       </div>
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="openRetention()">Reset</button>
       <button type="button" class="btn btn-outline" (click)="retentionOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveRetention()">Save Policy</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveRetention()">Save Policy</button>
     </div>
   </aside>
 }

@@ -1,15 +1,38 @@
+import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Observable } from 'rxjs';
 import {
   Calendar, CircleCheck, Clock, CloudUpload, Download, EllipsisVertical, Eye, FileText, GitBranch, History, Layers, LucideAngularModule, Minus,
   Plus, Scale, ShieldCheck, X
 } from 'lucide-angular';
 import { MkPageHead, MkToast, Toast, dateLabel, num, toneOf } from '../../../kit';
+import { ApiDocument, ApiDocumentDetails, ApiVersion, stampOf } from '../document-engine-api';
+import { DocMetaInputs, DocPreview, MetaValues, fieldsFor, metaValues, missingField } from '../document-engine-parts';
 import {
-  CURRENT_USER, DOC_CRUMBS, DocEngineStore, DocEngineTabs, DocExtraView, DocView, docTitle, fileBadge, fileKind, fileSize, stamp
+  CURRENT_USER, DOC_API, DOC_CRUMBS, DocEngineStore, DocEngineTabs, DocExtraView, DocView, docTitle, fileBadge, fileKind, fileSize, stamp
 } from '../document-engine-common';
 import { DocEngineExtras } from '../document-engine-extras';
-import { DocVersion, KPI_SEED, SEED_DOCS, VERSION_STATUSES, VersionChanges, VersionStatus, VersionedDoc } from './version-control.data';
+import { DocVersion, KPI_SEED, NO_DOC, SEED_DOCS, VERSION_STATUSES, VersionChanges, VersionStatus, VersionedDoc } from './version-control.data';
+
+interface ApiFigures {
+  totalDocuments: number; documentsWithVersions: number; totalVersions: number; latestUpdate: string | null; compliancePercent: number | null;
+}
+
+/** Most documents the server lists at once */
+const MOST = 1000;
+
+const versionFromApi = (v: ApiVersion): DocVersion => ({
+  v: v.displayLabel, number: v.number, createdOn: stampOf(v.uploadedAt), createdBy: v.uploadedBy, summary: v.changeSummary ?? v.comment ?? '–',
+  status: (v.archived ? 'Archived' : v.effectiveApproval) as VersionStatus, approval: v.effectiveApproval, file: v.fileName, bytes: v.size,
+  changes: { added: v.added, removed: v.removed, modified: v.modified }
+});
+
+const docFromApi = ({ summary: s, details: d, description, metadata, versions }: ApiDocumentDetails): VersionedDoc => ({
+  id: s.id, code: s.code, name: s.fileName, path: s.folderPath ?? '', size: fileSize(s.size), pages: d.pages ?? 0, type: s.documentType ?? '–', owner: d.owner,
+  effective: d.effectiveDate?.slice(0, 10) ?? '', nextReview: d.nextReviewDate?.slice(0, 10) ?? '', status: s.status as VersionedDoc['status'], description: description ?? '',
+  current: d.currentVersion, approval: d.approvalStatus, meta: metaValues(metadata), versions: [...versions].sort((a, b) => a.number - b.number).map(versionFromApi)
+});
 
 interface VersionForm {
   bump: 'minor' | 'major';
@@ -52,13 +75,15 @@ function cloneDoc(d: VersionedDoc): VersionedDoc {
 @Component({
   selector: 'sps-document-version-control',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast, DocEngineTabs, DocEngineExtras],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast, DocEngineTabs, DocEngineExtras, DocPreview, DocMetaInputs],
   templateUrl: './version-control.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../document-engine-common.css', './version-control.css']
 })
 export class VersionControlPage {
   private readonly toast = inject(Toast);
-  private readonly store = inject(DocEngineStore);
+  private readonly http = inject(HttpClient);
+  protected readonly store = inject(DocEngineStore);
+  protected readonly api = this.store.api;
 
   protected readonly crumbs = DOC_CRUMBS('Version Control');
   protected readonly i = { Layers, GitBranch, History, ShieldCheck, FileText, Scale, CloudUpload, Plus, Minus, Eye, Download, EllipsisVertical, CircleCheck, Clock, Calendar, X };
@@ -68,7 +93,9 @@ export class VersionControlPage {
   protected readonly fileBadge = fileBadge;
   protected readonly docTitle = docTitle;
   protected readonly statuses = VERSION_STATUSES;
-  protected readonly kpi = KPI_SEED;
+  private readonly figures = signal<ApiFigures | null>(null);
+  protected readonly kpi = computed(() => (this.api
+    ? { totalDocs: this.figures()?.totalDocuments ?? 0, docsWithVersions: this.figures()?.documentsWithVersions ?? 0 } : KPI_SEED));
 
   protected readonly view = signal<DocView>('main');
   protected readonly extraView = computed<DocExtraView | null>(() => {
@@ -76,33 +103,91 @@ export class VersionControlPage {
     return v === 'main' ? null : v;
   });
 
-  protected readonly docs = signal<VersionedDoc[]>(SEED_DOCS.map(cloneDoc));
-  protected readonly docId = signal(SEED_DOCS[0].id);
-  protected readonly doc = computed(() => this.docs().find((d) => d.id === this.docId()) ?? this.docs()[0]);
+  protected readonly docs = signal<VersionedDoc[]>(this.api ? [] : SEED_DOCS.map(cloneDoc));
+  /** Api mode: the documents to choose from; `docs` then holds the one that is open */
+  private readonly listed = signal<ApiDocument[]>([]);
+  protected readonly choices = computed(() => (this.api ? this.listed().map((d) => ({ id: d.id, name: `${d.fileName} (${d.code})` })) : this.docs()));
+  protected readonly limited = computed(() => this.listed().length >= MOST);
+  protected readonly docId = signal(this.api ? '' : SEED_DOCS[0].id);
+  protected readonly doc = computed(() => this.docs().find((d) => d.id === this.docId()) ?? this.docs()[0] ?? NO_DOC);
   /** Newest first, as in the history table */
   protected readonly history = computed(() => [...this.doc().versions].reverse());
-  protected readonly selectedV = signal(SEED_DOCS[0].current);
+  protected readonly selectedV = signal(this.api ? '' : SEED_DOCS[0].current);
   protected readonly menuFor = signal<string | null>(null);
 
   /* ----- KPIs ----- */
   private readonly addedVersions = signal(0);
   private readonly lastUpdate = signal(KPI_SEED.latestUpdate);
-  protected readonly totalVersions = computed(() => KPI_SEED.totalVersions + this.addedVersions());
-  protected readonly latestUpdate = this.lastUpdate.asReadonly();
+  protected readonly totalVersions = computed(() => (this.api ? this.figures()?.totalVersions ?? 0 : KPI_SEED.totalVersions + this.addedVersions()));
+  protected readonly latestUpdate = computed(() => (this.api ? stampOf(this.figures()?.latestUpdate) : this.lastUpdate()));
   /** Share of documents whose current version is approved */
   protected readonly compliance = computed(() => {
+    if (this.api) return this.figures()?.compliancePercent ?? '–';
     const docs = this.docs();
     const ok = docs.filter((d) => d.versions.find((v) => v.v === d.current)?.status === 'Approved').length;
     return Math.round((ok / docs.length) * 100);
   });
 
+  constructor() {
+    this.reload();
+    this.store.readFields();
+    this.store.readSettings();
+  }
+
+  /** Api mode: the figures, the documents to choose from and the one that is open */
+  private reload(): void {
+    this.store.read('figures', this.http.get<ApiFigures>(`${DOC_API}/version-control/summary`), (f) => this.figures.set(f));
+    this.store.read('docs', this.http.get<ApiDocument[]>(`${DOC_API}/documents`, { params: { status: 'All', limit: MOST } }), (rows) => {
+      this.listed.set(rows);
+      if (!rows.some((r) => r.id === this.docId())) {
+        this.docs.set([]);
+        this.docId.set(rows[0]?.id ?? '');
+      }
+      if (this.docId()) this.readDoc();
+    });
+  }
+
+  private readDoc(): void {
+    this.store.read('document', this.http.get<ApiDocumentDetails>(`${DOC_API}/documents/${this.docId()}`), (d) => {
+      const same = this.doc().id === d.summary.id;
+      this.docs.set([docFromApi(d)]);
+      const has = (v: string) => this.doc().versions.some((x) => x.v === v);
+      if (same && has(this.selectedV()) && has(this.compareFrom()) && has(this.compareTo())) return;
+      this.showCurrent();
+    });
+  }
+
+  /** The number of a version (api mode) */
+  private numberOf(v: string): number {
+    return this.doc().versions.find((x) => x.v === v)?.number ?? 0;
+  }
+
+  /** Changes a version on the server and reads the document again */
+  private change(call: Observable<unknown>, text: string): void {
+    this.store.save(call, () => this.toast.show(text), () => this.reload());
+  }
+
+  private versionUrl(v: string, action = ''): string {
+    return `${DOC_API}/documents/${this.doc().id}/versions/${this.numberOf(v)}${action}`;
+  }
+
   protected selectDoc(id: string): void {
     this.docId.set(id);
+    if (this.api) { this.docs.set([]); this.readDoc(); return; }
+    this.showCurrent();
+  }
+
+  private showCurrent(): void {
     this.selectedV.set(this.doc().current);
     this.compareFrom.set(this.previousOf(this.doc().current));
     this.compareTo.set(this.doc().current);
     this.result.set(null);
     this.compareError.set('');
+  }
+
+  /** "20 Nov 2026 10:24" → "20 Nov 2026" */
+  protected dayOf(label: string): string {
+    return label.replace(/ \d\d:\d\d$/, '');
   }
 
   protected isoLabel(iso: string): string {
@@ -127,12 +212,14 @@ export class VersionControlPage {
 
   protected download(v: DocVersion): void {
     this.menuFor.set(null);
+    if (this.api) { this.store.download([{ id: this.doc().id, name: v.file ?? this.doc().name, version: v.number }], (text) => this.toast.show(text)); return; }
     this.store.log('Downloaded', this.doc().name, `Version ${v.v}`);
     this.toast.show(`Downloading ${this.doc().name} (${v.v})`);
   }
 
   protected setVersionStatus(v: string, status: VersionStatus): void {
     this.menuFor.set(null);
+    if (this.api) { this.change(this.http.post(this.versionUrl(v, status === 'Approved' ? '/approve' : '/archive'), {}), `${v} ${status.toLowerCase()}`); return; }
     this.patchDoc((d) => ({ ...d, versions: d.versions.map((x) => (x.v === v ? { ...x, status } : x)) }));
     this.store.log(status === 'Approved' ? 'Version Approved' : 'Version Archived', this.doc().name, v);
     this.toast.show(`${v} ${status.toLowerCase()}`);
@@ -141,6 +228,11 @@ export class VersionControlPage {
   /** Rollback: makes an earlier version the current one */
   protected restore(v: string): void {
     this.menuFor.set(null);
+    if (this.api) {
+      const approved = this.doc().versions.find((x) => x.v === v)?.approval === 'Approved';
+      this.change(approved ? this.http.post(this.versionUrl(v, '/set-current'), {}) : this.http.post(this.versionUrl(v, '/approve'), { setAsCurrent: true }), `${v} restored as the current version`);
+      return;
+    }
     this.patchDoc((d) => ({ ...d, current: v, versions: d.versions.map((x) => (x.v === v ? { ...x, status: 'Approved' as VersionStatus } : x)) }));
     this.selectedV.set(v);
     this.store.log('Version Restored', this.doc().name, `${v} set as current`);
@@ -149,6 +241,7 @@ export class VersionControlPage {
 
   protected deleteVersion(v: string): void {
     this.menuFor.set(null);
+    if (this.api) { this.change(this.http.delete(this.versionUrl(v)), `${v} deleted`); return; }
     this.patchDoc((d) => ({ ...d, versions: d.versions.filter((x) => x.v !== v) }));
     this.addedVersions.update((n) => n - 1);
     if (this.selectedV() === v) this.selectedV.set(this.doc().current);
@@ -166,10 +259,10 @@ export class VersionControlPage {
   }
 
   /* ----- Compare ----- */
-  protected readonly compareFrom = signal('v1.3');
-  protected readonly compareTo = signal('v2.0');
+  protected readonly compareFrom = signal(this.api ? '' : 'v1.3');
+  protected readonly compareTo = signal(this.api ? '' : 'v2.0');
   protected readonly compareError = signal('');
-  protected readonly result = signal<CompareResult | null>(this.diff('v1.3', 'v2.0'));
+  protected readonly result = signal<CompareResult | null>(this.api ? null : this.diff('v1.3', 'v2.0'));
 
   private diff(from: string, to: string): CompareResult {
     const list = this.doc().versions;
@@ -210,10 +303,12 @@ export class VersionControlPage {
   /* ----- Create / upload new version drawer ----- */
   protected readonly drawer = signal<'create' | 'upload' | null>(null);
   protected readonly form = signal<VersionForm>({ ...BLANK_VERSION });
-  protected readonly file = signal<{ name: string; size: number } | null>(null);
+  protected readonly file = signal<{ name: string; size: number; file?: File } | null>(null);
   protected readonly tried = signal(false);
-  protected readonly latest = computed(() => this.doc().versions[this.doc().versions.length - 1].v);
-  protected readonly nextVersion = computed(() => bumpVersion(this.latest(), this.form().bump));
+  protected readonly latest = computed(() => this.doc().versions[this.doc().versions.length - 1]?.v ?? '');
+  /** Labels of the next version as the server will give them (a deleted version's label isn't used again) */
+  private readonly next = signal<{ minor: string; major: string } | null>(null);
+  protected readonly nextVersion = computed(() => (this.api ? this.next()?.[this.form().bump] ?? '…' : bumpVersion(this.latest(), this.form().bump)));
   protected readonly fileSize = fileSize;
 
   protected openDrawer(kind: 'create' | 'upload'): void {
@@ -221,6 +316,8 @@ export class VersionControlPage {
     this.file.set(null);
     this.tried.set(false);
     this.drawer.set(kind);
+    this.next.set(null);
+    this.store.read('next', this.http.get<{ minor: string; major: string }>(`${DOC_API}/documents/${this.doc().id}/versions/next`), (n) => this.next.set(n));
   }
 
   protected patchForm(patch: Partial<VersionForm>): void {
@@ -235,14 +332,32 @@ export class VersionControlPage {
   protected onFile(event: Event): void {
     const input = event.target as HTMLInputElement;
     const f = input.files?.[0];
-    if (f) this.file.set({ name: f.name, size: f.size });
+    if (f) this.file.set({ name: f.name, size: f.size, file: f });
     input.value = '';
+  }
+
+  private sendVersion(f: VersionForm): void {
+    const body = new FormData();
+    body.append('VersionType', f.bump === 'major' ? 'Major' : 'Minor');
+    body.append('ChangeSummary', f.summary.trim());
+    lines(f.added).forEach((x) => body.append('Added', x));
+    lines(f.removed).forEach((x) => body.append('Removed', x));
+    lines(f.modified).forEach((x) => body.append('Modified', x));
+    body.append('Status', f.status);
+    body.append('SetAsCurrent', String(f.makeCurrent));
+    const file = this.file();
+    if (this.drawer() === 'upload' && file?.file) body.append('File', file.file, file.name);
+    this.store.save(this.http.post<{ version: ApiVersion }>(`${DOC_API}/documents/${this.doc().id}/versions/new`, body), (r) => {
+      this.drawer.set(null);
+      this.toast.show(`${r.version.displayLabel} created${f.makeCurrent ? ' and set as current' : ''}`);
+    }, () => this.reload());
   }
 
   protected saveVersion(): void {
     this.tried.set(true);
     const f = this.form();
     if (!f.summary.trim() || (this.drawer() === 'upload' && !this.file())) return;
+    if (this.api) { this.sendVersion(f); return; }
     const v = this.nextVersion();
     const created: DocVersion = {
       v, createdOn: stamp(), createdBy: CURRENT_USER, summary: f.summary.trim(), status: f.status,
@@ -273,6 +388,19 @@ export class VersionControlPage {
     this.docMenu.set(false);
     this.detailsTried.set(false);
     this.details.set({ owner: d.owner, effective: d.effective, nextReview: d.nextReview, description: d.description });
+    this.meta.set({ ...d.meta });
+  }
+
+  /** Values of the client's metadata fields (api mode) */
+  protected readonly meta = signal<MetaValues>({});
+
+  private sendDetails(f: DetailsForm): void {
+    const fields = fieldsFor(this.store.metaFields(), this.doc().path, this.doc().type);
+    if (missingField(fields, this.meta())) return;
+    const metadata = fields.length ? Object.fromEntries(fields.map((x) => [x.name, this.meta()[x.name] ?? ''])) : undefined;
+    this.store.save(this.http.put(`${DOC_API}/documents/${this.doc().id}`, {
+      department: f.owner.trim(), effectiveDate: f.effective, nextReviewDate: f.nextReview, description: f.description.trim(), metadata
+    }), () => { this.details.set(null); this.toast.show('Document details saved'); }, () => this.reload());
   }
 
   protected patchDetails(patch: Partial<DetailsForm>): void {
@@ -290,6 +418,7 @@ export class VersionControlPage {
     this.detailsTried.set(true);
     const f = this.details();
     if (!f || !f.owner.trim() || !f.effective || !f.nextReview || this.detailsError()) return;
+    if (this.api) { this.sendDetails(f); return; }
     this.patchDoc((d) => ({ ...d, ...f, owner: f.owner.trim() }));
     this.store.log('Details Updated', this.doc().name, `Owner ${f.owner.trim()}`);
     this.details.set(null);

@@ -5,9 +5,10 @@ import {
   RotateCcw, Search, Settings2, Upload, X, Zap, CircleCheckBig, Clock
 } from 'lucide-angular';
 import { ChartSlice, DonutChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, downloadCsv, num } from '../../../kit';
-import { NumberingExtra, NumberingTabs } from '../numbering-common';
+import { FRESH, NumberingExtra, NumberingTabs, confirmReset, nextNumber } from '../numbering-common';
 import { PADDINGS, RESET_POLICIES, ResetPolicy, SAMPLE_DATE, insertToken, renderFormat } from '../numbering-format';
-import { MODULE_CONFIGS, MODULE_GROUPS, ModuleConfig, ModuleStatus, PAGE_SIZES } from './all-modules.data';
+import { NumberingStore } from '../numbering-store';
+import { MODULE_CONFIGS, ModuleConfig, ModuleStatus, PAGE_SIZES } from './all-modules.data';
 
 type ModuleForm = Pick<ModuleConfig, 'module' | 'group' | 'format' | 'padding' | 'reset' | 'status' | 'site'>;
 
@@ -28,6 +29,7 @@ export function moduleNext(r: Pick<ModuleConfig, 'format' | 'site' | 'padding'>,
 })
 export class AllModulesPage {
   private readonly toast = inject(Toast);
+  protected readonly store = inject(NumberingStore);
   private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('fileInput');
 
   protected readonly crumbs = [
@@ -55,7 +57,7 @@ export class AllModulesPage {
   protected readonly FileText = FileText;
   protected readonly X = X;
 
-  protected readonly groups = MODULE_GROUPS;
+  protected readonly groups = this.store.moduleGroups;
   protected readonly paddings = PADDINGS;
   protected readonly resets = RESET_POLICIES;
   protected readonly tokens = TOKENS;
@@ -63,11 +65,16 @@ export class AllModulesPage {
   protected readonly statusTone = STATUS_TONE;
   protected readonly tab = signal('all-modules');
 
-  protected readonly rows = signal<ModuleConfig[]>(MODULE_CONFIGS.map((r) => ({ ...r })));
+  protected readonly rows = this.store.api ? this.store.modules : signal<ModuleConfig[]>(MODULE_CONFIGS.map((r) => ({ ...r })));
+
+  constructor() {
+    this.store.load();
+  }
+
   protected readonly selectedId = signal(1);
   protected readonly selected = computed(() => this.rows().find((r) => r.id === this.selectedId()) ?? null);
   protected next(r: ModuleConfig): string {
-    return moduleNext(r, r.current);
+    return this.store.api ? r.next || '–' : moduleNext(r, r.current);
   }
 
   // ===== KPIs + coverage =====
@@ -127,8 +134,22 @@ export class AllModulesPage {
     this.page.set(Math.min(Math.max(1, p), this.pageCount()));
   }
 
+  /** Api mode: a module without a format has nothing to change yet */
+  private configured(r: ModuleConfig): r is ModuleConfig & { ruleId: string } {
+    this.menuFor.set(null);
+    if (r.ruleId) return true;
+    this.toast.show(`${r.module} has no number format yet – configure it first`);
+    return false;
+  }
+
   protected setStatus(id: number, status: ModuleStatus): void {
     const r = this.rows().find((x) => x.id === id);
+    if (this.store.api) {
+      if (r && this.configured(r)) {
+        this.store.setRuleStatus([r.ruleId], status === 'Active' ? 'Active' : 'Inactive', () => this.toast.show(`${r.module} set to ${status === 'Active' ? 'Configured' : status}`));
+      }
+      return;
+    }
     this.rows.update((list) => list.map((x) => (x.id === id ? { ...x, status } : x)));
     this.menuFor.set(null);
     this.toast.show(`${r?.module} set to ${status === 'Active' ? 'Configured' : status}`);
@@ -136,6 +157,12 @@ export class AllModulesPage {
   protected resetSequence(id = this.selectedId()): void {
     const r = this.rows().find((x) => x.id === id);
     if (!r) return;
+    if (this.store.api) {
+      if (this.configured(r) && confirmReset(`${r.module} numbering`)) {
+        this.store.sequence('reset', { ruleId: r.ruleId }, () => this.toast.show(`${r.module} sequence reset – next number ${this.next(this.rows().find((x) => x.id === id) ?? r)}`));
+      }
+      return;
+    }
     this.rows.update((list) => list.map((x) => (x.id === id ? { ...x, current: 0 } : x)));
     this.menuFor.set(null);
     this.toast.show(`${r.module} sequence reset – next number ${moduleNext(r, 0)}`);
@@ -143,6 +170,16 @@ export class AllModulesPage {
   protected clone(id = this.selectedId()): void {
     const r = this.rows().find((x) => x.id === id);
     if (!r) return;
+    if (this.store.api) {
+      if (!this.configured(r)) return;
+      const entity = `${r.module} (Copy)`;
+      this.store.duplicateRule(r.ruleId, { name: `${entity} No.`, entity, status: 'Pending' }, () => {
+        const copy = this.rows().find((x) => x.module === entity && x.group === r.group);
+        if (copy) this.selectedId.set(copy.id);
+        this.toast.show(`Cloned as ${entity} (Pending)`);
+      });
+      return;
+    }
     const copy: ModuleConfig = { ...r, id: this.newId(), module: `${r.module} (Copy)`, current: 0, status: 'Pending' };
     this.rows.update((list) => [...list, copy]);
     this.selectedId.set(copy.id);
@@ -151,6 +188,10 @@ export class AllModulesPage {
   }
   protected remove(id: number): void {
     const r = this.rows().find((x) => x.id === id);
+    if (this.store.api) {
+      if (r && this.configured(r)) this.store.deleteRule(r.ruleId, () => this.toast.show(`${r.module} number format removed`));
+      return;
+    }
     this.rows.update((list) => list.filter((x) => x.id !== id));
     this.menuFor.set(null);
     this.toast.show(`${r?.module} removed`);
@@ -160,29 +201,39 @@ export class AllModulesPage {
   protected readonly ioOpen = signal(false);
   protected exportCsv(): void {
     downloadCsv('module-numbering-configuration', ['#', 'Module / Entity', 'Group', 'Number Format', 'Next Number', 'Sequence', 'Reset Policy', 'Status'],
-      this.filtered().map((r) => [r.id, r.module, r.group, r.format, this.next(r), r.padding, r.reset, r.status]));
+      this.filtered().map((r) => [r.id, r.module, r.group, r.format || r.source || '', this.next(r), r.padding || '', r.reset ?? '', r.status]));
   }
   protected pickFile(): void {
     this.fileInput()?.nativeElement.click();
   }
-  /** CSV columns: Module, Group, Number Format, Sequence, Reset Policy, Status (header row optional) */
+  /** CSV columns: Module, Group, Number Format, Sequence, Reset Policy, Status (header row optional), or a file made by Export */
   protected importCsv(ev: Event): void {
     const input = ev.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
     file.text().then((text) => {
       const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      const body = /module/i.test(lines[0] ?? '') ? lines.slice(1) : lines;
+      const header = lines[0] ?? '';
+      const body = /module/i.test(header) ? lines.slice(1) : lines;
+      const exported = /^\W*#/.test(header);  // Export adds a leading # and Next Number
       const added: ModuleConfig[] = [];
       body.forEach((line) => {
-        const [module, group, format, padding, reset, status] = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+        const cells = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
+        const [module, group, format, padding, reset, status] = exported ? [...cells.slice(1, 4), ...cells.slice(5)] : cells;
         if (!module || !format) return;
         added.push({
           id: this.newId() + added.length, module, group: group || 'Operations', icon: this.FileText, format, current: 0,
           padding: Number(padding) || 6, reset: (RESET_POLICIES as string[]).includes(reset ?? '') ? (reset as ResetPolicy) : 'Yearly',
-          status: status === 'Active' || status === 'Disabled' ? status : 'Pending', site: 'S03'
+          status: status === 'Active' || status === 'Disabled' ? status : 'Pending', site: this.store.api ? '' : 'S03'
         });
       });
+      if (this.store.api) {
+        const rows = added.filter((r) => r.format.includes('{'));  // exported modules without a format of their own
+        if (!rows.length) { this.toast.show('No valid rows found in the file'); return; }
+        this.store.importModules(rows, (refused) => this.toast.show(refused.length
+          ? `Imported ${rows.length - refused.length} of ${rows.length}. ${refused[0]}` : `Imported ${rows.length} module configuration(s)`));
+        return;
+      }
       this.rows.update((list) => [...list, ...added]);
       this.toast.show(added.length ? `Imported ${added.length} module configuration(s)` : 'No valid rows found in the file');
     });
@@ -196,6 +247,11 @@ export class AllModulesPage {
   protected readonly formTried = signal(false);
   protected readonly formPreview = computed(() => {
     const id = this.editingId();
+    if (this.store.api) {
+      const f = this.form();
+      const rule = this.store.rules().find((r) => r.id === this.rows().find((x) => x.id === id)?.ruleId);
+      return nextNumber({ format: f.format, padding: f.padding, site: f.site, zeros: rule?.zeros, start: rule?.start ?? 1, current: 0, server: rule?.server ?? FRESH });
+    }
     const current = id ? this.rows().find((r) => r.id === id)?.current ?? 0 : 0;
     return moduleNext(this.form(), current);
   });
@@ -208,6 +264,10 @@ export class AllModulesPage {
     const r = id ? this.rows().find((x) => x.id === id) : null;
     this.editingId.set(r ? r.id : null);
     this.form.set(r ? { module: r.module, group: r.group, format: r.format, padding: r.padding, reset: r.reset, status: r.status, site: r.site } : { ...BLANK });
+    if (this.store.api && !r?.ruleId) {
+      const s = this.store.settings();
+      this.form.set({ ...BLANK, site: '', padding: s.padding, reset: s.reset, ...(r ? { module: r.module, group: r.group } : {}) });
+    }
     this.formTried.set(false);
     this.menuFor.set(null);
     this.drawerOpen.set(true);
@@ -226,6 +286,14 @@ export class AllModulesPage {
     const f = this.form();
     if (!f.module.trim() || !f.group || this.formatError()) return;
     const id = this.editingId();
+    if (this.store.api) {
+      this.store.saveModule(this.rows().find((r) => r.id === id) ?? null, f, (rowId) => {
+        this.selectedId.set(rowId);
+        this.drawerOpen.set(false);
+        this.toast.show(`${f.module.trim()} ${id ? 'numbering updated' : 'configured'}`);
+      });
+      return;
+    }
     if (id) {
       this.rows.update((list) => list.map((r) => (r.id === id ? { ...r, ...f, module: f.module.trim() } : r)));
       this.toast.show(`${f.module.trim()} numbering updated`);

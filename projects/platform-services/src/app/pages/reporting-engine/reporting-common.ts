@@ -61,6 +61,10 @@ export const MODULE_PILL: Record<ReportModule, string> = {
   Financial: 'pill--blue'
 };
 
+/** Pill colour of a module, also of those only the server has (Movement & Custody, Alerts …) */
+export const modulePillOf = (module: string): string =>
+  (MODULE_PILL as Record<string, string>)[module] ?? ({ 'Movement & Custody': 'pill--blue', 'Shared Platform Services': 'pill--purple', Alerts: 'pill--red' } as Record<string, string>)[module] ?? 'pill--sky';
+
 export const REPORTING_CRUMBS = [
   { label: 'Shared Platform Services', link: '/platform-services' },
   { label: 'Reporting Engine', link: '/platform-services/reporting-engine' }

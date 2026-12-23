@@ -1,11 +1,19 @@
 <div class="mk">
   <mk-page-head [crumbs]="crumbs" title="Reporting Engine – Dashboards" [icon]="pageIcon"
     subtitle="Real-time, visual insights across all modules with configurable widgets, drill-downs and role-based views.">
+    @if (api && tab() === 'dashboards') {
+      <label class="head-field">
+        <span>Dashboard</span>
+        <select class="control" aria-label="Open dashboard" [ngModel]="current()" (ngModelChange)="show($event)">
+          @for (d of dashboards(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
+        </select>
+      </label>
+    }
     <label class="head-field">
       <span>Module</span>
       <select class="control" aria-label="Module" [ngModel]="moduleFilter()" (ngModelChange)="moduleFilter.set($event)">
         <option value="">All Modules</option>
-        @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+        @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
       </select>
     </label>
     <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Dashboard</button>
@@ -22,11 +30,17 @@
         <button type="button" class="btn btn-outline btn-sm" (click)="refreshNow()"><lucide-icon [img]="icons.RefreshCw" [size]="14" />Refresh</button>
       </div>
       <div class="widget-grid">
-        @for (w of widgetDefs; track w.key) {
+        @if (api) {
+          @for (w of shownWidgets(); track w.key) {
+            <sps-report-widget [data]="w" [dashboard]="current()" />
+          } @empty {
+            <p class="empty">{{ none('data', dashboards().length ? 'No widgets for this module.' : none('dashboards', 'No dashboards yet.')) }}</p>
+          }
+        } @else { @for (w of widgetDefs(); track w.key) {
           @if (visibleWidgets().has(w.key)) {
             <ng-container [ngTemplateOutlet]="widgetTpl" [ngTemplateOutletContext]="{ $implicit: w.key }" />
           }
-        }
+        } }
       </div>
     }
 
@@ -51,7 +65,7 @@
             <tbody>
               @for (d of dashRows(); track d.id) {
                 <tr>
-                  <td class="muted">{{ d.id }}</td>
+                  <td class="muted">{{ d.code ?? d.id }}</td>
                   <td class="strong">{{ d.name }}</td>
                   <td>{{ d.module }}</td>
                   <td class="num">{{ d.widgets.length }}</td>
@@ -60,11 +74,17 @@
                   <td>{{ d.updated }}</td>
                   <td class="center nowrap">
                     <button type="button" class="btn btn-accent-outline btn-sm" (click)="openDashboard(d)">Open</button>
-                    <button type="button" class="icon-btn" title="Delete" (click)="removeDashboard(d)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                    @if (confirmDelete() === d.id) {
+                      <button type="button" class="btn btn-outline btn-sm" (click)="confirmDelete.set(null)">Keep</button>
+                      <button type="button" class="btn btn-primary btn-sm" (click)="removeDashboard(d)">Delete Dashboard</button>
+                    } @else if (d.canEdit !== false) {
+                      @if (api) { <button type="button" class="btn btn-outline btn-sm" (click)="editDashboard(d)">Edit</button> }
+                      <button type="button" class="icon-btn" title="Delete" (click)="removeDashboard(d)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                    }
                   </td>
                 </tr>
               } @empty {
-                <tr><td colspan="8" class="empty">No dashboards found.</td></tr>
+                <tr><td colspan="8" class="empty">{{ none('dashboards', 'No dashboards found.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -78,7 +98,7 @@
           <div class="card-head"><h2 class="card-title">Widgets</h2></div>
           <p class="card-sub">Click a widget to add it to the canvas.</p>
           <div class="stack tight">
-            @for (w of widgetDefs; track w.key) {
+            @for (w of widgetDefs(); track w.key) {
               <button type="button" class="widget-pick" [class.on]="canvas().includes(w.key)" (click)="addToCanvas(w.key)">
                 <strong>{{ w.title }}</strong><span class="muted">{{ w.type }} · {{ w.module }}</span>
               </button>
@@ -88,13 +108,13 @@
         <section class="card">
           <div class="card-head">
             <div class="field builder-name">
-              <label class="field-label" for="db-name">Dashboard Name <span class="req">*</span></label>
+              <label class="field-label" for="db-name">Dashboard Name <span class="req">*</span> @if (editing(); as e) { <span class="muted">(changing {{ e.code }})</span> }</label>
               <input id="db-name" class="control" placeholder="e.g. Site Operations" [class.invalid]="builderSubmitted() && !builderName.trim()" [(ngModel)]="builderName" />
               @if (builderSubmitted() && !builderName.trim()) { <span class="field-error">Name is required</span> }
             </div>
             <div class="inline">
-              <button type="button" class="btn btn-outline btn-sm" (click)="canvas.set([])">Clear</button>
-              <button type="button" class="btn btn-primary btn-sm" (click)="saveBuilder()">Save Dashboard</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="clearBuilder()">Clear</button>
+              <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveBuilder()">{{ editing() ? 'Save Changes' : 'Save Dashboard' }}</button>
             </div>
           </div>
           @if (builderSubmitted() && !canvas().length) { <p class="field-error">Add at least one widget</p> }
@@ -106,7 +126,9 @@
                   <button type="button" class="icon-btn" title="Move right" [disabled]="i === canvas().length - 1" (click)="moveWidget(i, 1)">›</button>
                   <button type="button" class="icon-btn" title="Remove" (click)="removeFromCanvas(k)"><lucide-icon [img]="icons.X" [size]="15" /></button>
                 </div>
-                <ng-container [ngTemplateOutlet]="widgetTpl" [ngTemplateOutletContext]="{ $implicit: k }" />
+                @if (!api) { <ng-container [ngTemplateOutlet]="widgetTpl" [ngTemplateOutletContext]="{ $implicit: k }" /> }
+                @else if (previews()[k]; as w) { <sps-report-widget [data]="w" /> }
+                @else { <section class="card widget"><h2 class="w-title">{{ widget(k).title }}</h2><p class="muted">{{ none('preview:' + k, none('canvas', 'No preview.')) }}</p></section> }
               </div>
             } @empty {
               <p class="empty">The canvas is empty – pick widgets on the left.</p>
@@ -118,9 +140,9 @@
 
     @case ('widgets') {
       <section class="card">
-        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />Widget Library <small>({{ widgetDefs.length }})</small></h2></div>
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />Widget Library <small>({{ widgetDefs().length }})</small></h2></div>
         <div class="lib-grid">
-          @for (w of widgetDefs; track w.key) {
+          @for (w of widgetDefs(); track w.key) {
             <article class="lib-card">
               <span class="pill pill--purple">{{ w.type }}</span>
               <h3>{{ w.title }}</h3>
@@ -139,7 +161,7 @@
       <section class="card">
         <div class="card-head">
           <h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />KPI Library <small>({{ kpiRows().length }})</small></h2>
-          <button type="button" class="btn btn-primary btn-sm" (click)="kpiOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="14" />Add KPI</button>
+          <button type="button" class="btn btn-primary btn-sm" (click)="openKpi()"><lucide-icon [img]="icons.Plus" [size]="14" />Add KPI</button>
         </div>
         @if (kpiOpen()) {
           <div class="inline-form">
@@ -151,26 +173,52 @@
             <div class="field">
               <label class="field-label" for="kpi-mod">Module</label>
               <select id="kpi-mod" class="control" [(ngModel)]="kpiForm.module">
-                @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+                @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
               </select>
             </div>
-            <div class="field">
+            @if (api) {
+              <div class="field">
+                <label class="field-label" for="kpi-report">Value from Report <span class="req">*</span></label>
+                <select id="kpi-report" class="control" [class.invalid]="kpiSubmitted() && !kpiForm.report" [ngModel]="kpiForm.report" (ngModelChange)="kpiForm.report = $event; kpiForm.measure = ''">
+                  <option value="">{{ none('kpiReports', 'Select report') }}</option>
+                  @for (r of kpiReports(); track r.code) { <option [value]="r.code">{{ r.name }}</option> }
+                </select>
+                @if (kpiSubmitted() && !kpiForm.report) { <span class="field-error">Report is required</span> }
+              </div>
+              @if (measuresOf(kpiForm.report).length > 1) {
+                <div class="field">
+                  <label class="field-label" for="kpi-measure">Total</label>
+                  <select id="kpi-measure" class="control" [(ngModel)]="kpiForm.measure">
+                    <option value="">First total</option>
+                    @for (m of measuresOf(kpiForm.report); track m.key) { <option [value]="m.key">{{ m.label }}</option> }
+                  </select>
+                </div>
+              }
+              <div class="field">
+                <label class="field-label" for="kpi-of">As % of</label>
+                <select id="kpi-of" class="control" [(ngModel)]="kpiForm.ofReport">
+                  <option value="">Not a percentage</option>
+                  @for (r of kpiReports(); track r.code) { <option [value]="r.code">{{ r.name }}</option> }
+                </select>
+              </div>
+            } @else { <div class="field">
               <label class="field-label" for="kpi-cur">Current <span class="req">*</span></label>
               <input id="kpi-cur" type="number" class="control" [class.invalid]="kpiSubmitted() && kpiForm.current === null" [(ngModel)]="kpiForm.current" />
               @if (kpiSubmitted() && kpiForm.current === null) { <span class="field-error">Required</span> }
-            </div>
+            </div> }
             <div class="field">
               <label class="field-label" for="kpi-tgt">Target <span class="req">*</span></label>
               <input id="kpi-tgt" type="number" class="control" [class.invalid]="kpiSubmitted() && kpiForm.target === null" [(ngModel)]="kpiForm.target" />
               @if (kpiSubmitted() && kpiForm.target === null) { <span class="field-error">Required</span> }
             </div>
-            <div class="field">
+            @if (!kpiForm.ofReport) { <div class="field">
               <label class="field-label" for="kpi-unit">Unit</label>
               <select id="kpi-unit" class="control" [(ngModel)]="kpiForm.unit">
                 <option value="%">%</option><option value=" Days">Days</option><option value=" h">Hours</option><option value="">Count</option>
               </select>
-            </div>
+            </div> }
             <label class="check"><input type="checkbox" [(ngModel)]="kpiForm.higherIsBetter" />Higher is better</label>
+            @if (api) { <label class="check"><input type="checkbox" [(ngModel)]="kpiForm.shared" />Share with everyone</label> }
             <div class="inline form-actions">
               <button type="button" class="btn btn-outline btn-sm" (click)="cancelKpi()">Cancel</button>
               <button type="button" class="btn btn-primary btn-sm" (click)="saveKpi()">Save</button>
@@ -181,15 +229,24 @@
           <table class="tbl">
             <thead><tr><th>KPI</th><th>Module</th><th class="num">Current</th><th class="num">Target</th><th>Status</th><th></th></tr></thead>
             <tbody>
-              @for (k of kpiRows(); track k.name) {
+              @for (k of kpiRows(); track k.key) {
                 <tr>
-                  <td class="strong">{{ k.name }}</td>
+                  <td class="strong">{{ k.name }}@if (k.note) { <span class="cell-sub">{{ k.note }}</span> }</td>
                   <td>{{ k.module }}</td>
-                  <td class="num">{{ k.current }}{{ k.unit }}</td>
-                  <td class="num">{{ k.higherIsBetter ? '≥' : '≤' }} {{ k.target }}{{ k.unit }}</td>
-                  <td><span class="status" [class.status--green]="k.met" [class.status--red]="!k.met">{{ k.met ? 'On Target' : 'Off Target' }}</span></td>
-                  <td><button type="button" class="icon-btn" title="Remove" (click)="removeKpi(k.name)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
+                  <td class="num">{{ k.current }}</td>
+                  <td class="num">{{ k.target }}</td>
+                  <td><span class="status" [class.status--green]="k.met === true" [class.status--red]="k.met === false" [class.status--grey]="k.met === null">{{ k.status }}</span></td>
+                  <td class="nowrap">
+                    @if (k.id && confirmDelete() === k.id) {
+                      <button type="button" class="btn btn-outline btn-sm" (click)="confirmDelete.set(null)">Keep</button>
+                      <button type="button" class="btn btn-primary btn-sm" (click)="removeKpi(k.name, k.id)">Remove KPI</button>
+                    } @else if (k.removable) {
+                      <button type="button" class="icon-btn" title="Remove" (click)="removeKpi(k.name, k.id)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                    }
+                  </td>
                 </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">{{ none('kpis', 'No KPIs for this module.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -210,21 +267,22 @@
             <table class="tbl">
               <thead><tr><th>Role</th>@for (p of permissions; track p) { <th class="center">{{ p }}</th> }</tr></thead>
               <tbody>
-                @for (r of roles; track r) {
+                @for (r of roles(); track r) {
                   <tr>
                     <td class="strong">{{ r }}</td>
                     @for (p of permissions; track p) {
-                      <td class="center"><input type="radio" [name]="'perm-' + r" [value]="p" [(ngModel)]="perms[r]" [attr.aria-label]="r + ' ' + p" /></td>
+                      <td class="center"><input type="radio" [name]="'perm-' + r" [value]="p" [disabled]="!canShare()" [(ngModel)]="perms[r]" [attr.aria-label]="r + ' ' + p" /></td>
                     }
                   </tr>
                 }
               </tbody>
             </table>
           </div>
-        }
+          @if (api && !canShare()) { <p class="muted">Standard dashboards are open to everyone; others can be shared by their owner or someone allowed to edit.</p> }
+        } @else { <p class="empty">{{ none('access', 'Choose a dashboard.') }}</p> }
         <div class="inline form-actions top-gap">
           <button type="button" class="btn btn-outline" (click)="cancelAccess()">Cancel</button>
-          <button type="button" class="btn btn-primary" (click)="saveAccess()">Save</button>
+          <button type="button" class="btn btn-primary" [disabled]="!canShare() || store.saving()" (click)="saveAccess()">Save</button>
         </div>
       </section>
     }
@@ -236,21 +294,21 @@
           <div class="field">
             <label class="field-label" for="rf-int">Auto Refresh</label>
             <select id="rf-int" class="control" [(ngModel)]="refresh.interval">
-              @for (i of intervals; track i) { <option [value]="i">{{ i }}</option> }
+              @for (i of intervals(); track i) { <option [value]="i">{{ i }}</option> }
             </select>
           </div>
           <div class="field">
             <label class="field-label" for="rf-cache">Query Cache</label>
             <select id="rf-cache" class="control" [(ngModel)]="refresh.cache">
-              @for (c of cacheOptions; track c) { <option [value]="c">{{ c }}</option> }
+              @for (c of cacheOptions(); track c) { <option [value]="c">{{ c }}</option> }
             </select>
           </div>
-          <label class="switch span-2"><input type="checkbox" [(ngModel)]="refresh.realtime" /><span class="track"></span>Stream real-time widgets (alerts, attendance)</label>
+          @if (!api) { <label class="switch span-2"><input type="checkbox" [(ngModel)]="refresh.realtime" /><span class="track"></span>Stream real-time widgets (alerts, attendance)</label> }
           <label class="switch span-2"><input type="checkbox" [(ngModel)]="refresh.refreshOnOpen" /><span class="track"></span>Refresh when a dashboard is opened</label>
         </div>
         <div class="inline form-actions top-gap">
           <button type="button" class="btn btn-outline" (click)="cancelRefresh()">Cancel</button>
-          <button type="button" class="btn btn-primary" (click)="saveRefresh()">Save</button>
+          <button type="button" class="btn btn-primary" [disabled]="!canEditRefresh()" (click)="saveRefresh()">Save</button>
         </div>
       </section>
     }
@@ -315,8 +373,8 @@
             @for (k of widgetKpis(); track k.name) {
               <tr>
                 <td>{{ k.name }}</td>
-                <td>{{ k.current }}{{ k.unit }}</td>
-                <td>{{ k.higherIsBetter ? '≥' : '≤' }} {{ k.target }}{{ k.unit }}</td>
+                <td>{{ k.current }}</td>
+                <td>{{ k.target }}</td>
                 <td class="center"><lucide-icon [img]="k.met ? icons.CircleCheck : icons.CircleX" [size]="20" [class]="k.met ? 'ok-ico' : 'bad-ico'" /></td>
               </tr>
             } @empty {
@@ -369,7 +427,7 @@
           <label class="field-label" for="cd-mod">Module <span class="req">*</span></label>
           <select id="cd-mod" class="control" [(ngModel)]="form.module">
             <option value="All Modules">All Modules</option>
-            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+            @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
           </select>
         </div>
         <div class="field">
@@ -381,7 +439,7 @@
         <div class="field span-2">
           <span class="field-label">Widgets <span class="req">*</span></span>
           <div class="stack tight">
-            @for (w of widgetDefs; track w.key) {
+            @for (w of widgetDefs(); track w.key) {
               <label class="check"><input type="checkbox" [checked]="form.widgets.includes(w.key)" (change)="toggleFormWidget(w.key)" />{{ w.title }} <span class="muted">({{ w.type }})</span></label>
             }
           </div>
@@ -391,7 +449,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="cancelCreate()">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveDashboard()">Create</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveDashboard()">Create</button>
     </div>
   </aside>
 }
