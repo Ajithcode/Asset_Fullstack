@@ -53,7 +53,7 @@
             <button type="button" class="icon-btn icon-btn--danger" (click)="remove(p)" aria-label="Delete" title="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">No processes match the filters.</td></tr>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty"><ng-container *ngIf="loading">Loading processes…</ng-container><ng-container *ngIf="!loading && loadError">{{ loadError }} <button type="button" class="link-btn" (click)="reload()">Retry</button></ng-container><ng-container *ngIf="!loading && !loadError">{{ processes.length ? 'No processes match the filters.' : 'No processes yet. Click New Process to add one.' }}</ng-container></td></tr>
       </tbody>
     </table>
   </div>
@@ -66,7 +66,7 @@
       <p class="muted">{{ stageCount(p.code) }} stages · {{ hrs(p.estHours) }} · SLA {{ hrs(p.slaHours) }}</p>
       <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(p, true)" aria-label="View"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button></div>
     </article>
-    <p *ngIf="!filtered.length" class="empty">No processes match the filters.</p>
+    <p *ngIf="!filtered.length" class="empty">{{ loading ? 'Loading processes…' : loadError || (processes.length ? 'No processes match the filters.' : 'No processes yet. Click New Process to add one.') }}</p>
   </div>
 
   <!-- Detail -->
@@ -81,7 +81,7 @@
         <button type="button" class="btn btn-outline btn-sm" (click)="clone(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone</button>
         <button type="button" class="btn btn-outline btn-sm" (click)="toggleActive()"><lucide-icon [img]="icons.Power" [size]="16"></lucide-icon>{{ o.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
         <button *ngIf="readOnly" type="button" class="btn btn-primary btn-sm" (click)="readOnly = false"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
-        <button *ngIf="!readOnly" type="button" class="btn btn-primary btn-sm" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
+        <button *ngIf="!readOnly" type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
         <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
       </div>
 
@@ -167,7 +167,7 @@
       <label class="row"><span class="lbl">Linked Asset Type</span><select class="control" [(ngModel)]="addDraft.assetType" name="aAsset"><option *ngFor="let x of assetTypes" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Est. Duration (hrs)</span><input type="number" min="0" class="control" [(ngModel)]="addDraft.estHours" name="aEst" /></label>
       <label class="row"><span class="lbl">SLA Target (hrs)</span><input type="number" min="0" class="control" [(ngModel)]="addDraft.slaHours" name="aSla" /></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="createProcess()">Add Process</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="createProcess()">Add Process</button></div>
     </div>
   </div>
 

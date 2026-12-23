@@ -1,4 +1,5 @@
-import { Component, HostListener, OnDestroy } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -32,8 +33,9 @@ import {
   X,
   Route,
 } from 'lucide-angular';
+import { AuthService } from 'shared-ui';
 import { RoutingMode, StageRecord, StageType } from '../process-master/process.model';
-import { PROCESSES, STAGES } from '../process-master/process-data';
+import { ProcessStageRoutingApiService, StageProcess, StageRow, StageSummary } from './process-stage-routing-api.service';
 
 type DetailTab = 'details' | 'routing' | 'approvals' | 'tasks' | 'criteria' | 'notifications' | 'sla' | 'history';
 
@@ -50,13 +52,20 @@ export class ProcessStageRouting implements OnDestroy {
     { key: 'details', label: 'Stage Details' }, { key: 'routing', label: 'Routing Rules' }, { key: 'approvals', label: 'Approvals' }, { key: 'tasks', label: 'Tasks & Checklist' },
     { key: 'criteria', label: 'Entry / Exit Criteria' }, { key: 'notifications', label: 'Notifications' }, { key: 'sla', label: 'SLA & Escalation' }, { key: 'history', label: 'History' },
   ];
-  readonly stageTypes: StageType[] = ['Activity', 'Operation', 'Inspection', 'Recording', 'Closure'];
-  readonly roles = ['Planner', 'Production Team', 'QC Team', 'Supervisor', 'Operations Team'];
-  readonly processes = PROCESSES;
+  /** Stage types and owner roles; replaced by GET /api/process-stages/filter-options when it loads. */
+  stageTypes: StageType[] = ['Activity', 'Operation', 'Inspection', 'Recording', 'Closure'];
+  roles = ['Planner', 'Production Team', 'QC Team', 'Supervisor', 'Operations Team'];
+  /** Processes for the picker (from the stage filter-options) */
+  processes: StageProcess[] = [];
 
-  stages: StageRecord[] = STAGES;
+  /** Stages of the selected process (GET /api/process-stages?processId=…) */
+  stages: StageRow[] = [];
+  private summary: StageSummary | null = null;
+  loading = true;
+  error = '';
+  busy = false;
 
-  processCode = PROCESSES[0]?.code ?? '';
+  processCode = '';
   fType = '';
   fStatus = '';
   view: 'list' | 'grid' = 'list';
@@ -75,11 +84,26 @@ export class ProcessStageRouting implements OnDestroy {
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
+  private readonly api = inject(ProcessStageRoutingApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
 
   constructor(route: ActivatedRoute, private router: Router) {
-    const q = route.snapshot.queryParamMap.get('process');
-    if (q && PROCESSES.some((p) => p.code === q)) this.processCode = q;
-    this.openFirst();
+    const wanted = route.snapshot.queryParamMap.get('process');
+    this.api.filterOptions().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => {
+        this.processes = o.processes;
+        if (o.stageTypes.length) this.stageTypes = o.stageTypes as StageType[];
+        if (o.ownerRoles.length) this.roles = o.ownerRoles;
+        this.processCode = (wanted && o.processes.some((p) => p.code === wanted) ? wanted : o.processes[0]?.code) ?? '';
+        this.loadStages();
+      },
+      error: (err) => {
+        this.loading = false;
+        this.error = this.auth.errorMessage(err, 'Could not load processes. Check that the WIP service is running.');
+      },
+    });
+    this.loadSummary();
   }
 
   ngOnDestroy(): void { clearTimeout(this.toastTimer); }
@@ -87,8 +111,47 @@ export class ProcessStageRouting implements OnDestroy {
   private blank(): StageRecord {
     return {
       processCode: this.processCode, no: '', name: '', type: 'Activity', sequence: 1, duration: '01:00', entry: '', exit: '', nextStage: '', routingMode: 'Automatic', routingNote: '', status: 'Active',
-      ownerRole: 'Operations Team', description: '', tags: [], entryCriteria: [], exitCriteria: [], slaTarget: '01:00 hrs', escalation1: '', escalation2: '',
+      ownerRole: 'Operations Team', description: '', tags: [], entryCriteria: [], exitCriteria: [], slaTarget: '01:00', escalation1: '', escalation2: '',
     };
+  }
+
+  private get processId(): string { return this.processes.find((p) => p.code === this.processCode)?.id ?? ''; }
+
+  /** Loads the selected process's stages; keeps the open stage open when it still exists. */
+  private loadStages(keepOpen?: string): void {
+    const id = this.processId;
+    if (!id) {
+      this.stages = [];
+      this.loading = false;
+      this.closeDetail();
+      return;
+    }
+    this.loading = true;
+    this.error = '';
+    this.api.stages(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (rows) => {
+        this.stages = rows;
+        this.loading = false;
+        const again = keepOpen ? rows.find((s) => s.no === keepOpen) : undefined;
+        if (again) this.view_(again, false); else this.openFirst();
+      },
+      error: (err) => {
+        this.stages = [];
+        this.loading = false;
+        this.error = this.auth.errorMessage(err, 'Could not load the stages.');
+        this.closeDetail();
+      },
+    });
+  }
+
+  private loadSummary(): void {
+    this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (s) => (this.summary = s), error: () => (this.summary = null) });
+  }
+
+  /** Reload after a change: the stages (routing labels can change on siblings) and the KPI cards. */
+  private reload(keepOpen?: string): void {
+    this.loadStages(keepOpen);
+    this.loadSummary();
   }
 
   private openFirst(): void {
@@ -97,16 +160,17 @@ export class ProcessStageRouting implements OnDestroy {
   }
 
   // ===== Counts & lookups =====
-  get processStages(): StageRecord[] { return this.stages.filter((s) => s.processCode === this.processCode).sort((a, b) => a.sequence - b.sequence); }
-  get totalStages(): number { return this.stages.length; }
-  get routingRules(): number { return this.stages.filter((s) => s.nextStage).length; }
-  get activeCount(): number { return this.stages.filter((s) => s.status === 'Active').length; }
-  get inactiveCount(): number { return this.stages.filter((s) => s.status === 'Inactive').length; }
-  get open(): StageRecord | undefined { return this.processStages.find((s) => s.no === this.openNo); }
-  get nextOptions(): StageRecord[] { return this.processStages.filter((s) => s.no !== this.openNo); }
+  get processStages(): StageRow[] { return this.stages.filter((s) => s.processCode === this.processCode).sort((a, b) => a.sequence - b.sequence); }
+  get processCount(): number { return this.summary?.processes ?? this.processes.length; }
+  get totalStages(): number { return this.summary?.stages ?? this.stages.length; }
+  get routingRules(): number { return this.summary?.routingRules ?? this.stages.filter((s) => s.nextStage).length; }
+  get activeCount(): number { return this.summary?.active ?? this.stages.filter((s) => s.status === 'Active').length; }
+  get inactiveCount(): number { return this.summary?.inactive ?? this.stages.filter((s) => s.status === 'Inactive').length; }
+  get open(): StageRow | undefined { return this.processStages.find((s) => s.no === this.openNo); }
+  get nextOptions(): StageRow[] { return this.processStages.filter((s) => s.no !== this.openNo); }
   statusClass(s: string): string { return s === 'Active' ? 'st--active' : 'st--inactive'; }
-  stageIcon(t: StageType) { return ({ Activity: this.icons.Settings, Operation: this.icons.Play, Inspection: this.icons.Search, Recording: this.icons.Box, Closure: this.icons.CircleCheck } as Record<StageType, typeof Box>)[t]; }
-  processName(code: string): string { return PROCESSES.find((p) => p.code === code)?.name ?? code; }
+  stageIcon(t: StageType) { return ({ Activity: this.icons.Settings, Operation: this.icons.Play, Inspection: this.icons.Search, Recording: this.icons.Box, Closure: this.icons.CircleCheck } as Record<string, typeof Box>)[t] ?? this.icons.Settings; }
+  processName(code: string): string { return this.processes.find((p) => p.code === code)?.name ?? code; }
   nextLabel(s: StageRecord): string {
     if (!s.nextStage) return '–';
     const note = s.routingMode === 'Automatic' ? 'Auto' : s.routingMode === 'Conditional' ? (s.routingNote || 'Conditional') : 'Approval';
@@ -115,14 +179,14 @@ export class ProcessStageRouting implements OnDestroy {
   stageNameOf(no: string): string { return this.stages.find((s) => s.processCode === this.processCode && s.no === no)?.name ?? no; }
 
   // ===== Filtering =====
-  get filtered(): StageRecord[] {
+  get filtered(): StageRow[] {
     const rows = this.processStages.filter((s) => (!this.fType || s.type === this.fType) && (!this.fStatus || s.status === this.fStatus));
     return this.sortAsc ? rows : [...rows].reverse();
   }
 
   resetFilters(): void { this.fType = this.fStatus = ''; }
 
-  onProcessChange(): void { this.selected.clear(); this.openFirst(); }
+  onProcessChange(): void { this.selected.clear(); this.closeDetail(); this.loadStages(); }
 
   // ===== Selection =====
   get allSelected(): boolean { return this.filtered.length > 0 && this.filtered.every((s) => this.selected.has(s.no)); }
@@ -150,60 +214,92 @@ export class ProcessStageRouting implements OnDestroy {
 
   setMode(m: RoutingMode): void { if (this.draft) this.draft.routingMode = m; }
 
+  /** PUT /api/process-stages/{id} */
   save(): void {
     const o = this.open;
     const d = this.draft;
-    if (!o || !d) return;
+    if (!o || !d || this.busy) return;
     if (!d.name.trim()) return this.showToast('Enter a stage name.', true);
-    Object.assign(o, d, { name: d.name.trim() });
-    this.showToast(`${o.no} saved.`);
+    this.busy = true;
+    this.api.update(o, d, this.processStages).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.showToast(`${saved.no} saved.`);
+        this.reload(saved.no);
+      },
+      error: (err) => this.fail(err, `Could not save ${o.no}.`),
+    });
   }
 
+  /** PATCH /api/process-stages/{id}/status */
   toggleActive(): void {
     const o = this.open;
-    if (!o) return;
-    o.status = o.status === 'Active' ? 'Inactive' : 'Active';
-    if (this.draft) this.draft.status = o.status;
-    this.showToast(`${o.no} is now ${o.status}.`);
+    if (!o || this.busy) return;
+    const status = o.status === 'Active' ? 'Inactive' : 'Active';
+    this.busy = true;
+    this.api.setStatus(o.id, status).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.showToast(`${saved.no} is now ${saved.status}.`);
+        this.reload(saved.no);
+      },
+      error: (err) => this.fail(err, `Could not change the status of ${o.no}.`),
+    });
   }
 
-  clone(s: StageRecord): void {
-    const no = this.nextNo();
-    const copy: StageRecord = { ...s, no, name: `${s.name} (Copy)`, sequence: this.processStages.length + 1, nextStage: '', tags: [...s.tags], entryCriteria: [...s.entryCriteria], exitCriteria: [...s.exitCriteria] };
-    this.stages = [...this.stages, copy];
-    this.view_(copy);
-    this.showToast(`Cloned as ${no}.`);
+  /** POST /api/process-stages/{id}/duplicate */
+  clone(s: StageRow): void {
+    if (this.busy) return;
+    this.busy = true;
+    this.api.duplicate(s.id, `${s.name} (Copy)`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (copy) => {
+        this.busy = false;
+        this.showToast(`Cloned as ${copy.no}.`);
+        this.reload(copy.no);
+      },
+      error: (err) => this.fail(err, `Could not clone ${s.no}.`),
+    });
   }
 
-  remove(s: StageRecord): void {
-    this.stages = this.stages.filter((x) => !(x.processCode === s.processCode && x.no === s.no));
-    this.stages.filter((x) => x.processCode === s.processCode && x.nextStage === s.no).forEach((x) => (x.nextStage = ''));
-    this.selected.delete(s.no);
-    if (this.openNo === s.no) this.closeDetail();
-    this.showToast(`${s.no} deleted.`);
-  }
-
-  private nextNo(): string {
-    const n = Math.max(0, ...this.processStages.map((s) => Number(s.no.replace('STG-', '')) || 0)) + 1;
-    return `STG-${String(n).padStart(2, '0')}`;
+  /** DELETE /api/process-stages/{id} (refused while other stages route to it) */
+  remove(s: StageRow): void {
+    if (this.busy) return;
+    this.busy = true;
+    this.api.remove(s.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy = false;
+        this.selected.delete(s.no);
+        if (this.openNo === s.no) this.closeDetail();
+        this.showToast(`${s.no} deleted.`);
+        this.reload(this.openNo ?? undefined);
+      },
+      error: (err) => this.fail(err, `Could not delete ${s.no}.`),
+    });
   }
 
   // ===== Add stage =====
   openAdd(): void {
+    if (!this.processId) return this.showToast('Create a process in Process Master first.', true);
     this.addDraft = { ...this.blank(), sequence: this.processStages.length + 1 };
     this.showErrors = false;
     this.createOpen = true;
   }
 
+  /** POST /api/process-stages (the API assigns the Stage No.) */
   createStage(): void {
     const d = this.addDraft;
     this.showErrors = true;
-    if (!d.name.trim()) return;
-    const created: StageRecord = { ...d, name: d.name.trim(), no: this.nextNo(), processCode: this.processCode, entryCriteria: d.entry ? [d.entry] : [], exitCriteria: d.exit ? [d.exit] : [] };
-    this.stages = [...this.stages, created];
-    this.createOpen = false;
-    this.view_(created);
-    this.showToast(`${created.name} added as ${created.no}.`);
+    if (!d.name.trim() || this.busy) return;
+    this.busy = true;
+    this.api.create(this.processId, d).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (created) => {
+        this.busy = false;
+        this.createOpen = false;
+        this.showToast(`${created.name} added as ${created.no}.`);
+        this.reload(created.no);
+      },
+      error: (err) => this.fail(err, 'Could not add the stage.'),
+    });
   }
 
   // ===== Export =====
@@ -214,7 +310,7 @@ export class ProcessStageRouting implements OnDestroy {
     const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${this.processCode}-stages.csv`;
+    a.download = `${this.processCode || 'process'}-stages.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -223,6 +319,11 @@ export class ProcessStageRouting implements OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscape(): void { this.createOpen = false; }
+
+  private fail(err: unknown, fallback: string): void {
+    this.busy = false;
+    this.showToast(this.auth.errorMessage(err, fallback), true);
+  }
 
   private showToast(message: string, error = false): void {
     this.toast = message;

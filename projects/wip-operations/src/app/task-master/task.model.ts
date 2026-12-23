@@ -3,6 +3,8 @@ export type Criticality = 'Low' | 'Medium' | 'High';
 
 /** A reusable task definition used by Job Templates, Processes and Checklists. */
 export interface TaskRecord {
+  /** API record id (set once saved) */
+  id?: string;
   code: string;
   name: string;
   category: string;

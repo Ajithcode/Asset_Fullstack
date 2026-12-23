@@ -1,4 +1,7 @@
-import { Component, HostListener, OnDestroy } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable, forkJoin } from 'rxjs';
+import { AuthService } from 'shared-ui';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -29,7 +32,7 @@ import {
   X,
 } from 'lucide-angular';
 import { TaskRecord, TaskStatus } from './task.model';
-import { TASKS } from './task-data';
+import { ChecklistChoice, TaskMasterApiService, TaskSummary } from './task-master-api.service';
 
 type DetailTab = 'general' | 'execution' | 'resources' | 'safety' | 'sla' | 'dependencies' | 'audit';
 
@@ -40,7 +43,8 @@ const blank = (): TaskRecord => ({
   instructions: [], ppe: [], permitRequired: false, updatedOn: '', updatedBy: '',
 });
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** Configured list plus any extra values the API returns (filter-options), without duplicates. */
+const merge = (base: string[], extra: string[] | null | undefined): string[] => [...new Set([...base, ...(extra ?? [])])];
 
 @Component({
   selector: 'app-task-master',
@@ -55,16 +59,27 @@ export class TaskMaster implements OnDestroy {
     { key: 'general', label: 'General' }, { key: 'execution', label: 'Execution & Instructions' }, { key: 'resources', label: 'Resources' },
     { key: 'safety', label: 'Safety & Compliance' }, { key: 'sla', label: 'SLA & Performance' }, { key: 'dependencies', label: 'Dependencies' }, { key: 'audit', label: 'Audit & History' },
   ];
-  readonly categories = ['Maintenance', 'Inspection', 'Repair', 'QA / QC', 'Production'];
-  readonly taskTypes = ['Regular', 'Preventive', 'Compliance', 'Breakdown', 'Verification'];
-  readonly assetTypes = ['Any Asset', 'Production Machine', 'Conveyor / Motor', 'Measuring Equipment', 'Packaging Machine'];
+  categories = ['Maintenance', 'Inspection', 'Repair', 'QA / QC', 'Production'];
+  taskTypes = ['Regular', 'Preventive', 'Compliance', 'Breakdown', 'Verification'];
+  assetTypes = ['Any Asset', 'Production Machine', 'Conveyor / Motor', 'Measuring Equipment', 'Packaging Machine'];
   readonly criticalities = ['Low', 'Medium', 'High'];
-  readonly frequencies = ['As per Schedule', 'Daily', 'Weekly', 'Monthly', 'Yearly', 'On Demand'];
-  readonly skills = ['Technician', 'Instrument Technician', 'Maintenance Tech', 'QC Inspector', 'Operator'];
-  readonly checklists = [''];
-  readonly ppeOptions = ['Gloves', 'Safety glasses', 'Safety shoes', 'Helmet', 'Ear protection'];
+  frequencies = ['As per Schedule', 'Daily', 'Weekly', 'Monthly', 'Yearly', 'On Demand'];
+  skills = ['Technician', 'Instrument Technician', 'Maintenance Tech', 'QC Inspector', 'Operator'];
+  /** Checklist Template choices from GET /api/checklist-masters ('' = none) */
+  checklists: ChecklistChoice[] = [];
+  ppeOptions = ['Gloves', 'Safety glasses', 'Safety shoes', 'Helmet', 'Ear protection'];
 
-  tasks: TaskRecord[] = TASKS;
+  private readonly api = inject(TaskMasterApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  /** Task library from GET /api/task-masters */
+  tasks: TaskRecord[] = [];
+  /** Counts from GET /api/task-masters/summary (null until loaded) */
+  private summary: TaskSummary | null = null;
+  loading = true;
+  error = '';
+  busy = false;
 
   search = '';
   fCategory = '';
@@ -89,11 +104,61 @@ export class TaskMaster implements OnDestroy {
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
+  constructor() {
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => {
+        this.categories = merge(this.categories, o.categories);
+        this.taskTypes = merge(this.taskTypes, o.taskTypes);
+        this.assetTypes = merge(this.assetTypes, o.linkedAssetTypes);
+        this.skills = merge(this.skills, o.skillRoles);
+        this.frequencies = merge(this.frequencies, o.frequencies);
+        this.ppeOptions = merge(this.ppeOptions, o.ppeOptions);
+      },
+      error: () => undefined,
+    });
+    this.api.checklists().pipe(takeUntilDestroyed()).subscribe({ next: (c) => (this.checklists = c), error: () => undefined });
+    this.load();
+  }
+
   ngOnDestroy(): void { clearTimeout(this.toastTimer); }
 
+  /** Loads the task library and its status counts. */
+  load(): void {
+    this.loading = true;
+    this.error = '';
+    forkJoin({ tasks: this.api.list(), summary: this.api.summary() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ tasks, summary }) => {
+          this.tasks = tasks;
+          this.summary = summary;
+          this.loading = false;
+        },
+        error: (err) => {
+          this.tasks = [];
+          this.summary = null;
+          this.error = this.auth.errorMessage(err, 'Could not load tasks. Check that the WIP service is running.');
+          this.loading = false;
+        },
+      });
+  }
+
+  /** Reloads only the counts after a change. */
+  private reloadSummary(): void {
+    this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (s) => (this.summary = s), error: () => (this.summary = null) });
+  }
+
+  checklistLabel(id: string): string {
+    return this.checklists.find((c) => c.id === id)?.label ?? id;
+  }
+
   // ===== Lookups & counts =====
-  get total(): number { return this.tasks.length; }
-  countStatus(s: TaskStatus): number { return this.tasks.filter((t) => t.status === s).length; }
+  get total(): number { return this.summary?.total ?? this.tasks.length; }
+  countStatus(s: TaskStatus): number {
+    const sum = this.summary;
+    if (sum) return s === 'Active' ? sum.active : s === 'Draft' ? sum.draft : sum.inactive;
+    return this.tasks.filter((t) => t.status === s).length;
+  }
   get open(): TaskRecord | undefined { return this.tasks.find((t) => t.code === this.openCode); }
   statusClass(s: TaskStatus): string { return 'st--' + s.toLowerCase(); }
   critClass(c: string): string { return 'crit--' + c.toLowerCase(); }
@@ -118,9 +183,9 @@ export class TaskMaster implements OnDestroy {
   toggleRow(code: string, on: boolean): void { if (on) this.selected.add(code); else this.selected.delete(code); }
 
   // ===== Detail =====
-  openTask(t: TaskRecord): void {
+  openTask(t: TaskRecord, resetTab = true): void {
     this.openCode = t.code;
-    this.tab = 'general';
+    if (resetTab) this.tab = 'general';
     this.draft = { ...t, tags: [...t.tags], instructions: [...t.instructions], ppe: [...t.ppe] };
     setTimeout(() => document.getElementById('tm-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
@@ -157,55 +222,89 @@ export class TaskMaster implements OnDestroy {
     this.draft.ppe = on ? [...this.draft.ppe, p] : this.draft.ppe.filter((x) => x !== p);
   }
 
+  /** PUT /api/task-masters/{id} */
   save(): void {
     const o = this.open;
     const d = this.draft;
-    if (!o || !d) return;
+    if (!o || !d || this.busy) return;
     if (!d.name.trim()) return this.showToast('Enter a task name.', true);
-    Object.assign(o, d, { name: d.name.trim(), updatedOn: today() });
-    this.draft = { ...o, tags: [...o.tags], instructions: [...o.instructions], ppe: [...o.ppe] };
-    this.showToast(`${o.name} saved.`);
+    this.run(this.api.update({ ...d, id: o.id, name: d.name.trim() }), (saved) => {
+      this.replace(o.code, saved);
+      this.openTask(saved, false);
+      this.showToast(`${saved.name} saved.`);
+    }, `Could not save ${o.name}.`);
   }
 
+  /** PATCH /api/task-masters/{id}/status */
   toggleActive(): void {
     const o = this.open;
-    if (!o) return;
-    o.status = o.status === 'Active' ? 'Inactive' : 'Active';
-    if (this.draft) this.draft.status = o.status;
-    this.showToast(`${o.name} is now ${o.status}.`);
+    if (!o || this.busy) return;
+    const next: TaskStatus = o.status === 'Active' ? 'Inactive' : 'Active';
+    this.run(this.api.setStatus(o, next), (saved) => {
+      this.replace(o.code, saved);
+      if (this.draft) this.draft.status = saved.status;
+      this.reloadSummary();
+      this.showToast(`${saved.name} is now ${saved.status}.`);
+    }, `Could not change the status of ${o.name}.`);
   }
 
+  /** POST /api/task-masters/{id}/duplicate: a Draft copy with the next TSK code */
   clone(t: TaskRecord): void {
-    const copy: TaskRecord = { ...t, code: this.nextCode(), name: `${t.name} (Copy)`, status: 'Draft', tags: [...t.tags], instructions: [...t.instructions], ppe: [...t.ppe], updatedOn: today() };
-    this.tasks = [...this.tasks, copy];
-    this.openTask(copy);
-    this.showToast(`Cloned as ${copy.code}.`);
+    if (this.busy) return;
+    this.run(this.api.duplicate(t), (copy) => {
+      this.tasks = [...this.tasks, copy];
+      this.reloadSummary();
+      this.openTask(copy);
+      this.showToast(`Cloned as ${copy.code}.`);
+    }, `Could not clone ${t.name}.`);
   }
 
+  /** DELETE /api/task-masters/{id} */
   remove(t: TaskRecord): void {
-    this.tasks = this.tasks.filter((x) => x.code !== t.code);
-    this.selected.delete(t.code);
-    if (this.openCode === t.code) this.closeDetail();
-    this.showToast(`${t.name} deleted.`);
+    if (this.busy) return;
+    this.run(this.api.remove(t), () => {
+      this.tasks = this.tasks.filter((x) => x.code !== t.code);
+      this.selected.delete(t.code);
+      if (this.openCode === t.code) this.closeDetail();
+      this.reloadSummary();
+      this.showToast(`${t.name} deleted.`);
+    }, `Could not delete ${t.name}.`);
   }
 
-  private nextCode(): string {
-    const n = Math.max(0, ...this.tasks.map((t) => Number(t.code.replace('TSK-', '')) || 0)) + 1;
-    return `TSK-${String(n).padStart(3, '0')}`;
+  private replace(code: string, saved: TaskRecord): void {
+    this.tasks = this.tasks.map((x) => (x.code === code ? saved : x));
+  }
+
+  /** Runs one API call with the busy flag and an error toast. */
+  private run<T>(call: Observable<T>, done: (value: T) => void, failure: string): void {
+    this.busy = true;
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (value) => {
+        this.busy = false;
+        done(value);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, failure), true);
+      },
+    });
   }
 
   // ===== New task =====
   openAdd(): void { this.addDraft = blank(); this.showErrors = false; this.createOpen = true; }
 
+  /** POST /api/task-masters (the API assigns the next TSK code) */
   createTask(): void {
     const d = this.addDraft;
     this.showErrors = true;
-    if (!d.name.trim()) return;
-    const created: TaskRecord = { ...d, name: d.name.trim(), code: this.nextCode(), updatedOn: today() };
-    this.tasks = [...this.tasks, created];
-    this.createOpen = false;
-    this.openTask(created);
-    this.showToast(`${created.name} added as ${created.code}.`);
+    if (!d.name.trim() || this.busy) return;
+    this.run(this.api.create({ ...d, name: d.name.trim() }), (created) => {
+      this.tasks = [...this.tasks, created];
+      this.createOpen = false;
+      this.reloadSummary();
+      this.openTask(created);
+      this.showToast(`${created.name} added as ${created.code}.`);
+    }, 'Could not add the task.');
   }
 
   // ===== Export =====

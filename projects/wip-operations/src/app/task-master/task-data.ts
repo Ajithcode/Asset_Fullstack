@@ -1,4 +1,4 @@
 import { TaskRecord } from './task.model';
 
-/** Task definitions; empty until the WIP task API is connected. */
+/** Task definitions are loaded from the WIP API (GET /api/task-masters); see TaskMasterApiService. */
 export const TASKS: TaskRecord[] = [];

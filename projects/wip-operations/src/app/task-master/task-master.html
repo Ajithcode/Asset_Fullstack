@@ -53,7 +53,7 @@
             <button type="button" class="icon-btn icon-btn--danger" (click)="remove(t)" aria-label="Delete" title="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">No tasks match the filters.</td></tr>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty"><ng-container *ngIf="loading">Loading tasks…</ng-container><ng-container *ngIf="!loading && error">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></ng-container><ng-container *ngIf="!loading && !error">{{ tasks.length ? 'No tasks match the filters.' : 'No tasks yet. Add the first task.' }}</ng-container></td></tr>
       </tbody>
     </table>
   </div>
@@ -66,7 +66,7 @@
       <p class="muted">{{ hhmm(t.estHours) }} h · {{ t.skill }} · <span class="crit" [ngClass]="critClass(t.criticality)">{{ t.criticality }}</span></p>
       <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="openTask(t)" aria-label="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button></div>
     </article>
-    <p *ngIf="!filtered.length" class="empty">No tasks match the filters.</p>
+    <p *ngIf="!filtered.length" class="empty">{{ loading ? 'Loading tasks…' : error ? error : tasks.length ? 'No tasks match the filters.' : 'No tasks yet. Add the first task.' }}</p>
   </div>
 
   <!-- Detail -->
@@ -78,8 +78,8 @@
         <span class="status" [ngClass]="statusClass(o.status)">{{ o.status }}</span>
         <span class="grow"></span>
         <button type="button" class="btn btn-outline btn-sm" (click)="clone(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone Task</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="toggleActive()"><lucide-icon [img]="icons.Power" [size]="16"></lucide-icon>{{ o.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
-        <button type="button" class="btn btn-primary btn-sm" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="toggleActive()"><lucide-icon [img]="icons.Power" [size]="16"></lucide-icon>{{ o.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+        <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
         <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
       </div>
 
@@ -120,7 +120,7 @@
 
         <div class="panel">
             <h3><lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon>Checklist / Reference</h3>
-            <label class="row"><span class="lbl">Checklist Template</span><select class="control" [(ngModel)]="d.checklistTemplate" name="chk"><option *ngFor="let x of checklists" [value]="x">{{ x || 'None' }}</option></select></label>
+            <label class="row"><span class="lbl">Checklist Template</span><select class="control" [(ngModel)]="d.checklistTemplate" name="chk"><option value="">None</option><option *ngFor="let x of checklists" [value]="x.id">{{ x.label }}</option></select></label>
             <label class="row"><span class="lbl">Reference Document</span><input class="control" [(ngModel)]="d.referenceDoc" name="ref" placeholder="e.g. SOP.pdf" /></label>
             <label class="row"><span class="lbl">Instruction / Work Aid</span><input class="control" [(ngModel)]="d.workAid" name="aid" placeholder="e.g. Guide.pdf" /></label>
             <h3 class="sub-h"><lucide-icon [img]="icons.CircleAlert" [size]="18"></lucide-icon>SLA &amp; Target</h3>
@@ -186,7 +186,7 @@
       <label class="row"><span class="lbl">Linked Asset Type</span><select class="control" [(ngModel)]="addDraft.assetType" name="aAsset"><option *ngFor="let x of assetTypes" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Criticality</span><select class="control" [(ngModel)]="addDraft.criticality" name="aCrit"><option *ngFor="let x of criticalities" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Est. Time (hrs)</span><input type="number" min="0" step="0.25" class="control" [(ngModel)]="addDraft.estHours" name="aEst" /></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="createTask()">Add Task</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="createTask()">Add Task</button></div>
     </div>
   </div>
 
