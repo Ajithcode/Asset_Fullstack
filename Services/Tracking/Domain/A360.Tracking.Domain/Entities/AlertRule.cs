@@ -157,6 +157,14 @@ public static class AlertRuleTrigger
     public const string LocationLost = "When asset location is lost in zone";
 
     public static readonly IReadOnlyList<string> All = [Enters, Exits, EntersOrExits, RemainsIn, UnauthorizedEntry, LocationLost];
+
+    /// <summary>
+    /// System rules of the Device Offline engine (one per client / tenant, created by it): they carry the channels and sound of
+    /// the device alerts. Not in <see cref="All"/> (the Rule Builder can't create them) and hidden from its list until it has a device rule type.
+    /// </summary>
+    public const string DeviceOffline = "When device goes offline";
+    public const string DeviceOnline = "When device comes back online";
+    public static readonly IReadOnlyList<string> DeviceRules = [DeviceOffline, DeviceOnline];
 }
 
 public static class AlertRuleSeverity
