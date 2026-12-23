@@ -44,7 +44,6 @@ import {
   MachineLine,
   MaterialLine
 } from './job-costing.data';
-import { rdm } from '../shared/wip-dates';
 import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type Band = 'Under' | 'On budget' | 'Over';
@@ -241,7 +240,7 @@ function calcJob(c: JobCost): JobCalc {
     variancePct,
     band: variancePct > 5 ? 'Over' : variancePct < -5 ? 'Under' : 'On budget',
     cpu: eq > 0 ? all.actual / eq : null,
-    stdCpu: all.budget / planned,
+    stdCpu: planned ? all.budget / planned : 0,
     copq: lossCost,
     elems,
     stages: [...stages.values()],
@@ -281,7 +280,7 @@ export class JobCosting implements OnDestroy {
 
   // ===== State =====
   readonly costs = signal<JobCost[]>(JOB_COSTS.map((c) => ({ ...c })));
-  readonly lastCalc = signal(rdm('18-Nov-2026 08:30'));
+  readonly lastCalc = signal('—');
   readonly fJob = signal('');
   readonly fStatus = signal('');
   readonly fWc = signal('');

@@ -35,33 +35,17 @@ import {
 } from 'lucide-angular';
 import { SiteScopeService, siteIdOf } from 'shared-ui';
 import { Criticality, LocationLevel, LocationRecord } from './location.model';
-import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'details' | 'hierarchy' | 'geofence' | 'assets' | 'sla' | 'capacity' | 'documents' | 'activity';
 
 const rec = (r: Partial<LocationRecord> & Pick<LocationRecord, 'code' | 'name' | 'level' | 'parent' | 'type' | 'totalAssets' | 'openJobs'>): LocationRecord => ({
-  site: 'Riverside Plant', department: 'Production', status: 'Active', description: '', area: 0, capacity: 0, layout: 'Production Line', environment: 'Indoor',
+  site: '', department: 'Production', status: 'Active', description: '', area: 0, capacity: 0, layout: 'Production Line', environment: 'Indoor',
   criticality: 'Medium', operationHours: '24 x 7', allowJobExecution: true, trackMaterial: true, applicableInspection: true, restricted: false,
   activeJobs: 0, resources: 0, utilization: 0, ...r,
 });
 
-/** Static demo data until the location API is wired up. */
-const LOCATIONS: LocationRecord[] = mockOnly(() => [
-  rec({ code: 'LOC-S01', name: 'Riverside Plant', level: 'Site', parent: '', type: 'Plant / Facility', totalAssets: 38, openJobs: 86, area: 48000, capacity: 640, activeJobs: 86, resources: 212, utilization: 74, description: 'Primary manufacturing site.' }),
-  rec({ code: 'B01', name: 'Production Block A', level: 'Building', parent: 'LOC-S01', type: 'Production', totalAssets: 24, openJobs: 42, area: 12400, capacity: 240, activeJobs: 42, resources: 96, utilization: 71, description: 'Main production building.' }),
-  rec({ code: 'F01', name: 'Floor 1', level: 'Floor', parent: 'B01', type: 'Production Floor', totalAssets: 14, openJobs: 18, area: 6200, capacity: 120, activeJobs: 18, resources: 48, utilization: 69, description: 'Ground floor production area.' }),
-  rec({
-    code: 'Z-ASM-01', name: 'Assembly Zone – Line 1', level: 'Zone', parent: 'F01', type: 'Work Zone', totalAssets: 9, openJobs: 6, area: 1250, capacity: 60, activeJobs: 6, resources: 14, utilization: 78,
-    description: 'Primary assembly line area for product assembly and sub-assembly operations.',
-  }),
-  rec({
-    code: 'Z-QC-01', name: 'QC & Inspection Area', level: 'Zone', parent: 'F01', type: 'QC / Inspection', department: 'Quality', totalAssets: 4, openJobs: 4, area: 480, capacity: 18, activeJobs: 4, resources: 8, utilization: 62,
-    layout: 'Open Floor', criticality: 'High', operationHours: '16 x 6', description: 'Final inspection and quality checks.',
-  }),
-  rec({ code: 'Z-MS-01', name: 'Material Store', level: 'Zone', parent: 'F01', type: 'Storage', department: 'Logistics', totalAssets: 6, openJobs: 3, area: 640, capacity: 12, activeJobs: 3, resources: 6, utilization: 55, layout: 'Racking', allowJobExecution: false, description: 'Raw material storage.' }),
-  rec({ code: 'LOC-S02', name: 'Central Warehouse', level: 'Site', parent: '', type: 'Plant / Facility', totalAssets: 22, openJobs: 12, area: 8200, capacity: 80, description: 'Distribution warehouse.' }),
-  rec({ code: 'B02', name: 'Warehouse B', level: 'Building', parent: 'LOC-S02', type: 'Warehouse', department: 'Logistics', totalAssets: 18, openJobs: 12, status: 'Inactive', area: 8200, capacity: 80, description: 'Under refurbishment.' }),
-], []);
+/** Locations; empty until the location API is connected. */
+const LOCATIONS: LocationRecord[] = [];
 
 const LEVEL_PREFIX: Record<LocationLevel, string> = { Site: 'LOC-S', Building: 'B', Floor: 'F', Zone: 'Z-NEW-' };
 const PARENT_LEVEL: Record<LocationLevel, LocationLevel | null> = { Site: null, Building: 'Site', Floor: 'Building', Zone: 'Floor' };

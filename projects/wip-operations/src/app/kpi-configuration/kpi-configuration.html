@@ -10,7 +10,7 @@
       <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CirclePause" [size]="22"></lucide-icon></span><div><strong>{{ countStatus('Paused') }}</strong><span>Paused</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleX" [size]="22"></lucide-icon></span><div><strong>{{ countStatus('Inactive') }}</strong><span>Inactive</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Target" [size]="22"></lucide-icon></span><div><strong>{{ overallPerformance }}%</strong><span>Overall Performance</span></div></div>
-      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.TrendingUp" [size]="22"></lucide-icon></span><div><strong>+{{ vsPrevious }}%</strong><span>vs. Previous Period</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.TrendingUp" [size]="22"></lucide-icon></span><div><strong>{{ vsPrevious }}%</strong><span>vs. Previous Period</span></div></div>
     </div>
   </div>
 

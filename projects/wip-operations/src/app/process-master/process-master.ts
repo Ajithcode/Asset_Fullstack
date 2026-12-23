@@ -63,7 +63,7 @@ export class ProcessMaster implements OnDestroy {
   readonly priorities = ['Low', 'Medium', 'High', 'Critical'];
   readonly recurrences = ['Non-Recurring', 'Daily', 'Weekly', 'Monthly', 'Yearly'];
   readonly applicabilityKeys = ['Manufacturing', 'Assembly', 'Testing', 'Packaging', 'Other'];
-  readonly versions = ['v1.0', 'v1.2', 'v1.5', 'v2.1', 'v3.0'];
+  readonly versions = ['v1.0'];
 
   processes: ProcessRecord[] = PROCESSES;
 

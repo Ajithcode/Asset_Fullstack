@@ -29,28 +29,10 @@ import { JobTemplate, JobType, Priority, Recurrence, TemplateStatus } from './jo
 
 type FormTab = 'general' | 'tasks' | 'resources' | 'materials' | 'sla' | 'permits' | 'instructions' | 'approvals';
 
-const CURRENT_USER = 'Demo Admin';
+const CURRENT_USER = '';
 
-function seed(
-  code: string, name: string, category: string, operationType: string, linkedAssetType: string,
-  estHours: number, slaHours: number, version: string, status: TemplateStatus,
-): JobTemplate {
-  return {
-    code, name, category, operationType, linkedAssetType, jobType: 'Standard', description: '', tags: [],
-    estHours, slaHours, priority: 'Medium', recurrence: 'Non-Recurring', effectiveFrom: '', effectiveTo: '',
-    version, status, useAsWorkOrder: true, allowAdHoc: false, captureActuals: false,
-    tasksCount: 0, resourcesCount: 0, materialsCount: 0, approvalLevels: 0, lastUpdated: '', lastUpdatedBy: CURRENT_USER,
-  };
-}
-
-/** Demo templates, kept in memory until the WIP API is wired up. */
-const TEMPLATES: JobTemplate[] = [
-  seed('JOB-TMP-001', 'Assembly Line Setup', 'Production', 'Setup', 'Production Line', 4, 8, 'v1.3', 'Active'),
-  seed('JOB-TMP-002', 'Batch Processing', 'Production', 'Operation', 'Processing Machine', 6, 12, 'v2.0', 'Active'),
-  seed('JOB-TMP-003', 'Material Replenishment', 'Logistics', 'Material Handling', 'Forklift / Trolley', 1, 2, 'v1.1', 'Active'),
-  seed('JOB-TMP-004', 'Quality Inspection', 'Quality', 'Inspection', 'Any Asset', 2, 4, 'v1.2', 'Active'),
-  seed('JOB-TMP-005', 'Packaging & Dispatch', 'Production', 'Operation', 'Packaging Line', 3, 6, 'v1.0', 'Draft'),
-];
+/** Job templates; empty until the WIP API is connected. */
+const TEMPLATES: JobTemplate[] = [];
 
 function toIsoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

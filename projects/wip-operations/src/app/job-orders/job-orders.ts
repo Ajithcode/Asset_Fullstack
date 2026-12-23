@@ -32,49 +32,20 @@ import {
 } from 'lucide-angular';
 import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { JobOrder, OrderStatus, Priority } from './job-order.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'overview' | 'tasks' | 'resources' | 'materials' | 'progress' | 'issues' | 'permits' | 'attachments' | 'costs' | 'history';
 
-const TPL: Record<string, [string, string, string]> = {
-  'JOB-TMP-001': ['Assembly Line Setup', 'Setup', 'Production'],
-  'JOB-TMP-002': ['Batch Processing', 'Operation', 'Production'],
-  'JOB-TMP-003': ['Material Replenishment', 'Material Handling', 'Logistics'],
-  'JOB-TMP-004': ['Quality Inspection', 'Inspection', 'Quality'],
-  'JOB-TMP-005': ['Packaging & Dispatch', 'Operation', 'Production'],
-  'JOB-TMP-006': ['Equipment Changeover (CoC)', 'Changeover', 'Production'],
-};
-
 function mk(o: Partial<JobOrder> & Pick<JobOrder, 'code' | 'name' | 'templateCode' | 'assetCode' | 'location' | 'priority' | 'plannedStart' | 'plannedEnd' | 'progress' | 'status'>): JobOrder {
-  const [templateName, operationType, category] = TPL[o.templateCode] ?? ['', '', ''];
   return {
-    templateName, operationType, category, assetName: '', actualStart: '', actualEnd: '', description: '', estHours: 8, elapsedHours: 0,
-    slaHours: 8, tasksDone: 0, tasksTotal: 8, tasksInProgress: 0, tasksNotStarted: 0, issues: 0, team: '', assignedTo: '', supportingTeam: '',
+    templateName: '', operationType: '', category: '', assetName: '', actualStart: '', actualEnd: '', description: '', estHours: 8, elapsedHours: 0,
+    slaHours: 8, tasksDone: 0, tasksTotal: 0, tasksInProgress: 0, tasksNotStarted: 0, issues: 0, team: '', assignedTo: '', supportingTeam: '',
     resources: '', materials: '', tools: '', workOrder: '', linkedIssue: '', estCost: 0, actualCost: 0, remarks: '', stage: 0,
     createdAt: '', assignedAt: '', ...o,
   };
 }
 
-/** Demo job orders, kept in memory until the WIP API is wired up. */
-const ORDERS: JobOrder[] = mockOnly(() => [
-  mk({
-    code: 'JO-000784', name: 'Conveyor Line Changeover', templateCode: 'JOB-TMP-006', templateName: 'Equipment Changeover (CoC)', operationType: 'Changeover',
-    category: 'Production', assetCode: 'CNC-00123', assetName: 'CNC Machine', location: 'Production Line A', priority: 'High',
-    plannedStart: rd('2026-11-10T08:00'), plannedEnd: rd('2026-11-10T16:00'), actualStart: rd('2026-11-10T08:05'), progress: 75, status: 'In Progress',
-    description: 'Changeover of production line including cleaning, setup, calibration and first-article validation.',
-    estHours: 8, elapsedHours: 6.33, slaHours: 8, tasksDone: 6, tasksTotal: 8, tasksInProgress: 1, tasksNotStarted: 1, issues: 0,
-    team: 'Production Team – A', assignedTo: 'Aarav Mehta (Team Lead)', supportingTeam: '3 Members',
-    resources: '2 Technicians, 1 Operator', materials: '3 Items (1 Issued, 2 Pending)', tools: 'Changeover Kit, Calibration Tool',
-    workOrder: 'WO-02456', linkedIssue: '', estCost: 1250, actualCost: 940, stage: 2,
-    createdAt: rd('2026-11-10T07:45'), assignedAt: rd('2026-11-10T07:50'),
-    remarks: 'Changeover in progress. Calibration completed. Awaiting first-article validation.',
-  }),
-  mk({ code: 'JO-000783', name: 'Batch Processing – Lot B27', templateCode: 'JOB-TMP-002', assetCode: 'MIX-00456', location: 'Processing Area', priority: 'Medium', plannedStart: rd('2026-11-10T10:00'), plannedEnd: rd('2026-11-10T18:00'), progress: 40, status: 'In Progress', stage: 2 }),
-  mk({ code: 'JO-000782', name: 'Quality Inspection – Batch B27', templateCode: 'JOB-TMP-004', assetCode: 'INS-00211', location: 'QC Lab', priority: 'High', plannedStart: rd('2026-11-09T14:00'), plannedEnd: rd('2026-11-10T12:00'), progress: 0, status: 'Not Started' }),
-  mk({ code: 'JO-000781', name: 'Material Replenishment', templateCode: 'JOB-TMP-003', assetCode: 'WH-00012', location: 'Main Warehouse', priority: 'Medium', plannedStart: rd('2026-11-09T09:00'), plannedEnd: rd('2026-11-09T17:00'), progress: 100, status: 'Completed', stage: 4 }),
-  mk({ code: 'JO-000780', name: 'Packaging & Dispatch – Lot A15', templateCode: 'JOB-TMP-005', assetCode: 'PKG-00890', location: 'Packaging Line', priority: 'Low', plannedStart: rd('2026-11-08T08:00'), plannedEnd: rd('2026-11-08T16:00'), progress: 100, status: 'Completed', stage: 4 }),
-], []);
+/** Job orders; empty until the WIP job order API is connected. */
+const ORDERS: JobOrder[] = [];
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -110,7 +81,7 @@ export class JobOrders implements OnDestroy {
   fStatus = '';
   fOperation = '';
   fCategory = '';
-  fFrom = rd('2026-10-01');
+  fFrom = '';
   fTo = isoDate(new Date());
   view: 'list' | 'grid' = 'list';
   selected = new Set<string>();
@@ -172,7 +143,7 @@ export class JobOrders implements OnDestroy {
 
   resetFilters(): void {
     this.search = this.fStatus = this.fOperation = this.fCategory = '';
-    this.fFrom = rd('2026-10-01');
+    this.fFrom = '';
     this.fTo = isoDate(new Date());
   }
 
@@ -259,7 +230,8 @@ export class JobOrders implements OnDestroy {
     return { name: '', templateCode: '', assetCode: '', location: '', priority: 'Medium' as Priority, plannedStart: '', plannedEnd: '', assignedTo: '' };
   }
 
-  templateOptions = ['JOB-TMP-001', 'JOB-TMP-002', 'JOB-TMP-003', 'JOB-TMP-004', 'JOB-TMP-005', 'JOB-TMP-006'];
+  /** Template codes used by the loaded job orders; the job template API supplies the full list. */
+  get templateOptions(): string[] { return [...new Set(this.orders.map((o) => o.templateCode).filter(Boolean))]; }
 
   openCreate(): void {
     this.draft = this.blankDraft();

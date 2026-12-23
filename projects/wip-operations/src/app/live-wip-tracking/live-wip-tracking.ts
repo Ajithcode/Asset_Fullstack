@@ -20,8 +20,7 @@ import {
   Truck,
   X,
 } from 'lucide-angular';
-import { CARRIERS, CarrierRef, WIP_ITEMS, WipItemRef, carrierRef, itemsOnCarrier, jobTitle, workCenterRef } from '../shared/wip-reference.data';
-import { mockOnly } from 'shared-ui';
+import { CARRIERS, CarrierRef, WIP_ITEMS, WORK_CENTERS, WipItemRef, carrierRef, itemsOnCarrier, jobTitle, workCenterRef } from '../shared/wip-reference.data';
 
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'grey';
 type CmdState = 'Sent' | 'Acknowledged' | 'No response';
@@ -40,29 +39,20 @@ interface Command {
   note: string;
 }
 
-const WORK_CENTER = 'WC-ASM-01';
+/** Work center shown on the floor view: the first one set up (none until the WIP API supplies them). */
+const WORK_CENTER = WORK_CENTERS[0]?.code ?? '';
 
 /** Occupancy per station (zone counts from IoT & Tracking, capacity from the work center setup). */
-const LOAD: StationLoad[] = mockOnly(() => [
-  { station: 'ST-01 Receiving', wip: 6, capacity: 20, avgDwell: 5, maxDwell: 15 },
-  { station: 'ST-02 Kitting', wip: 14, capacity: 15, avgDwell: 9, maxDwell: 20 },
-  { station: 'ST-03 Assembly', wip: 22, capacity: 20, avgDwell: 26, maxDwell: 30 },
-  { station: 'ST-04 Testing', wip: 11, capacity: 12, avgDwell: 48, maxDwell: 30 },
-  { station: 'ST-05 QC', wip: 7, capacity: 10, avgDwell: 21, maxDwell: 20 },
-  { station: 'ST-06 Packing', wip: 4, capacity: 20, avgDwell: 7, maxDwell: 15 },
-], []);
+const LOAD: StationLoad[] = [];
 
 /** Floor-level figures for today (calculated by the WIP service from stage events). */
-const TODAY = { delayed: 9, completed: 38, avgCycleMin: 74, targetCycleMin: 65 };
+const TODAY = { delayed: 0, completed: 0, avgCycleMin: 0, targetCycleMin: 0 };
 
 /** Items that moved off their planned route. */
-const ROUTING_EXCEPTIONS = [
-  { item: 'WIP-B27-0049', text: 'Sent from ST-05 QC back to ST-03 Assembly (rework route)', tone: 'amber' as Tone },
-  { item: 'WIP-B27-0066', text: 'Seen at ST-04 Testing before ST-03 Assembly was completed (station skipped)', tone: 'red' as Tone },
-];
+const ROUTING_EXCEPTIONS: { item: string; text: string; tone: Tone }[] = [];
 
 /** Last tracker heartbeat per carrier (IoT & Tracking). */
-const LAST_SEEN: Record<string, string> = { 'AST-0017': '08:41', 'AST-0018': '08:40', 'AST-0019': '08:39', 'TOT-0112': '08:33', 'PLT-0310': '08:20' };
+const LAST_SEEN: Record<string, string> = {};
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const clock = () => {
@@ -84,7 +74,7 @@ export class LiveWipTracking {
   /** Stations belong to the plant; other sites have no WIP stations. */
   get load(): StationLoad[] { return LOAD.filter((l) => this.siteScope.matches(wipSiteOf(l.station))); }
   readonly carriers = CARRIERS;
-  get exceptions() { return this.siteScope.matches('Riverside Plant') ? ROUTING_EXCEPTIONS : []; }
+  get exceptions() { return ROUTING_EXCEPTIONS; }
   get activeItems() { return WIP_ITEMS.filter((i) => i.status !== 'Completed' && i.status !== 'Scrapped' && this.siteScope.matches(wipJobSite(i.jobCode))); }
 
   get kpis() { const load = this.load; const none = !load.length; return {

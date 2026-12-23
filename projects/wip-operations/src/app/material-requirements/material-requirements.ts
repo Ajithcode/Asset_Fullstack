@@ -123,7 +123,7 @@ export class MaterialRequirements implements OnDestroy {
 
   // ===== State =====
   readonly lines = signal<BomLine[]>(BOM_LINES.map((l) => ({ ...l })));
-  readonly jobCode = signal('JO-000785');
+  readonly jobCode = signal('');
   readonly wc = signal('');
   readonly fStatus = signal('');
   readonly fCategory = signal('');

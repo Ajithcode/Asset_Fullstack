@@ -36,50 +36,8 @@ const CATEGORY_COLOR: Record<KpiCategory, string> = {
   'Production / Output': '#7c3aed', Maintenance: '#2563eb', 'Operations (WIP)': '#16a34a', 'Asset Performance': '#f5a524', 'SLA & Service': '#f472b6',
 };
 
-function kpi(code: string, name: string, category: KpiCategory, metric: string, target: number, amberFrom: number, assignedTo: string): Kpi {
-  return { code, name, category, metric, target, amberFrom, assignedTo, status: 'Active', health: 'on-track', description: `${name} measured against a ${target}% target.` };
-}
-
-/** Demo KPI definitions, kept in memory until the KPI API is wired up. */
-function seed(): Kpi[] {
-  const list: Kpi[] = [
-    kpi('KPI-PRO-001', 'Production Yield', 'Production / Output', '(Actual Output ÷ Planned Output) × 100', 98, 95, 'Operations'),
-    kpi('KPI-MNT-002', 'Asset Availability', 'Maintenance', '(Uptime ÷ Total Time) × 100', 95, 90, 'Maintenance'),
-    kpi('KPI-WIP-003', 'Job Completion Rate', 'Operations (WIP)', '(Completed Jobs ÷ Total Jobs) × 100', 90, 80, 'Operations'),
-    kpi('KPI-SLA-004', 'SLA Compliance', 'SLA & Service', '(Jobs within SLA ÷ Total Jobs) × 100', 98, 95, 'Service'),
-    kpi('KPI-AST-005', 'Asset Utilization', 'Asset Performance', '(Active Usage Hrs ÷ Available Hrs) × 100', 85, 75, 'Asset Team'),
-    kpi('KPI-PRO-006', 'First Pass Yield', 'Production / Output', '(Units Passed ÷ Units Produced) × 100', 96, 92, 'Quality'),
-    kpi('KPI-MNT-007', 'Preventive Maintenance Compliance', 'Maintenance', '(PM Done ÷ PM Planned) × 100', 95, 88, 'Maintenance'),
-    kpi('KPI-WIP-008', 'On-Time Job Start', 'Operations (WIP)', '(Jobs Started on Time ÷ Total Jobs) × 100', 92, 85, 'Operations'),
-    kpi('KPI-SLA-009', 'Response SLA Adherence', 'SLA & Service', '(Responses within SLA ÷ Total Requests) × 100', 97, 93, 'Service'),
-    kpi('KPI-AST-010', 'Overall Equipment Effectiveness', 'Asset Performance', '(Availability × Performance × Quality) × 100', 85, 75, 'Asset Team'),
-    kpi('KPI-PRO-011', 'Schedule Adherence', 'Production / Output', '(Jobs on Schedule ÷ Total Jobs) × 100', 94, 88, 'Operations'),
-    kpi('KPI-MNT-012', 'Mean Time to Repair Target', 'Maintenance', '(Target MTTR ÷ Actual MTTR) × 100', 90, 80, 'Maintenance'),
-    kpi('KPI-WIP-013', 'Task Completion Rate', 'Operations (WIP)', '(Completed Tasks ÷ Total Tasks) × 100', 92, 85, 'Operations'),
-    kpi('KPI-PRO-014', 'Scrap Control', 'Production / Output', '(1 − Scrap Units ÷ Units Produced) × 100', 97, 94, 'Quality'),
-    kpi('KPI-MNT-015', 'Breakdown Reduction', 'Maintenance', '(1 − Breakdowns ÷ Baseline) × 100', 85, 75, 'Maintenance'),
-    kpi('KPI-WIP-016', 'Permit Compliance', 'Operations (WIP)', '(Compliant Permits ÷ Total Permits) × 100', 98, 95, 'Operations'),
-    kpi('KPI-SLA-017', 'Resolution SLA Adherence', 'SLA & Service', '(Resolved within SLA ÷ Total Issues) × 100', 95, 90, 'Service'),
-    kpi('KPI-AST-018', 'Asset Condition Index', 'Asset Performance', '(Assets in Good Condition ÷ Total Assets) × 100', 90, 82, 'Asset Team'),
-    kpi('KPI-PRO-019', 'Throughput Rate', 'Production / Output', '(Actual Rate ÷ Rated Rate) × 100', 92, 85, 'Operations'),
-    kpi('KPI-PRO-020', 'Rework Rate', 'Production / Output', '(1 − Reworked ÷ Produced) × 100', 95, 90, 'Quality'),
-    kpi('KPI-PRO-021', 'Delivery Fulfilment', 'Production / Output', '(Delivered ÷ Ordered) × 100', 96, 92, 'Operations'),
-    kpi('KPI-MNT-022', 'Spare Parts Availability', 'Maintenance', '(Parts in Stock ÷ Parts Required) × 100', 93, 85, 'Maintenance'),
-    kpi('KPI-PRO-023', 'Line Balance', 'Production / Output', '(Min Cycle ÷ Max Cycle) × 100', 88, 80, 'Operations'),
-    kpi('KPI-MNT-024', 'Inspection Coverage', 'Maintenance', '(Inspected ÷ Scheduled) × 100', 95, 90, 'Maintenance'),
-  ];
-  // Counts shown on the dashboard: 18 active / 3 paused / 3 inactive; 18 on track / 3 within tolerance / 3 below target
-  list.forEach((k, i) => {
-    k.status = i < 18 ? 'Active' : i < 21 ? 'Paused' : 'Inactive';
-    k.health = i < 18 ? 'on-track' : i < 21 ? 'within' : 'below';
-  });
-  return list;
-}
-
-const TREND = [
-  { d: '18-Oct', v: 85.6 }, { d: '22-Oct', v: 86.1 }, { d: '26-Oct', v: 88.2 }, { d: '30-Oct', v: 88.6 }, { d: '03-Nov', v: 89.9 },
-  { d: '07-Nov', v: 88.8 }, { d: '11-Nov', v: 91.1 }, { d: '15-Nov', v: 91.0 }, { d: '17-Nov', v: 92.4 },
-];
+/** KPI performance readings over the last 30 days; empty until the KPI API is connected. */
+const TREND: { d: string; v: number }[] = [];
 
 const PAGE_SIZE = 5;
 
@@ -105,11 +63,11 @@ export class KpiConfiguration implements OnDestroy {
     { key: 'alerts', label: 'Alerts' }, { key: 'reports', label: 'Reports' },
   ];
 
-  kpis: Kpi[] = seed();
+  kpis: Kpi[] = [];
   tab: Tab = 'dashboard';
   readonly trendData = TREND;
-  readonly overallPerformance = 92.4;
-  readonly vsPrevious = 6.8;
+  readonly overallPerformance = 0;
+  readonly vsPrevious = 0;
 
   search = '';
   fCategory = '';
@@ -168,7 +126,7 @@ export class KpiConfiguration implements OnDestroy {
   readonly chart = { x0: 40, x1: 290, y0: 10, y1: 120 };
   readonly yTicks = [80, 85, 90, 95, 100];
   yOf(v: number): number { return this.chart.y1 - ((v - 80) / 20) * (this.chart.y1 - this.chart.y0); }
-  xOf(i: number): number { return this.chart.x0 + (i / (TREND.length - 1)) * (this.chart.x1 - this.chart.x0); }
+  xOf(i: number): number { return this.chart.x0 + (TREND.length > 1 ? i / (TREND.length - 1) : 0) * (this.chart.x1 - this.chart.x0); }
   get trendPoints(): { x: number; y: number; d: string; v: number }[] { return TREND.map((t, i) => ({ x: this.xOf(i), y: this.yOf(t.v), d: t.d, v: t.v })); }
   get trendLine(): string { return this.trendPoints.map((t) => `${t.x},${t.y}`).join(' '); }
   get trendArea(): string { return `${this.chart.x0},${this.chart.y1} ${this.trendLine} ${this.chart.x1},${this.chart.y1}`; }

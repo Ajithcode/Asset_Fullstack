@@ -61,7 +61,7 @@ export class TaskMaster implements OnDestroy {
   readonly criticalities = ['Low', 'Medium', 'High'];
   readonly frequencies = ['As per Schedule', 'Daily', 'Weekly', 'Monthly', 'Yearly', 'On Demand'];
   readonly skills = ['Technician', 'Instrument Technician', 'Maintenance Tech', 'QC Inspector', 'Operator'];
-  readonly checklists = ['', 'Calibration Checklist (CHK-017)', 'Routine Inspection (CHK-004)', 'Safety Walkdown (CHK-009)'];
+  readonly checklists = [''];
   readonly ppeOptions = ['Gloves', 'Safety glasses', 'Safety shoes', 'Helmet', 'Ear protection'];
 
   tasks: TaskRecord[] = TASKS;

@@ -31,51 +31,16 @@ import {
 } from 'lucide-angular';
 import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { ConsumptionLine, ConsumptionRecord, ConsumptionStatus, IssueType } from './material.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'details' | 'lines' | 'inventory' | 'cost' | 'attachments' | 'approvals';
 
-const MATERIALS: [string, string, string, number][] = [
-  ['MAT-1001', 'Conveyor Belt – 600 mm', 'm', 60], ['MAT-1002', 'Roller – Standard (Ø50)', 'pcs', 45], ['MAT-1003', 'Bearing – 6205', 'pcs', 25],
-  ['MAT-1004', 'Lubricant – Industrial Grade', 'L', 18], ['MAT-1005', 'Fastener Kit (Bolts & Nuts)', 'set', 50], ['MAT-1006', 'Gasket Sheet – 2 mm', 'm²', 32],
-  ['MAT-1007', 'Packing Carton – Large', 'pcs', 4], ['MAT-1008', 'Label Roll – 100 mm', 'roll', 12],
-];
-
-/** Builds `count` lines whose consumed cost adds up to `total`. */
-function gen(count: number, total: number, seed = 0): ConsumptionLine[] {
-  const share = Math.floor((total / count) * 100) / 100;
-  return Array.from({ length: count }, (_, i) => {
-    const [code, description, uom, unit] = MATERIALS[(i + seed) % MATERIALS.length];
-    const cost = i === count - 1 ? Math.round((total - share * (count - 1)) * 100) / 100 : share;
-    const qty = Math.round((cost / unit) * 100) / 100;
-    return { code, description, uom, plannedQty: qty, consumedQty: qty, unitCost: unit, batch: `BL-${7840 + i * 3 + seed}`, inventoryAfter: 40 + i * 20, remarks: '' };
-  });
-}
-
 const rec = (r: Partial<ConsumptionRecord> & Pick<ConsumptionRecord, 'ref' | 'jobCode' | 'jobName' | 'process' | 'stage' | 'consumedAt' | 'consumedBy' | 'status' | 'lines'>): ConsumptionRecord => ({
-  linkedAsset: '', location: 'Production Line A', issueType: 'Against Job', remarks: '', product: '', plannedQty: '1 Set', plannedCost: 0,
+  linkedAsset: '', location: '', issueType: 'Against Job', remarks: '', product: '', plannedQty: '1 Set', plannedCost: 0,
   workflow: ['', '', '', ''], ...r,
 });
 
-/** Static demo data until the material API is wired up. */
-const RECORDS: ConsumptionRecord[] = mockOnly(() => [
-  rec({
-    ref: 'MC-000784', jobCode: 'JO-000784', jobName: 'Conveyor Changeover', process: 'Production', stage: 'Execute Work', consumedAt: rd('2026-11-10T10:35'), consumedBy: 'Aarav Mehta', status: 'Posted',
-    linkedAsset: 'CNC-00123', remarks: 'Materials consumed for conveyor changeover as per job plan.', product: 'Conveyor Assembly', plannedCost: 1300, workflow: [rd('2026-11-10T09:40'), rd('2026-11-10T10:10'), rd('2026-11-10T10:25'), rd('2026-11-10T10:35')],
-    lines: [
-      { code: 'MAT-1001', description: 'Conveyor Belt – 600 mm', uom: 'm', plannedQty: 10, consumedQty: 10, unitCost: 60, batch: 'BL-7842', inventoryAfter: 120, remarks: 'Belt replacement' },
-      { code: 'MAT-1002', description: 'Roller – Standard (Ø50)', uom: 'pcs', plannedQty: 8, consumedQty: 8, unitCost: 45, batch: 'BL-7845', inventoryAfter: 240, remarks: 'Refitted rollers' },
-      { code: 'MAT-1003', description: 'Bearing – 6205', uom: 'pcs', plannedQty: 4, consumedQty: 4, unitCost: 25, batch: 'BL-7848', inventoryAfter: 56, remarks: 'As per checklist' },
-      { code: 'MAT-1004', description: 'Lubricant – Industrial Grade', uom: 'L', plannedQty: 5, consumedQty: 5, unitCost: 18, batch: 'BL-7851', inventoryAfter: 75, remarks: 'Line lubrication' },
-      { code: 'MAT-1005', description: 'Fastener Kit (Bolts & Nuts)', uom: 'set', plannedQty: 2, consumedQty: 2, unitCost: 50, batch: 'BL-7853', inventoryAfter: 38, remarks: 'For assembly' },
-    ],
-  }),
-  rec({ ref: 'MC-000783', jobCode: 'JO-000783', jobName: 'Batch Processing B27', process: 'Production', stage: 'Assembly', consumedAt: rd('2026-11-10T09:20'), consumedBy: 'Kabir Shah', status: 'Posted', product: 'Batch B27', plannedCost: 3500, linkedAsset: 'ASM-00041', workflow: [rd('2026-11-10T08:30'), rd('2026-11-10T08:50'), rd('2026-11-10T09:05'), rd('2026-11-10T09:20')], lines: gen(8, 3482.5, 0) }),
-  rec({ ref: 'MC-000782', jobCode: 'JO-000782', jobName: 'Quality Inspection', process: 'Quality', stage: 'QC Check', consumedAt: rd('2026-11-09T16:40'), consumedBy: 'Rohan Desai', status: 'Pending', location: 'QC Lab', product: 'Inspection Kit', plannedCost: 450, workflow: [rd('2026-11-09T16:40'), '', '', ''], lines: gen(3, 480, 2) }),
-  rec({ ref: 'MC-000781', jobCode: 'JO-000781', jobName: 'Material Replenishment', process: 'Logistics', stage: 'Kitting', consumedAt: rd('2026-11-09T14:10'), consumedBy: 'Neha Kulkarni', status: 'Posted', location: 'Warehouse', product: 'Kit K-12', plannedCost: 990, workflow: [rd('2026-11-09T13:20'), rd('2026-11-09T13:40'), rd('2026-11-09T13:55'), rd('2026-11-09T14:10')], lines: gen(6, 965, 1) }),
-  rec({ ref: 'MC-000780', jobCode: 'JO-000780', jobName: 'Packaging Lot A15', process: 'Packaging', stage: 'Pack & Label', consumedAt: rd('2026-11-08T11:05'), consumedBy: 'Sanjay Patil', status: 'Rejected', location: 'Packing Hall', product: 'Lot A15', plannedCost: 600, workflow: [rd('2026-11-08T10:30'), '', '', ''], lines: gen(4, 620, 4) }),
-], []);
+/** Consumption records; empty until the material API is connected. */
+const RECORDS: ConsumptionRecord[] = [];
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const stamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -99,10 +64,8 @@ export class MaterialConsumption implements OnDestroy {
   ];
   readonly steps = ['Requested', 'Approved', 'Issued', 'Posted'];
   readonly processes = ['Production', 'Quality', 'Logistics', 'Packaging'];
-  readonly locations = ['Production Line A', 'Warehouse', 'QC Lab', 'Packing Hall'];
   readonly statuses: ConsumptionStatus[] = ['Posted', 'Pending', 'Rejected'];
   readonly issueTypes: IssueType[] = ['Against Job', 'Against Work Order', 'Against Task', 'Production Order'];
-  readonly people = ['Aarav Mehta', 'Kabir Shah', 'Rohan Desai', 'Neha Kulkarni', 'Sanjay Patil'];
 
   records: ConsumptionRecord[] = RECORDS;
 
@@ -110,8 +73,8 @@ export class MaterialConsumption implements OnDestroy {
   fJob = '';
   fProcess = '';
   fLocation = '';
-  fFrom = rd('2026-11-01');
-  fTo = rd('2026-11-17');
+  fFrom = '';
+  fTo = '';
   fStatus = '';
   view: 'list' | 'grid' = 'list';
   sortAsc = false;
@@ -151,6 +114,9 @@ export class MaterialConsumption implements OnDestroy {
   countOf(s: ConsumptionStatus): number { return this.siteRecords.filter((r) => r.status === s).length; }
   get open(): ConsumptionRecord | undefined { return this.records.find((r) => r.ref === this.openRef); }
   get jobs(): string[] { return [...new Set(this.records.map((r) => r.jobCode))]; }
+  /** Locations and people taken from the loaded records. */
+  get locations(): string[] { return [...new Set(this.records.map((r) => r.location).filter(Boolean))]; }
+  get people(): string[] { return [...new Set(this.records.map((r) => r.consumedBy).filter(Boolean))]; }
 
   totalCost(r: ConsumptionRecord): number { return r.lines.reduce((n, l) => n + l.consumedQty * l.unitCost, 0); }
   totalQty(r: ConsumptionRecord): number { return r.lines.reduce((n, l) => n + l.consumedQty, 0); }
@@ -171,7 +137,7 @@ export class MaterialConsumption implements OnDestroy {
     return [...rows].sort((a, b) => (this.sortAsc ? 1 : -1) * a.ref.localeCompare(b.ref));
   }
 
-  resetFilters(): void { this.search = this.fJob = this.fProcess = this.fLocation = this.fStatus = ''; this.fFrom = rd('2026-11-01'); this.fTo = rd('2026-11-17'); }
+  resetFilters(): void { this.search = this.fJob = this.fProcess = this.fLocation = this.fStatus = ''; this.fFrom = this.fTo = ''; }
 
   statusClass(s: ConsumptionStatus): string { return 'ms--' + s.toLowerCase(); }
 
@@ -258,7 +224,7 @@ export class MaterialConsumption implements OnDestroy {
   form = this.blankForm();
 
   private blankForm() {
-    return { job: '', process: 'Production', stage: '', location: 'Production Line A', by: '', issueType: 'Against Job' as IssueType, material: '', uom: 'pcs', qty: 1, unitCost: 0, remarks: '' };
+    return { job: '', process: 'Production', stage: '', location: '', by: '', issueType: 'Against Job' as IssueType, material: '', uom: 'pcs', qty: 1, unitCost: 0, remarks: '' };
   }
 
   openCreate(): void { this.form = this.blankForm(); this.showErrors = false; this.createOpen = true; }

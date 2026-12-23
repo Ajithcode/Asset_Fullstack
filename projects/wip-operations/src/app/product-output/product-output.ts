@@ -30,15 +30,14 @@ import {
   X,
 } from 'lucide-angular';
 import { Production, ProductionStatus } from './production.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
 import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type Tab = 'overview' | 'output' | 'material' | 'resource' | 'quality' | 'waste' | 'cost' | 'attachments' | 'history';
 type Dialog = 'record' | 'reject' | 'adjust' | 'add' | null;
 
 const PROCESSES = ['Fabrication', 'Assembly', 'Machining', 'Casting'];
-const LINES = ['Line A', 'Line B', 'Line C', 'CNC Line'];
+/** Production lines come from master data; none until it is connected. */
+const LINES: string[] = [];
 const STATUSES: ProductionStatus[] = ['Completed', 'In Progress', 'At Risk', 'Planned'];
 const PERIODS = ['Today', 'This Week', 'This Month', 'All Time'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -47,33 +46,21 @@ const pad = (n: number) => String(n).padStart(2, '0');
 function make(p: Pick<Production, 'id' | 'job' | 'product' | 'process' | 'line' | 'planned' | 'actual' | 'rejects' | 'status' | 'start' | 'end'> & Partial<Production>): Production {
   const day = p.start.slice(0, 10);
   return {
-    expectedEnd: p.end || `${day}T18:00`, owner: 'Vikram Joshi', unit: 'Units',
-    trend: [
-      { day: '07-Nov', planned: 2000, actual: 2020 }, { day: '08-Nov', planned: 2000, actual: 1880 }, { day: '09-Nov', planned: 2200, actual: 2100 },
-      { day: '10-Nov', planned: 2700, actual: 2350 }, { day: '11-Nov', planned: 2200, actual: 1950 },
-    ],
-    resources: [{ resource: 'Operators', planned: 40, actual: 38 }, { resource: 'Machines', planned: 40, actual: 36 }, { resource: 'Tools / Fixtures', planned: 8, actual: 8 }],
-    materials: [
-      { material: 'Steel Sheet 2mm', planned: p.planned, used: p.actual + p.rejects, uom: 'pcs' }, { material: 'Fastener Set', planned: p.planned, used: p.actual + p.rejects, uom: 'set' },
-      { material: 'Seal (Rubber)', planned: p.planned, used: p.actual, uom: 'pcs' },
-    ],
-    rejectLog: p.rejects ? [{ at: `${day}T11:30`, reason: 'Dimensional deviation', qty: Math.ceil(p.rejects * 0.6), by: 'QA' }, { at: `${day}T15:10`, reason: 'Surface defect', qty: Math.floor(p.rejects * 0.4), by: 'QA' }] : [],
-    oee: { availability: 91.2, performance: 87.8, quality: 94.1 },
-    cost: { material: 148000, labor: 62000, overhead: 31000 },
-    attachments: [`Production Sheet – ${p.id}.pdf`, `QC Report – ${p.id}.pdf`],
-    history: [{ at: p.start, by: 'Vikram Joshi', text: 'Production started.' }, { at: `${day}T07:45`, by: 'Vikram Joshi', text: 'Production order released.' }],
+    expectedEnd: p.end || `${day}T18:00`, owner: '', unit: 'Units',
+    trend: [],
+    resources: [],
+    materials: [],
+    rejectLog: [],
+    oee: { availability: 0, performance: 0, quality: 0 },
+    cost: { material: 0, labor: 0, overhead: 0 },
+    attachments: [],
+    history: [{ at: p.start, by: p.owner ?? '', text: 'Production order created.' }],
     ...p,
   };
 }
 
-/** Demo production records, kept in memory until the production API is wired up. */
-const RECORDS: Production[] = mockOnly(() => [
-  make({ id: 'PRO-2026-0148', job: 'JO-000784', product: 'Conveyor Assembly', process: 'Fabrication', line: 'Line A', planned: 3000, actual: 2970, rejects: 30, status: 'Completed', start: rd('2026-11-10T08:00'), end: rd('2026-11-10T16:30'), oee: { availability: 94.5, performance: 92.1, quality: 99 } }),
-  make({ id: 'PRO-2026-0147', job: 'JO-000783', product: 'Air Filter Unit', process: 'Assembly', line: 'Line B', planned: 2500, actual: 2340, rejects: 160, status: 'In Progress', start: rd('2026-11-11T08:00'), end: '', expectedEnd: rd('2026-11-11T18:00') }),
-  make({ id: 'PRO-2026-0146', job: 'JO-000782', product: 'Pump Housing', process: 'Machining', line: 'CNC Line', planned: 2000, actual: 1982, rejects: 18, status: 'Completed', start: rd('2026-11-09T08:00'), end: rd('2026-11-09T15:45'), owner: 'Meera Iyer' }),
-  make({ id: 'PRO-2026-0145', job: 'JO-000781', product: 'Valve Body', process: 'Casting', line: 'Line C', planned: 3000, actual: 2610, rejects: 390, status: 'At Risk', start: rd('2026-11-09T08:00'), end: rd('2026-11-10T18:00'), owner: 'Ravi Menon', oee: { availability: 82, performance: 80.4, quality: 87 } }),
-  make({ id: 'PRO-2026-0144', job: 'JO-000780', product: 'Bracket (Type-B)', process: 'Fabrication', line: 'Line A', planned: 2000, actual: 1958, rejects: 42, status: 'Completed', start: rd('2026-11-08T08:00'), end: rd('2026-11-08T16:20'), owner: 'Maya Das' }),
-], []);
+/** Production records; empty until the production API is connected. */
+const RECORDS: Production[] = [];
 
 @Component({
   selector: 'app-product-output',
@@ -283,7 +270,7 @@ export class ProductOutput implements OnDestroy {
   }
 
   private blankAdd() {
-    return { job: '', product: '', process: PROCESSES[0], line: LINES[0], planned: 0, owner: 'Vikram Joshi' };
+    return { job: '', product: '', process: PROCESSES[0], line: LINES[0] ?? '', planned: 0, owner: '' };
   }
 
   saveAdd(): void {
@@ -299,7 +286,7 @@ export class ProductOutput implements OnDestroy {
 
   private nextId(): string {
     const n = Math.max(0, ...this.records.map((r) => Number(r.id.split('-')[2]) || 0)) + 1;
-    return `PRO-2026-${String(n).padStart(4, '0')}`;
+    return `PRO-${new Date().getFullYear()}-${String(n).padStart(4, '0')}`;
   }
 
   private nowStamp(): string {

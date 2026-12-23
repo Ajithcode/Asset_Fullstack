@@ -23,7 +23,7 @@
       <lucide-icon [img]="icons.Search" [size]="18"></lucide-icon>
     </label>
     @if (query()) { <button type="button" class="link-btn" (click)="setQuery('')"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon>Clear</button> }
-    <span class="muted">Try: PCB220-B27-0058 · AST-0018 · TAG-0019 · JO-000785 · B27</span>
+    <span class="muted">Search by WIP ID, serial, barcode, RFID, carrier, tracker, job or batch</span>
   </div>
 
   @if (query().trim().length >= 2) {

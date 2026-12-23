@@ -35,13 +35,10 @@ import {
   Check,
 } from 'lucide-angular';
 import { ApplicableFor, SlaEscalation, SlaPriority, SlaRecord, SlaRule, SlaType } from './sla.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
-
 type DetailTab = 'general' | 'rules' | 'applicability' | 'escalation' | 'performance' | 'history';
 
-/** Today for the demo, so "expiring in 30 days" is stable. */
-const TODAY = rd('2026-11-25');
+/** Today as 'YYYY-MM-DD', for the "expiring in 30 days" count. */
+const TODAY = ((d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date());
 
 const rules = (resp: number, ack: number, res: number, close: number, hours = '24 x 7'): SlaRule[] => [
   { stage: 'Response Time', targetMin: resp, measureFrom: 'Ticket Creation', businessHours: hours },
@@ -54,34 +51,12 @@ const esc = (a: number, b: number, c: number, ...to: string[]): SlaEscalation[] 
   [a, b, c].map((afterMin, i) => ({ level: i + 1, afterMin, escalateTo: to[i], email: true, push: true }));
 
 const sla = (r: Partial<SlaRecord> & Pick<SlaRecord, 'code' | 'name' | 'type' | 'applicableTo' | 'priority' | 'responseMin' | 'resolutionMin' | 'compliance'>): SlaRecord => ({
-  category: 'General', status: 'Active', owner: 'Maintenance', description: '', validUntil: '2027-06-30', rules: rules(r.responseMin, 10, r.resolutionMin, 15), assetTypes: [], locations: ['Riverside Plant'],
+  category: 'General', status: 'Active', owner: 'Maintenance', description: '', validUntil: '', rules: rules(r.responseMin, 10, r.resolutionMin, 15), assetTypes: [], locations: [],
   departments: ['Maintenance'], applicableFor: [], escalations: esc(15, 30, 60, 'Team Lead', 'Maintenance Manager', 'Operations Head'), totalTickets: 0, breached: 0, avgResponseMin: 0, avgResolutionMin: 0, ...r,
 });
 
-/** Static demo data until the SLA API is wired up. */
-const SLAS: SlaRecord[] = mockOnly(() => [
-  sla({
-    code: 'SLA-MNT-001', name: 'Preventive Maintenance SLA', type: 'Maintenance', category: 'Preventive', applicableTo: 'All Equipment', priority: 'High', responseMin: 30, resolutionMin: 240, compliance: 98.6,
-    description: 'Planned maintenance completed inside the scheduled window.', assetTypes: ['Generator', 'Chiller', 'HVAC'], applicableFor: ['Preventive'], totalTickets: 212, breached: 3, avgResponseMin: 18, avgResolutionMin: 205, validUntil: rd('2026-12-15'),
-  }),
-  sla({
-    code: 'SLA-BKD-002', name: 'Breakdown Response SLA', type: 'Maintenance', category: 'Breakdown / Corrective', applicableTo: 'Critical Assets', priority: 'Critical', responseMin: 15, resolutionMin: 120, compliance: 96.4,
-    description: 'SLA for breakdown incidents to ensure rapid response and restoration of asset availability.', assetTypes: ['Generator', 'Chiller', 'HVAC'], locations: ['Riverside Plant', 'Utilities Block'],
-    applicableFor: ['Breakdown (Unplanned)'], rules: rules(15, 10, 120, 15), totalTickets: 147, breached: 5, avgResponseMin: 11, avgResolutionMin: 106,
-  }),
-  sla({
-    code: 'SLA-INSP-003', name: 'Inspection Completion SLA', type: 'Inspection', category: 'Regulatory', applicableTo: 'Regulatory Assets', priority: 'Medium', responseMin: 60, resolutionMin: 480, compliance: 94.8,
-    owner: 'Quality', departments: ['Quality'], assetTypes: ['Pressure Vessel', 'Boiler'], applicableFor: ['Inspection'], rules: rules(60, 30, 480, 30, '8 x 5'), totalTickets: 96, breached: 5, avgResponseMin: 44, avgResolutionMin: 410, validUntil: rd('2026-12-10'),
-  }),
-  sla({
-    code: 'SLA-OPS-004', name: 'Work Order Execution SLA', type: 'Operations', category: 'Execution', applicableTo: 'Production Lines', priority: 'High', responseMin: 30, resolutionMin: 360, compliance: 95.1,
-    owner: 'Production', departments: ['Production'], assetTypes: ['Conveyor', 'CNC'], applicableFor: ['Breakdown (Unplanned)', 'Preventive'], totalTickets: 188, breached: 9, avgResponseMin: 24, avgResolutionMin: 322, validUntil: rd('2026-12-20'),
-  }),
-  sla({
-    code: 'SLA-SRV-005', name: 'Service Request SLA', type: 'Service Request', category: 'Service', applicableTo: 'All Assets', priority: 'Medium', responseMin: 60, resolutionMin: 480, compliance: 97.2,
-    owner: 'Facilities', departments: ['Facilities'], totalTickets: 74, breached: 2, avgResponseMin: 38, avgResolutionMin: 395,
-  }),
-], []);
+/** SLA records; empty until the SLA API is connected. */
+const SLAS: SlaRecord[] = [];
 
 function blank(type: SlaType = 'Maintenance'): SlaRecord {
   return sla({ code: '', name: '', type, applicableTo: 'All Assets', priority: 'Medium', responseMin: 60, resolutionMin: 480, compliance: 0, status: 'Active' });
@@ -106,7 +81,7 @@ export class SlaManagement implements OnDestroy {
   readonly types: SlaType[] = ['Maintenance', 'Inspection', 'Operations', 'Service Request'];
   readonly priorities: SlaPriority[] = ['Low', 'Medium', 'High', 'Critical'];
   readonly assetTypeOptions = ['Generator', 'Chiller', 'HVAC', 'Conveyor', 'CNC', 'Boiler', 'Pressure Vessel'];
-  readonly locationOptions = ['Riverside Plant', 'Utilities Block', 'Warehouse', 'Production Hall'];
+  readonly locationOptions: string[] = [];
   readonly departments = ['Maintenance', 'Quality', 'Production', 'Facilities', 'Logistics'];
   readonly categories = ['Preventive', 'Breakdown / Corrective', 'Regulatory', 'Execution', 'Service', 'General'];
   readonly appliesTo = ['All Equipment', 'All Assets', 'Critical Assets', 'Regulatory Assets', 'Production Lines'];
@@ -152,6 +127,7 @@ export class SlaManagement implements OnDestroy {
     const limit = new Date(y, m - 1, d + 30).getTime();
     const now = new Date(y, m - 1, d).getTime();
     return this.slas.filter((s) => {
+      if (!s.validUntil) return false;
       const [yy, mm, dd] = s.validUntil.split('-').map(Number);
       const t = new Date(yy, mm - 1, dd).getTime();
       return t >= now && t <= limit;

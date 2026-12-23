@@ -56,7 +56,7 @@ export class ProcessStageRouting implements OnDestroy {
 
   stages: StageRecord[] = STAGES;
 
-  processCode = PROCESSES.find((p) => p.code === 'PRC-003')?.code ?? PROCESSES[0].code;
+  processCode = PROCESSES[0]?.code ?? '';
   fType = '';
   fStatus = '';
   view: 'list' | 'grid' = 'list';
@@ -92,7 +92,7 @@ export class ProcessStageRouting implements OnDestroy {
   }
 
   private openFirst(): void {
-    const s = this.processStages.find((x) => x.no === 'STG-03') ?? this.processStages[0];
+    const s = this.processStages[0];
     if (s) this.view_(s, false, false); else this.closeDetail();
   }
 

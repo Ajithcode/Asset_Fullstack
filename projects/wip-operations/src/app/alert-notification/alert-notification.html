@@ -121,7 +121,7 @@
     <!-- Rules + channels -->
     <aside class="al-side">
       <div class="panel">
-        <h3><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Alert Rules ({{ summary.rulesTotal - 5 + rules.length }})</h3>
+        <h3><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Alert Rules ({{ rules.length }})</h3>
         <ul class="rules">
           <li *ngFor="let r of rules">
             <lucide-icon [img]="icons.ChevronRight" [size]="14"></lucide-icon>

@@ -35,8 +35,6 @@ import {
 } from 'lucide-angular';
 import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { ActionStatus, Issue, IssuePriority, IssueStatus, SlaState } from './issue.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
 
 type Tab = 'details' | 'impact' | 'investigation' | 'resolution' | 'sla' | 'attachments' | 'activity';
 type Dialog = 'log' | 'update' | 'delay' | null;
@@ -44,39 +42,28 @@ type Dialog = 'log' | 'update' | 'delay' | null;
 const TYPES = ['Equipment Issue', 'Material Issue', 'Quality Issue', 'Resource Issue', 'Infrastructure Issue'];
 const PRIORITIES: IssuePriority[] = ['Critical', 'High', 'Medium', 'Low'];
 const STATUSES: IssueStatus[] = ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'];
-const LOCATIONS = ['Production Line A', 'Packing Zone', 'QC Lab', 'Assembly Line 2', 'Riverside Plant – Zone B'];
+/** Locations come from master data; none until it is connected. */
+const LOCATIONS: string[] = [];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
 
 function make(p: Pick<Issue, 'id' | 'title' | 'type' | 'job' | 'jobTitle' | 'asset' | 'location' | 'priority' | 'delay' | 'status' | 'slaDue'> & Partial<Issue>): Issue {
-  const day = rd('2026-11-16');
   const order: IssueStatus[] = ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'];
   const reached = order.indexOf(p.status);
-  const times = ['10:24', '10:40', '11:15', '16:30', '17:00'];
+  const reportedOn = p.reportedOn ?? '';
   return {
-    source: 'WIP / Job Execution', assetName: '', reportedBy: 'Aarav Mehta', reportedOn: `${day}T10:24`, description: p.title + '.', productionImpact: 'Partial stoppage',
-    revisedCompletion: p.slaDue, costImpact: 1200, rootCause: 'Preliminary cause to be confirmed after inspection.',
-    steps: order.map((s, i) => ({ status: s, at: i <= reached ? `${day}T${times[i]}` : '' })),
-    actions: [
-      { item: 'Inspect and diagnose', owner: 'Maintenance', target: `${day}T14:00`, status: 'Completed' },
-      { item: 'Corrective repair / replacement', owner: 'Maintenance', target: `${day}T16:00`, status: 'In Progress' },
-      { item: 'Verification test', owner: 'Operations', target: `${day}T17:30`, status: 'Pending' },
-      { item: 'Resume production & monitor', owner: 'Operations', target: `${day}T18:00`, status: 'Pending' },
-    ],
-    slaTargetHrs: 8, elapsedHrs: 6.75, attachments: [`Photo – ${p.id}.jpg`, `Inspection Note – ${p.id}.pdf`],
-    history: [{ at: `${day}T10:24`, by: 'Aarav Mehta', text: 'Issue logged.' }],
+    source: 'WIP / Job Execution', assetName: '', reportedBy: '', reportedOn, description: p.title + '.', productionImpact: '',
+    revisedCompletion: p.slaDue, costImpact: 0, rootCause: '',
+    steps: order.map((s, i) => ({ status: s, at: i === 0 && i <= reached ? reportedOn : '' })),
+    actions: [],
+    slaTargetHrs: 8, elapsedHrs: 0, attachments: [],
+    history: [],
     ...p,
   };
 }
 
-/** Demo issues, kept in memory until the issues API is wired up. */
-const ISSUES: Issue[] = mockOnly(() => [
-  make({ id: 'ISS-1045', title: 'Conveyor Motor Overheating', type: 'Equipment Issue', job: 'JO-000784', jobTitle: 'Conveyor Changeover', asset: 'MTR-001', assetName: 'Conveyor Motor', location: 'Production Line A', priority: 'Critical', delay: 8, status: 'In Progress', slaDue: rd('2026-11-18T18:00'), description: 'Conveyor motor temperature is above the configured threshold (92°C). Production impacted.', productionImpact: 'Partial stoppage (Line A – 60% capacity)', costImpact: 1200, rootCause: 'High bearing temperature due to inadequate lubrication.\nFinal root cause to be confirmed after inspection.' }),
-  make({ id: 'ISS-1044', title: 'Material shortage – Packing', type: 'Material Issue', job: 'JO-000783', jobTitle: 'HVAC Filter Replacement', asset: '', location: 'Packing Zone', priority: 'High', delay: 6, status: 'In Progress', slaDue: rd('2026-11-18T16:00'), reportedBy: 'Meera Iyer' }),
-  make({ id: 'ISS-1043', title: 'QC inspection failed', type: 'Quality Issue', job: 'JO-000782', jobTitle: 'QC Inspection – Line A', asset: 'CNC-001', location: 'QC Lab', priority: 'High', delay: 4, status: 'Open', slaDue: rd('2026-11-17T17:00'), reportedBy: 'Ravi Menon', elapsedHrs: 2 }),
-  make({ id: 'ISS-1042', title: 'Operator unavailability', type: 'Resource Issue', job: 'JO-000781', jobTitle: 'Tank Cleaning', asset: '', location: 'Assembly Line 2', priority: 'Medium', delay: 2, status: 'In Progress', slaDue: rd('2026-11-17T14:00'), reportedBy: 'Vikram Joshi' }),
-  make({ id: 'ISS-1041', title: 'Power interruption (Utility)', type: 'Infrastructure Issue', job: 'JO-000780', jobTitle: 'Electrical Isolation (LOTO)', asset: '', location: 'Riverside Plant – Zone B', priority: 'Critical', delay: 10, status: 'Resolved', slaDue: rd('2026-11-17T12:30'), reportedBy: 'Maya Das', elapsedHrs: 7 }),
-], []);
+/** Issues; empty until the issues API is connected. */
+const ISSUES: Issue[] = [];
 
 @Component({
   selector: 'app-issues-delays',
@@ -301,7 +288,7 @@ export class IssuesDelays implements OnDestroy {
   // ===== New issue =====
 
   private blank() {
-    return { title: '', type: TYPES[0], job: '', asset: '', location: LOCATIONS[0], priority: 'Medium' as IssuePriority, delay: 0, description: '' };
+    return { title: '', type: TYPES[0], job: '', asset: '', location: LOCATIONS[0] ?? '', priority: 'Medium' as IssuePriority, delay: 0, description: '' };
   }
 
   private nextId(): string {
@@ -323,7 +310,7 @@ export class IssuesDelays implements OnDestroy {
     const i = make({
       id: this.nextId(), title: f.title.trim(), type: f.type, job: f.job.trim().toUpperCase(), jobTitle: f.job.trim().toUpperCase(), asset: f.asset.trim().toUpperCase(), location: f.location,
       priority: f.priority, delay: f.delay, status: 'Open', slaDue: `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}T${pad(due.getHours())}:${pad(due.getMinutes())}`,
-      reportedOn: now, description: f.description.trim() || f.title.trim(), elapsedHrs: 0, history: [{ at: now, by: 'Aarav Mehta', text: 'Issue logged.' }],
+      reportedOn: now, description: f.description.trim() || f.title.trim(), elapsedHrs: 0, history: [{ at: now, by: '', text: 'Issue logged.' }],
     });
     i.steps = i.steps.map((s, k) => ({ ...s, at: k === 0 ? now : '' }));
     this.issues = [i, ...this.issues];

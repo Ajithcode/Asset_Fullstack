@@ -27,81 +27,15 @@ import {
 } from 'lucide-angular';
 import { SiteScopeService, siteIdOf } from 'shared-ui';
 import { AssetLinkRecord, LinkedAsset, LinkStatus, RegisterAsset, RelationshipType } from './asset-link.model';
-import { rdm } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'details' | 'linked' | 'hierarchy' | 'impact' | 'documents' | 'history';
 
-const asset = (code: string, name: string, type: string, location = 'Riverside Plant – Zone A'): RegisterAsset => ({ code, name, type, location, status: 'Active' });
 const child = (code: string, name: string, type: string, relationship: string, status: LinkStatus = 'Active'): LinkedAsset => ({ code, name, type, relationship, status });
 
-/** Static demo data until the asset linking API is wired up. */
-const REGISTER: RegisterAsset[] = mockOnly(() => [
-  asset('HVAC-SYS-001', 'HVAC System', 'System'),
-  asset('GEN-001', 'Diesel Generator', 'Equipment', 'Riverside Plant – Utility Yard'),
-  asset('CNC-001', 'CNC Machine', 'Equipment', 'Riverside Plant – Zone B'),
-  asset('PROD-LINE-01', 'Production Line 1', 'Line', 'Riverside Plant – Zone B'),
-  asset('PUMP-001', 'Process Pump', 'Equipment', 'Riverside Plant – Zone C'),
-  asset('AHU-01', 'Air Handling Unit', 'Equipment'),
-  asset('CH-01', 'Chiller', 'Equipment'),
-  asset('PUMP-01', 'Chilled Water Pump', 'Equipment'),
-  asset('CT-01', 'Cooling Tower', 'Equipment'),
-  asset('VFD-01', 'Variable Frequency Drive', 'Device'),
-  asset('GEN-CTRL-01', 'Generator Controller', 'Device', 'Riverside Plant – Utility Yard'),
-  asset('FUEL-01', 'Fuel Tank', 'Equipment', 'Riverside Plant – Utility Yard'),
-  asset('CNC-SP-001', 'Spindle', 'Component', 'Riverside Plant – Zone B'),
-  asset('MTR-001', 'Motor', 'Component', 'Riverside Plant – Zone C'),
-  asset('ROB-01', 'Robot Arm', 'Equipment', 'Riverside Plant – Zone B'),
-  asset('CONV-01', 'Conveyor', 'Equipment', 'Riverside Plant – Zone B'),
-], []);
+/** Asset register and asset links; empty until the asset linking API is connected. */
+const REGISTER: RegisterAsset[] = [];
 
-const find = (code: string): RegisterAsset => REGISTER.find((a) => a.code === code)!;
-const hist = (at: string, by: string, action: string) => ({ at, by, action });
-
-const LINKS: AssetLinkRecord[] = mockOnly(() => [
-  {
-    id: 'LNK-01425', primary: find('HVAC-SYS-001'), relationship: 'System → Component', level: '1 – Component', status: 'Active', createdOn: rdm('15-Nov-2026 10:24'),
-    effectiveFrom: rdm('15-Nov-2026'), effectiveTo: '', description: 'Linking major components under the HVAC system for operational and maintenance management.',
-    linked: [
-      child('AHU-01', 'Air Handling Unit', 'Equipment', 'Component'), child('CH-01', 'Chiller', 'Equipment', 'Component'), child('PUMP-01', 'Chilled Water Pump', 'Equipment', 'Component'),
-      child('CT-01', 'Cooling Tower', 'Equipment', 'Component'), child('VFD-01', 'Variable Frequency Drive', 'Device', 'Component'),
-    ],
-    usedIn: ['Maintenance (WO)', 'Inspection', 'Inventory / Spares', 'Failure Impact Analysis', 'Downtime Analysis', 'Service Planning'],
-    dependency: 'System Health, Work Order Cascade, Spare Parts Planning',
-    history: [hist(rdm('15-Nov-2026 10:24'), 'Demo Admin', 'Link created with 5 assets')],
-  },
-  {
-    id: 'LNK-01424', primary: find('GEN-001'), relationship: 'Parent → Child', level: '1 – Sub-Asset', status: 'Active', createdOn: rdm('14-Nov-2026 16:10'),
-    effectiveFrom: rdm('14-Nov-2026'), effectiveTo: '', description: 'Generator and its control and fuel sub-assets.',
-    linked: [child('GEN-CTRL-01', 'Generator Controller', 'Device', 'Child'), child('FUEL-01', 'Fuel Tank', 'Equipment', 'Child'), child('PUMP-001', 'Process Pump', 'Equipment', 'Child')],
-    usedIn: ['Maintenance (WO)', 'Inventory / Spares'], dependency: 'Fuel Supply, Start-up Sequence',
-    history: [hist(rdm('14-Nov-2026 16:10'), 'Demo Admin', 'Link created with 3 assets')],
-  },
-  {
-    id: 'LNK-01423', primary: find('CNC-001'), relationship: 'Has Component', level: '2 – Sub-Component', status: 'Active', createdOn: rdm('14-Nov-2026 11:32'),
-    effectiveFrom: rdm('14-Nov-2026'), effectiveTo: '', description: 'Spindle fitted to the CNC machine.',
-    linked: [child('CNC-SP-001', 'Spindle', 'Component', 'Component')],
-    usedIn: ['Maintenance (WO)', 'Inspection'], dependency: 'Machine Uptime, Tool Life',
-    history: [hist(rdm('14-Nov-2026 11:32'), 'Isha Verma', 'Link created with 1 asset')],
-  },
-  {
-    id: 'LNK-01422', primary: find('PROD-LINE-01'), relationship: 'Part of (Assembly)', level: '1 – Line Asset', status: 'Inactive', createdOn: rdm('12-Nov-2026 09:18'),
-    effectiveFrom: rdm('12-Nov-2026'), effectiveTo: rdm('31-Dec-2026'), description: 'Equipment forming Production Line 1; paused during retrofit.',
-    linked: [
-      child('CNC-001', 'CNC Machine', 'Equipment', 'Part of', 'Inactive'), child('ROB-01', 'Robot Arm', 'Equipment', 'Part of', 'Inactive'), child('CONV-01', 'Conveyor', 'Equipment', 'Part of', 'Inactive'),
-      child('AHU-01', 'Air Handling Unit', 'Equipment', 'Part of', 'Inactive'), child('VFD-01', 'Variable Frequency Drive', 'Device', 'Part of', 'Inactive'), child('PUMP-01', 'Chilled Water Pump', 'Equipment', 'Part of', 'Inactive'),
-    ],
-    usedIn: ['Downtime Analysis', 'Service Planning'], dependency: 'Line OEE, Production Schedule',
-    history: [hist(rdm('12-Nov-2026 09:18'), 'Isha Verma', 'Link created with 6 assets'), hist(rdm('20-Nov-2026 08:00'), 'Demo Admin', 'Status changed to Inactive')],
-  },
-  {
-    id: 'LNK-01421', primary: find('PUMP-001'), relationship: 'Drives / Depends On', level: '1 – Dependent', status: 'Active', createdOn: rdm('11-Nov-2026 14:05'),
-    effectiveFrom: rdm('11-Nov-2026'), effectiveTo: '', description: 'Process pump driven by motor MTR-001.',
-    linked: [child('MTR-001', 'Motor', 'Component', 'Driver')],
-    usedIn: ['Maintenance (WO)', 'Failure Impact Analysis'], dependency: 'Flow Rate, Motor Load',
-    history: [hist(rdm('11-Nov-2026 14:05'), 'Demo Admin', 'Link created with 1 asset')],
-  },
-], []);
+const LINKS: AssetLinkRecord[] = [];
 
 @Component({
   selector: 'app-asset-linking',
@@ -233,13 +167,13 @@ export class AssetLinking implements OnDestroy {
     if (!o || !d) return;
     if (!d.linked.length) return this.showToast('Link at least one asset.', true);
     if (!d.effectiveFrom.trim()) return this.showToast('Enter an effective-from date.', true);
-    Object.assign(o, d, { history: [...d.history, { at: this.stamp(), by: 'Demo Admin', action: 'Link details updated' }] });
+    Object.assign(o, d, { history: [...d.history, { at: this.stamp(), by: 'You', action: 'Link details updated' }] });
     this.readOnly = true;
     this.showToast(`${o.id} saved.`);
   }
 
   clone(l: AssetLinkRecord): void {
-    const copy: AssetLinkRecord = { ...l, id: this.nextId(), createdOn: this.stamp(), history: [{ at: this.stamp(), by: 'Demo Admin', action: `Cloned from ${l.id}` }], linked: l.linked.map((a) => ({ ...a })) };
+    const copy: AssetLinkRecord = { ...l, id: this.nextId(), createdOn: this.stamp(), history: [{ at: this.stamp(), by: 'You', action: `Cloned from ${l.id}` }], linked: l.linked.map((a) => ({ ...a })) };
     this.links = [copy, ...this.links];
     this.view_(copy);
     this.showToast(`Cloned as ${copy.id}.`);
@@ -285,7 +219,7 @@ export class AssetLinking implements OnDestroy {
       id: this.nextId(), primary: { ...primary }, relationship: d.relationship, level: d.level, status: 'Active', createdOn: this.stamp(),
       effectiveFrom: d.from, effectiveTo: d.to, description: d.description.trim(), usedIn: [], dependency: '',
       linked: [...d.linked].map((c) => { const a = this.register.find((x) => x.code === c)!; return child(a.code, a.name, a.type, role); }),
-      history: [{ at: this.stamp(), by: 'Demo Admin', action: `Link created with ${d.linked.size} asset${d.linked.size > 1 ? 's' : ''}` }],
+      history: [{ at: this.stamp(), by: 'You', action: `Link created with ${d.linked.size} asset${d.linked.size > 1 ? 's' : ''}` }],
     };
     this.links = [created, ...this.links];
     this.createOpen = false;

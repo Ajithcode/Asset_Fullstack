@@ -23,7 +23,6 @@ import {
   X,
 } from 'lucide-angular';
 import { CARRIERS, DataSource, WIP_ITEMS, WipItemRef, jobRef, jobTitle, workCenterRef } from '../shared/wip-reference.data';
-import { mockOnly } from 'shared-ui';
 
 type RunStatus = 'Not Started' | 'In Progress' | 'On Hold' | 'Stage Complete';
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'grey';
@@ -68,45 +67,24 @@ interface ScanResult {
   message: string;
 }
 
-const WORK_CENTER = 'WC-ASM-01';
-const OPERATOR = 'Ravi Menon';
+/** Work center and operator come from the signed-in session / master data; none until those are connected. */
+const WORK_CENTER = '';
+const OPERATOR = '';
 const REJECT_REASONS = ['Solder bridge', 'Missing component', 'Wrong polarity', 'Lifted pad', 'Visual damage'];
 const ISSUE_TYPES = ['Material shortage', 'Machine breakdown', 'Quality problem', 'Tooling issue', 'Safety concern'];
 const HOLD_REASONS = ['Material shortage', 'Machine fault', 'Quality hold', 'Awaiting instructions', 'Break / shift change'];
 
-/** Material batches for the B27 PCB batch (issued by Inventory). */
-const MATERIALS: Material[] = mockOnly(() => [
-  { code: 'PCB-BARE-220', name: 'Bare PCB rev C', batch: 'L-PCB-2611', uom: 'pcs', issued: 100, consumed: 62 },
-  { code: 'IC-MCU-32', name: 'MCU 32-bit', batch: 'L-4471', uom: 'pcs', issued: 100, consumed: 62 },
-  { code: 'CAP-0402-100N', name: 'Capacitor 100 nF', batch: 'L-C0911', uom: 'pcs', issued: 1200, consumed: 744 },
-  { code: 'CON-HDR-10', name: '10-pin header', batch: 'L-H0332', uom: 'pcs', issued: 96, consumed: 62 },
-  { code: 'SLD-SAC305', name: 'Solder paste SAC305', batch: 'L-SP118', uom: 'g', issued: 0, consumed: 0 },
-], []);
+/** Material batches issued to the job by Inventory; empty until that API is connected. */
+const MATERIALS: Material[] = [];
 
 const run = (stage: string, status: RunStatus, good: number, reject: number, rework: number, tasks: boolean[]): StationRun => ({
-  jobCode: 'JO-000785', stage, status, planned: 100, good, reject, rework, tasks, holdReason: '',
+  jobCode: '', stage, status, planned: 0, good, reject, rework, tasks, holdReason: '',
 });
 
-/** Sample run state per station of WC-ASM-01 (kept in memory until the MES / WIP API is wired up). */
-const RUNS: Record<string, StationRun> = {
-  'ST-01 Receiving': run('STG-00 Receiving', 'Stage Complete', 100, 0, 0, [true, true, true, true, true]),
-  'ST-02 Kitting': run('STG-01 Kitting', 'In Progress', 82, 0, 0, [true, true, false, false, false]),
-  'ST-03 Assembly': run('STG-02 Assembly', 'In Progress', 60, 2, 0, [true, true, false, false, false]),
-  'ST-04 Testing': run('STG-03 Functional Test', 'In Progress', 48, 1, 0, [true, true, false, false, false]),
-  'ST-05 QC': run('STG-04 Quality Inspection', 'In Progress', 41, 1, 1, [true, true, false, false, false]),
-  'ST-06 Packing': run('STG-05 Packing', 'Not Started', 0, 0, 0, [false, false, false, false, false]),
-};
+/** Run state per station; empty until the MES / WIP API is connected. */
+const RUNS: Record<string, StationRun> = {};
 
-const EVENTS: ConsoleEvent[] = mockOnly(() => [
-  { id: 7, station: 'ST-03 Assembly', time: '08:41', text: 'Output recorded: 20 good, 2 reject (Solder bridge)', source: 'Operator', ds: 'FE', tone: 'green' },
-  { id: 6, station: 'ST-03 Assembly', time: '08:35', text: 'Consumed 60 pcs IC-MCU-32 · batch L-4471', source: 'Operator · Inventory', ds: 'FE', tone: 'blue' },
-  { id: 5, station: 'ST-03 Assembly', time: '08:30', text: 'Output recorded: 40 good', source: 'Operator', ds: 'FE', tone: 'green' },
-  { id: 4, station: 'ST-03 Assembly', time: '08:18', text: `Assembly started by ${OPERATOR}`, source: 'Operator', ds: 'FE', tone: 'purple' },
-  { id: 3, station: 'ST-03 Assembly', time: '08:16', text: 'Trolley AST-0017 / JO-000785 verified', source: 'Barcode scanner', ds: 'FD', tone: 'blue' },
-  { id: 2, station: 'ST-03 Assembly', time: '08:15', text: 'Trolley AST-0017 entered Assembly Station 03', source: 'BLE AoA · IoT & Tracking', ds: 'FD', tone: 'blue' },
-  { id: 1, station: 'ST-03 Assembly', time: '08:05', text: 'PCBs linked to trolley AST-0017', source: 'Barcode', ds: 'FD', tone: 'blue' },
-  { id: 0, station: '*', time: '07:00', text: 'Shift A handover – station ready', source: 'Operator', ds: 'FE', tone: 'grey' },
-], []);
+const EVENTS: ConsoleEvent[] = [];
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const blankRun = (): StationRun => run('—', 'Not Started', 0, 0, 0, [false, false, false, false, false]);
@@ -130,7 +108,7 @@ export class OperatorConsole {
   readonly issueTypes = ISSUE_TYPES;
   readonly holdReasons = HOLD_REASONS;
 
-  readonly station = signal('ST-03 Assembly');
+  readonly station = signal(this.stations[0] ?? '');
   readonly runs = signal<Record<string, StationRun>>(structuredClone(RUNS));
   readonly materials = signal<Material[]>(MATERIALS.map((m) => ({ ...m })));
   readonly events = signal<ConsoleEvent[]>([...EVENTS]);

@@ -143,12 +143,11 @@
             <div class="plan-wrap">
               <svg viewBox="0 0 560 300" class="plan" role="img" [attr.aria-label]="'Floor plan with ' + o.name + ' highlighted'" [style.transform]="'scale(' + zoom + ')'">
                 <path d="M10 10 H330 V40 H545 V290 H10 Z" class="plan-wall" />
-                <rect x="10" y="10" width="100" height="120" class="plan-room" /><text x="60" y="64" class="plan-t">Material</text><text x="60" y="82" class="plan-t">Store</text>
-                <rect x="440" y="70" width="105" height="120" class="plan-room" /><text x="492" y="124" class="plan-t">QC</text><text x="492" y="142" class="plan-t">Area</text>
+                <rect x="10" y="10" width="100" height="120" class="plan-room" />
+                <rect x="440" y="70" width="105" height="120" class="plan-room" />
                 <rect x="110" y="70" width="320" height="130" class="plan-zone" />
                 <rect x="140" y="140" width="70" height="40" class="plan-bench" /><rect x="235" y="140" width="70" height="40" class="plan-bench" /><rect x="330" y="140" width="70" height="40" class="plan-bench" />
                 <g transform="translate(180 88)"><rect width="200" height="46" rx="8" class="plan-tag" /><text x="14" y="20" class="plan-tag-t">{{ o.code }}</text><text x="14" y="37" class="plan-tag-s">{{ o.name }}</text></g>
-                <text x="270" y="250" class="plan-t">Production Line 2</text>
               </svg>
             </div>
           </div>

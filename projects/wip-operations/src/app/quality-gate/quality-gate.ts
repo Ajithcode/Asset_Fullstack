@@ -276,7 +276,7 @@ export class QualityGate implements OnDestroy {
   // ===== Template helpers =====
 
   gateOf(code: string): GateDef {
-    return GATES.find((g) => g.code === code) || GATES[0];
+    return GATES.find((g) => g.code === code) ?? { code, name: code, stage: '', station: '', workCenter: '', reworkRoute: [] };
   }
   evalOf(c: Check): CheckEval {
     return evalCheck(c);

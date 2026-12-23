@@ -32,8 +32,6 @@ import {
 } from 'lucide-angular';
 import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { Alert, AlertCategory, AlertRule, AlertSeverity, AlertStatus, Channel } from './alert.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
 
 type Tab = 'active' | 'acknowledged' | 'in-progress' | 'resolved' | 'all';
 
@@ -41,23 +39,9 @@ const SEVERITIES: AlertSeverity[] = ['Critical', 'High', 'Medium', 'Low'];
 const STATUSES: AlertStatus[] = ['Open', 'In Progress', 'Acknowledged', 'Resolved'];
 const CATEGORIES: AlertCategory[] = ['IoT / Tracking', 'Maintenance', 'SLA / Delay', 'Compliance', 'Operations'];
 
-/** Demo alerts, kept in memory until the alerts API is wired up. */
-const ALERTS: Alert[] = mockOnly(() => [
-  { id: 'ALT-10587', title: 'Asset Temperature High', detail: '(85°C > 70°C)', category: 'IoT / Tracking', severity: 'Critical', relatedTo: 'MTR-001', location: 'Plant – Line A', at: rd('2026-11-17T14:25'), status: 'Open' },
-  { id: 'ALT-10586', title: 'PM Overdue – Conveyor Motor', detail: '', category: 'Maintenance', severity: 'High', relatedTo: 'JO-000784', location: 'Assembly A', at: rd('2026-11-17T13:50'), status: 'In Progress' },
-  { id: 'ALT-10585', title: 'SLA Breach – Work Order', detail: '(> 4 hrs)', category: 'SLA / Delay', severity: 'High', relatedTo: 'JO-000783', location: 'Production', at: rd('2026-11-17T13:10'), status: 'Open' },
-  { id: 'ALT-10584', title: 'Permit Expiring in 2 Days', detail: '(Hot Work)', category: 'Compliance', severity: 'Medium', relatedTo: 'PRM-0145', location: 'Utility Area', at: rd('2026-11-17T11:40'), status: 'Open' },
-  { id: 'ALT-10583', title: 'Low Inventory – Filter Media', detail: '(Stock < Min)', category: 'Operations', severity: 'Medium', relatedTo: 'INV-00321', location: 'Main Store', at: rd('2026-11-17T10:25'), status: 'In Progress' },
-  { id: 'ALT-10582', title: 'Asset Offline – BLE Tracker', detail: '(No data for 30 min)', category: 'IoT / Tracking', severity: 'Low', relatedTo: 'TRK-0981', location: 'Yard – Zone B', at: rd('2026-11-17T09:50'), status: 'Acknowledged' },
-], []);
-
-const RULES: AlertRule[] = [
-  { name: 'High Temperature Alert', condition: '> 70°C', enabled: true, severity: 'Critical', category: 'IoT / Tracking' },
-  { name: 'PM Overdue Reminder', condition: 'PM past due date', enabled: true, severity: 'High', category: 'Maintenance' },
-  { name: 'SLA Breach Alert', condition: 'Job exceeds SLA time', enabled: true, severity: 'High', category: 'SLA / Delay' },
-  { name: 'Permit Expiry Alert', condition: '≤ 3 Days', enabled: true, severity: 'Medium', category: 'Compliance' },
-  { name: 'Asset Offline Alert', condition: '> 30 Min', enabled: true, severity: 'Low', category: 'IoT / Tracking' },
-];
+/** Alerts and alert rules; empty until the alerts API is connected. */
+const ALERTS: Alert[] = [];
+const RULES: AlertRule[] = [];
 
 const CHANNELS: Channel[] = [
   { key: 'app', label: 'In-App Notification', enabled: true },
@@ -68,21 +52,18 @@ const CHANNELS: Channel[] = [
   { key: 'slack', label: 'Slack', enabled: false },
 ];
 
-/** 30-day / 7-day aggregates shown on the dashboard (the list below holds only recent alerts). */
-const SUMMARY = { critical: 28, high: 46, medium: 62, low: 18, resolvedToday: 148, total: 302, rulesTotal: 24 };
-const TAB_COUNTS: Record<Tab, number> = { active: 68, acknowledged: 86, 'in-progress': 38, resolved: 148, all: 302 };
-const TREND_DAYS = ['11-Nov', '12-Nov', '13-Nov', '14-Nov', '15-Nov', '16-Nov', '17-Nov'];
-const TREND: Record<AlertSeverity, number[]> = {
-  Critical: [24, 22, 27, 25, 33, 40, 37], High: [20, 20, 23, 21, 28, 33, 30], Medium: [11, 10, 12, 11, 12, 13, 13], Low: [5, 4, 5, 4, 5, 6, 5],
-};
+const DAY_MS = 86_400_000;
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** The last 7 days, oldest first. */
+const LAST_7: Date[] = Array.from({ length: 7 }, (_, i) => new Date(Date.now() - (6 - i) * DAY_MS));
+const TREND_DAYS = LAST_7.map((d) => `${String(d.getDate()).padStart(2, '0')}-${MON[d.getMonth()]}`);
 const SEV_COLOR: Record<AlertSeverity, string> = { Critical: '#ef4444', High: '#f97316', Medium: '#fbbf24', Low: '#2563eb' };
-const CATEGORY_SHARE = [
-  { name: 'Maintenance', count: 97, pct: 32, color: '#6d28d9' }, { name: 'Operations', count: 60, pct: 20, color: '#2563eb' }, { name: 'IoT / Tracking', count: 54, pct: 18, color: '#16a34a' },
-  { name: 'Compliance', count: 30, pct: 10, color: '#f59e0b' }, { name: 'SLA / Delay', count: 24, pct: 8, color: '#ec4899' }, { name: 'Others', count: 37, pct: 12, color: '#d1d5db' },
-];
-const STATUS_SHARE = [
-  { name: 'Resolved', count: 148, pct: 49, color: '#16a34a' }, { name: 'In Progress', count: 86, pct: 28, color: '#f5a524' }, { name: 'Open', count: 68, pct: 23, color: '#ef4444' },
-];
+const CATEGORY_COLOR: Record<AlertCategory, string> = {
+  Maintenance: '#6d28d9', Operations: '#2563eb', 'IoT / Tracking': '#16a34a', Compliance: '#f59e0b', 'SLA / Delay': '#ec4899',
+};
+const STATUS_COLOR: Record<'Resolved' | 'In Progress' | 'Open', string> = { Resolved: '#16a34a', 'In Progress': '#f5a524', Open: '#ef4444' };
+const pctOf = (n: number, total: number) => (total ? Math.round((n / total) * 100) : 0);
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const stamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -100,15 +81,11 @@ export class AlertNotification implements OnDestroy {
     Package, Plus, Settings, Smartphone, TriangleAlert, Users, Wifi, Wrench, X,
   };
 
-  readonly summary = SUMMARY;
   readonly severities = SEVERITIES;
   readonly statuses = STATUSES;
   readonly categories = CATEGORIES;
   readonly trendDays = TREND_DAYS;
-  readonly categoryShare = CATEGORY_SHARE;
-  readonly statusShare = STATUS_SHARE;
   readonly sevColor = SEV_COLOR;
-  readonly tabCounts = TAB_COUNTS;
   readonly tabs: { key: Tab; label: string }[] = [
     { key: 'active', label: 'Active Alerts' }, { key: 'acknowledged', label: 'Acknowledged' }, { key: 'in-progress', label: 'In Progress' },
     { key: 'resolved', label: 'Resolved' }, { key: 'all', label: 'All Alerts' },
@@ -138,15 +115,60 @@ export class AlertNotification implements OnDestroy {
     clearTimeout(this.toastTimer);
   }
 
+// ===== Figures computed from the alerts list =====
+
+  private get last30(): Alert[] {
+    const from = Date.now() - 30 * DAY_MS;
+    return this.alerts.filter((a) => new Date(a.at).getTime() >= from);
+  }
+
+  get summary() {
+    const list = this.last30;
+    const today = dayKey(new Date());
+    const sev = (s: AlertSeverity) => list.filter((a) => a.severity === s).length;
+    return {
+      critical: sev('Critical'), high: sev('High'), medium: sev('Medium'), low: sev('Low'),
+      resolvedToday: this.alerts.filter((a) => a.status === 'Resolved' && a.at.slice(0, 10) === today).length,
+      total: list.length,
+    };
+  }
+
+  get tabCounts(): Record<Tab, number> {
+    const n = (s: AlertStatus) => this.alerts.filter((a) => a.status === s).length;
+    return { active: this.alerts.length - n('Resolved'), acknowledged: n('Acknowledged'), 'in-progress': n('In Progress'), resolved: n('Resolved'), all: this.alerts.length };
+  }
+
+  get categoryShare(): { name: string; count: number; pct: number; color: string }[] {
+    const list = this.last30;
+    return CATEGORIES.map((c) => { const count = list.filter((a) => a.category === c).length; return { name: c, count, pct: pctOf(count, list.length), color: CATEGORY_COLOR[c] }; });
+  }
+
+  get statusShare(): { name: string; count: number; pct: number; color: string }[] {
+    const list = this.last30;
+    return (['Resolved', 'In Progress', 'Open'] as const).map((s) => {
+      const count = list.filter((a) => (s === 'In Progress' ? a.status === 'In Progress' || a.status === 'Acknowledged' : a.status === s)).length;
+      return { name: s, count, pct: pctOf(count, list.length), color: STATUS_COLOR[s] };
+    });
+  }
+
+  /** Alerts per severity for each of the last 7 days. */
+  private trend(s: AlertSeverity): number[] {
+    return LAST_7.map((d) => { const k = dayKey(d); return this.alerts.filter((a) => a.severity === s && a.at.slice(0, 10) === k).length; });
+  }
+  /** Y axis top: 50, or the busiest day rounded up to 10. */
+  private get yMax(): number {
+    return Math.max(50, ...SEVERITIES.flatMap((s) => this.trend(s)).map((v) => Math.ceil(v / 10) * 10));
+  }
+
   // ===== Charts =====
 
   readonly chart = { x0: 36, x1: 300, y0: 22, y1: 120 };
-  yOf(v: number): number { return this.chart.y1 - (v / 50) * (this.chart.y1 - this.chart.y0); }
+  yOf(v: number): number { return this.chart.y1 - (v / this.yMax) * (this.chart.y1 - this.chart.y0); }
   xOf(i: number): number { return this.chart.x0 + (i / (TREND_DAYS.length - 1)) * (this.chart.x1 - this.chart.x0); }
-  readonly yTicks = [0, 10, 20, 30, 40, 50];
-  line(s: AlertSeverity): string { return TREND[s].map((v, i) => `${this.xOf(i)},${this.yOf(v)}`).join(' '); }
+  get yTicks(): number[] { const m = this.yMax; return [0, 1, 2, 3, 4, 5].map((i) => (m / 5) * i); }
+  line(s: AlertSeverity): string { return this.trend(s).map((v, i) => `${this.xOf(i)},${this.yOf(v)}`).join(' '); }
   area(s: AlertSeverity): string { return `${this.chart.x0},${this.chart.y1} ${this.line(s)} ${this.chart.x1},${this.chart.y1}`; }
-  points(s: AlertSeverity): { x: number; y: number }[] { return TREND[s].map((v, i) => ({ x: this.xOf(i), y: this.yOf(v) })); }
+  points(s: AlertSeverity): { x: number; y: number }[] { return this.trend(s).map((v, i) => ({ x: this.xOf(i), y: this.yOf(v) })); }
 
   readonly donutLen = 2 * Math.PI * 48;
   segments(list: { count: number; color: string }[]): { color: string; len: number; offset: number }[] {
@@ -159,8 +181,8 @@ export class AlertNotification implements OnDestroy {
       return seg;
     });
   }
-  readonly catSegments = this.segments(CATEGORY_SHARE);
-  readonly statusSegments = this.segments(STATUS_SHARE);
+  get catSegments() { return this.segments(this.categoryShare); }
+  get statusSegments() { return this.segments(this.statusShare); }
 
   // ===== Table =====
 

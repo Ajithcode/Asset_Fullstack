@@ -31,8 +31,6 @@ import {
 } from 'lucide-angular';
 import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { Evidence, LogStatus, ProgressEntry, ProgressJob } from './progress-log.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'overview' | 'entries' | 'stages' | 'tasks' | 'resources' | 'issues' | 'attachments' | 'history';
 
@@ -57,35 +55,8 @@ function deriveTasks(progress: number): Pick<ProgressJob, 'tasksDone' | 'tasksIn
   return { tasksDone: done, tasksInProgress: inProgress, tasksPending: TOTAL_TASKS - done - inProgress };
 }
 
-function job(p: Pick<ProgressJob, 'code' | 'title' | 'process' | 'plannedStart' | 'plannedEnd' | 'progress' | 'status' | 'lastUpdate'> & Partial<ProgressJob>): ProgressJob {
-  const stagePct = derivePct(p.progress);
-  return {
-    asset: '', location: '', owner: '', stage: deriveStage(stagePct), stagePct, ...deriveTasks(p.progress),
-    entries: [{ at: p.lastUpdate, stage: STAGES[deriveStage(stagePct)], task: '', progress: p.progress, remarks: 'Progress updated.', by: 'VK' }],
-    evidence: [], ...p,
-  };
-}
-
-/** Demo progress logs, kept in memory until the WIP API is wired up. */
-const JOBS: ProgressJob[] = mockOnly(() => [
-  job({
-    code: 'JO-000784', title: 'Conveyor Changeover', process: 'Production', asset: 'MTR-001 – Conveyor Motor', location: 'Production Line A', owner: 'Vikram Joshi',
-    plannedStart: rd('2026-11-10'), plannedEnd: rd('2026-11-18'), progress: 72, status: 'On Track', lastUpdate: rd('2026-11-17T14:25'),
-    stage: 2, stagePct: [100, 100, 60, 0, 0], tasksDone: 12, tasksInProgress: 4, tasksPending: 2,
-    entries: [
-      { at: rd('2026-11-17T14:25'), stage: 'Installation', task: 'Conveyor Fitment', progress: 72, remarks: 'Conveyor aligned, final fixing in progress.', by: 'VK' },
-      { at: rd('2026-11-17T11:05'), stage: 'Installation', task: 'Alignment', progress: 60, remarks: 'Alignment completed.', by: 'VK' },
-      { at: rd('2026-11-16T16:20'), stage: 'Dismantling', task: '', progress: 100, remarks: 'Old conveyor removed.', by: 'AK' },
-      { at: rd('2026-11-16T10:10'), stage: 'Preparation', task: 'Site Setup', progress: 100, remarks: 'Area cleared and tools mobilized.', by: 'AK' },
-      { at: rd('2026-11-12T09:00'), stage: 'Preparation', task: 'Site Setup', progress: 25, remarks: 'Materials received.', by: 'AK' },
-    ],
-    evidence: [{ kind: 'video', label: 'Fitment walkthrough' }, { kind: 'photo', label: 'Line overview' }, { kind: 'photo', label: 'Conveyor belt' }],
-  }),
-  job({ code: 'JO-000783', title: 'HVAC Filter Replacement', process: 'Maintenance', asset: 'HVAC-00231', location: 'Plant Room', owner: 'Meera Iyer', plannedStart: rd('2026-11-12'), plannedEnd: rd('2026-11-17'), progress: 100, status: 'Completed', lastUpdate: rd('2026-11-17T11:10') }),
-  job({ code: 'JO-000782', title: 'QC Inspection – Line A', process: 'Inspection', asset: 'INS-00211', location: 'QC Lab', owner: 'Ravi Menon', plannedStart: rd('2026-11-13'), plannedEnd: rd('2026-11-18'), progress: 58, status: 'In Progress', lastUpdate: rd('2026-11-17T15:40') }),
-  job({ code: 'JO-000781', title: 'Tank Cleaning', process: 'Operations', asset: 'TNK-00045', location: 'Tank Farm', owner: 'Vikram Joshi', plannedStart: rd('2026-11-11'), plannedEnd: rd('2026-11-16'), progress: 40, status: 'At Risk', lastUpdate: rd('2026-11-17T10:05') }),
-  job({ code: 'JO-000780', title: 'Electrical Isolation (LOTO)', process: 'Safety / Compliance', asset: 'SWG-00012', location: 'Substation 2', owner: 'Maya Das', plannedStart: rd('2026-11-10'), plannedEnd: rd('2026-11-15'), progress: 25, status: 'Delayed', lastUpdate: rd('2026-11-16T17:20') }),
-], []);
+/** Progress logs; empty until the WIP API is connected. */
+const JOBS: ProgressJob[] = [];
 
 @Component({
   selector: 'app-progress-log',
@@ -217,7 +188,7 @@ export class ProgressLog implements OnDestroy {
     const stagePct = j.stagePct.map((p, i) => (i <= j.stage ? 100 : p));
     const next = Math.min(j.stage + 1, STAGES.length - 1);
     const progress = Math.max(j.progress, (stagePct.reduce((a, b) => a + b, 0) / (STAGES.length * 100)) * 100 | 0);
-    const entry: ProgressEntry = { at: this.nowLocal(), stage: STAGES[j.stage], task: '', progress, remarks: `${STAGES[j.stage]} stage completed.`, by: 'RK' };
+    const entry: ProgressEntry = { at: this.nowLocal(), stage: STAGES[j.stage], task: '', progress, remarks: `${STAGES[j.stage]} stage completed.`, by: '' };
     const done = j.stage === STAGES.length - 1;
     this.patch(j.code, done ? { ...this.completedPatch(), entries: [entry, ...j.entries], lastUpdate: entry.at } : { stagePct, stage: next, progress, ...deriveTasks(progress), entries: [entry, ...j.entries], lastUpdate: entry.at });
     this.showToast(`${STAGES[j.stage]} marked complete.`);
@@ -271,7 +242,7 @@ export class ProgressLog implements OnDestroy {
     const d = this.draft;
     const progress = clamp(Number(d.progress));
     const status: LogStatus = progress === 100 ? 'Completed' : d.status === 'Completed' ? 'In Progress' : d.status;
-    const entry: ProgressEntry = { at: this.nowLocal(), stage: d.stage, task: d.task.trim(), progress, remarks: d.remarks.trim(), by: 'RK' };
+    const entry: ProgressEntry = { at: this.nowLocal(), stage: d.stage, task: d.task.trim(), progress, remarks: d.remarks.trim(), by: '' };
     const stagePct = progress === 100 ? STAGES.map(() => 100) : derivePct(progress);
     this.patch(j.code, { progress, status, stagePct, stage: deriveStage(stagePct), ...deriveTasks(progress), entries: [entry, ...j.entries], lastUpdate: entry.at });
     this.dialogOpen = false;

@@ -42,7 +42,6 @@ import {
   WC_CAPACITY,
   WEEK_START
 } from './job-planning.data';
-import { rd } from '../shared/wip-dates';
 import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type ConflictType = 'Capacity overload' | 'Double-booked resource' | 'Resource on leave' | 'Resource in maintenance' | 'Dependency violation' | 'Permit not valid';
@@ -521,7 +520,7 @@ export class JobPlanning implements OnDestroy {
   // ===== Schedule Job dialog =====
 
   private blankForm(): ScheduleForm {
-    return { job: '', wc: '', start: rd('2026-11-19T14:00'), dur: 4, resources: [], pred: '', permit: '' };
+    return { job: '', wc: '', start: PLAN_NOW, dur: 4, resources: [], pred: '', permit: '' };
   }
 
   openSchedule(): void {
