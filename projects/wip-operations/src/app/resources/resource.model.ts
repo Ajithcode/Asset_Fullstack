@@ -21,6 +21,8 @@ export interface Allocation {
 }
 
 export interface ResourceRecord {
+  /** Server id (GUID) of the resource master row. */
+  id?: string;
   code: string;
   name: string;
   type: ResourceType;

@@ -1,4 +1,6 @@
-import { Component, HostListener, OnDestroy, effect, inject, untracked } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnDestroy, effect, inject, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -30,43 +32,20 @@ import {
   X,
   Zap,
 } from 'lucide-angular';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { AuthService, DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { Permit, PermitStatus } from './permit.model';
+import { PermitComplianceApiService, PermitJobOption, PermitOption, SavePermitBody, toApiDate } from './permit-compliance-api.service';
 
 type DetailTab = 'details' | 'checklist' | 'approvals' | 'linked' | 'documents' | 'activity';
 
+/** Default permit types and categories; the API adds the ones already in use (filter-options). */
 const TYPES = ['Hot Work Permit', 'Work at Height', 'Confined Space', 'Electrical Permit', 'Lifting Permit'];
 const CATEGORIES = ['Health & Safety', 'HSE / Site Safety', 'Regulatory', 'Safety / LOTO', 'Operations / HSE'];
-/** Locations and owners come from master data / users; none until those are connected. */
-const LOCATIONS: string[] = [];
-const OWNERS: string[] = [];
+/** Status filters (the API's list); Expiring Soon = active and ending within 7 days. */
+const STATUS_FILTERS: PermitStatus[] = ['Pending', 'In Progress', 'Active', 'Expiring Soon', 'Suspended', 'Expired', 'Closed', 'Cancelled'];
+/** Statuses that can be set by hand (Pending / In Progress follow the checklist, Expired follows Valid To). */
+const SETTABLE: PermitStatus[] = ['Active', 'Suspended', 'Closed', 'Cancelled'];
 
-const CHECKS = [
-  'Risk assessment (JSA) attached', 'Fire watch arrangement', 'Gas test (LEL) within limits', 'Work area barricaded / signages',
-  'Emergency equipment available', 'Competent & authorized personnel', 'PPE (welding, eye, hand, body) available', 'Final area inspection & clearance',
-];
-
-function permit(p: Pick<Permit, 'id' | 'title' | 'type' | 'category' | 'job' | 'jobTitle' | 'location' | 'validFrom' | 'validTo' | 'status'> & { done: number } & Partial<Permit>): Permit {
-  const { done, ...rest } = p;
-  return {
-    owner: '', description: '', maxDuration: '', area: p.location,
-    conditions: [],
-    checklist: CHECKS.map((item, i) => ({ item, done: i < done })),
-    approvals: [
-      { step: 'Requested by', by: p.owner ?? '', at: '', done: false },
-      { step: 'Reviewed (HSE)', by: '', at: '', done: false },
-      { step: 'Approved (Operations)', by: '', at: '', done: false },
-      { step: 'Issued', by: '', at: '', done: p.status === 'Active' || p.status === 'Closed' },
-    ],
-    assets: [],
-    docs: [],
-    activity: [],
-    ...rest,
-  };
-}
-
-/** Permits; empty until the permit API is connected. */
-const PERMITS: Permit[] = [];
 
 @Component({
   selector: 'app-permit-compliance',
@@ -81,17 +60,31 @@ export class PermitCompliance implements OnDestroy {
     RotateCcw, Search, Settings, ShieldCheck, Upload, User, X, Zap,
   };
 
-  readonly types = TYPES;
-  readonly categories = CATEGORIES;
-  readonly locations = LOCATIONS;
-  readonly owners = OWNERS;
-  readonly statuses: PermitStatus[] = ['Active', 'In Progress', 'Expiring Soon', 'Expired', 'Closed', 'Draft'];
+  private readonly api = inject(PermitComplianceApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  types = TYPES;
+  categories = CATEGORIES;
+  /** Location names (Location Management) and permit owners (Resource Management) from filter-options */
+  locations: string[] = [];
+  owners: string[] = [];
+  /** Open job orders for the Related Job field */
+  jobOrders: PermitJobOption[] = [];
+  private locationRefs: PermitOption[] = [];
+  private ownerRefs: PermitOption[] = [];
+  private defaultCategories: Record<string, string> = {};
+  statuses: PermitStatus[] = STATUS_FILTERS;
+  readonly settable = SETTABLE;
   readonly detailTabs: { key: DetailTab; label: string }[] = [
     { key: 'details', label: 'Details' }, { key: 'checklist', label: 'Checklist & Compliance' }, { key: 'approvals', label: 'Approvals & Workflow' },
     { key: 'linked', label: 'Linked Jobs & Assets' }, { key: 'documents', label: 'Documents' }, { key: 'activity', label: 'Activity & History' },
   ];
 
-  permits: Permit[] = PERMITS;
+  permits: Permit[] = [];
+  loading = true;
+  error = '';
+  busy = false;
 
   search = '';
   fType = '';
@@ -115,8 +108,61 @@ export class PermitCompliance implements OnDestroy {
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
+  constructor() {
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => {
+        this.types = merge(TYPES, o.permitTypes);
+        this.categories = merge(CATEGORIES, o.categories);
+        this.locationRefs = o.locations;
+        this.locations = merge(o.locations.map((l) => l.name), o.locationNames);
+        this.ownerRefs = o.owners;
+        this.owners = o.owners.map((p) => p.name);
+        this.jobOrders = o.jobOrders;
+        this.defaultCategories = o.defaultCategories;
+      },
+      error: () => undefined,
+    });
+    this.load();
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
+  }
+
+  /** Loads the permits (GET /api/permit-masters). */
+  load(): void {
+    this.loading = true;
+    this.error = '';
+    this.api.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (list) => {
+        this.permits = list;
+        this.loading = false;
+      },
+      error: (err) => {
+        this.permits = [];
+        this.error = this.auth.errorMessage(err, 'Could not load permits. Check that the WIP service is running.');
+        this.loading = false;
+      },
+    });
+  }
+
+  /** Runs a write, replaces the permit with the API's copy and shows a toast. */
+  private run(call: Observable<Permit>, done: (p: Permit) => string, fail: string): void {
+    if (this.busy) return;
+    this.busy = true;
+    this.menuFor = '';
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        const at = this.permits.findIndex((x) => x.uid === saved.uid);
+        this.permits = at >= 0 ? this.permits.map((x, i) => (i === at ? saved : x)) : [saved, ...this.permits];
+        this.showToast(done(saved));
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, fail), true);
+      },
+    });
   }
 
   // ===== Filtering =====
@@ -153,9 +199,10 @@ export class PermitCompliance implements OnDestroy {
   /** Active permits, counting those in progress. */
   get activeCount(): number { return this.sitePermits.filter((p) => p.status === 'Active' || p.status === 'In Progress').length; }
   get expiringCount(): number { return this.sitePermits.filter((p) => p.status === 'Expiring Soon').length; }
+  /** Average compliance of the permits in scope (cancelled left out), as the API calculates it per permit. */
   get compliance(): number {
-    const all = this.sitePermits.flatMap((p) => p.checklist);
-    return all.length ? Math.round((all.filter((c) => c.done).length / all.length) * 100) : 0;
+    const list = this.sitePermits.filter((p) => p.status !== 'Cancelled');
+    return list.length ? Math.round(list.reduce((s, p) => s + this.pct(p), 0) / list.length) : 0;
   }
 
   get allSelected(): boolean { return this.filtered.length > 0 && this.filtered.every((p) => this.selected.has(p.id)); }
@@ -164,7 +211,11 @@ export class PermitCompliance implements OnDestroy {
 
   // ===== Per-permit figures =====
 
-  pct(p: Permit): number { return p.checklist.length ? Math.round((p.checklist.filter((c) => c.done).length / p.checklist.length) * 100) : 0; }
+  pct(p: Permit): number {
+    if (p.compliance !== undefined) return Math.round(p.compliance);
+    return p.checklist.length ? Math.round((p.checklist.filter((c) => c.done).length / p.checklist.length) * 100) : 0;
+  }
+  can(p: Permit, action: string): boolean { return !p.allowed || p.allowed.includes(action); }
   doneCount(p: Permit): number { return p.checklist.filter((c) => c.done).length; }
   approvalsDone(p: Permit): number { return p.approvals.filter((a) => a.done).length; }
   docsRequiredMet(p: Permit): number { return Math.min(p.docs.length, 3); }
@@ -212,12 +263,13 @@ export class PermitCompliance implements OnDestroy {
   saveEdit(): void {
     const d = this.draft;
     const p = this.open;
-    if (!d || !p) return void this.showToast('Click Edit to change this permit.', true);
+    if (!d || !p || !p.uid) return void this.showToast('Click Edit to change this permit.', true);
     if (!d.title.trim() || !d.validFrom || !d.validTo || d.validTo <= d.validFrom) return void this.showToast('Enter a title and a validity end after the start.', true);
-    Object.assign(p, d);
-    this.editing = false;
-    this.draft = null;
-    this.showToast(`${p.id} saved.`);
+    this.run(this.api.update(p.uid, this.body(d)), (saved) => {
+      this.editing = false;
+      this.draft = null;
+      return `${saved.id} saved.`;
+    }, `Could not save ${p.id}.`);
   }
 
   cancelEdit(): void { this.editing = false; this.draft = null; }
@@ -225,25 +277,26 @@ export class PermitCompliance implements OnDestroy {
   /** Model the details form edits: the draft while editing, otherwise the permit. */
   get f(): Permit { return (this.editing && this.draft) || (this.open as Permit); }
 
+  /** PATCH /checklist: tick or reopen one item. */
   toggleCheck(p: Permit, i: number): void {
-    p.checklist[i].done = !p.checklist[i].done;
-    this.log(p, `${p.checklist[i].item} marked ${p.checklist[i].done ? 'complete' : 'incomplete'}.`);
+    const c = p.checklist[i];
+    if (!p.uid || !c) return;
+    this.run(this.api.checklist(p.uid, [{ sequence: c.seq, item: c.item, isDone: !c.done }]), () => `${c.item} marked ${c.done ? 'incomplete' : 'complete'}.`, `Could not update the checklist of ${p.id}.`);
   }
 
+  /** PATCH /status: Active, Suspended, Closed or Cancelled (the API applies activate / resume / suspend / close / cancel). */
   setStatus(p: Permit, s: PermitStatus): void {
-    p.status = s;
-    this.menuFor = '';
-    this.log(p, `Status changed to ${s}.`);
-    this.showToast(`${p.id} marked as ${s}.`);
+    if (!p.uid) return;
+    this.run(this.api.setStatus(p.uid, s), (saved) => `${saved.id} is now ${saved.status}.`, `Could not mark ${p.id} as ${s}.`);
   }
 
+  /** Extend Valid To by one day (PUT). */
   extend(p: Permit): void {
+    if (!p.uid || !p.validTo) return;
     const d = new Date(p.validTo);
     d.setDate(d.getDate() + 1);
-    p.validTo = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${p.validTo.slice(11, 16)}`;
-    if (p.status === 'Expired' || p.status === 'Expiring Soon') p.status = 'Active';
-    this.log(p, `Extended to ${this.fmt(p.validTo)}.`);
-    this.showToast(`${p.id} extended by one day.`);
+    const validTo = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${p.validTo.slice(11, 16)}`;
+    this.run(this.api.update(p.uid, this.body({ ...p, validTo })), (saved) => `${saved.id} extended to ${this.fmt(saved.validTo)}.`, `Could not extend ${p.id}.`);
   }
 
   close(p: Permit): void {
@@ -251,42 +304,95 @@ export class PermitCompliance implements OnDestroy {
     this.setStatus(p, 'Closed');
   }
 
+  /** HSE review / operations approval steps. */
+  approve(p: Permit, step: 'review' | 'approve'): void {
+    if (!p.uid) return;
+    this.run(this.api.approval(p.uid, step), (saved) => `${saved.id} ${step === 'review' ? 'reviewed' : 'approved'}.`, `Could not ${step} ${p.id}.`);
+  }
+
   clone(p: Permit): void {
-    const next = this.nextId();
-    const copy: Permit = { ...structuredClone(p), id: next, status: 'Draft', checklist: p.checklist.map((c) => ({ ...c, done: false })), activity: [{ at: nowStamp(), by: p.owner, text: `Cloned from ${p.id}.` }] };
-    this.permits = [copy, ...this.permits];
+    if (!p.uid) return;
+    this.run(this.api.duplicate(p.uid), (copy) => {
+      setTimeout(() => this.view_(copy));
+      return `${copy.id} created as a copy of ${p.id}.`;
+    }, `Could not clone ${p.id}.`);
+  }
+
+  /** Only Pending or Cancelled permits can be deleted. */
+  remove(p: Permit): void {
+    if (!p.uid || this.busy || !confirm(`Delete permit ${p.id}?`)) return;
+    this.busy = true;
     this.menuFor = '';
-    this.showToast(`${next} created as a draft copy of ${p.id}.`);
-    this.view_(copy);
+    this.api.remove(p.uid).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy = false;
+        this.permits = this.permits.filter((x) => x.uid !== p.uid);
+        if (this.openId === p.id) this.closeDetail();
+        this.showToast(`${p.id} deleted.`);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, `Could not delete ${p.id}.`), true);
+      },
+    });
   }
 
   print(): void { window.print(); }
 
+  /** Records the document on the permit (name and size; the API keeps no file content). */
   addDoc(p: Permit, e: Event): void {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file) return;
-    p.docs = [...p.docs, { name: file.name, size: file.size > 1_048_576 ? `${(file.size / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB` }];
-    this.log(p, `${file.name} uploaded.`);
-    this.showToast(`${file.name} added to ${p.id}.`);
+    if (!file || !p.uid) return;
+    const size = file.size > 1_048_576 ? `${(file.size / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    this.run(this.api.addDocument(p.uid, file.name, size), () => `${file.name} added to ${p.id}.`, `Could not add ${file.name}.`);
   }
 
-  removeDoc(p: Permit, i: number): void { p.docs = p.docs.filter((_, k) => k !== i); }
-
-  private log(p: Permit, text: string): void { p.activity = [{ at: nowStamp(), by: p.owner, text }, ...p.activity]; }
+  removeDoc(p: Permit, i: number): void {
+    const doc = p.docs[i];
+    if (!p.uid || !doc?.id || this.busy) return;
+    this.busy = true;
+    this.api.removeDocument(p.uid, doc.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy = false;
+        p.docs = p.docs.filter((_, k) => k !== i);
+        this.showToast(`${doc.name} removed.`);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, `Could not remove ${doc.name}.`), true);
+      },
+    });
+  }
 
   toggleMenu(id: string, e: Event): void { e.stopPropagation(); this.menuFor = this.menuFor === id ? '' : id; }
 
   // ===== New permit =====
 
   private blankForm() {
-    return { title: '', type: TYPES[0], category: CATEGORIES[0], job: '', location: LOCATIONS[0] ?? '', validFrom: '', validTo: '', owner: OWNERS[0] ?? '', description: '' };
+    const type = this.types?.[0] ?? TYPES[0];
+    return { title: '', type, category: this.defaultCategories?.[type] ?? this.categories?.[0] ?? CATEGORIES[0], job: '', location: this.locations?.[0] ?? '', validFrom: '', validTo: '', owner: this.owners?.[0] ?? '', description: '' };
   }
 
-  private nextId(): string {
-    const n = Math.max(0, ...this.permits.map((p) => Number(p.id.split('-')[2]) || 0)) + 1;
-    return `PRM-${new Date().getFullYear()}-${String(n).padStart(4, '0')}`;
+  /** Request body from the screen fields; location and owner ids are matched by name. */
+  private body(p: Pick<Permit, 'title' | 'type' | 'category' | 'location' | 'validFrom' | 'validTo' | 'owner' | 'description'> & Partial<Permit>, job?: string): SavePermitBody {
+    return {
+      permitTitle: p.title.trim(),
+      permitType: p.type,
+      complianceCategory: p.category,
+      relatedJob: job ?? null,
+      locationId: this.locationRefs.find((l) => l.name === p.location)?.id ?? null,
+      locationName: p.location || null,
+      validFrom: toApiDate(p.validFrom),
+      validTo: toApiDate(p.validTo),
+      permitOwnerId: this.ownerRefs.find((o) => o.name === p.owner)?.id ?? null,
+      permitOwnerName: p.owner || null,
+      description: p.description?.trim() || null,
+      maxWorkDuration: p.maxDuration || null,
+      areaZone: p.area || null,
+      specialConditions: p.conditions,
+    };
   }
 
   openDialog(): void {
@@ -295,20 +401,23 @@ export class PermitCompliance implements OnDestroy {
     this.dialogOpen = true;
   }
 
+  /** POST /api/permit-masters: the API assigns the permit no. and the type's default checklist. */
   savePermit(): void {
     const f = this.form;
     this.showErrors = true;
     if (!f.title.trim() || !f.job.trim() || !f.validFrom || !f.validTo || f.validTo <= f.validFrom) return;
-    const p = permit({
-      id: this.nextId(), title: f.title.trim(), type: f.type, category: f.category, job: f.job.trim().toUpperCase(), jobTitle: f.title.trim(), location: f.location,
-      validFrom: f.validFrom, validTo: f.validTo, status: 'Draft', owner: f.owner, description: f.description.trim() || f.title.trim(), done: 0,
-    });
-    p.approvals = p.approvals.map((a, i) => ({ ...a, done: i === 0 }));
-    p.docs = [];
-    this.permits = [p, ...this.permits];
-    this.dialogOpen = false;
-    this.showToast(`${p.id} created as a draft.`);
-    this.view_(p);
+    const job = this.jobOrders.find((j) => j.label === f.job || j.jobOrderNo === f.job.trim())?.id ?? f.job.trim();
+    this.run(this.api.create(this.body({ ...f, description: f.description.trim() || f.title.trim() }, job)), (p) => {
+      this.dialogOpen = false;
+      setTimeout(() => this.view_(p));
+      return `${p.id} created.`;
+    }, 'Could not create the permit.');
+  }
+
+  /** New permit: take the type's default category. */
+  typeChanged(type: string): void {
+    this.form.type = type;
+    if (this.defaultCategories[type]) this.form.category = this.defaultCategories[type];
   }
 
   // ===== Export =====
@@ -339,7 +448,7 @@ export class PermitCompliance implements OnDestroy {
 }
 
 function pad(n: number): string { return String(n).padStart(2, '0'); }
-function nowStamp(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/** Defaults first, then the API's values not already listed. */
+function merge(base: string[], extra: string[]): string[] {
+  return [...base, ...extra.filter((x) => !base.some((b) => b.toLowerCase() === x.toLowerCase()))];
 }

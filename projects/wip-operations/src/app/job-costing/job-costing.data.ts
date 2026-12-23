@@ -96,5 +96,68 @@ export interface JobCost {
   overhead: OverheadRule;
 }
 
-/** Job cost records; empty until the WIP costing API is connected. */
-export const JOB_COSTS: JobCost[] = [];
+/* ===== Screen view of a job cost (figures computed by the API) ===== */
+
+export type Band = 'Under' | 'On budget' | 'Over';
+
+/** Cost figures for one line or element (INR) */
+export interface Calc {
+  /** Estimate for the full job (standard x planned qty) */
+  budget: number;
+  /** Standard allowed for the work done (standard x equivalent units) */
+  std: number;
+  actual: number;
+  /** Price / rate / spending variance */
+  price: number;
+  /** Usage / efficiency variance */
+  usage: number;
+  /** Remaining estimate to complete */
+  remaining: number;
+  stdQty: number;
+}
+
+export interface ElemRow extends Calc {
+  el: CostElement;
+  eac: number;
+  variance: number;
+}
+
+export interface StageRow {
+  stage: string;
+  std: number;
+  actual: number;
+}
+
+export interface JobCalc {
+  c: JobCost;
+  code: string;
+  name: string;
+  templateCode: string;
+  templateName: string;
+  product: string;
+  workCenter: string;
+  jobStatus: string;
+  plannedQty: number;
+  uom: string;
+  ext: string;
+  eq: number;
+  budget: number;
+  std: number;
+  actual: number;
+  remaining: number;
+  eac: number;
+  variance: number;
+  variancePct: number;
+  band: Band;
+  cpu: number | null;
+  stdCpu: number;
+  copq: number;
+  elems: ElemRow[];
+  stages: StageRow[];
+  mats: { l: MaterialLine; r: Calc }[];
+  labs: { l: LabourLine; r: Calc }[];
+  macs: { l: MachineLine; r: Calc }[];
+  ohBase: number;
+  ohStdBase: number;
+}
+

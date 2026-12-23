@@ -1,8 +1,9 @@
-import { SiteScopeService } from 'shared-ui';
+import { AuthService } from 'shared-ui';
 import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Observable, forkJoin } from 'rxjs';
 import {
   LucideAngularModule,
   ArrowLeftRight,
@@ -29,21 +30,14 @@ import {
   Warehouse,
   X
 } from 'lucide-angular';
-import { DataSource, WIP_JOBS, WORK_CENTERS, WipJobRef, jobRef, templateRef, workCenterRef } from '../shared/wip-reference.data';
-import { ALTERNATES, BOM_LINES, BomLine, COLUMN_SOURCE, JOB_PLANS, JobMaterialPlan, MAT_CATEGORIES, MR_NOW } from './material-requirements.data';
-import { wipJobSite, wipSiteOf } from '../shared/wip-site';
+import { DataSource } from '../shared/wip-reference.data';
+import { COLUMN_SOURCE, JobMaterialPlan, MAT_CATEGORIES, MR_NOW } from './material-requirements.data';
+import { BomRowData, MaterialRequirementsApiService, MrJob, MrKpis, MrOptions, MrShortage, MrStage } from './material-requirements-api.service';
 
 type LineStatus = 'Fully Available' | 'Partial' | 'Shortage' | 'Issued';
 
-interface Row {
-  l: BomLine;
-  required: number;
-  shortage: number;
-  status: LineStatus;
-  hasChildren: boolean;
-  /** Part of the requirement covered by reservation + issue, 0..100 */
-  coverPct: number;
-}
+/** A BOM line with the required qty, shortage and status the API worked out. */
+type Row = BomRowData;
 
 interface StageNeed {
   stage: string;
@@ -82,10 +76,26 @@ interface MirForm {
   lines: MirLine[];
 }
 
-const DISCRETE = ['pcs', 'set', 'roll'];
+/** Job card / header fields the template shows. */
+interface JobView {
+  id: string;
+  code: string;
+  name: string;
+  templateCode: string;
+  templateVersion: string;
+  workCenter: string;
+  product: string;
+  batch: string;
+  plannedQty: number;
+  uom: string;
+  status: string;
+  externalRef: string;
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
 const r2 = (n: number) => Math.round(n * 100) / 100;
+const NO_KPIS: MrKpis = { jobs: 0, lines: 0, shortages: 0, reservedPct: 0, issuedPct: 0, awaiting: 0 };
 
 function toMin(s: string): number {
   const [d, t] = s.split('T');
@@ -102,14 +112,15 @@ function toMin(s: string): number {
   styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './material-requirements.css', '../shared/wip-purple-theme.css']
 })
 export class MaterialRequirements implements OnDestroy {
-  private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(MaterialRequirementsApiService);
+  private readonly auth = inject(AuthService);
   readonly icons = {
     ArrowLeftRight, Boxes, CalendarClock, ChevronDown, ChevronRight, CircleCheck, ClipboardList, ExternalLink, Info, Layers, ListTree, Lock,
     Package, PackageCheck, PackageX, RotateCcw, Search, Send, ShoppingCart, TriangleAlert, Truck, Warehouse, X
   };
 
-  readonly workCenters = WORK_CENTERS;
-  readonly categories = MAT_CATEGORIES;
+  workCenters: MrOptions['workCenters'] = [];
+  categories: string[] = MAT_CATEGORIES;
   readonly statuses: LineStatus[] = ['Fully Available', 'Partial', 'Shortage', 'Issued'];
   readonly colSrc = COLUMN_SOURCE;
   readonly legend: { tag: DataSource; label: string }[] = [
@@ -122,13 +133,23 @@ export class MaterialRequirements implements OnDestroy {
   readonly consumptionLink = '/wip-operations/material-consumption';
 
   // ===== State =====
-  readonly lines = signal<BomLine[]>(BOM_LINES.map((l) => ({ ...l })));
+  private readonly jobList = signal<MrJob[]>([]);
+  private readonly scopeKpis = signal<MrKpis>(NO_KPIS);
+  /** BOM of the open job (rows, plan and stage needs from the API). */
+  private readonly bom = signal<{ jobCode: string; rows: Row[]; plan: JobMaterialPlan; stages: MrStage[] } | null>(null);
+  private readonly shortList = signal<MrShortage[]>([]);
   readonly jobCode = signal('');
   readonly wc = signal('');
   readonly fStatus = signal('');
   readonly fCategory = signal('');
   readonly search = signal('');
   readonly collapsed = signal<string[]>([]);
+
+  readonly loading = signal(false);
+  readonly bomLoading = signal(false);
+  readonly error = signal('');
+  /** A write is in flight; action buttons are disabled. */
+  readonly busy = signal(false);
 
   readonly mirOpen = signal(false);
   mir: MirForm = this.emptyMir();
@@ -137,61 +158,94 @@ export class MaterialRequirements implements OnDestroy {
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
-  private prNo = 3071;
-  private mirNo = 5208;
+
+  constructor() {
+    this.api.options().subscribe({
+      next: (o) => {
+        this.workCenters = o.workCenters;
+        if (o.categories.length) this.categories = [...new Set([...MAT_CATEGORIES, ...o.categories])];
+      },
+      error: () => undefined
+    });
+    this.load();
+  }
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
+  }
+
+  /** Jobs + KPIs and shortages for the work center scope, then the open job's BOM. */
+  load(): void {
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({ jobs: this.api.jobs(this.wc()), shortages: this.api.shortages(this.wc()) }).subscribe({
+      next: ({ jobs, shortages }) => {
+        this.jobList.set(jobs.jobs);
+        this.scopeKpis.set(jobs.kpis);
+        this.shortList.set(shortages);
+        this.loading.set(false);
+        const j = this.job();
+        if (j) this.loadBom(j.id);
+        else this.bom.set(null);
+      },
+      error: (err) => {
+        this.loading.set(false);
+        this.error.set(this.auth.errorMessage(err, 'Could not load material requirements.'));
+      }
+    });
+  }
+
+  private loadBom(jobId: string): void {
+    this.bomLoading.set(true);
+    this.api.jobBom(jobId).subscribe({
+      next: (b) => {
+        this.bomLoading.set(false);
+        this.bom.set({
+          jobCode: b.jobCode,
+          rows: b.rows,
+          stages: b.stages,
+          plan: { jobCode: b.jobCode, scheduledStart: b.scheduledStart, bomRev: b.bomRev, stages: b.stages.map((s) => ({ stage: s.stage, station: s.station, start: s.start })) }
+        });
+      },
+      error: (err) => {
+        this.bomLoading.set(false);
+        this.bom.set(null);
+        this.showToast(this.auth.errorMessage(err, 'Could not load the bill of materials.'), true);
+      }
+    });
   }
 
   // ===== Derived =====
 
   readonly nowLabel = this.dt(MR_NOW);
 
-  /** Every BOM line with its required qty, shortage and status. */
-  readonly allRows = computed<Row[]>(() => {
-    const list = this.lines();
-    const reqById = new Map<string, number>();
-    return list.map((l) => {
-      const j = jobRef(l.jobCode);
-      const parentQty = l.parent ? reqById.get(l.parent) || 0 : j ? j.plannedQty : 0;
-      let required = l.qtyPerUnit * parentQty * (1 + l.scrapPct / 100);
-      required = DISCRETE.includes(l.uom) ? Math.ceil(r2(required)) : Math.ceil(required * 100 - 1e-6) / 100;
-      reqById.set(l.id, required);
-      const covered = l.issued + l.reserved + l.onHand;
-      const shortage = r2(Math.max(0, required - covered));
-      const status: LineStatus = l.issued >= required ? 'Issued' : shortage <= 0 ? 'Fully Available' : covered > 0 ? 'Partial' : 'Shortage';
-      return {
-        l,
-        required,
-        shortage,
-        status,
-        hasChildren: list.some((c) => c.parent === l.id),
-        coverPct: required ? Math.min(100, Math.round(((l.issued + l.reserved) / required) * 100)) : 100
-      };
-    });
-  });
-
-  /** Jobs that have a BOM, limited by the work center filter. */
-  readonly jobs = computed<WipJobRef[]>(() =>
-    WIP_JOBS.filter((j) => JOB_PLANS.some((p) => p.jobCode === j.code) && (!this.wc() || j.workCenter === this.wc()) && this.siteScope.matches(wipSiteOf(j.location)))
+  /** Jobs with a BOM in the work center scope. */
+  readonly jobs = computed<JobView[]>(() =>
+    this.jobList().map((j) => ({
+      id: j.id,
+      code: j.code,
+      name: j.name,
+      templateCode: j.templateCode,
+      templateVersion: '',
+      workCenter: this.wcCode(j.workCenterId),
+      product: j.product,
+      batch: '–',
+      plannedQty: j.plannedQty,
+      uom: j.uom,
+      status: j.status,
+      externalRef: ''
+    }))
   );
 
-  readonly job = computed<WipJobRef | null>(() => this.jobs().find((j) => j.code === this.jobCode()) || this.jobs()[0] || null);
+  readonly job = computed<JobView | null>(() => this.jobs().find((j) => j.code === this.jobCode()) || this.jobs()[0] || null);
   readonly plan = computed<JobMaterialPlan | null>(() => {
-    const j = this.job();
-    return j ? JOB_PLANS.find((p) => p.jobCode === j.code) || null : null;
+    const b = this.bom();
+    return b && b.jobCode === this.job()?.code ? b.plan : null;
   });
 
-  /** Lines of every job in the work center scope (KPIs and shortage panel). */
-  readonly scopeRows = computed(() => {
-    const codes = this.jobs().map((j) => j.code);
-    return this.allRows().filter((r) => codes.includes(r.l.jobCode));
-  });
-
-  readonly jobRows = computed(() => {
-    const j = this.job();
-    return j ? this.allRows().filter((r) => r.l.jobCode === j.code) : [];
+  readonly jobRows = computed<Row[]>(() => {
+    const b = this.bom();
+    return b && b.jobCode === this.job()?.code ? b.rows : [];
   });
 
   readonly filtering = computed(() => !!(this.fStatus() || this.fCategory() || this.search().trim()));
@@ -212,53 +266,28 @@ export class MaterialRequirements implements OnDestroy {
     return rows.filter((r) => !r.l.parent || !closed.includes(r.l.parent));
   });
 
-  readonly kpi = computed(() => {
-    const rows = this.scopeRows();
-    const n = rows.length || 1;
-    return {
-      jobs: this.jobs().length,
-      lines: rows.length,
-      shortages: rows.filter((r) => r.shortage > 0).length,
-      reservedPct: Math.round(rows.reduce((s, r) => s + (r.required ? Math.min(1, (r.l.reserved + r.l.issued) / r.required) : 1), 0) / n * 100),
-      issuedPct: Math.round(rows.reduce((s, r) => s + (r.required ? Math.min(1, r.l.issued / r.required) : 1), 0) / n * 100),
-      awaiting: rows.filter((r) => r.l.reserved > 0 && r.l.issued < r.required).length
-    };
-  });
+  /** KPI cards for the work center scope (from the API). */
+  readonly kpi = computed(() => this.scopeKpis());
 
   readonly stageNeeds = computed<StageNeed[]>(() => {
-    const p = this.plan();
-    if (!p) return [];
-    const rows = this.jobRows();
-    return p.stages.map((s) => {
-      const at = rows.filter((r) => r.l.stage === s.stage);
+    const b = this.bom();
+    if (!b || b.jobCode !== this.job()?.code) return [];
+    return b.stages.map((s) => {
+      const at = b.rows.filter((r) => s.lineIds.includes(r.l.id));
       const ready = at.filter((r) => r.status === 'Issued' || r.status === 'Fully Available').length;
-      return { ...s, rows: at, ready, short: at.length - ready, readyPct: at.length ? Math.round((ready / at.length) * 100) : 100 };
+      return { stage: s.stage, station: s.station, start: s.start, rows: at, ready, short: at.length - ready, readyPct: at.length ? Math.round((ready / at.length) * 100) : 100 };
     });
   });
 
   readonly shortages = computed<ShortRow[]>(() =>
-    this.scopeRows()
-      .filter((r) => r.shortage > 0)
-      .map((r) => {
-        const p = JOB_PLANS.find((x) => x.jobCode === r.l.jobCode);
-        const st = p ? p.stages.find((s) => s.stage === r.l.stage) : undefined;
-        const needBy = st ? st.start : p ? p.scheduledStart : MR_NOW;
-        const ready = r.l.poEta ? toMin(r.l.poEta) : Infinity;
-        return { r, job: r.l.jobCode, needBy, impactMin: ready === Infinity ? -1 : Math.max(0, ready - Math.max(toMin(needBy), toMin(MR_NOW))) };
-      })
-      .sort((a, b) => (a.job === this.jobCode() ? 0 : 1) - (b.job === this.jobCode() ? 0 : 1) || (b.impactMin < 0 ? 1e9 : b.impactMin) - (a.impactMin < 0 ? 1e9 : a.impactMin))
+    this.shortList()
+      .map((s) => ({ r: s.row, job: s.jobCode, needBy: s.needBy, impactMin: s.impactMin }))
+      .sort((a, b) => (a.job === this.job()?.code ? 0 : 1) - (b.job === this.job()?.code ? 0 : 1) || (b.impactMin < 0 ? 1e9 : b.impactMin) - (a.impactMin < 0 ? 1e9 : a.impactMin))
   );
 
   readonly jobStats = computed(() => {
     const map = new Map<string, { lines: number; short: number; issuedPct: number }>();
-    for (const j of this.jobs()) {
-      const rows = this.allRows().filter((r) => r.l.jobCode === j.code);
-      map.set(j.code, {
-        lines: rows.length,
-        short: rows.filter((r) => r.shortage > 0).length,
-        issuedPct: rows.length ? Math.round((rows.filter((r) => r.status === 'Issued').length / rows.length) * 100) : 0
-      });
-    }
+    for (const j of this.jobList()) map.set(j.code, { lines: j.lines, short: j.shortages, issuedPct: j.issuedPct });
     return map;
   });
 
@@ -268,11 +297,15 @@ export class MaterialRequirements implements OnDestroy {
     return this.jobStats().get(code) || { lines: 0, short: 0, issuedPct: 0 };
   }
   templateName(code: string): string {
-    const t = templateRef(code);
-    return t ? `${t.code} · ${t.name}` : code;
+    const t = this.jobList().find((j) => j.templateCode === code);
+    return t && t.templateName ? `${code} · ${t.templateName}` : code || '–';
+  }
+  private wcCode(idOrCode: string): string {
+    const w = this.workCenters.find((x) => x.id === idOrCode || x.code === idOrCode);
+    return w ? w.code : idOrCode;
   }
   wcName(code: string): string {
-    const w = workCenterRef(code);
+    const w = this.workCenters.find((x) => x.code === code || x.id === code);
     return w ? w.name : code;
   }
   dt(s: string): string {
@@ -302,8 +335,8 @@ export class MaterialRequirements implements OnDestroy {
     return this.collapsed().includes(id);
   }
   altInfo(code: string): string {
-    const a = ALTERNATES.find((x) => x.code === code);
-    return a ? `${a.description} · ${this.num(a.onHand)} on hand · ${a.note}` : code;
+    const a = this.jobRows().find((r) => r.alternate?.code === code)?.alternate;
+    return a ? `${a.description} · ${this.num(a.onHand)} on hand${a.note ? ' · ' + a.note : ''}` : code;
   }
   canReserve(r: Row): boolean {
     return r.l.onHand > 0 && r.l.issued + r.l.reserved < r.required;
@@ -314,64 +347,46 @@ export class MaterialRequirements implements OnDestroy {
   pickJob(code: string): void {
     this.jobCode.set(code);
     this.collapsed.set([]);
+    const j = this.job();
+    if (j && this.bom()?.jobCode !== j.code) this.loadBom(j.id);
   }
   pickWc(code: string): void {
     this.wc.set(code);
-    const first = this.jobs()[0];
-    if (first && !this.jobs().some((j) => j.code === this.jobCode())) this.jobCode.set(first.code);
+    this.load();
   }
   toggle(id: string): void {
     this.collapsed.update((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   }
   resetFilters(): void {
+    const reload = !!this.wc();
     this.wc.set('');
     this.fStatus.set('');
     this.fCategory.set('');
     this.search.set('');
+    if (reload) this.load();
   }
 
   reserve(r: Row): void {
-    const qty = r2(Math.min(r.l.onHand, r.required - r.l.issued - r.l.reserved));
-    if (qty <= 0) return;
-    this.patch(r.l.id, { reserved: r2(r.l.reserved + qty), onHand: r2(r.l.onHand - qty) });
-    this.showToast(`Reserved ${this.num(qty)} ${r.l.uom} of ${r.l.code} for ${r.l.jobCode} in ${r.l.warehouse} / ${r.l.bin}.`);
+    this.run(this.api.reserveLine(r.l.id), `Could not reserve ${r.l.code}.`);
   }
 
   reserveAll(): void {
-    const todo = this.jobRows().filter((r) => this.canReserve(r));
-    if (!todo.length) {
+    const j = this.job();
+    if (!j) return;
+    if (!this.jobRows().some((r) => this.canReserve(r))) {
       this.showToast('Nothing to reserve – all available stock is already reserved or issued.', true);
       return;
     }
-    todo.forEach((r) => {
-      const qty = r2(Math.min(r.l.onHand, r.required - r.l.issued - r.l.reserved));
-      this.patch(r.l.id, { reserved: r2(r.l.reserved + qty), onHand: r2(r.l.onHand - qty) });
-    });
-    this.showToast(`Stock reserved for ${todo.length} material line(s) of ${this.jobCode()}.`);
+    this.run(this.api.reserveAll(j.id), `Could not reserve stock for ${j.code}.`);
   }
 
   substitute(r: Row): void {
-    const a = ALTERNATES.find((x) => x.code === r.l.alternate);
-    if (!a) return;
-    this.patch(r.l.id, {
-      code: a.code,
-      description: a.description,
-      onHand: a.onHand,
-      warehouse: a.warehouse,
-      bin: a.bin,
-      alternate: r.l.code,
-      substitutedFrom: r.l.code,
-      po: '',
-      poEta: '',
-      supplier: ''
-    });
-    this.showToast(`${r.l.code} substituted with alternate ${a.code} on ${r.l.jobCode} (${a.note}).`);
+    if (!r.l.alternate) return;
+    this.run(this.api.substitute(r.l.id), `Could not substitute ${r.l.code}.`);
   }
 
   raisePr(r: Row): void {
-    const id = `PR-${this.prNo++}`;
-    this.patch(r.l.id, { pr: id });
-    this.showToast(`Purchase requisition ${id} raised in ERP for ${this.num(r.shortage)} ${r.l.uom} of ${r.l.code} (needed for ${r.l.stage}).`);
+    this.run(this.api.raisePr(r.l.id), `Could not raise a purchase requisition for ${r.l.code}.`);
   }
 
   openMir(only?: Row): void {
@@ -424,10 +439,18 @@ export class MaterialRequirements implements OnDestroy {
       this.mirErrors = true;
       return;
     }
-    const id = `MIR-${this.mirNo++}`;
-    picked.forEach((m) => this.patch(m.id, { mir: id }));
-    this.mirOpen.set(false);
-    this.showToast(`Material issue request ${id} sent to the warehouse – ${picked.length} line(s) for ${this.mir.jobCode}, deliver to ${this.mir.deliverTo} by ${this.dt(this.mir.neededBy)}.`);
+    const j = this.jobs().find((x) => x.code === this.mir.jobCode);
+    if (!j || this.busy()) return;
+    const call = this.api.createIssueRequest({
+      jobOrderId: j.id,
+      stage: this.mir.stage,
+      deliverTo: this.mir.deliverTo,
+      neededBy: this.mir.neededBy,
+      priority: this.mir.priority,
+      remarks: this.mir.remarks,
+      lines: picked.map((m) => ({ bomLineId: m.id, quantity: Number(m.qty) }))
+    });
+    this.run(call, 'Could not send the material issue request.', () => this.mirOpen.set(false));
   }
 
   @HostListener('document:keydown.escape')
@@ -440,8 +463,22 @@ export class MaterialRequirements implements OnDestroy {
     return { jobCode: '', stage: '', deliverTo: '', neededBy: '', priority: 'Normal', remarks: '', lines: [] };
   }
 
-  private patch(id: string, p: Partial<BomLine>): void {
-    this.lines.update((list) => list.map((l) => (l.id === id ? { ...l, ...p } : l)));
+  /** Runs a write with the busy flag, shows the API's message and reloads the scope and BOM. */
+  private run(call: Observable<string>, fallback: string, done?: () => void): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    call.subscribe({
+      next: (message) => {
+        this.busy.set(false);
+        done?.();
+        this.showToast(message);
+        this.load();
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.showToast(this.auth.errorMessage(err, fallback), true);
+      }
+    });
   }
 
   private showToast(message: string, error = false): void {

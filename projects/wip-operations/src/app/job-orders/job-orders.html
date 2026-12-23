@@ -54,8 +54,8 @@
           <td><span class="status" [ngClass]="statusClass(o.status)">{{ o.status }}</span></td>
           <td class="actions">
             <button type="button" class="icon-btn" (click)="view_(o)" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
-            <button type="button" class="icon-btn" (click)="updateProgress(o)" aria-label="Update progress" title="Update progress"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
-            <button type="button" class="icon-btn" (click)="duplicate(o)" aria-label="Duplicate" title="Duplicate"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" [disabled]="busy" (click)="updateProgress(o)" aria-label="Update progress" title="Update progress"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" [disabled]="busy" (click)="duplicate(o)" aria-label="Duplicate" title="Duplicate"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
             <span class="menu-wrap">
               <button type="button" class="icon-btn" (click)="toggleMenu('r' + o.code, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
               <div *ngIf="menuFor === 'r' + o.code" class="menu" role="menu" (click)="$event.stopPropagation()">
@@ -64,7 +64,7 @@
             </span>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="12" class="empty">No job orders match the filters.</td></tr>
+        <tr *ngIf="!filtered.length"><td colspan="12" class="empty"><ng-container *ngIf="loading">Loading job orders…</ng-container><ng-container *ngIf="!loading && error">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></ng-container><ng-container *ngIf="!loading && !error">{{ orders.length ? 'No job orders match the filters.' : 'No job orders yet.' }}</ng-container></td></tr>
       </tbody>
     </table>
   </div>
@@ -79,7 +79,7 @@
       <span class="pbar"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="o.progress"></span></span>{{ o.progress }}%</span>
       <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(o)" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></div>
     </article>
-    <p *ngIf="!filtered.length" class="empty">No job orders match the filters.</p>
+    <p *ngIf="!filtered.length" class="empty">{{ loading ? 'Loading job orders…' : error || (orders.length ? 'No job orders match the filters.' : 'No job orders yet.') }}</p>
   </div>
 
   <!-- Detail -->
@@ -89,7 +89,7 @@
       <h2 id="jo-title">Job Order: {{ o.code }}</h2>
       <span class="status" [ngClass]="statusClass(o.status)">{{ o.status }}</span>
       <span class="grow"></span>
-      <button type="button" class="btn btn-outline btn-sm" (click)="updateProgress(o)"><lucide-icon [img]="icons.RefreshCw" [size]="16"></lucide-icon>Update Progress</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="updateProgress(o)"><lucide-icon [img]="icons.RefreshCw" [size]="16"></lucide-icon>Update Progress</button>
       <button *ngIf="o.status !== 'On Hold'" type="button" class="btn btn-hold btn-sm" [disabled]="o.status === 'Completed'" (click)="setStatus(o, 'On Hold')"><lucide-icon [img]="icons.Pause" [size]="16"></lucide-icon>Hold</button>
       <button *ngIf="o.status === 'On Hold'" type="button" class="btn btn-hold btn-sm" (click)="setStatus(o, 'In Progress')"><lucide-icon [img]="icons.Play" [size]="16"></lucide-icon>Resume</button>
       <button type="button" class="btn btn-done btn-sm" [disabled]="o.status === 'Completed'" (click)="setStatus(o, 'Completed')"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Complete</button>
@@ -201,14 +201,14 @@
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jo-new" (click)="$event.stopPropagation()">
       <div class="form-head"><h2 id="jo-new" class="grow">New Job Order</h2><button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
       <label class="row"><span class="lbl"><em>*</em> Job Name</span><input class="control" [(ngModel)]="draft.name" name="dName" [class.is-invalid]="showErrors && !draft.name.trim()" /></label>
-      <label class="row"><span class="lbl"><em>*</em> Template</span><select class="control" [(ngModel)]="draft.templateCode" name="dTpl" [class.is-invalid]="showErrors && !draft.templateCode"><option value="" disabled>Select Template</option><option *ngFor="let x of templateOptions" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl"><em>*</em> Template</span><select class="control" [(ngModel)]="draft.templateId" name="dTpl" [class.is-invalid]="showErrors && !draft.templateId"><option value="" disabled>{{ templateOptions.length ? 'Select Template' : 'No Active templates' }}</option><option *ngFor="let x of templateOptions" [value]="x.id">{{ x.label }}</option></select></label>
       <label class="row"><span class="lbl"><em>*</em> Linked Asset</span><input class="control" [(ngModel)]="draft.assetCode" name="dAsset" placeholder="e.g. CNC-00123" [class.is-invalid]="showErrors && !draft.assetCode.trim()" /></label>
       <label class="row"><span class="lbl"><em>*</em> Location / Area</span><input class="control" [(ngModel)]="draft.location" name="dLoc" [class.is-invalid]="showErrors && !draft.location.trim()" /></label>
       <label class="row"><span class="lbl">Priority</span><select class="control" [(ngModel)]="draft.priority" name="dPrio"><option *ngFor="let x of priorities" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl"><em>*</em> Planned Start</span><input type="datetime-local" class="control" [(ngModel)]="draft.plannedStart" name="dStart" [class.is-invalid]="showErrors && !draft.plannedStart" /></label>
       <label class="row"><span class="lbl"><em>*</em> Due Date</span><input type="datetime-local" class="control" [(ngModel)]="draft.plannedEnd" name="dEnd" [min]="draft.plannedStart" [class.is-invalid]="showErrors && (!draft.plannedEnd || draft.plannedEnd < draft.plannedStart)" /></label>
       <label class="row"><span class="lbl">Assigned To</span><input class="control" [(ngModel)]="draft.assignedTo" name="dTo" /></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="createOrder()">Create Job Order</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="createOrder()">Create Job Order</button></div>
     </div>
   </div>
 

@@ -65,7 +65,7 @@
             </span>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="13" class="empty">No production records match the filters.</td></tr>
+        <tr *ngIf="!filtered.length"><td colspan="13" class="empty"><ng-container *ngIf="loading">Loading production records…</ng-container><ng-container *ngIf="!loading && error">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></ng-container><ng-container *ngIf="!loading && !error">{{ records.length ? 'No production records match the filters.' : 'No production runs yet.' }}</ng-container></td></tr>
       </tbody>
     </table>
   </div>
@@ -79,7 +79,7 @@
       <p class="muted">{{ n(r.actual) }} / {{ n(r.planned) }} units · <span class="yl" [ngClass]="yieldClass(yieldPct(r))">{{ yieldPct(r) }}%</span></p>
       <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(r)" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></div>
     </article>
-    <p *ngIf="!filtered.length" class="empty">No production records match the filters.</p>
+    <p *ngIf="!filtered.length" class="empty">{{ loading ? 'Loading production records…' : error ? error : records.length ? 'No production records match the filters.' : 'No production runs yet.' }}</p>
   </div>
 
   <!-- Detail -->
@@ -92,7 +92,7 @@
       <button type="button" class="btn btn-outline btn-sm" (click)="openDialog('record')"><lucide-icon [img]="icons.ClipboardList" [size]="16"></lucide-icon>Record Output</button>
       <button type="button" class="btn btn-outline btn-sm" (click)="openDialog('reject')"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon>Log Reject</button>
       <button type="button" class="btn btn-outline btn-sm" (click)="openDialog('adjust')"><lucide-icon [img]="icons.SlidersHorizontal" [size]="16"></lucide-icon>Adjust Quantity</button>
-      <button type="button" class="btn btn-outline btn-sm" [disabled]="r.status === 'Completed'" (click)="closeProduction(r)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Close Production</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="r.status === 'Completed'" [disabled]="busy" (click)="closeProduction(r)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Close Production</button>
       <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
     </div>
 
@@ -281,18 +281,18 @@
           <div class="form-head"><h2 class="grow">Record Output</h2><button type="button" class="icon-btn" (click)="dialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
           <label class="row"><span class="lbl">Good Units</span><input type="number" min="0" class="control" [(ngModel)]="qty.good" name="qGood" /></label>
           <label class="row"><span class="lbl">Rejected Units</span><input type="number" min="0" class="control" [(ngModel)]="qty.reject" name="qRej" [class.is-invalid]="showErrors && qty.good + qty.reject <= 0" /></label>
-          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" (click)="saveRecordOutput()">Record</button></div>
+          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveRecordOutput()">Record</button></div>
         </ng-container>
         <ng-container *ngSwitchCase="'reject'">
           <div class="form-head"><h2 class="grow">Log Reject</h2><button type="button" class="icon-btn" (click)="dialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
           <label class="row"><span class="lbl"><em>*</em> Quantity</span><input type="number" min="1" class="control" [(ngModel)]="qty.reject" name="qRej2" [class.is-invalid]="showErrors && qty.reject <= 0" /></label>
           <label class="row"><span class="lbl"><em>*</em> Reason</span><input class="control" [(ngModel)]="qty.reason" name="qReason" [class.is-invalid]="showErrors && !qty.reason.trim()" /></label>
-          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" (click)="saveReject()">Log Reject</button></div>
+          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveReject()">Log Reject</button></div>
         </ng-container>
         <ng-container *ngSwitchCase="'adjust'">
           <div class="form-head"><h2 class="grow">Adjust Planned Quantity</h2><button type="button" class="icon-btn" (click)="dialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
           <label class="row"><span class="lbl"><em>*</em> Planned Qty</span><input type="number" min="1" class="control" [(ngModel)]="qty.planned" name="qPlan" [class.is-invalid]="showErrors && qty.planned <= 0" /></label>
-          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" (click)="saveAdjust()">Save</button></div>
+          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveAdjust()">Save</button></div>
         </ng-container>
         <ng-container *ngSwitchCase="'add'">
           <div class="form-head"><h2 class="grow">Add Production</h2><button type="button" class="icon-btn" (click)="dialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
@@ -301,7 +301,7 @@
           <label class="row"><span class="lbl">Process</span><select class="control" [(ngModel)]="addForm.process" name="aProc"><option *ngFor="let x of processes" [value]="x">{{ x }}</option></select></label>
           <label class="row"><span class="lbl">Line</span><select class="control" [(ngModel)]="addForm.line" name="aLine"><option *ngFor="let x of lines" [value]="x">{{ x }}</option></select></label>
           <label class="row"><span class="lbl"><em>*</em> Planned Qty</span><input type="number" min="1" class="control" [(ngModel)]="addForm.planned" name="aPlan" [class.is-invalid]="showErrors && addForm.planned <= 0" /></label>
-          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" (click)="saveAdd()">Add Production</button></div>
+          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveAdd()">Add Production</button></div>
         </ng-container>
       </ng-container>
     </div>

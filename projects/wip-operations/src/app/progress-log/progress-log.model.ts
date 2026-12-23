@@ -1,6 +1,8 @@
 /** Progress tracking for a job order, shown on the Progress Log page. */
 
-export type LogStatus = 'On Track' | 'In Progress' | 'At Risk' | 'Delayed' | 'Completed';
+export type LogStatus = 'Not Started' | 'On Track' | 'In Progress' | 'At Risk' | 'Delayed' | 'On Hold' | 'Completed';
+
+export type StageState = 'done' | 'now' | 'todo';
 
 export interface ProgressEntry {
   /** Local date-time yyyy-MM-ddTHH:mm */
@@ -14,21 +16,29 @@ export interface ProgressEntry {
 }
 
 export interface Evidence {
-  kind: 'photo' | 'video';
+  kind: 'photo' | 'video' | 'document';
   label: string;
 }
 
 export interface ProgressJob {
+  /** Job order id (Mongo id) */
+  uid: string;
   code: string;
   title: string;
   process: string;
   asset: string;
   location: string;
   owner: string;
-  /** Index into the stage list of the stage currently running */
+  /** Index into stageNames of the stage currently running */
   stage: number;
+  /** Name of the stage currently running */
+  stageName: string;
+  /** The job's stages (from its process, or the master stage list) */
+  stageNames: string[];
   /** Completion % of each stage */
   stagePct: number[];
+  /** done / now / todo of each stage */
+  stageStates: StageState[];
   plannedStart: string;
   plannedEnd: string;
   progress: number;

@@ -51,7 +51,9 @@
             </span>
           </button>
         } @empty {
-          <p class="empty">No job with a BOM in this work center.</p>
+          @if (loading()) {<p class="empty">Loading jobs…</p>}
+          @else if (error()) {<p class="empty">{{ error() }} <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button></p>}
+          @else {<p class="empty">No job with a BOM in this work center.</p>}
         }
       </div>
     </div>
@@ -63,7 +65,7 @@
           <h3><lucide-icon [img]="icons.ListTree" [size]="18"></lucide-icon>BOM – {{ j.code }}</h3>
           <span class="src src--ext" title="BOM from ERP">EXT</span>
           <span class="grow"></span>
-          <button type="button" class="btn btn-outline btn-sm" (click)="reserveAll()"><lucide-icon [img]="icons.Lock" [size]="16"></lucide-icon>Reserve Stock</button>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="busy()" (click)="reserveAll()"><lucide-icon [img]="icons.Lock" [size]="16"></lucide-icon>Reserve Stock</button>
           <button type="button" class="btn btn-primary btn-sm" (click)="openMir()"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon>Create Issue Request</button>
           <a class="btn btn-outline btn-sm" [routerLink]="consumptionLink"><lucide-icon [img]="icons.ExternalLink" [size]="16"></lucide-icon>View Consumption</a>
         </div>
@@ -133,14 +135,14 @@
                     @if (r.l.pr) {<small class="block ref">{{ r.l.pr }} <span class="src src--fe">FE</span></small>}
                   </td>
                   <td class="actions">
-                    <button type="button" class="icon-btn" (click)="reserve(r)" [disabled]="!canReserve(r)" aria-label="Reserve stock" title="Reserve available stock"><lucide-icon [img]="icons.Lock" [size]="16"></lucide-icon></button>
+                    <button type="button" class="icon-btn" (click)="reserve(r)" [disabled]="busy() || !canReserve(r)" aria-label="Reserve stock" title="Reserve available stock"><lucide-icon [img]="icons.Lock" [size]="16"></lucide-icon></button>
                     <button type="button" class="icon-btn" (click)="openMir(r)" [disabled]="r.status === 'Issued'" aria-label="Issue request" title="Create material issue request"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon></button>
-                    @if (r.l.alternate && !r.l.substitutedFrom) {<button type="button" class="icon-btn icon-btn--amber" (click)="substitute(r)" aria-label="Substitute" [title]="'Substitute with ' + r.l.alternate"><lucide-icon [img]="icons.ArrowLeftRight" [size]="16"></lucide-icon></button>}
-                    @if (r.shortage > 0) {<button type="button" class="icon-btn icon-btn--danger" (click)="raisePr(r)" [disabled]="!!r.l.pr" aria-label="Raise purchase requisition" title="Raise purchase requisition"><lucide-icon [img]="icons.ShoppingCart" [size]="16"></lucide-icon></button>}
+                    @if (r.l.alternate && !r.l.substitutedFrom) {<button type="button" class="icon-btn icon-btn--amber" [disabled]="busy()" (click)="substitute(r)" aria-label="Substitute" [title]="'Substitute with ' + r.l.alternate"><lucide-icon [img]="icons.ArrowLeftRight" [size]="16"></lucide-icon></button>}
+                    @if (r.shortage > 0) {<button type="button" class="icon-btn icon-btn--danger" (click)="raisePr(r)" [disabled]="busy() || !!r.l.pr" aria-label="Raise purchase requisition" title="Raise purchase requisition"><lucide-icon [img]="icons.ShoppingCart" [size]="16"></lucide-icon></button>}
                   </td>
                 </tr>
               } @empty {
-                <tr><td colspan="16" class="empty">No material lines match the filters.</td></tr>
+                <tr><td colspan="16" class="empty">{{ bomLoading() ? 'Loading bill of materials…' : jobRows().length ? 'No material lines match the filters.' : 'This job has no material lines.' }}</td></tr>
               }
             </tbody>
           </table>
@@ -205,8 +207,8 @@
               @else if (s.impactMin > 0) {<span class="imp imp--warn">Start +{{ dur(s.impactMin) }}</span>}
               @else {<span class="imp imp--ok">No impact</span>}
               <span class="sh-act">
-                @if (s.r.l.alternate && !s.r.l.substitutedFrom) {<button type="button" class="icon-btn icon-btn--amber" (click)="substitute(s.r)" [title]="'Substitute with ' + s.r.l.alternate" aria-label="Substitute"><lucide-icon [img]="icons.ArrowLeftRight" [size]="15"></lucide-icon></button>}
-                <button type="button" class="icon-btn icon-btn--danger" (click)="raisePr(s.r)" [disabled]="!!s.r.l.pr" title="Raise purchase requisition" aria-label="Raise purchase requisition"><lucide-icon [img]="icons.ShoppingCart" [size]="15"></lucide-icon></button>
+                @if (s.r.l.alternate && !s.r.l.substitutedFrom) {<button type="button" class="icon-btn icon-btn--amber" [disabled]="busy()" (click)="substitute(s.r)" [title]="'Substitute with ' + s.r.l.alternate" aria-label="Substitute"><lucide-icon [img]="icons.ArrowLeftRight" [size]="15"></lucide-icon></button>}
+                <button type="button" class="icon-btn icon-btn--danger" (click)="raisePr(s.r)" [disabled]="busy() || !!s.r.l.pr" title="Raise purchase requisition" aria-label="Raise purchase requisition"><lucide-icon [img]="icons.ShoppingCart" [size]="15"></lucide-icon></button>
               </span>
             </div>
           </li>
@@ -255,7 +257,7 @@
         <div class="form-foot">
           <span class="grow"></span>
           <button type="button" class="btn btn-outline" (click)="mirOpen.set(false)">Cancel</button>
-          <button type="button" class="btn btn-primary" (click)="submitMir()" [disabled]="!mir.lines.length"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon>Send Request</button>
+          <button type="button" class="btn btn-primary" (click)="submitMir()" [disabled]="busy() || !mir.lines.length"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon>Send Request</button>
         </div>
       </div>
     </div>

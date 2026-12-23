@@ -36,8 +36,10 @@ import {
   Building2,
   ClipboardList,
 } from 'lucide-angular';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { forkJoin } from 'rxjs';
+import { AuthService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { Allocation, Availability, DayState, ResourceRecord, ResourceType } from './resource.model';
+import { ResourceOptions, ResourcesApiService } from './resources-api.service';
 
 type DetailTab = 'overview' | 'assignments' | 'skills' | 'availability' | 'utilization' | 'cost' | 'documents' | 'history';
 
@@ -51,9 +53,6 @@ const make = (r: Partial<ResourceRecord> & Pick<ResourceRecord, 'code' | 'name' 
   schedule: ['Available', 'Available', 'Available', 'Available', 'Available', 'Available', 'Available'], allocations: [], assignedHours: 0, availableHours: 160,
   productiveHours: 0, efficiency: 0, costType: 'Internal', hourlyRate: 0, overtimeRate: 0, costCenter: '', ...r,
 });
-
-/** Resources; empty until the resource API is connected. */
-const RESOURCES: ResourceRecord[] = [];
 
 function blank(): ResourceRecord {
   return make({ code: '', name: '', type: 'Person', category: 'Technician', role: '', location: '', availability: 'Available', utilization: 0 });
@@ -77,14 +76,48 @@ export class Resources implements OnDestroy {
     { key: 'documents', label: 'Documents' }, { key: 'history', label: 'History' },
   ];
   readonly types: ResourceType[] = ['Person', 'Equipment', 'Tool', 'Facility'];
-  readonly categories = ['Technician', 'Supervisor', 'Material Handling', 'Inspection Tool', 'Production'];
+  categories = ['Technician', 'Supervisor', 'Material Handling', 'Inspection Tool', 'Production'];
   readonly availabilities: Availability[] = ['Available', 'On Job', 'In Use', 'On Leave', 'In Maintenance'];
-  readonly departments = ['Operations', 'Logistics', 'Quality', 'Production', 'Maintenance'];
+  departments = ['Operations', 'Logistics', 'Quality', 'Production', 'Maintenance'];
 
-  resources: ResourceRecord[] = RESOURCES;
-  /** Locations and reporting people taken from the loaded resources. */
-  get locations(): string[] { return [...new Set(this.resources.map((r) => r.location).filter(Boolean))]; }
-  get people(): string[] { return [...new Set(this.resources.map((r) => r.reportingTo).filter(Boolean))]; }
+  private readonly api = inject(ResourcesApiService);
+  private readonly auth = inject(AuthService);
+
+  resources: ResourceRecord[] = [];
+  options: ResourceOptions | null = null;
+  loading = false;
+  error = '';
+  /** A write is in flight; action buttons are disabled. */
+  busy = false;
+
+  /** Locations and reporting people from the API's filter options plus the loaded resources. */
+  get locations(): string[] { return [...new Set([...(this.options?.locations ?? []), ...this.resources.map((r) => r.location)].filter(Boolean))]; }
+  get people(): string[] {
+    return [...new Set([...(this.options?.reportingTo ?? []).map((p) => p.resourceName), ...this.resources.map((r) => r.reportingTo)].filter(Boolean))];
+  }
+
+  constructor() { this.load(); }
+
+  load(openCode: string | null = this.openCode): void {
+    this.loading = true;
+    this.error = '';
+    forkJoin({ list: this.api.list(), options: this.api.options() }).subscribe({
+      next: ({ list, options }) => {
+        this.resources = list;
+        this.options = options;
+        if (options.categories.length) this.categories = [...new Set([...this.categories, ...options.categories])];
+        if (options.departments.length) this.departments = [...new Set([...this.departments, ...options.departments])];
+        this.loading = false;
+        const o = openCode ? list.find((r) => r.code === openCode) : undefined;
+        if (o) this.view_(o, this.readOnly, false);
+        else if (openCode) this.closeDetail();
+      },
+      error: (err) => {
+        this.loading = false;
+        this.error = this.auth.errorMessage(err, 'Could not load resources.');
+      },
+    });
+  }
 
   search = '';
   fType = '';
@@ -160,34 +193,73 @@ export class Resources implements OnDestroy {
   // ===== Detail =====
   private syncDraft(): void { const o = this.open; this.draft = o ? { ...o, skills: [...o.skills] } : null; }
 
-  view_(r: ResourceRecord, readOnly = false): void {
+  view_(r: ResourceRecord, readOnly = false, scroll = true): void {
+    const same = this.openCode === r.code;
     this.readOnly = readOnly;
     this.openCode = r.code;
-    this.tab = 'overview';
+    if (!same) this.tab = 'overview';
     this.newSkill = null;
     this.syncDraft();
-    setTimeout(() => document.getElementById('res-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    this.loadPlan(r);
+    if (scroll) setTimeout(() => document.getElementById('res-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
+  /** Seven-day schedule and open job allocations of the open resource. */
+  private loadPlan(r: ResourceRecord): void {
+    if (!r.id) return;
+    forkJoin({ schedule: this.api.schedule(r.id), allocations: this.api.allocations(r.id) }).subscribe({
+      next: ({ schedule, allocations }) => {
+        r.schedule = schedule.length ? schedule : r.schedule;
+        r.allocations = allocations;
+        if (this.draft && this.openCode === r.code) { this.draft.schedule = r.schedule; this.draft.allocations = allocations; }
+      },
+      error: (err) => this.fail(err, 'Could not load the schedule.'),
+    });
   }
 
   closeDetail(): void { this.openCode = null; this.draft = null; }
 
+  private reportingToId(name: string): string | null {
+    return this.options?.reportingTo.find((p) => p.resourceName === name)?.id ?? null;
+  }
+
+  private fail(err: unknown, fallback: string): void {
+    this.busy = false;
+    this.showToast(this.auth.errorMessage(err, fallback), true);
+  }
+
   save(): void {
     const o = this.open;
     const d = this.draft;
-    if (!o || !d) return;
+    if (!o || !d || this.busy) return;
     if (!d.name.trim()) return this.showToast('Enter a resource name.', true);
-    Object.assign(o, d, { name: d.name.trim() });
-    this.readOnly = true;
-    this.showToast(`${o.name} saved.`);
+    this.busy = true;
+    this.api.update({ ...d, id: o.id, name: d.name.trim() }, this.reportingToId(d.reportingTo)).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.readOnly = true;
+        this.showToast(`${saved.name} saved.`);
+        this.load(saved.code);
+      },
+      error: (err) => this.fail(err, 'Could not save the resource.'),
+    });
   }
 
   setAvailability(a: Availability): void {
     const o = this.open;
-    if (!o) return;
-    o.availability = a;
-    if (this.draft) this.draft.availability = a;
     this.menu = '';
-    this.showToast(`${o.name} is now ${a}.`);
+    if (!o || this.busy) return;
+    this.busy = true;
+    this.api.setAvailability(o, a).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        o.availability = saved.availability;
+        o.utilization = saved.utilization;
+        if (this.draft) { this.draft.availability = saved.availability; this.draft.utilization = saved.utilization; }
+        this.showToast(`${o.name} is now ${saved.availability}.`);
+      },
+      error: (err) => this.fail(err, 'Could not change availability.'),
+    });
   }
 
   menu = '';
@@ -212,11 +284,12 @@ export class Resources implements OnDestroy {
   }
 
   fmtDate(iso: string): string {
+    if (!iso) return '—';
     const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
     return `${String(d).padStart(2, '0')}-${MON[m - 1]}-${y}`;
   }
 
-  fmtStamp(s: string): string { return `${this.fmtDate(s)} ${s.slice(11, 16)}`; }
+  fmtStamp(s: string): string { return s ? `${this.fmtDate(s)} ${s.slice(11, 16)}`.trim() : '—'; }
   money(n: number): string { return `INR ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
   dailyCost(r: ResourceRecord): number { return r.hourlyRate * 8; }
   allocationOf(r: ResourceRecord): Allocation[] { return r.allocations; }
@@ -233,20 +306,23 @@ export class Resources implements OnDestroy {
     this.createOpen = true;
   }
 
-  private nextCode(): string {
-    const n = Math.max(0, ...this.resources.map((r) => Number(r.code.replace(/\D/g, '')) || 0)) + 1;
-    return `RES-${String(n).padStart(3, '0')}`;
-  }
-
+  /** The API assigns the resource number. */
   createResource(): void {
     const d = this.addDraft;
     this.showErrors = true;
-    if (!d.name.trim() || !d.role.trim()) return;
-    const created: ResourceRecord = { ...d, name: d.name.trim(), role: d.role.trim(), code: this.nextCode(), skills: [] };
-    this.resources = [...this.resources, created];
-    this.createOpen = false;
-    this.view_(created);
-    this.showToast(`${created.name} added as ${created.code}.`);
+    if (!d.name.trim() || !d.role.trim() || this.busy) return;
+    this.busy = true;
+    this.api.create({ ...d, name: d.name.trim(), role: d.role.trim(), skills: [] }, this.reportingToId(d.reportingTo)).subscribe({
+      next: (created) => {
+        this.busy = false;
+        this.createOpen = false;
+        this.resources = [...this.resources, created];
+        this.view_(created);
+        this.showToast(`${created.name} added as ${created.code}.`);
+        this.load(created.code);
+      },
+      error: (err) => this.fail(err, 'Could not create the resource.'),
+    });
   }
 
   // ===== Export =====

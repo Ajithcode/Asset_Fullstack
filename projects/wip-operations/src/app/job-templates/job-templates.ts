@@ -1,4 +1,6 @@
-import { Component, HostListener, OnDestroy } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AuthService } from 'shared-ui';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -26,13 +28,9 @@ import {
   X,
 } from 'lucide-angular';
 import { JobTemplate, JobType, Priority, Recurrence, TemplateStatus } from './job-template.model';
+import { ApiJobTemplate, JobMasterSummary, JobTemplatesApiService } from './job-templates-api.service';
 
 type FormTab = 'general' | 'tasks' | 'resources' | 'materials' | 'sla' | 'permits' | 'instructions' | 'approvals';
-
-const CURRENT_USER = '';
-
-/** Job templates; empty until the WIP API is connected. */
-const TEMPLATES: JobTemplate[] = [];
 
 function toIsoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -46,6 +44,10 @@ function toIsoDate(d: Date): string {
   styleUrls: ['./job-master.css', '../shared/wip-purple-theme.css'],
 })
 export class JobTemplates implements OnDestroy {
+  private readonly api = inject(JobTemplatesApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+
   readonly icons = {
     BadgeCheck, Briefcase, CircleCheck, CircleX, Copy, Download, FilePen, FileText, Flag, FolderOpen, LayoutGrid, List,
     ListChecks, Pause, Pencil, Plus, RotateCcw, Search, Trash2, X,
@@ -63,15 +65,22 @@ export class JobTemplates implements OnDestroy {
   ];
 
   // ===== Option lists =====
-  readonly categories = ['Production', 'Logistics', 'Quality', 'Maintenance', 'Service'];
-  readonly operationTypes = ['Setup', 'Operation', 'Changeover', 'Material Handling', 'Inspection'];
-  readonly assetTypes = ['Production Line', 'Production Machine', 'Processing Machine', 'Packaging Line', 'Forklift / Trolley', 'Any Asset'];
+  // Defaults, merged with the values in use from GET /api/job-masters/filter-options
+  categories = ['Production', 'Logistics', 'Quality', 'Maintenance', 'Service'];
+  operationTypes = ['Setup', 'Operation', 'Changeover', 'Material Handling', 'Inspection'];
+  assetTypes = ['Production Line', 'Production Machine', 'Processing Machine', 'Packaging Line', 'Forklift / Trolley', 'Any Asset'];
   readonly jobTypes: JobType[] = ['Standard', 'WIP', 'Service', 'Inspection'];
   readonly priorities: Priority[] = ['Low', 'Medium', 'High', 'Critical'];
-  readonly recurrences: Recurrence[] = ['Non-Recurring', 'Daily', 'Weekly', 'Monthly'];
+  recurrences: Recurrence[] = ['Non-Recurring', 'Daily', 'Weekly', 'Monthly'];
   readonly statuses: TemplateStatus[] = ['Active', 'Draft', 'Inactive'];
 
-  templates: JobTemplate[] = TEMPLATES;
+  /** Templates from GET /api/job-masters */
+  templates: ApiJobTemplate[] = [];
+  /** Status counts from GET /api/job-masters/summary */
+  private counts: JobMasterSummary | null = null;
+  loading = true;
+  error = '';
+  busy = false;
 
   // ===== List state =====
   search = '';
@@ -95,16 +104,52 @@ export class JobTemplates implements OnDestroy {
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
+  constructor() {
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => {
+        const merge = <T extends string>(base: T[], extra: string[] | null | undefined) => [...new Set([...base, ...((extra ?? []) as T[])])];
+        this.categories = merge(this.categories, o.categories);
+        this.operationTypes = merge(this.operationTypes, o.operationTypes);
+        this.assetTypes = merge(this.assetTypes, o.linkedAssetTypes);
+        this.recurrences = merge(this.recurrences, o.recurrences);
+      },
+      error: () => undefined,
+    });
+    this.load();
+  }
+
+  /** Loads the templates and the status counts. */
+  load(): void {
+    this.loading = true;
+    this.error = '';
+    this.api.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (rows) => {
+        this.templates = rows;
+        this.loading = false;
+      },
+      error: (err) => {
+        this.templates = [];
+        this.error = this.auth.errorMessage(err, 'Could not load job templates. Check that the WIP service is running.');
+        this.loading = false;
+      },
+    });
+    this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (c) => (this.counts = c), error: () => (this.counts = null) });
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
   }
 
   // ===== KPI cards =====
-  get total(): number { return this.templates.length; }
-  countOf(s: TemplateStatus): number { return this.templates.filter((t) => t.status === s).length; }
+  get total(): number { return this.counts?.total ?? this.templates.length; }
+  countOf(s: TemplateStatus): number {
+    const c = this.counts;
+    if (c) return s === 'Active' ? c.active : s === 'Draft' ? c.draft : c.inactive;
+    return this.templates.filter((t) => t.status === s).length;
+  }
 
   // ===== Filtering =====
-  get filtered(): JobTemplate[] {
+  get filtered(): ApiJobTemplate[] {
     const q = this.search.trim().toLowerCase();
     return this.templates.filter(
       (t) =>
@@ -142,35 +187,55 @@ export class JobTemplates implements OnDestroy {
   // ===== Form =====
   private blank(): JobTemplate {
     return {
-      code: this.nextCode(), name: '', category: '', operationType: '', linkedAssetType: '', jobType: 'Standard',
+      code: '', name: '', category: '', operationType: '', linkedAssetType: '', jobType: 'Standard',
       description: '', tags: [], estHours: 0, slaHours: 0, priority: 'Medium', recurrence: 'Non-Recurring',
       effectiveFrom: toIsoDate(new Date()), effectiveTo: '', version: 'v1.0', status: 'Draft',
       useAsWorkOrder: true, allowAdHoc: false, captureActuals: false,
-      tasksCount: 0, resourcesCount: 0, materialsCount: 0, approvalLevels: 0, lastUpdated: '', lastUpdatedBy: CURRENT_USER,
+      tasksCount: 0, resourcesCount: 0, materialsCount: 0, approvalLevels: 0, lastUpdated: '', lastUpdatedBy: '',
     };
-  }
-
-  private nextCode(): string {
-    const max = Math.max(0, ...(this.templates ?? TEMPLATES).map((t) => Number(t.code.split('-').pop()) || 0));
-    return `JOB-TMP-${String(max + 1).padStart(3, '0')}`;
   }
 
   openCreate(): void {
     this.editing = null;
+    this.editingId = null;
     this.f = this.blank();
     this.openForm();
   }
 
-  openEdit(t: JobTemplate): void {
+  /** Opens the form with the full template from GET /api/job-masters/{id}. */
+  openEdit(t: ApiJobTemplate): void {
     this.editing = t.code;
+    this.editingId = t.id;
     this.f = structuredClone(t);
     this.openForm();
+    this.api.get(t.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (full) => {
+        if (this.editingId === t.id) this.f = full;
+      },
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load ${t.code}.`), true),
+    });
   }
 
-  duplicate(t: JobTemplate): void {
-    this.editing = null;
-    this.f = { ...structuredClone(t), code: this.nextCode(), name: `${t.name} (Copy)`, version: 'v1.0', status: 'Draft' };
-    this.openForm();
+  /** Record id of the template being edited */
+  private editingId: string | null = null;
+
+  /** POST /api/job-masters/{id}/duplicate: a Draft copy with a new code, then opened for editing. */
+  duplicate(t: ApiJobTemplate): void {
+    if (this.busy) return;
+    this.busy = true;
+    this.menuFor = '';
+    this.api.duplicate(t.id, `${t.name} (Copy)`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (copy) => {
+        this.busy = false;
+        this.showToast(`${copy.code} created as a copy of ${t.code}.`);
+        this.load();
+        this.openEdit(copy);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, `Could not duplicate ${t.code}.`), true);
+      },
+    });
   }
 
   private openForm(): void {
@@ -265,32 +330,59 @@ export class JobTemplates implements OnDestroy {
       this.showToast('Template name is required.', true);
       return;
     }
-    const saved: JobTemplate = {
-      ...structuredClone(this.f),
-      status: status ?? this.f.status,
-      lastUpdated: toIsoDate(new Date()),
-      lastUpdatedBy: CURRENT_USER,
-    };
-    if (this.editing) this.templates = this.templates.map((t) => (t.code === this.editing ? saved : t));
-    else this.templates = [...this.templates, saved];
-    this.showToast(`${saved.name} ${this.editing ? 'updated' : 'created'} as ${saved.status}.`);
-    this.formOpen = false;
+    if (this.busy) return;
+    this.busy = true;
+    const id = this.editingId;
+    const call = id ? this.api.update(id, this.f, status) : this.api.create(this.f, status);
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.showToast(`${saved.code} – ${saved.name} ${id ? 'updated' : 'created'} as ${saved.status}.`);
+        this.formOpen = false;
+        this.load();
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not save the template.'), true);
+      },
+    });
   }
 
   // ===== Row actions =====
-  remove(t: JobTemplate): void {
-    if (!confirm(`Delete template ${t.code} - ${t.name}?`)) return;
-    this.templates = this.templates.filter((x) => x.code !== t.code);
-    this.selected.delete(t.code);
-    if (this.editing === t.code) this.formOpen = false;
+  remove(t: ApiJobTemplate): void {
+    if (this.busy || !confirm(`Delete template ${t.code} - ${t.name}?`)) return;
+    this.busy = true;
     this.menuFor = '';
-    this.showToast(`${t.code} deleted.`);
+    this.api.remove(t.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy = false;
+        this.selected.delete(t.code);
+        if (this.editing === t.code) this.formOpen = false;
+        this.showToast(`${t.code} deleted.`);
+        this.load();
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, `Could not delete ${t.code}.`), true);
+      },
+    });
   }
 
-  setStatus(t: JobTemplate, status: TemplateStatus): void {
-    this.templates = this.templates.map((x) => (x.code === t.code ? { ...x, status } : x));
+  setStatus(t: ApiJobTemplate, status: TemplateStatus): void {
+    if (this.busy) return;
+    this.busy = true;
     this.menuFor = '';
-    this.showToast(`${t.code} is now ${status}.`);
+    this.api.setStatus(t.id, status).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy = false;
+        this.showToast(`${t.code} is now ${status}.`);
+        this.load();
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, `Could not change the status of ${t.code}.`), true);
+      },
+    });
   }
 
   toggleMenu(code: string, e: Event): void {

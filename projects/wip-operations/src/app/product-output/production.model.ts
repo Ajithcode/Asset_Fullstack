@@ -1,5 +1,5 @@
 /** Production output records for WIP jobs. */
-export type ProductionStatus = 'Completed' | 'In Progress' | 'At Risk' | 'Planned';
+export type ProductionStatus = 'Completed' | 'In Progress' | 'At Risk' | 'Planned' | 'On Hold' | 'Cancelled';
 
 export interface TrendPoint {
   day: string;

@@ -86,7 +86,15 @@
             </div>
           </div>
         } @empty {
-          <p class="empty">No scheduled jobs match the filters.</p>
+          @if (loading) {
+            <p class="empty">Loading the job schedule…</p>
+          } @else if (error) {
+            <p class="empty">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></p>
+          } @else if (!bars().length) {
+            <p class="empty">No jobs scheduled this week yet.</p>
+          } @else {
+            <p class="empty">No scheduled jobs match the filters.</p>
+          }
         }
       </div>
       <p class="jp-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>Jobs may come from ERP / MES <span class="src src--ext">EXT</span> or be planned here <span class="src src--fe">FE</span>. Purple line = now ({{ fmtH(nowH) }}). Click a day header to open the day view; click a bar for details.</p>
@@ -134,12 +142,12 @@
         <span class="src" [ngClass]="b.source === 'EXT' ? 'src--ext' : 'src--fe'">{{ b.source }}</span>
         <span class="grow"></span>
         @if (b.status === 'Scheduled' || b.status === 'Not Started') {
-          <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, -1)">−1 h</button>
-          <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, 1)">+1 h</button>
-          <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, 24)">+1 day</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, -1)" [disabled]="busy">−1 h</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, 1)" [disabled]="busy">+1 h</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, 24)" [disabled]="busy">+1 day</button>
         }
         @if (b.status === 'Scheduled' && b.source === 'FE') {
-          <button type="button" class="btn btn-outline btn-sm btn-danger" (click)="unschedule(b)"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>Unschedule</button>
+          <button type="button" class="btn btn-outline btn-sm btn-danger" (click)="unschedule(b)" [disabled]="busy"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>Unschedule</button>
         }
         <button type="button" class="icon-btn" (click)="selectedId.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
       </div>
@@ -324,7 +332,7 @@
             }
           }
         }
-        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveSchedule()"><lucide-icon [img]="icons.CalendarPlus" [size]="16"></lucide-icon>Schedule</button></div>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveSchedule()" [disabled]="busy"><lucide-icon [img]="icons.CalendarPlus" [size]="16"></lucide-icon>Schedule</button></div>
       </div>
     </div>
   }

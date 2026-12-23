@@ -2,7 +2,7 @@
 
 export type SlaType = 'Maintenance' | 'Inspection' | 'Operations' | 'Service Request';
 export type SlaPriority = 'Low' | 'Medium' | 'High' | 'Critical';
-export type SlaStatus = 'Active' | 'Inactive';
+export type SlaStatus = 'Active' | 'Inactive' | 'Expired';
 export type ApplicableFor = 'Breakdown (Unplanned)' | 'Preventive' | 'Inspection';
 
 export interface SlaRule {

@@ -3,9 +3,9 @@
  * Jobs and work centers come from ../shared/wip-reference.data; this file only adds what planning needs on top:
  * daily capacity, scheduled bars, reservable resources (Assets / People360) and permits (Permit & Compliance).
  */
-import { DataSource, WIP_JOBS, WipJobStatus } from '../shared/wip-reference.data';
+import { DataSource, WIP_JOBS } from '../shared/wip-reference.data';
 
-export type BarStatus = Extract<WipJobStatus, 'Scheduled' | 'Not Started' | 'In Progress' | 'On Hold' | 'Blocked' | 'Completed'>;
+export type BarStatus = 'Scheduled' | 'Not Started' | 'In Progress' | 'On Hold' | 'Blocked' | 'Completed' | 'Cancelled';
 
 export interface PlanJob {
   code: string;

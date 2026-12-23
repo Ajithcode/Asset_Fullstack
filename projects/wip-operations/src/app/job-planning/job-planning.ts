@@ -1,5 +1,6 @@
-import { SiteScopeService } from 'shared-ui';
-import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
+import { AuthService, SiteScopeService } from 'shared-ui';
+import { Component, DestroyRef, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -27,21 +28,8 @@ import {
   Wrench,
   X
 } from 'lucide-angular';
-import { WORK_CENTERS, workCenterRef } from '../shared/wip-reference.data';
-import {
-  BarStatus,
-  PLAN_BARS,
-  PLAN_JOBS,
-  PLAN_NOW,
-  PLAN_PERMITS,
-  PLAN_RESOURCES,
-  PlanBar,
-  PlanJob,
-  PlanPermit,
-  PlanResource,
-  WC_CAPACITY,
-  WEEK_START
-} from './job-planning.data';
+import { BarStatus, PLAN_NOW, PlanBar, PlanJob, PlanPermit, PlanResource, WEEK_START } from './job-planning.data';
+import { ApiPlanJob, JobPlanningApiService, PlanWorkCenter } from './job-planning-api.service';
 import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type ConflictType = 'Capacity overload' | 'Double-booked resource' | 'Resource on leave' | 'Resource in maintenance' | 'Dependency violation' | 'Permit not valid';
@@ -131,13 +119,19 @@ const overlap = (a1: number, a2: number, b1: number, b2: number) => Math.max(0, 
 const endH = (b: PlanBar) => toH(b.start) + b.dur;
 
 /** Every conflict for a set of bars; run again whenever a bar is added, moved or removed. */
-function findConflicts(bars: PlanBar[]): Conflict[] {
+interface PlanContext {
+  workCenters: PlanWorkCenter[];
+  resources: PlanResource[];
+  permits: PlanPermit[];
+}
+
+function findConflicts(bars: PlanBar[], ctx: PlanContext): Conflict[] {
   const out: Conflict[] = [];
-  const live = bars.filter((b) => b.status !== 'Completed');
+  const live = bars.filter((b) => b.status !== 'Completed' && b.status !== 'Cancelled');
 
   // Capacity overload per work center per day
-  for (const wc of WORK_CENTERS) {
-    const cap = WC_CAPACITY[wc.code] || 16;
+  for (const wc of ctx.workCenters) {
+    const cap = wc.capacity || 16;
     for (let d = 0; d < 7; d++) {
       const onDay = bars.filter((b) => b.workCenter === wc.code && overlap(toH(b.start), endH(b), d * 24, d * 24 + 24) > 0);
       const load = onDay.reduce((s, b) => s + overlap(toH(b.start), endH(b), d * 24, d * 24 + 24), 0);
@@ -148,7 +142,7 @@ function findConflicts(bars: PlanBar[]): Conflict[] {
   }
 
   // Resources: double-booking and unavailability
-  for (const r of PLAN_RESOURCES) {
+  for (const r of ctx.resources) {
     const using = live.filter((b) => b.resources.includes(r.id));
     for (let i = 0; i < using.length; i++) {
       for (let j = i + 1; j < using.length; j++) {
@@ -189,8 +183,8 @@ function findConflicts(bars: PlanBar[]): Conflict[] {
   // Permits must cover the whole job window
   for (const b of live) {
     if (!b.permit) continue;
-    const p = PLAN_PERMITS.find((x) => x.id === b.permit);
-    if (!p) continue;
+    const p = ctx.permits.find((x) => x.id === b.permit);
+    if (!p || !p.validFrom || !p.validTo) continue;
     if (toH(p.validFrom) > toH(b.start) || toH(p.validTo) < endH(b)) {
       out.push({ key: `ptw-${b.id}`, type: 'Permit not valid', severity: 'High', text: `${p.id} (${p.title}) is valid ${fmtShort(p.validFrom)} – ${fmtShort(p.validTo)}; ${b.jobCode} runs ${fmtShort(b.start)} – ${fmtShort(fromH(endH(b)))}.`, bars: [b.id], source: 'Permit & Compliance' });
     }
@@ -220,22 +214,28 @@ function fmtShort(s: string): string {
 })
 export class JobPlanning implements OnDestroy {
   private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(JobPlanningApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly icons = {
     ArrowRight, CalendarPlus, CalendarRange, ChartGantt, ChevronLeft, ChevronRight, CircleAlert, Factory, Forklift, Gauge, Info, Link2, RotateCcw, Search,
     ShieldAlert, Trash2, TriangleAlert, UserX, Users, Workflow, Wrench, X
   };
 
-  readonly workCenters = WORK_CENTERS;
-  readonly jobs: PlanJob[] = PLAN_JOBS;
-  readonly resources: PlanResource[] = PLAN_RESOURCES;
-  readonly permits: PlanPermit[] = PLAN_PERMITS;
-  readonly statuses: BarStatus[] = ['Scheduled', 'Not Started', 'In Progress', 'On Hold', 'Blocked', 'Completed'];
+  workCenters: PlanWorkCenter[] = [];
+  jobs: ApiPlanJob[] = [];
+  resources: PlanResource[] = [];
+  permits: PlanPermit[] = [];
+  readonly statuses: BarStatus[] = ['Scheduled', 'Not Started', 'In Progress', 'On Hold', 'Blocked', 'Completed', 'Cancelled'];
   readonly conflictTypes: ConflictType[] = ['Capacity overload', 'Double-booked resource', 'Resource on leave', 'Resource in maintenance', 'Dependency violation', 'Permit not valid'];
   readonly days = [0, 1, 2, 3, 4, 5, 6];
   readonly nowH = toH(PLAN_NOW);
 
   // ===== State =====
-  readonly bars = signal<PlanBar[]>(PLAN_BARS.map((b) => ({ ...b, resources: [...b.resources] })));
+  readonly bars = signal<PlanBar[]>([]);
+  loading = false;
+  error = '';
+  busy = false;
   readonly view = signal<'week' | 'day'>('week');
   readonly day = signal(2);
   readonly rowMode = signal<'wc' | 'job'>('wc');
@@ -254,8 +254,41 @@ export class JobPlanning implements OnDestroy {
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
+  constructor() {
+    this.load();
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
+  }
+
+  /** Loads the planning week (schedule bars, work centers, jobs, resources + blocks, permits). */
+  load(after?: () => void): void {
+    this.loading = true;
+    this.error = '';
+    this.api
+      .load(WEEK_START)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => {
+          this.workCenters = d.workCenters;
+          this.jobs = d.jobs;
+          this.resources = d.resources;
+          this.permits = d.permits;
+          this.bars.set(d.bars);
+          if (this.selectedId() && !d.bars.some((b) => b.id === this.selectedId())) this.selectedId.set(null);
+          this.loading = false;
+          after?.();
+        },
+        error: (err) => {
+          this.loading = false;
+          this.error = this.auth.errorMessage(err, 'Could not load the job schedule.');
+        }
+      });
+  }
+
+  private ctx(): PlanContext {
+    return { workCenters: this.workCenters, resources: this.resources, permits: this.permits };
   }
 
   // ===== Derived =====
@@ -288,7 +321,7 @@ export class JobPlanning implements OnDestroy {
     });
   });
 
-  readonly conflicts = computed(() => findConflicts(this.bars()));
+  readonly conflicts = computed(() => findConflicts(this.bars(), this.ctx()));
   readonly conflictBarIds = computed(() => new Set(this.conflicts().flatMap((c) => c.bars)));
   readonly shownConflicts = computed(() => {
     const t = this.conflictFilter();
@@ -348,7 +381,7 @@ export class JobPlanning implements OnDestroy {
     this.workCenters
       .filter((w) => !this.fWc() || w.code === this.fWc())
       .map((w) => {
-        const cap = WC_CAPACITY[w.code] || 16;
+        const cap = w.capacity || 16;
         const cells: LoadCell[] = this.days.map((d) => {
           const load = this.bars()
             .filter((b) => b.workCenter === w.code)
@@ -435,7 +468,7 @@ export class JobPlanning implements OnDestroy {
     return this.permits.find((p) => p.id === id);
   }
   wcName(code: string): string {
-    const w = workCenterRef(code);
+    const w = this.workCenters.find((x) => x.code === code);
     return w ? w.name : code;
   }
   statusClass(s: string): string {
@@ -505,16 +538,45 @@ export class JobPlanning implements OnDestroy {
   }
 
   shift(b: PlanBar, hours: number): void {
-    const start = fromH(toH(b.start) + hours);
-    this.bars.update((list) => list.map((x) => (x.id === b.id ? { ...x, start } : x)));
-    const n = this.conflicts().filter((c) => c.bars.includes(b.id)).length;
-    this.showToast(`${b.jobCode} moved to ${fmtShort(start)} – ${n ? n + ' conflict(s) remain' : 'no conflicts'}.`, n > 0);
+    if (this.busy) return;
+    this.busy = true;
+    this.api
+      .shift(b.id, hours)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.busy = false;
+          this.load(() => {
+            const moved = this.bars().find((x) => x.id === b.id);
+            const n = this.conflicts().filter((c) => c.bars.includes(b.id)).length;
+            this.showToast(`${b.jobCode} moved${moved ? ' to ' + fmtShort(moved.start) : ''} – ${n ? n + ' conflict(s) remain' : 'no conflicts'}.`, n > 0);
+          });
+        },
+        error: (err) => {
+          this.busy = false;
+          this.showToast(this.auth.errorMessage(err, `Could not move ${b.jobCode}.`), true);
+        }
+      });
   }
 
   unschedule(b: PlanBar): void {
-    this.bars.update((list) => list.filter((x) => x.id !== b.id));
-    this.selectedId.set(null);
-    this.showToast(`${b.jobCode} removed from the schedule.`);
+    if (this.busy) return;
+    this.busy = true;
+    this.api
+      .unschedule(b.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.busy = false;
+          this.selectedId.set(null);
+          this.showToast(`${b.jobCode} removed from the schedule.`);
+          this.load();
+        },
+        error: (err) => {
+          this.busy = false;
+          this.showToast(this.auth.errorMessage(err, `Could not unschedule ${b.jobCode}.`), true);
+        }
+      });
   }
 
   // ===== Schedule Job dialog =====
@@ -531,8 +593,9 @@ export class JobPlanning implements OnDestroy {
 
   onJobPicked(code: string): void {
     this.form.job = code;
-    const j = this.job(code);
-    if (j && !this.form.wc) this.form.wc = j.workCenter;
+    const j = this.jobs.find((x) => x.code === code);
+    if (j && !this.form.wc && j.workCenter) this.form.wc = j.workCenter;
+    if (j && j.estHours) this.form.dur = j.estHours;
   }
 
   toggleRes(id: string, on: boolean): void {
@@ -555,7 +618,7 @@ export class JobPlanning implements OnDestroy {
   preview(): Conflict[] {
     if (!this.formValid()) return [];
     const d = this.draftBar();
-    return findConflicts([...this.bars(), d]).filter((c) => c.bars.includes(d.id));
+    return findConflicts([...this.bars(), d], this.ctx()).filter((c) => c.bars.includes(d.id));
   }
 
   saveSchedule(): void {
@@ -564,12 +627,30 @@ export class JobPlanning implements OnDestroy {
     const d = this.draftBar();
     const h = toH(d.start);
     if (h < 0 || h >= 168) return void this.showToast('Pick a start inside the planning week shown.', true);
-    this.bars.update((list) => [...list, d]);
-    this.dialogOpen = false;
-    this.selectedId.set(d.id);
-    if (this.view() === 'day') this.day.set(Math.floor(h / 24));
-    const n = this.conflicts().filter((c) => c.bars.includes(d.id)).length;
-    this.showToast(`${d.jobCode} scheduled on ${d.workCenter} from ${fmtShort(d.start)}. Conflict check: ${n ? n + ' conflict(s) found' : 'no conflicts'}.`, n > 0);
+    const job = this.jobs.find((j) => j.code === d.jobCode);
+    if (!job) return void this.showToast('Pick a job order to schedule.', true);
+    if (this.busy) return;
+    this.busy = true;
+    this.api
+      .schedule({ jobOrderId: job.id, workCenterCode: d.workCenter, start: d.start, durationHours: d.dur, resourceIds: d.resources, predecessorJobNo: d.pred, permitNo: d.permit })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.busy = false;
+          this.dialogOpen = false;
+          this.load(() => {
+            const id = res?.id ?? '';
+            this.selectedId.set(id || null);
+            if (this.view() === 'day') this.day.set(Math.floor(h / 24));
+            const n = this.conflicts().filter((c) => c.bars.includes(id)).length;
+            this.showToast(`${d.jobCode} scheduled on ${d.workCenter} from ${fmtShort(d.start)}. Conflict check: ${n ? n + ' conflict(s) found' : 'no conflicts'}.`, n > 0);
+          });
+        },
+        error: (err) => {
+          this.busy = false;
+          this.showToast(this.auth.errorMessage(err, `Could not schedule ${d.jobCode}.`), true);
+        }
+      });
   }
 
   @HostListener('document:keydown.escape')

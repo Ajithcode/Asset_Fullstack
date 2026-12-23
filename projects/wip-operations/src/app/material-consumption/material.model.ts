@@ -16,6 +16,8 @@ export interface ConsumptionLine {
 }
 
 export interface ConsumptionRecord {
+  /** Server id of the consumption record. */
+  id?: string;
   ref: string;
   jobCode: string;
   jobName: string;

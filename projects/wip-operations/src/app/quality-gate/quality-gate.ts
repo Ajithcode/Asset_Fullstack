@@ -1,7 +1,9 @@
-import { SiteScopeService } from 'shared-ui';
-import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
+import { AuthService, SiteScopeService } from 'shared-ui';
+import { Component, DestroyRef, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Observable, catchError, forkJoin, of } from 'rxjs';
 import {
   LucideAngularModule,
   Ban,
@@ -26,32 +28,15 @@ import {
   Wrench,
   X
 } from 'lucide-angular';
-import { DataSource, QualityStatus, WIP_JOBS, WORK_CENTERS, jobRef, workCenterRef } from '../shared/wip-reference.data';
-import {
-  Check,
-  DEFECT_CODES,
-  Decision,
-  Disposition,
-  GATES,
-  GATE_HISTORY,
-  GateDef,
-  GateInspection,
-  GateResult,
-  INSPECTIONS,
-  NCRS,
-  Ncr,
-  NcrSeverity,
-  QG_NOW,
-  REWORK_ORDERS,
-  ReworkOrder,
-  RootCause
-} from './quality-gate.data';
-import { wipJobSite, wipSiteOf } from '../shared/wip-site';
+import { DataSource, QualityStatus, jobRef } from '../shared/wip-reference.data';
+import { Check, Decision, DefectCode, Disposition, GateDef, GateResult, Ncr, NcrSeverity, RootCause } from './quality-gate.data';
+import { FpyRow, InspectionRow, ParetoRow, QualityGateApiService, QualitySummary, ReworkRow } from './quality-gate-api.service';
+import { wipJobSite } from '../shared/wip-site';
 
 type CheckEval = 'Pass' | 'Fail' | 'Pending';
 
 interface Row {
-  i: GateInspection;
+  i: InspectionRow;
   gate: GateDef;
   done: number;
   total: number;
@@ -77,13 +62,6 @@ interface ParetoBar {
 const pad = (n: number) => String(n).padStart(2, '0');
 const FPY_TARGET = 95;
 
-function toMin(s: string): number {
-  const [d, t] = s.split('T');
-  const [y, m, dd] = d.split('-').map(Number);
-  const [h, mi] = t.split(':').map(Number);
-  return Date.UTC(y, m - 1, dd, h, mi) / 60_000;
-}
-
 /** Auto-evaluate one checklist line: numeric lines against min / max, visual lines from the inspector's call. */
 export function evalCheck(c: Check): CheckEval {
   if (c.kind === 'visual') return c.visual === '' ? 'Pending' : c.visual;
@@ -96,6 +74,11 @@ export function evalCheck(c: Check): CheckEval {
   return 'Pass';
 }
 
+/**
+ * Quality Gate & Rework. Data and actions go through the WIP quality API (/api/quality-gates):
+ * gates, inspections (gate queue), checklist progress, decisions (NCR + rework order on Fail), rework steps,
+ * re-inspection, first-pass yield and the defect Pareto.
+ */
 @Component({
   selector: 'app-quality-gate',
   standalone: true,
@@ -105,13 +88,14 @@ export function evalCheck(c: Check): CheckEval {
 })
 export class QualityGate implements OnDestroy {
   private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(QualityGateApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly icons = {
     Ban, Camera, ChartColumn, CircleCheck, CirclePause, CircleX, ClipboardCheck, FileWarning, Gauge, ImagePlus, Info, ListChecks,
     Repeat, RotateCcw, Search, ShieldAlert, ShieldCheck, Trash2, TriangleAlert, Wrench, X
   };
 
-  readonly gates = GATES;
-  readonly defectCodes = DEFECT_CODES;
   readonly results: GateResult[] = ['Pending', 'Pass', 'Fail', 'Hold', 'Conditional Pass'];
   readonly decisions: Decision[] = ['Pass', 'Fail', 'Hold', 'Conditional Pass'];
   readonly severities: NcrSeverity[] = ['Minor', 'Major', 'Critical'];
@@ -126,10 +110,34 @@ export class QualityGate implements OnDestroy {
     { code: 'EXT', label: 'ERP / MES / WMS / QMS' }
   ];
 
-  // ===== State =====
-  readonly inspections = signal<GateInspection[]>(INSPECTIONS.map((i) => ({ ...i, evidence: [...i.evidence], checks: i.checks.map((c) => ({ ...c })) })));
-  readonly ncrs = signal<Ncr[]>(NCRS.map((n) => ({ ...n })));
-  readonly reworks = signal<ReworkOrder[]>(REWORK_ORDERS.map((r) => ({ ...r, steps: [...r.steps] })));
+  // ===== Data from the API =====
+  private readonly gateList = signal<GateDef[]>([]);
+  private readonly defectList = signal<DefectCode[]>([]);
+  private readonly jobList = signal<{ code: string; name: string }[]>([]);
+  private readonly wcList = signal<{ code: string; name: string }[]>([]);
+  private readonly summary = signal<QualitySummary | null>(null);
+  private readonly fpyRows = signal<FpyRow[]>([]);
+  private readonly paretoRows = signal<ParetoRow[]>([]);
+  readonly inspections = signal<InspectionRow[]>([]);
+  readonly ncrs = signal<Ncr[]>([]);
+  readonly reworks = signal<ReworkRow[]>([]);
+  readonly loading = signal(true);
+  readonly error = signal('');
+  readonly busy = signal(false);
+  readonly detailLoading = signal(false);
+
+  get gates(): GateDef[] {
+    return this.gateList();
+  }
+  get defectCodes(): DefectCode[] {
+    return this.defectList();
+  }
+  get jobs(): { code: string; name: string }[] {
+    return this.jobList();
+  }
+  get workCenters(): { code: string; name: string }[] {
+    return this.wcList();
+  }
 
   readonly fJob = signal('');
   readonly fWc = signal('');
@@ -145,6 +153,7 @@ export class QualityGate implements OnDestroy {
   readonly inspector = signal('');
   readonly decision = signal<Decision | ''>('');
   readonly remarks = signal('');
+  private readonly reworkRoute = signal<string[]>([]);
   // NCR form (on Fail)
   readonly nDefect = signal('');
   readonly nSeverity = signal<NcrSeverity>('Major');
@@ -156,39 +165,66 @@ export class QualityGate implements OnDestroy {
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
-  private ncrNo = 88;
-  private rwNo = 42;
   private imgNo = 1;
+
+  constructor() {
+    this.load();
+  }
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
   }
 
+  /** Loads gates, options, KPIs, FPY, Pareto, inspections, NCRs and rework orders. */
+  load(): void {
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({
+      options: this.api.options(),
+      gates: this.api.gates(),
+      summary: this.api.summary(),
+      fpy: this.api.fpy(),
+      pareto: this.api.pareto(),
+      inspections: this.api.inspections(),
+      ncrs: this.api.ncrs(),
+      reworks: this.api.reworks()
+    })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.defectList.set(r.options.defectCodes);
+          this.jobList.set(r.options.jobs);
+          this.wcList.set(r.options.workCenters);
+          this.gateList.set(r.gates);
+          this.summary.set(r.summary);
+          this.fpyRows.set(r.fpy);
+          this.paretoRows.set(r.pareto);
+          this.inspections.set(r.inspections);
+          this.ncrs.set(r.ncrs);
+          this.reworks.set(r.reworks);
+          this.loading.set(false);
+        },
+        error: (err) => {
+          this.error.set(this.auth.errorMessage(err, 'Could not load quality gate data. Check that the WIP service is running.'));
+          this.loading.set(false);
+        }
+      });
+  }
+
   // ===== Derived =====
 
-  readonly now = toMin(QG_NOW);
-  readonly jobs = WIP_JOBS.filter((j) => INSPECTIONS.some((i) => i.jobCode === j.code));
-  readonly workCenters = WORK_CENTERS.filter((w) => GATES.some((g) => g.workCenter === w.code));
-
   readonly allRows = computed<Row[]>(() =>
-    this.inspections().filter((i) => this.siteScope.matches(wipJobSite(i.jobCode))).map((i) => {
-      const gate = this.gateOf(i.gate);
-      const ev = i.checks.map(evalCheck);
-      const open = i.result === 'Pending' || i.result === 'Hold';
-      return {
-        i,
-        gate,
-        done: ev.filter((e) => e !== 'Pending').length,
-        total: ev.length,
-        fails: ev.filter((e) => e === 'Fail').length,
-        wait: open ? Math.max(0, this.now - toMin(i.arrived)) : toMin(i.decidedAt || i.arrived) - toMin(i.arrived)
-      };
-    })
+    this.inspections()
+      .filter((i) => {
+        const site = wipJobSite(i.jobCode);
+        return !site || this.siteScope.matches(site);
+      })
+      .map((i) => ({ i, gate: this.gateOf(i.gate), done: i.done, total: i.total, fails: i.fails, wait: i.waitMin }))
   );
 
   readonly rows = computed(() => {
     const q = this.search().trim().toLowerCase();
-    const order: Record<GateResult, number> = { Pending: 0, Hold: 1, Fail: 2, 'Conditional Pass': 3, Pass: 4 };
+    const order: Record<string, number> = { Pending: 0, Hold: 1, Fail: 2, 'Conditional Pass': 3, Pass: 4 };
     return this.allRows()
       .filter(
         (r) =>
@@ -198,32 +234,20 @@ export class QualityGate implements OnDestroy {
           (!this.fResult() || r.i.result === this.fResult()) &&
           (!q || `${r.i.id} ${r.i.itemId} ${r.i.jobCode} ${r.gate.code} ${r.gate.name} ${r.i.inspector} ${r.i.product}`.toLowerCase().includes(q))
       )
-      .sort((a, b) => order[a.i.result] - order[b.i.result] || b.wait - a.wait);
+      .sort((a, b) => (order[a.i.result] ?? 9) - (order[b.i.result] ?? 9) || b.wait - a.wait);
   });
 
   readonly stageFpy = computed<StageFpy[]>(() =>
-    GATES.map((g) => {
-      const h = GATE_HISTORY[g.code] || { inspected: 0, firstPass: 0, failed: 0 };
-      const decided = this.inspections().filter((i) => i.gate === g.code && i.result !== 'Pending' && i.result !== 'Hold');
-      const inspected = h.inspected + decided.length;
-      const firstPass = h.firstPass + decided.filter((i) => i.result === 'Pass').length;
-      const failed = h.failed + decided.filter((i) => i.result === 'Fail').length;
-      return { gate: g, inspected, firstPass, failed, fpy: inspected ? Math.round((firstPass / inspected) * 1000) / 10 : 0 };
-    })
+    this.fpyRows().map((f) => ({
+      gate: this.gateOf(f.gateCode),
+      inspected: f.inspected,
+      firstPass: f.firstPass,
+      failed: f.failed,
+      fpy: f.fpy
+    }))
   );
 
-  readonly pareto = computed<ParetoBar[]>(() => {
-    const ncrs = this.ncrs();
-    const bars = DEFECT_CODES.map((d) => ({ code: d.code, name: d.name, count: d.history + ncrs.filter((n) => n.defect === d.code).length, cum: 0 })).sort(
-      (a, b) => b.count - a.count
-    );
-    const total = bars.reduce((s, b) => s + b.count, 0) || 1;
-    let run = 0;
-    return bars.map((b) => {
-      run += b.count;
-      return { ...b, cum: Math.round((run / total) * 100) };
-    });
-  });
+  readonly pareto = computed<ParetoBar[]>(() => this.paretoRows().map((b) => ({ code: b.code, name: b.name, count: b.count, cum: b.cumulativePercent })));
   readonly paretoMax = computed(() => Math.max(1, ...this.pareto().map((b) => b.count)));
   readonly paretoLine = computed(() => {
     const p = this.pareto();
@@ -231,21 +255,15 @@ export class QualityGate implements OnDestroy {
   });
 
   readonly kpi = computed(() => {
-    const ins = this.inspections();
-    const fpy = this.stageFpy();
-    const inspected = fpy.reduce((s, f) => s + f.inspected, 0);
-    const firstPass = fpy.reduce((s, f) => s + f.firstPass, 0);
-    const failed = fpy.reduce((s, f) => s + f.failed, 0);
+    const s = this.summary();
     return {
-      pending: ins.filter((i) => i.result === 'Pending').length,
-      fpy: inspected ? Math.round((firstPass / inspected) * 1000) / 10 : 0,
-      failRate: inspected ? Math.round((failed / inspected) * 1000) / 10 : 0,
-      hold: ins.filter((i) => i.result === 'Hold' || i.quality === 'Quarantine').length,
-      ncrs: this.ncrs().filter((n) => n.status === 'Open').length,
-      rework: this.reworks().filter((r) => r.status !== 'Closed').length,
-      scrap: this.ncrs()
-        .filter((n) => n.disposition === 'Scrap' && n.uom === 'pcs')
-        .reduce((s, n) => s + n.qty, 0)
+      pending: s?.pendingInspections ?? 0,
+      fpy: s?.firstPassYield ?? 0,
+      failRate: s?.failRate ?? 0,
+      hold: s?.onHold ?? 0,
+      ncrs: s?.openNcrs ?? 0,
+      rework: s?.openRework ?? 0,
+      scrap: s?.scrapQuantity ?? 0
     };
   });
 
@@ -276,7 +294,8 @@ export class QualityGate implements OnDestroy {
   // ===== Template helpers =====
 
   gateOf(code: string): GateDef {
-    return GATES.find((g) => g.code === code) ?? { code, name: code, stage: '', station: '', workCenter: '', reworkRoute: [] };
+    const g = this.gateList().find((x) => x.code === code) ?? { code, name: code, stage: '', station: '', workCenter: '', reworkRoute: [] };
+    return code === this.selected()?.i.gate && this.reworkRoute().length ? { ...g, reworkRoute: this.reworkRoute() } : g;
   }
   evalOf(c: Check): CheckEval {
     return evalCheck(c);
@@ -291,23 +310,20 @@ export class QualityGate implements OnDestroy {
     return s ? s.slice(11, 16) : '–';
   }
   jobName(code: string): string {
-    const j = jobRef(code);
-    return j ? j.name : code;
+    return this.jobList().find((j) => j.code === code)?.name ?? jobRef(code)?.name ?? code;
   }
   isExtJob(code: string): boolean {
     const j = jobRef(code);
     return !!j && !!j.externalRef;
   }
   wcName(code: string): string {
-    const w = workCenterRef(code);
-    return w ? w.name : code;
+    return this.wcList().find((w) => w.code === code)?.name ?? code;
   }
   defectName(code: string): string {
-    const d = DEFECT_CODES.find((x) => x.code === code);
-    return d ? d.name : code;
+    return this.defectList().find((x) => x.code === code)?.name ?? code;
   }
   slug(s: string): string {
-    return s.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    return (s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
   }
   qualityClass(q: QualityStatus): string {
     return 'q--' + this.slug(q);
@@ -337,20 +353,41 @@ export class QualityGate implements OnDestroy {
 
   // ===== Drawer =====
 
+  /** Opens the inspection and loads its checklist, evidence and remarks (GET /inspections/{id}). */
   open(r: Row): void {
     this.selId.set(r.i.id);
-    this.draft.set(r.i.checks.map((c) => ({ ...c })));
-    this.evidence.set([...r.i.evidence]);
+    this.draft.set([]);
+    this.evidence.set([]);
+    this.reworkRoute.set([]);
     this.inspector.set(r.i.inspector);
     this.decision.set('');
-    this.remarks.set(r.i.result === 'Hold' ? '' : r.i.remarks);
-    const firstFail = r.i.checks.find((c) => evalCheck(c) === 'Fail');
-    this.nDefect.set(firstFail ? firstFail.defect : '');
+    this.remarks.set('');
+    this.nDefect.set('');
     this.nSeverity.set('Major');
     this.nRoot.set('Machine');
     this.nDisp.set('Rework');
-    this.nQty.set(r.i.qty);
+    this.nQty.set(r.i.qty || 1);
     this.nWc.set(r.gate.workCenter);
+    this.detailLoading.set(true);
+    this.api
+      .inspection(r.i.uid)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => {
+          if (this.selId() !== r.i.id) return;
+          this.draft.set(d.checks);
+          this.evidence.set(d.evidence);
+          this.reworkRoute.set(d.reworkRoute);
+          this.remarks.set(r.i.result === 'Hold' ? '' : d.remarks);
+          const firstFail = d.checks.find((c) => evalCheck(c) === 'Fail');
+          this.nDefect.set(firstFail ? firstFail.defect : '');
+          this.detailLoading.set(false);
+        },
+        error: (err) => {
+          this.detailLoading.set(false);
+          this.showToast(this.auth.errorMessage(err, `Could not load ${r.i.id}.`), true);
+        }
+      });
   }
   close(): void {
     this.selId.set('');
@@ -370,10 +407,11 @@ export class QualityGate implements OnDestroy {
     if (f) this.nDefect.set(f.defect);
   }
 
+  /** Adds a photo reference to the evidence list (saved with the progress / decision). */
   addPhoto(): void {
     const s = this.selected();
     if (!s) return;
-    this.evidence.update((e) => [...e, `IMG_${s.i.itemId.slice(-4)}_${pad(this.imgNo++)}.jpg`]);
+    this.evidence.update((e) => [...e, `IMG_${(s.i.itemId || s.i.id).slice(-4)}_${pad(this.imgNo++)}.jpg`]);
   }
   removePhoto(name: string): void {
     this.evidence.update((e) => e.filter((x) => x !== name));
@@ -383,114 +421,81 @@ export class QualityGate implements OnDestroy {
     this.decision.set(this.decision() === d ? '' : d);
   }
 
+  /** PUT /inspections/{id}/progress */
   saveProgress(): void {
     const s = this.selected();
-    if (!s) return;
+    if (!s || this.busy()) return;
     const checks = this.draft();
-    const evidence = this.evidence();
-    const inspector = this.inspector().trim() || s.i.inspector;
-    this.inspections.update((list) => list.map((i) => (i.id === s.i.id ? { ...i, checks, evidence, inspector } : i)));
-    this.showToast(`${s.i.id} saved – ${this.draftDone()}/${checks.length} checklist lines evaluated.`);
+    this.run(this.api.saveProgress(s.i.uid, checks, this.evidence(), this.inspector().trim()), () => {
+      this.showToast(`${s.i.id} saved – ${this.draftDone()}/${checks.length} checklist lines evaluated.`);
+      this.load();
+    });
   }
 
+  /** POST /inspections/{id}/decision – a Fail raises the NCR (and the rework order for Rework) in the backend. */
   confirm(): void {
     const s = this.selected();
     const d = this.decision();
-    if (!s || !d) return;
+    if (!s || !d || this.busy()) return;
     const err = this.decisionError();
     if (err) {
       this.showToast(err, true);
       return;
     }
-    const stamp = QG_NOW;
-    let ncrId = '';
-    let quality: QualityStatus = d === 'Hold' ? 'Quarantine' : 'Passed';
-    let extra = '';
-    if (d === 'Fail') {
-      ncrId = `NCR-2026-${String(this.ncrNo++).padStart(4, '0')}`;
-      const disp = this.nDisp();
-      const ncr: Ncr = {
-        id: ncrId,
-        inspection: s.i.id,
-        itemId: s.i.itemId,
-        gate: s.i.gate,
-        defect: this.nDefect(),
-        severity: this.nSeverity(),
-        rootCause: this.nRoot(),
-        disposition: disp,
-        qty: this.nQty(),
-        uom: s.i.uom,
-        status: disp === 'Rework' ? 'Open' : 'Closed',
-        raised: stamp
-      };
-      this.ncrs.update((l) => [ncr, ...l]);
-      quality = disp === 'Rework' ? 'Rework' : disp === 'Use-as-is' ? 'Passed' : 'Failed';
-      if (disp === 'Rework') {
-        const rw = `RW-2026-${String(this.rwNo++).padStart(3, '0')}`;
-        const prev = this.reworks().filter((r) => r.itemId === s.i.itemId).length;
-        const order: ReworkOrder = {
-          id: rw,
-          itemId: s.i.itemId,
-          jobCode: s.i.jobCode,
-          ncr: ncrId,
-          gate: s.i.gate,
-          reason: `${this.defectName(this.nDefect())}${this.remarks().trim() ? ' – ' + this.remarks().trim() : ''}`,
-          steps: [...s.gate.reworkRoute],
-          step: 0,
-          workCenter: this.nWc() || s.gate.workCenter,
-          status: 'Open',
-          reinspect: 'Pending',
-          count: prev + 1
-        };
-        this.reworks.update((l) => [order, ...l]);
-        extra = ` · rework order ${rw} sent to ${this.nWc() || s.gate.workCenter}`;
-      } else {
-        extra = ` · disposition ${disp}`;
+    const ncr =
+      d === 'Fail'
+        ? { defectCode: this.nDefect(), severity: this.nSeverity(), rootCause: this.nRoot(), disposition: this.nDisp(), quantity: this.nQty(), workCenterCode: this.nWc() || s.gate.workCenter }
+        : null;
+    this.run(
+      this.api.decide(s.i.uid, { decision: d, inspector: this.inspector().trim(), remarks: this.remarks().trim(), checks: this.draft(), evidence: this.evidence(), ncr }),
+      (res) => {
+        this.showToast(res?.message || `${s.i.itemId || s.i.id} at ${s.gate.code}: ${d}.`, d === 'Fail');
+        this.close();
+        this.load();
       }
-    }
-    const checks = this.draft();
-    const evidence = this.evidence();
-    const inspector = this.inspector().trim();
-    const remarks = this.remarks().trim();
-    this.inspections.update((list) =>
-      list.map((i) => (i.id === s.i.id ? { ...i, checks, evidence, inspector, remarks, result: d, quality, decidedAt: stamp, ncr: ncrId } : i))
     );
-    this.showToast(`${s.i.itemId} at ${s.gate.code}: ${d}${ncrId ? ' · ' + ncrId + ' raised' : ''}${extra}.`, d === 'Fail');
-    this.close();
   }
 
   // ===== Rework =====
 
-  advance(r: ReworkOrder): void {
-    const last = r.steps.length - 1;
-    const step = Math.min(last, r.step + 1);
-    const status = step === last ? 'Awaiting Re-inspection' : 'In Progress';
-    this.reworks.update((l) => l.map((x): ReworkOrder => (x.id === r.id ? { ...x, step, status } : x)));
-    this.showToast(`${r.id}: ${r.steps[r.step]} done – next ${r.steps[step]}.`);
+  /** POST /rework-orders/{id}/advance */
+  advance(r: ReworkRow): void {
+    if (this.busy()) return;
+    this.run(this.api.advance(r.uid), (res) => {
+      this.showToast(res?.message || `${r.id}: step done.`);
+      this.load();
+    });
   }
 
-  reinspect(r: ReworkOrder, pass: boolean): void {
-    if (pass) {
-      this.reworks.update((l) => l.map((x): ReworkOrder => (x.id === r.id ? { ...x, step: x.steps.length, status: 'Closed', reinspect: 'Pass' } : x)));
-      this.ncrs.update((l) => l.map((n): Ncr => (n.id === r.ncr ? { ...n, status: 'Closed' } : n)));
-      this.inspections.update((l) => l.map((i): GateInspection => (i.itemId === r.itemId && i.gate === r.gate ? { ...i, quality: 'Passed' } : i)));
-      this.showToast(`${r.itemId} passed re-inspection at ${r.gate} – ${r.id} closed, ${r.ncr} closed.`);
-      return;
-    }
-    const count = r.count + 1;
-    const escalate = count >= 3;
-    const status: ReworkOrder['status'] = escalate ? 'Escalated' : 'In Progress';
-    this.reworks.update((l) => l.map((x): ReworkOrder => (x.id === r.id ? { ...x, step: 0, count, reinspect: 'Fail', status } : x)));
-    this.showToast(
-      escalate ? `${r.itemId} failed re-inspection ${count - 1}× – ${r.id} escalated to Quality Engineering (consider scrap).` : `${r.itemId} failed re-inspection – back to step 1, rework count ${count}.`,
-      true
-    );
+  /** POST /rework-orders/{id}/reinspect – a pass closes the order and its NCR; the third failure escalates. */
+  reinspect(r: ReworkRow, pass: boolean): void {
+    if (this.busy()) return;
+    this.run(this.api.reinspect(r.uid, pass, this.inspector().trim()), (res) => {
+      this.showToast(res?.message || `${r.itemId}: re-inspection ${pass ? 'passed' : 'failed'}.`, !pass);
+      this.load();
+    });
   }
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
     if (this.selId()) this.close();
     else this.toast = '';
+  }
+
+  private run<T>(call: Observable<T>, done: (res: T) => void): void {
+    this.busy.set(true);
+    call
+      .pipe(
+        catchError((err) => {
+          this.showToast(this.auth.errorMessage(err), true);
+          return of(undefined);
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((res) => {
+        this.busy.set(false);
+        if (res !== undefined) done(res as T);
+      });
   }
 
   private showToast(message: string, error = false): void {

@@ -1,6 +1,6 @@
 /**
- * Bill of materials / material requirement types for Material Requirements. Records come from the ERP BOM and
- * WMS stock APIs. Jobs come from ../shared/wip-reference.data (WIP_JOBS) and are looked up by code.
+ * Bill of materials / material requirement types for Material Requirements. Jobs, BOM lines, stage needs and
+ * shortages come from the WIP API (/api/material-requirements, see material-requirements-api.service.ts).
  *
  * Source per field: qty per unit, on-hand, warehouse / bin, PO = EXT (ERP / WMS); scrap allowance = CM (Job Master);
  * reserved / issued and all derived figures = BE; consumed = FD (scans / scales); requests and substitutions = FE.
@@ -75,15 +75,6 @@ export interface JobMaterialPlan {
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const nowD = new Date();
 export const MR_NOW = `${nowD.getFullYear()}-${pad2(nowD.getMonth() + 1)}-${pad2(nowD.getDate())}T${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`;
-
-/** Job material plans (stage need-by dates); empty until the ERP BOM / WIP planning API is connected. */
-export const JOB_PLANS: JobMaterialPlan[] = [];
-
-/** Approved alternate materials; empty until the ERP / WMS API is connected. */
-export const ALTERNATES: AlternateMaterial[] = [];
-
-/** BOM lines per job; empty until the ERP BOM and WMS stock APIs are connected. */
-export const BOM_LINES: BomLine[] = [];
 
 /** Where each BOM column comes from (shown as tags in the table header). */
 export const COLUMN_SOURCE: Record<string, DataSource> = {

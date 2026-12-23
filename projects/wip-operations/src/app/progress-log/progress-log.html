@@ -44,7 +44,7 @@
           <td class="code"><a class="link" (click)="view_(j)">{{ j.code }}</a></td>
           <td class="name">{{ j.title }}</td>
           <td><span class="cell-ic"><lucide-icon [img]="processIcon(j.process)" [size]="16"></lucide-icon>{{ j.process }}</span></td>
-          <td>{{ stages[j.stage] }}</td>
+          <td>{{ j.stageName || '–' }}</td>
           <td>{{ fmtDate(j.plannedStart) }}</td>
           <td>{{ fmtDate(j.plannedEnd) }}</td>
           <td><span class="pbar"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="j.progress"></span></span>{{ j.progress }}%</span></td>
@@ -56,12 +56,12 @@
             <span class="menu-wrap">
               <button type="button" class="icon-btn" (click)="toggleMenu('r' + j.code, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
               <div *ngIf="menuFor === 'r' + j.code" class="menu" role="menu" (click)="$event.stopPropagation()">
-                <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="j.status === s" (click)="setStatus(j, s)">Mark as {{ s }}</button>
+                <button type="button" role="menuitem" *ngFor="let s of updateStatuses" [disabled]="busy || j.status === s" (click)="setStatus(j, s)">Mark as {{ s }}</button>
               </div>
             </span>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">No progress logs match the filters.</td></tr>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty"><ng-container *ngIf="loading">Loading progress logs…</ng-container><ng-container *ngIf="!loading && error">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></ng-container><ng-container *ngIf="!loading && !error">{{ jobs.length ? 'No progress logs match the filters.' : 'No job orders to track yet.' }}</ng-container></td></tr>
       </tbody>
     </table>
   </div>
@@ -71,12 +71,12 @@
     <article *ngFor="let j of filtered" class="card tpl-card">
       <div class="tpl-card-top"><span class="code">{{ j.code }}</span><span class="status" [ngClass]="statusClass(j.status)">{{ j.status }}</span></div>
       <h3>{{ j.title }}</h3>
-      <p class="muted">{{ j.process }} · {{ stages[j.stage] }}</p>
+      <p class="muted">{{ j.process }} · {{ j.stageName || '–' }}</p>
       <p class="muted">{{ fmtDate(j.plannedStart) }} → {{ fmtDate(j.plannedEnd) }}</p>
       <span class="pbar"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="j.progress"></span></span>{{ j.progress }}%</span>
       <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(j)" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></div>
     </article>
-    <p *ngIf="!filtered.length" class="empty">No progress logs match the filters.</p>
+    <p *ngIf="!filtered.length" class="empty">{{ loading ? 'Loading progress logs…' : error ? error : jobs.length ? 'No progress logs match the filters.' : 'No job orders to track yet.' }}</p>
   </div>
 
   <!-- Detail -->
@@ -87,8 +87,8 @@
       <span class="status" [ngClass]="statusClass(j.status)">{{ j.status }}</span>
       <span class="grow"></span>
       <button type="button" class="btn btn-outline btn-sm" (click)="openDialog(j)"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Add Update</button>
-      <button type="button" class="btn btn-outline btn-sm" (click)="uploadEvidence(j)"><lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>Upload Evidence</button>
-      <button type="button" class="btn btn-outline btn-sm" [disabled]="j.status === 'Completed'" (click)="markStageComplete(j)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Mark Stage Complete</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="uploadEvidence(j)"><lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>Upload Evidence</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="busy || j.status === 'Completed'" (click)="markStageComplete(j)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Mark Stage Complete</button>
       <button type="button" class="btn btn-primary btn-sm" (click)="openDialog(j)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Update Progress</button>
       <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
     </div>
@@ -138,7 +138,7 @@
           <div class="panel">
             <h3>Stage / Routing Progress</h3>
             <ol class="steps steps--stage">
-              <li *ngFor="let s of stages; let i = index" [ngClass]="'step--' + stageState(j, i)">
+              <li *ngFor="let s of j.stageNames; let i = index" [ngClass]="'step--' + stageState(j, i)">
                 <span class="dot"><lucide-icon *ngIf="stageState(j, i) === 'done'" [img]="icons.Check" [size]="16"></lucide-icon><span *ngIf="stageState(j, i) === 'now'" class="dot-core"></span></span>
                 <span class="step-name">{{ s }}</span><small>({{ j.stagePct[i] }}%)</small>
               </li>
@@ -184,10 +184,10 @@
             <h3>Evidence ({{ j.evidence.length }})</h3>
             <div class="evidence">
               <figure *ngFor="let e of j.evidence" class="ev" [title]="e.label">
-                <lucide-icon [img]="e.kind === 'video' ? icons.Play : icons.Image" [size]="26"></lucide-icon>
+                <lucide-icon [img]="e.kind === 'video' ? icons.Play : e.kind === 'document' ? icons.ClipboardList : icons.Image" [size]="26"></lucide-icon>
                 <figcaption>{{ e.label }}</figcaption>
               </figure>
-              <button type="button" class="ev ev--add" (click)="uploadEvidence(j)"><lucide-icon [img]="icons.Upload" [size]="22"></lucide-icon>Upload</button>
+              <button type="button" class="ev ev--add" [disabled]="busy" (click)="uploadEvidence(j)"><lucide-icon [img]="icons.Upload" [size]="22"></lucide-icon>Upload</button>
             </div>
           </div>
         </div>
@@ -212,7 +212,7 @@
     <div *ngIf="tab === 'stages'" class="panel">
       <h3>Stage &amp; Milestone</h3>
       <ul class="stage-list">
-        <li *ngFor="let s of stages; let i = index">
+        <li *ngFor="let s of j.stageNames; let i = index">
           <span class="stage-name">{{ s }}</span>
           <span class="pbar pbar--wide"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="j.stagePct[i]"></span></span>{{ j.stagePct[i] }}%</span>
           <span class="status" [ngClass]="stageState(j, i) === 'done' ? 'ls--completed' : stageState(j, i) === 'now' ? 'ls--in-progress' : 'ls--pending'">{{ stageState(j, i) === 'done' ? 'Completed' : stageState(j, i) === 'now' ? 'Current' : 'Pending' }}</span>
@@ -235,10 +235,10 @@
       <h3>Attachments</h3>
       <div class="evidence evidence--wide">
         <figure *ngFor="let e of j.evidence" class="ev" [title]="e.label">
-          <lucide-icon [img]="e.kind === 'video' ? icons.Play : icons.Image" [size]="26"></lucide-icon>
+          <lucide-icon [img]="e.kind === 'video' ? icons.Play : e.kind === 'document' ? icons.ClipboardList : icons.Image" [size]="26"></lucide-icon>
           <figcaption>{{ e.label }}</figcaption>
         </figure>
-        <button type="button" class="ev ev--add" (click)="uploadEvidence(j)"><lucide-icon [img]="icons.Upload" [size]="22"></lucide-icon>Upload</button>
+        <button type="button" class="ev ev--add" [disabled]="busy" (click)="uploadEvidence(j)"><lucide-icon [img]="icons.Upload" [size]="22"></lucide-icon>Upload</button>
       </div>
     </div>
 
@@ -261,9 +261,9 @@
       <label class="row"><span class="lbl">Stage</span><select class="control" [(ngModel)]="draft.stage" name="dStage"><option *ngFor="let s of stages" [value]="s">{{ s }}</option></select></label>
       <label class="row"><span class="lbl">Task</span><input class="control" [(ngModel)]="draft.task" name="dTask" placeholder="e.g. Conveyor Fitment" /></label>
       <label class="row"><span class="lbl"><em>*</em> Progress %</span><input type="number" min="0" max="100" class="control" [(ngModel)]="draft.progress" name="dPct" [class.is-invalid]="showErrors && (draft.progress < 0 || draft.progress > 100)" /></label>
-      <label class="row"><span class="lbl">Status</span><select class="control" [(ngModel)]="draft.status" name="dStatus"><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select></label>
+      <label class="row"><span class="lbl">Status</span><select class="control" [(ngModel)]="draft.status" name="dStatus"><option *ngFor="let s of updateStatuses" [value]="s">{{ s }}</option></select></label>
       <label class="row"><span class="lbl"><em>*</em> Remarks</span><textarea class="control" rows="3" [(ngModel)]="draft.remarks" name="dRem" [class.is-invalid]="showErrors && !draft.remarks.trim()"></textarea></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveProgress()">Save Update</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveProgress()">Save Update</button></div>
     </div>
   </div>
 

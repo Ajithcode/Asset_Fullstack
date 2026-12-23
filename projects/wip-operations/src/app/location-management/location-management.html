@@ -57,11 +57,11 @@
           <td class="actions">
             <button type="button" class="icon-btn" (click)="view_(l, true)" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
             <button type="button" class="icon-btn" (click)="view_(l, false)" aria-label="Edit" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
-            <button type="button" class="icon-btn icon-btn--danger" (click)="remove(l)" aria-label="Delete" title="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
-            <button type="button" class="icon-btn" (click)="clone(l)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn icon-btn--danger" [disabled]="busy" (click)="remove(l)" aria-label="Delete" title="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" [disabled]="busy" (click)="clone(l)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">No locations match the filters.</td></tr>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty"><ng-container *ngIf="loading">Loading locations…</ng-container><ng-container *ngIf="!loading && error">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></ng-container><ng-container *ngIf="!loading && !error">{{ locations.length ? 'No locations match the filters.' : 'No locations yet. Use Add Location to create a site.' }}</ng-container></td></tr>
       </tbody>
     </table>
   </div>
@@ -89,9 +89,9 @@
         <button type="button" class="btn btn-outline btn-sm" (click)="tab = 'hierarchy'"><lucide-icon [img]="icons.Waypoints" [size]="16"></lucide-icon>View Hierarchy</button>
         <button type="button" class="btn btn-outline btn-sm" (click)="tab = 'assets'"><lucide-icon [img]="icons.Box" [size]="16"></lucide-icon>Assign Assets</button>
         <button type="button" class="btn btn-outline btn-sm" (click)="tab = 'geofence'"><lucide-icon [img]="icons.MapIcon" [size]="16"></lucide-icon>Draw / Manage Zone</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="clone(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="clone(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone</button>
         <button *ngIf="readOnly" type="button" class="btn btn-primary btn-sm" (click)="readOnly = false"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
-        <button *ngIf="!readOnly" type="button" class="btn btn-primary btn-sm" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
+        <button *ngIf="!readOnly" type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
         <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
       </div>
 
@@ -181,7 +181,7 @@
       <label class="row"><span class="lbl">Department</span><select class="control" [(ngModel)]="addDraft.department" name="aDept"><option *ngFor="let x of departments" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Area (m²)</span><input type="number" min="0" class="control" [(ngModel)]="addDraft.area" name="aArea" /></label>
       <label class="row"><span class="lbl">Capacity</span><input type="number" min="0" class="control" [(ngModel)]="addDraft.capacity" name="aCap" /></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="createLocation()">Add {{ addDraft.level }}</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="createLocation()">Add {{ addDraft.level }}</button></div>
     </div>
   </div>
 

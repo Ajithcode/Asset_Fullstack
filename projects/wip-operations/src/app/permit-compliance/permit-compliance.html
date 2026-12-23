@@ -11,7 +11,7 @@
       <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.X" [size]="22"></lucide-icon></span><div><strong>{{ countOf('Expired') }}</strong><span>Expired</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ShieldCheck" [size]="22"></lucide-icon></span><div><strong>{{ compliance }}%</strong><span>Compliance</span></div></div>
     </div>
-    <button type="button" class="btn btn-primary" (click)="openDialog()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>New Permit</button>
+    <button type="button" class="btn btn-primary" [disabled]="busy" (click)="openDialog()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>New Permit</button>
   </div>
 
   <!-- Filters -->
@@ -53,16 +53,17 @@
           <td class="actions">
             <button type="button" class="icon-btn" (click)="view_(p)" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
             <button type="button" class="icon-btn" (click)="edit(p)" aria-label="Edit" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
-            <button type="button" class="icon-btn" (click)="clone(p)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" [disabled]="busy" (click)="clone(p)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
             <span class="menu-wrap">
               <button type="button" class="icon-btn" (click)="toggleMenu('r' + p.id, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
               <div *ngIf="menuFor === 'r' + p.id" class="menu" role="menu" (click)="$event.stopPropagation()">
-                <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="p.status === s" (click)="setStatus(p, s)">Mark as {{ s }}</button>
+                <button type="button" role="menuitem" *ngFor="let s of settable" [disabled]="busy || p.status === s" (click)="setStatus(p, s)">Mark as {{ s }}</button>
+                <button type="button" role="menuitem" [disabled]="busy || !can(p, 'delete')" (click)="remove(p)">Delete</button>
               </div>
             </span>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">No permits match the filters.</td></tr>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty"><ng-container *ngIf="loading">Loading permits…</ng-container><ng-container *ngIf="!loading && error">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></ng-container><ng-container *ngIf="!loading && !error">{{ permits.length ? 'No permits match the filters.' : 'No permits yet. Create one with New Permit.' }}</ng-container></td></tr>
       </tbody>
     </table>
   </div>
@@ -77,7 +78,7 @@
       <span class="pbar"><span class="pbar-track"><span class="pbar-fill" [ngClass]="pctClass(pct(p))" [style.width.%]="pct(p)"></span></span>{{ pct(p) }}%</span>
       <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(p)" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></div>
     </article>
-    <p *ngIf="!filtered.length" class="empty">No permits match the filters.</p>
+    <p *ngIf="!filtered.length" class="empty">{{ loading ? 'Loading permits…' : error ? error : permits.length ? 'No permits match the filters.' : 'No permits yet.' }}</p>
   </div>
 
   <!-- Detail -->
@@ -88,12 +89,12 @@
       <span class="status" [ngClass]="statusClass(p.status)">{{ p.status }}</span>
       <span class="grow"></span>
       <button type="button" class="btn btn-outline btn-sm" (click)="print()"><lucide-icon [img]="icons.Printer" [size]="16"></lucide-icon>Print</button>
-      <button type="button" class="btn btn-outline btn-sm" (click)="extend(open)"><lucide-icon [img]="icons.CalendarClock" [size]="16"></lucide-icon>Extend</button>
-      <button type="button" class="btn btn-outline btn-sm" [disabled]="open.status === 'Closed'" (click)="close(open)"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon>Close</button>
-      <button type="button" class="btn btn-outline btn-sm" (click)="clone(open)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="busy || !can(open, 'edit')" (click)="extend(open)"><lucide-icon [img]="icons.CalendarClock" [size]="16"></lucide-icon>Extend</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="busy || !can(open, 'close')" (click)="close(open)"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon>Close</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="clone(open)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone</button>
       <button type="button" class="btn btn-outline btn-sm" *ngIf="!editing" (click)="edit(open)"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
       <button type="button" class="btn btn-outline btn-sm" *ngIf="editing" (click)="cancelEdit()">Cancel</button>
-      <button type="button" class="btn btn-primary btn-sm" (click)="saveEdit()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
+      <button type="button" class="btn btn-primary btn-sm" [disabled]="busy || !editing" (click)="saveEdit()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
       <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
     </div>
 
@@ -206,7 +207,7 @@
           <tr *ngFor="let c of p.checklist; let i = index">
             <td>{{ i + 1 }}</td><td>{{ c.item }}</td>
             <td><span class="chk-st" [class.chk-st--open]="!c.done"><span class="tick"><lucide-icon *ngIf="c.done" [img]="icons.Check" [size]="11"></lucide-icon></span>{{ c.done ? 'Completed' : 'Pending' }}</span></td>
-            <td class="r"><button type="button" class="btn btn-outline btn-sm" (click)="toggleCheck(open, i)">{{ c.done ? 'Reopen' : 'Mark Complete' }}</button></td>
+            <td class="r"><button type="button" class="btn btn-outline btn-sm" [disabled]="busy || !can(open, 'checklist')" (click)="toggleCheck(open, i)">{{ c.done ? 'Reopen' : 'Mark Complete' }}</button></td>
           </tr>
         </tbody>
       </table>
@@ -222,6 +223,10 @@
           <span class="flow-at">{{ fmt(a.at) }}</span>
         </li>
       </ol>
+      <div class="form-foot">
+        <button type="button" class="btn btn-outline btn-sm" *ngIf="can(p, 'review')" [disabled]="busy" (click)="approve(open!, 'review')">Mark Reviewed (HSE)</button>
+        <button type="button" class="btn btn-primary btn-sm" *ngIf="can(p, 'approve')" [disabled]="busy" (click)="approve(open!, 'approve')">Approve (Operations)</button>
+      </div>
     </div>
 
     <!-- Linked -->
@@ -241,7 +246,7 @@
       <ul class="docs">
         <li *ngFor="let d of p.docs; let i = index">
           <span class="pdf">PDF</span><span class="doc-name">{{ d.name }}</span><span class="doc-size">{{ d.size }}</span>
-          <button type="button" class="icon-btn icon-btn--danger" (click)="removeDoc(open, i)" aria-label="Remove"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
+          <button type="button" class="icon-btn icon-btn--danger" [disabled]="busy || !d.id" (click)="removeDoc(open, i)" aria-label="Remove"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
         </li>
         <li *ngIf="!p.docs.length" class="muted">No documents yet.</li>
       </ul>
@@ -259,15 +264,15 @@
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="pm-new" (click)="$event.stopPropagation()">
       <div class="form-head"><h2 id="pm-new" class="grow">New Permit</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
       <label class="row"><span class="lbl"><em>*</em> Permit Title</span><input class="control" [(ngModel)]="form.title" name="nTitle" [class.is-invalid]="showErrors && !form.title.trim()" /></label>
-      <label class="row"><span class="lbl">Permit Type</span><select class="control" [(ngModel)]="form.type" name="nType"><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl">Permit Type</span><select class="control" [ngModel]="form.type" (ngModelChange)="typeChanged($event)" name="nType"><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Category</span><select class="control" [(ngModel)]="form.category" name="nCat"><option *ngFor="let x of categories" [value]="x">{{ x }}</option></select></label>
-      <label class="row"><span class="lbl"><em>*</em> Related Job</span><input class="control" [(ngModel)]="form.job" name="nJob" placeholder="e.g. JO-000784" [class.is-invalid]="showErrors && !form.job.trim()" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Related Job</span><input class="control" [(ngModel)]="form.job" name="nJob" list="pm-jobs" placeholder="e.g. JO-000784" [class.is-invalid]="showErrors && !form.job.trim()" /><datalist id="pm-jobs"><option *ngFor="let j of jobOrders" [value]="j.jobOrderNo">{{ j.label }}</option></datalist></label>
       <label class="row"><span class="lbl">Location</span><select class="control" [(ngModel)]="form.location" name="nLoc"><option *ngFor="let x of locations" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl"><em>*</em> Valid From</span><input type="datetime-local" class="control" [(ngModel)]="form.validFrom" name="nFrom" [class.is-invalid]="showErrors && !form.validFrom" /></label>
       <label class="row"><span class="lbl"><em>*</em> Valid To</span><input type="datetime-local" class="control" [(ngModel)]="form.validTo" name="nTo" [class.is-invalid]="showErrors && (!form.validTo || form.validTo <= form.validFrom)" /></label>
       <label class="row"><span class="lbl">Permit Owner</span><select class="control" [(ngModel)]="form.owner" name="nOwner"><option *ngFor="let x of owners" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Description</span><textarea class="control" rows="3" [(ngModel)]="form.description" name="nDesc"></textarea></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="savePermit()">Create Permit</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="savePermit()">Create Permit</button></div>
     </div>
   </div>
 

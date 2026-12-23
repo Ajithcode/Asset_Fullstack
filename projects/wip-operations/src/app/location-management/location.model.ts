@@ -5,6 +5,8 @@ export type LocationStatus = 'Active' | 'Inactive';
 export type Criticality = 'Low' | 'Medium' | 'High';
 
 export interface LocationRecord {
+  /** API record id (absent until saved) */
+  id?: string;
   code: string;
   name: string;
   level: LocationLevel;
