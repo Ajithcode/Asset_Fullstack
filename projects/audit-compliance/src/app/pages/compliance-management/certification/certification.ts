@@ -110,7 +110,7 @@ export class CertificationPage {
   });
 
   /* ----- detail ----- */
-  protected readonly selectedId = signal(CERTIFICATIONS[0]!.id);
+  protected readonly selectedId = signal(CERTIFICATIONS[0]?.id ?? '');
   protected readonly selected = computed(() => this.scoped().find((c) => c.id === this.selectedId()) ?? this.scoped()[0] ?? null);
   protected readonly detailTab = signal<string>('overview');
   protected readonly detailTabs = computed<Cm1Tab<DetailTab>[]>(() => {
