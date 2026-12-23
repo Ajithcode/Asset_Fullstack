@@ -86,10 +86,13 @@ export const CARRIERS: CarrierRef[] = [];
 
 /* ===== WIP items (not fixed assets: products / components moving through the process) ===== */
 
-export type WipItemStatus = 'Queued' | 'In Process' | 'Waiting' | 'On Hold' | 'Rework' | 'Completed' | 'Scrapped';
-export type QualityStatus = 'Not Tested' | 'Passed' | 'Failed' | 'Rework' | 'Quarantine';
+/** WIP statuses (the API uses Registered / In Queue / Missing as well). */
+export type WipItemStatus = 'Registered' | 'Queued' | 'In Queue' | 'In Process' | 'Waiting' | 'On Hold' | 'Rework' | 'Missing' | 'Completed' | 'Scrapped';
+export type QualityStatus = 'Not Tested' | 'Pending' | 'Passed' | 'Failed' | 'Rework' | 'Quarantine' | 'Scrapped';
 
 export interface WipItemRef {
+  /** API record id (the WIP item no. is shown as uid=197609(Admin) gid=197121 groups=197121) */
+  uid?: string;
   id: string;
   productCode: string;
   description: string;
@@ -106,12 +109,15 @@ export interface WipItemRef {
   station: string;
   nextStation: string;
   lastLocation: string;
-  locationSource: 'BLE AoA (via carrier)' | 'RFID' | 'Barcode' | 'Operator' | 'MES API';
+  /** e.g. BLE AoA (via carrier), RFID, Barcode, Operator, MES API */
+  locationSource: string;
   lastSeen: string;
   stageEntry: string;
   dwellMin: number;
   /** Max dwell allowed at the stage before it is flagged */
   maxDwellMin: number;
+  /** Set by the API when the stage / station dwell limit is passed */
+  dwellExceeded?: boolean;
   quality: QualityStatus;
   status: WipItemStatus;
   priority: 'High' | 'Medium' | 'Low';

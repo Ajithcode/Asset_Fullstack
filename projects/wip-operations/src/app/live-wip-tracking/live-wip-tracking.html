@@ -3,8 +3,11 @@
     <span class="jm-head-icon"><lucide-icon [img]="icons.Activity" [size]="26"></lucide-icon></span>
     <div class="grow">
       <h1>Live WIP Tracking &amp; Visibility</h1>
-      <p class="subtitle">Where every WIP item and carrier is right now on {{ workCenter?.name }} ({{ workCenter?.code }}). <em class="src">Source: IoT &amp; Tracking · Assets · MES</em></p>
+      <p class="subtitle">Where every WIP item and carrier is right now on {{ workCenter ? workCenter.name + ' (' + workCenter.code + ')' : 'all work centers' }}. <em class="src">Source: IoT &amp; Tracking · Assets · MES</em></p>
     </div>
+    @if (workCenters().length) {
+      <label class="filter"><span>Work Center</span><select [ngModel]="workCenterCode()" (ngModelChange)="selectWorkCenter($event)" name="wc"><option value="">All work centers</option>@for (w of workCenters(); track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+    }
     <a class="btn btn-outline lt-qlink" routerLink="/wip-operations/queue-aging"><lucide-icon [img]="icons.Hourglass" [size]="18"></lucide-icon>Open WIP Queue &amp; Aging<lucide-icon [img]="icons.ArrowRight" [size]="16"></lucide-icon></a>
     <div class="wip-kpis">
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Boxes" [size]="22"></lucide-icon></span><div><strong>{{ kpis.activeWip }}</strong><span>Active WIP ({{ kpis.capacity }} capacity)</span></div></div>
@@ -15,6 +18,8 @@
       <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.GitBranch" [size]="22"></lucide-icon></span><div><strong>{{ kpis.routing }}</strong><span>Routing Exceptions</span></div></div>
     </div>
   </div>
+
+  @if (error()) { <div class="card empty">{{ error() }} <button type="button" class="link-btn" (click)="refresh()">Retry</button></div> }
 
   <!-- Search -->
   <div class="card lt-search-card">
@@ -33,9 +38,9 @@
           <div class="lt-result-head">
             <div class="grow">
               <strong>{{ i.id }}</strong>
-              <span class="muted">{{ i.serial }} · {{ i.productCode }} · Batch {{ i.batch }} · {{ i.jobCode }} {{ jobTitle(i.jobCode) }}</span>
+              <span class="muted">{{ i.serial }} · {{ i.productCode }}@if (i.batch) { · Batch {{ i.batch }} } · {{ i.jobCode }} {{ jobTitle(i.jobCode) }}</span>
             </div>
-            <span [class]="'pill pill--' + dwellTone(i.dwellMin, i.maxDwellMin)">Dwell {{ i.dwellMin }} / {{ i.maxDwellMin }} min</span>
+            <span [class]="'pill pill--' + dwellTone(i.dwellMin, i.maxDwellMin)">Dwell {{ i.dwellMin }}{{ i.maxDwellMin ? ' / ' + i.maxDwellMin : '' }} min</span>
           </div>
           <dl class="lt-kv">
             <div><dt>Current Trolley <span class="ds" data-ds="CM">CM</span></dt><dd>{{ i.carrier || 'Not on a carrier' }}</dd></div>
@@ -47,11 +52,11 @@
           </dl>
           <div class="lt-find">
             @if (tracker(i); as c) {
-              <button type="button" class="btn btn-primary" [disabled]="command(c.trackerId)?.state === 'Sent'" (click)="find(c)">
+              <button type="button" class="btn btn-primary" [disabled]="command(c.assetId)?.state === 'Sent'" (click)="find(c)">
                 <lucide-icon [img]="icons.Radio" [size]="18"></lucide-icon>{{ isRfid(c) ? 'Find Item / Request RFID Read' : 'Find Item / Blink Tracker' }}
               </button>
               <span class="muted">{{ c.trackerId }} ({{ c.trackerTech }}) on {{ c.assetId }} · via IoT &amp; Tracking device-command service, subject to connectivity</span>
-              @if (command(c.trackerId); as cmd) {
+              @if (command(c.assetId); as cmd) {
                 <span [class]="'lt-cmd lt-cmd--' + cmdTone(cmd.state)">
                   <span class="lt-cmd-step is-done">Sent</span>
                   <span class="lt-cmd-line"></span>
@@ -65,7 +70,7 @@
           </div>
         </article>
       } @empty {
-        <p class="card empty">No WIP item, carrier or tracker matches “{{ query() }}”.</p>
+        <p class="card empty">{{ searching() ? 'Searching…' : 'No WIP item, carrier or tracker matches “' + query() + '”.' }}</p>
       }
     </div>
   }
@@ -80,21 +85,23 @@
       @for (l of load; track l.station) {
         <div [class]="'lt-station lt-station--' + loadTone(l)">
           <div class="lt-station-top">
-            <strong>{{ l.station }}</strong>
-            @if (l.wip >= l.capacity) { <span class="pill pill--red">Over capacity</span> }
-            @else if (l.avgDwell > l.maxDwell) { <span class="pill pill--red">Dwell warning</span> }
-            @else if (l.wip / l.capacity >= 0.8) { <span class="pill pill--amber">Near capacity</span> }
+            <strong [title]="l.name">{{ l.station }}</strong>
+            @if (l.overCapacity) { <span class="pill pill--red">Over capacity</span> }
+            @else if (l.maxDwell && l.avgDwell > l.maxDwell) { <span class="pill pill--red">Dwell warning</span> }
+            @else if (nearCapacity(l)) { <span class="pill pill--amber">Near capacity</span> }
           </div>
-          <div class="lt-occ"><b>{{ l.wip }}</b> / {{ l.capacity }} units</div>
+          <div class="lt-occ"><b>{{ l.wip }}</b>{{ l.capacity ? ' / ' + l.capacity : '' }} units</div>
           <div class="lt-bar"><span [class]="'lt-bar-fill lt-bar-fill--' + loadTone(l)" [style.width.%]="loadPct(l)"></span></div>
           <div class="lt-station-meta">
-            <span [class]="'tone-' + dwellTone(l.avgDwell, l.maxDwell)"><lucide-icon [img]="icons.Clock" [size]="13"></lucide-icon>Avg dwell {{ l.avgDwell }} / {{ l.maxDwell }} min</span>
+            <span [class]="'tone-' + dwellTone(l.avgDwell, l.maxDwell)"><lucide-icon [img]="icons.Clock" [size]="13"></lucide-icon>Avg dwell {{ l.avgDwell }}{{ l.maxDwell ? ' / ' + l.maxDwell : '' }} min</span>
           </div>
           <div class="lt-chips">
             @for (c of carriersAt(l.station); track c.assetId) { <span class="lt-chip"><lucide-icon [img]="icons.Truck" [size]="12"></lucide-icon>{{ c.assetId }}</span> }
             @for (i of itemsAt(l.station); track i.id) { <span class="lt-chip lt-chip--item" [title]="i.serial">{{ i.id }}</span> }
           </div>
         </div>
+      } @empty {
+        <p class="empty">{{ loading() ? 'Loading stations…' : 'No work center stations set up yet.' }}</p>
       }
     </div>
   </div>
@@ -115,8 +122,10 @@
                 <td class="code"><button type="button" class="link-btn" (click)="setQuery(i.id)">{{ i.id }}</button><small>{{ i.serial }}</small></td>
                 <td>{{ i.carrier || '—' }}</td>
                 <td>{{ i.station }}</td>
-                <td><span [class]="'pill pill--' + dwellTone(i.dwellMin, i.maxDwellMin)">{{ i.dwellMin }} / {{ i.maxDwellMin }} min</span></td>
+                <td><span [class]="'pill pill--' + dwellTone(i.dwellMin, i.maxDwellMin)">{{ i.dwellMin }}{{ i.maxDwellMin ? ' / ' + i.maxDwellMin : '' }} min</span></td>
               </tr>
+            } @empty {
+              <tr><td colspan="4" class="empty">{{ loading() ? 'Loading…' : 'No active WIP items.' }}</td></tr>
             }
           </tbody>
         </table>
@@ -142,10 +151,12 @@
                 <td>{{ lastSeen(c) }}</td>
                 <td><span [class]="'tone-' + batteryTone(c.battery)">{{ c.battery === null ? 'Passive' : c.battery + '%' }}</span></td>
                 <td class="lt-find-cell">
-                  <button type="button" class="icon-btn" [disabled]="command(c.trackerId)?.state === 'Sent'" (click)="find(c)" [attr.aria-label]="'Find ' + c.assetId" [title]="isRfid(c) ? 'Request RFID read' : 'Blink tracker'"><lucide-icon [img]="icons.Radio" [size]="17"></lucide-icon></button>
-                  @if (command(c.trackerId); as cmd) { <span [class]="'pill pill--' + cmdTone(cmd.state)" [title]="cmd.note">{{ cmd.state }}</span> }
+                  <button type="button" class="icon-btn" [disabled]="command(c.assetId)?.state === 'Sent'" (click)="find(c)" [attr.aria-label]="'Find ' + c.assetId" [title]="isRfid(c) ? 'Request RFID read' : 'Blink tracker'"><lucide-icon [img]="icons.Radio" [size]="17"></lucide-icon></button>
+                  @if (command(c.assetId); as cmd) { <span [class]="'pill pill--' + cmdTone(cmd.state)" [title]="cmd.note">{{ cmd.state }}</span> }
                 </td>
               </tr>
+            } @empty {
+              <tr><td colspan="7" class="empty">{{ loading() ? 'Loading…' : 'No tracked carriers.' }}</td></tr>
             }
           </tbody>
         </table>
@@ -153,8 +164,10 @@
 
       <h3 class="lt-sub"><lucide-icon [img]="icons.GitBranch" [size]="18"></lucide-icon>Routing exceptions</h3>
       <ul class="lt-exc">
-        @for (e of exceptions; track e.item) {
+        @for (e of exceptions; track $index) {
           <li><span [class]="'pill pill--' + e.tone">{{ e.item }}</span><span>{{ e.text }}</span></li>
+        } @empty {
+          <li class="muted">No routing exceptions in the last 24 hours.</li>
         }
       </ul>
     </div>

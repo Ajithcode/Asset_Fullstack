@@ -1,5 +1,7 @@
 import { SiteScopeService } from 'shared-ui';
-import { Component, HostListener, computed, signal, inject } from '@angular/core';
+import { Component, DestroyRef, HostListener, computed, signal, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { forkJoin } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import {
   LucideAngularModule,
@@ -18,22 +20,13 @@ import {
   Truck,
   X,
 } from 'lucide-angular';
-import {
-  DataSource,
-  QualityStatus,
-  WIP_ITEMS,
-  WIP_JOBS,
-  WipItemRef,
-  WipItemStatus,
-  carrierRef,
-  jobTitle,
-} from '../shared/wip-reference.data';
-import { wipJobSite, wipSiteOf } from '../shared/wip-site';
+import { AuthService } from 'shared-ui';
+import { DataSource, QualityStatus, WipItemRef, WipItemStatus, jobTitle } from '../shared/wip-reference.data';
+import { LiveCarrier, WipApiService, WipItemSummary } from '../shared/wip-api.service';
+import { wipJobSite } from '../shared/wip-site';
 
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'grey';
 
-const STATUSES: WipItemStatus[] = ['Queued', 'In Process', 'Waiting', 'On Hold', 'Rework', 'Completed', 'Scrapped'];
-const QUALITY: QualityStatus[] = ['Not Tested', 'Passed', 'Failed', 'Rework', 'Quarantine'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** Which module owns which kind of record (shown in the ownership table). */
@@ -56,14 +49,27 @@ const OWNERSHIP: { entity: string; example: string; kind: string; owner: string;
 })
 export class WipItemRegister {
   private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(WipApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly icons = { Boxes, CircleAlert, Clock, Eye, Info, Link2Off, MapPin, QrCode, RotateCcw, Search, ShieldCheck, Timer, Truck, X };
   readonly ownership = OWNERSHIP;
-  readonly statuses = STATUSES;
-  readonly qualities = QUALITY;
-  readonly jobs = WIP_JOBS.filter((j) => WIP_ITEMS.some((i) => i.jobCode === j.code));
+  /** Status / quality filter options from GET /api/wip-items/options */
+  readonly statuses = signal<string[]>([]);
+  readonly qualities = signal<string[]>([]);
 
-  /** Local copy so unlinking from a carrier can be shown without a backend. */
-  readonly items = signal<WipItemRef[]>(WIP_ITEMS.map((i) => ({ ...i })));
+  /** Register rows from GET /api/wip-items */
+  readonly items = signal<WipItemRef[]>([]);
+  /** Counts from GET /api/wip-items/summary (null until loaded) */
+  private readonly summary = signal<WipItemSummary | null>(null);
+  /** Carriers (with their trackers) from GET /api/live-wip/carriers */
+  private readonly carriers = signal<LiveCarrier[]>([]);
+  readonly loading = signal(true);
+  readonly error = signal('');
+  readonly busy = signal(false);
+
+  /** Job orders that have WIP items, for the Job Order filter */
+  readonly jobs = computed(() => [...new Set(this.items().map((i) => i.jobCode).filter(Boolean))].sort().map((code) => ({ code })));
 
   readonly search = signal('');
   readonly fStatus = signal('');
@@ -81,33 +87,68 @@ export class WipItemRegister {
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
     return this.items().filter((i) => {
-      if (!this.siteScope.matches(wipJobSite(i.jobCode))) return false;
+      const site = wipJobSite(i.jobCode);
+      if (site && !this.siteScope.matches(site)) return false;
       if (this.fStatus() && i.status !== this.fStatus()) return false;
       if (this.fQuality() && i.quality !== this.fQuality()) return false;
       if (this.fJob() && i.jobCode !== this.fJob()) return false;
       if (this.fStation() && i.station !== this.fStation()) return false;
       if (this.fPriority() && i.priority !== this.fPriority()) return false;
       if (!q) return true;
-      const c = carrierRef(i.carrier);
-      const tracker = c ? c.trackerId : '';
+      const tracker = this.carrierOf(i.carrier)?.trackerId ?? '';
       return [i.id, i.productCode, i.description, i.serial, i.batch, i.barcode, i.rfidEpc, i.jobCode, i.carrier, tracker, i.mesRef]
         .some((v) => v.toLowerCase().includes(q));
     });
   });
 
   readonly kpis = computed(() => {
+    const sum = this.summary();
+    if (sum) return { total: sum.total, active: sum.active, onCarrier: sum.onCarriers, dwell: sum.dwellExceeded, quality: sum.qualityHold };
     const all = this.items();
     const active = all.filter((i) => i.status !== 'Completed' && i.status !== 'Scrapped');
     return {
       total: all.length,
       active: active.length,
       onCarrier: active.filter((i) => !!i.carrier).length,
-      dwell: active.filter((i) => i.dwellMin > i.maxDwellMin).length,
+      dwell: active.filter((i) => i.dwellExceeded).length,
       quality: all.filter((i) => i.quality === 'Failed' || i.quality === 'Quarantine' || i.quality === 'Rework').length,
     };
   });
 
   readonly open = computed(() => this.items().find((i) => i.id === this.openId()) ?? null);
+
+  constructor() {
+    this.api.itemOptions().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => {
+        this.statuses.set(o.statuses ?? []);
+        this.qualities.set(o.qualityStatuses ?? []);
+      },
+      error: () => undefined,
+    });
+    this.load();
+  }
+
+  /** Loads the register, its counts and the carriers (for tracker IDs). */
+  load(): void {
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({ items: this.api.items(), summary: this.api.itemSummary(), carriers: this.api.carriers() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ items, summary, carriers }) => {
+          this.items.set(items);
+          this.summary.set(summary);
+          this.carriers.set(carriers);
+          this.loading.set(false);
+        },
+        error: (err) => {
+          this.items.set([]);
+          this.summary.set(null);
+          this.error.set(this.auth.errorMessage(err, 'Could not load WIP items. Check that the WIP service is running.'));
+          this.loading.set(false);
+        },
+      });
+  }
 
   @HostListener('document:keydown.escape')
   onEsc(): void {
@@ -133,10 +174,20 @@ export class WipItemRegister {
 
   /** Unlink from the carrier: the item keeps its last confirmed location until a new valid location event arrives. */
   unlink(i: WipItemRef): void {
-    if (!i.carrier) return;
+    if (!i.carrier || this.busy()) return;
     const from = i.carrier;
-    this.items.update((list) => list.map((x) => (x.id === i.id ? { ...x, carrier: '' } : x)));
-    this.flash(`${i.id} unlinked from ${from}. Last confirmed location kept until a new valid location event arrives.`);
+    this.busy.set(true);
+    this.api.unlink(i).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.flash(`${i.id} unlinked from ${from}. Last confirmed location kept until a new valid location event arrives.`);
+        this.load();
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.flash(this.auth.errorMessage(err, `Could not unlink ${i.id}.`));
+      },
+    });
   }
 
   jobTitle(code: string): string {
@@ -144,7 +195,7 @@ export class WipItemRegister {
   }
 
   tracker(i: WipItemRef): string {
-    const c = carrierRef(i.carrier);
+    const c = this.carrierOf(i.carrier);
     return c ? `${c.trackerId} (${c.trackerTech})` : '—';
   }
 
@@ -155,25 +206,26 @@ export class WipItemRegister {
   }
 
   dwellTone(i: WipItemRef): Tone {
-    if (i.status === 'Completed') return 'grey';
-    if (i.dwellMin > i.maxDwellMin) return 'red';
+    if (i.status === 'Completed' || i.status === 'Scrapped') return 'grey';
+    if (i.dwellExceeded) return 'red';
+    if (!i.maxDwellMin) return 'green';
     return i.dwellMin >= i.maxDwellMin * 0.8 ? 'amber' : 'green';
   }
 
-  statusTone(s: WipItemStatus): Tone {
+  statusTone(s: WipItemStatus | string): Tone {
     switch (s) {
       case 'In Process': return 'green';
-      case 'Queued': return 'blue';
+      case 'Queued': case 'In Queue': case 'Registered': return 'blue';
       case 'Waiting': case 'Rework': return 'amber';
-      case 'On Hold': case 'Scrapped': return 'red';
+      case 'On Hold': case 'Scrapped': case 'Missing': return 'red';
       default: return 'purple';
     }
   }
 
-  qualityTone(q: QualityStatus): Tone {
+  qualityTone(q: QualityStatus | string): Tone {
     switch (q) {
       case 'Passed': return 'green';
-      case 'Failed': case 'Quarantine': return 'red';
+      case 'Failed': case 'Quarantine': case 'Scrapped': return 'red';
       case 'Rework': return 'amber';
       default: return 'grey';
     }
@@ -185,7 +237,12 @@ export class WipItemRegister {
 
   /** Field-device sources vs operator / MES entries for the last-location column. */
   locationDs(i: WipItemRef): DataSource {
-    return i.locationSource === 'Operator' ? 'FE' : i.locationSource === 'MES API' ? 'EXT' : 'FD';
+    const src = (i.locationSource ?? '').toLowerCase();
+    return src.includes('operator') || src.includes('manual') ? 'FE' : src.includes('mes') || src.includes('api') ? 'EXT' : 'FD';
+  }
+
+  private carrierOf(id: string): LiveCarrier | undefined {
+    return id ? this.carriers().find((c) => c.assetId === id) : undefined;
   }
 
   private flash(msg: string): void {
