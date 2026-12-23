@@ -106,7 +106,7 @@ export class ReservationPage {
   private readonly files = new Map<string, Blob>();
 
   protected readonly errors = signal<Errors>({});
-  protected readonly selectedCode = signal<string>(RESERVATION.items[0].code);
+  protected readonly selectedCode = signal<string>(RESERVATION.items[0]?.code ?? '');
   protected readonly checked = signal<Set<string>>(new Set());
 
   // ---- UI state ----

@@ -109,7 +109,14 @@ export class ItemCategoryPage {
   parentName(code: string): string { return this.categories().find((c) => c.code === code)?.name ?? '–'; }
   parentOptions(): Category[] { return this.categories().filter((c) => c.code !== this.selectedCode() && c.parent !== this.selectedCode()); }
   isNum(p: number | '…'): p is number { return p !== '…'; }
-  private clone(c: Category): Category { return { ...c, itemGroups: [...c.itemGroups], attributes: [...c.attributes] }; }
+  private clone(c: Category | undefined): Category {
+    const src: Category = c ?? {
+      code: '', name: '', description: '', parent: '', active: true, icon: 'generic', items: 0, inactiveItems: 0,
+      minStockAlerts: 0, reorderItems: 0, itemGroups: [], attributes: [], defaultUom: 'Nos', glAccount: GL_ACCOUNTS[0] ?? '',
+      trackBatch: false, trackSerial: false, lowStockAlerts: true
+    };
+    return { ...src, itemGroups: [...(src.itemGroups ?? [])], attributes: [...(src.attributes ?? [])] };
+  }
 
   // ===== Table =====
   setFilter(which: 'search' | 'status', value: string): void {

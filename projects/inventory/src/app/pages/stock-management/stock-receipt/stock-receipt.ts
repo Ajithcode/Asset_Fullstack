@@ -239,7 +239,7 @@ export class StockReceiptPage {
   protected readonly history = signal<ReceiptRecord[]>([...RECEIPT_HISTORY]);
   protected readonly hq = signal('');
   protected readonly hStatus = signal('');
-  protected readonly selectedNo = signal(RECEIPT_HISTORY[0].no);
+  protected readonly selectedNo = signal(RECEIPT_HISTORY[0]?.no ?? '');
   protected readonly statuses = ['Draft', 'Posted', 'Approved'];
 
   protected readonly historyRows = computed(() => {

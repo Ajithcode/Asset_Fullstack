@@ -67,7 +67,7 @@ export class StockIssuePage {
   protected readonly doc = signal<IssueDoc>(clone(SEED_DOC));
   protected readonly tried = signal(false);
   protected readonly selected = signal(new Set<string>());
-  protected readonly activeCode = signal(SEED_DOC.lines[0].code);
+  protected readonly activeCode = signal(SEED_DOC.lines[0]?.code ?? '');
   protected readonly pickerOpen = signal(false);
   protected readonly scanOpen = signal(false);
 
@@ -235,7 +235,7 @@ export class StockIssuePage {
   // ===== Issue History =====
   protected readonly history = signal<IssueRecord[]>(ISSUE_HISTORY.map((h) => ({ ...h, lines: [...h.lines] })));
   protected readonly hq = signal('');
-  protected readonly historyNo = signal(ISSUE_HISTORY[0].no);
+  protected readonly historyNo = signal(ISSUE_HISTORY[0]?.no ?? '');
   protected readonly historyRows = computed(() => {
     const q = this.hq().trim().toLowerCase();
     return this.history().filter((h) => this.dateScope.matches(h.date) && (!q || `${h.no} ${h.reference} ${h.issueTo} ${h.requestedBy} ${h.type}`.toLowerCase().includes(q)));

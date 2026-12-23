@@ -312,18 +312,7 @@ export class Sidebar {
         { label: 'Inspection Task', path: '/inspection/tasks' },
         { label: 'Checklist (Central)', path: '/inspection/checklists' },
         // { label: 'Inspection Execution', path: '/inspection/execution' },
-        {
-          label: 'Inspection Findings',
-          path: '/inspection/findings',
-          landing: '/inspection/findings/defects',
-          children: [
-            { label: 'Defects', path: '/inspection/findings/defects' },
-            { label: 'Severity / Priority', path: '/inspection/findings/severity' },
-            { label: 'Evidence (Photo/Video)', path: '/inspection/findings/evidence' },
-            { label: 'Corrective Action', path: '/inspection/findings/corrective-action' },
-            { label: 'Verification', path: '/inspection/findings/verification' }
-          ]
-        },
+        { label: 'Inspection Findings', path: '/inspection/findings' },
         { label: 'Signature & Stamp', path: '/inspection/signatures-stamps' },
         { label: 'Notification Template', path: '/inspection/notification-templates' },
         { label: 'Report Template', path: '/inspection/report-templates' },

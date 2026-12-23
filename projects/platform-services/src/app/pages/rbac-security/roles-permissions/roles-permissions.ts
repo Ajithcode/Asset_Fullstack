@@ -9,7 +9,7 @@ import {
 import { ChartSlice, DonutChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, dateTimeLabel, nextId, num } from '../../../kit';
 import { RbacExtra, RbacTab, RbacTabs, isInPageTab } from '../rbac-common';
 import {
-  ACCESS_MODULES, Matrix, PERMISSION_ITEMS, ROLES, ROLE_ACTIONS, ROLE_MODULES, RbacRole, RoleStatus, USERS, accessMatrix, pageList, roleMatrix
+  ACCESS_MODULES, Matrix, NO_ROLE, PERMISSION_ITEMS, ROLES, ROLE_ACTIONS, ROLE_MODULES, RbacRole, RoleStatus, USERS, accessMatrix, pageList, roleMatrix
 } from '../rbac-common.data';
 import {
   ACTION_RIGHTS, DATA_SCOPES, FIELD_RULES, FIELD_RULE_MODES, FieldRule, IP_RESTRICTIONS, ORG_SCOPES, ROLES_PAGE_SIZE, ROLE_KPIS, ROLE_RIGHTS,
@@ -129,7 +129,7 @@ export class RolesPermissionsPage {
   protected readonly selectedId = signal('R05');
   protected readonly selected = computed<RbacRole | null>(() => this.roles().find((r) => r.id === this.selectedId()) ?? this.roles()[0] ?? null);
   protected readonly roleTab = signal<RoleTab>('Permissions');
-  protected scope: ScopeForm = this.scopeOf(ROLES.find((r) => r.id === 'R05')!);
+  protected scope: ScopeForm = this.scopeOf(ROLES.find((r) => r.id === 'R05') ?? NO_ROLE);
 
   protected select(r: RbacRole): void {
     this.selectedId.set(r.id);

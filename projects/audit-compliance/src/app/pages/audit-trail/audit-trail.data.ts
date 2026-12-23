@@ -124,6 +124,7 @@ export function buildEvents(): AuditEvent[] {
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < extra; i++) {
     const t = TEMPLATES[Math.floor(rnd() * TEMPLATES.length)];
+    if (!t) break;
     const n = Math.floor(rnd() * 100000);
     const system = t.kind === 'system';
     const record = `${t.prefix}${String(n % 99999).padStart(5, '0')}`;

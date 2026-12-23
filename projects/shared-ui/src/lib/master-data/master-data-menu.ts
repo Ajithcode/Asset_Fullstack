@@ -43,8 +43,7 @@ export const MASTER_DATA_MENU: MasterDataGroup[] = [
       { label: 'Manufacturer', slug: 'manufacturer' },
       { label: 'Condition', slug: 'condition' },
       { label: 'Criticality', slug: 'criticality' },
-      { label: 'Asset Criticality Configuration', slug: 'criticality-configuration' },
-      { label: 'Asset Lifecycle Configuration', slug: 'lifecycle-configuration' }
+      { label: 'Asset Criticality Configuration', slug: 'criticality-config' }
     ]
   },
   {

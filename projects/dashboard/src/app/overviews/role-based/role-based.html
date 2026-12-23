@@ -1,3 +1,6 @@
+@if (!roles.length) {
+  <div class="page"><p class="muted">No data</p></div>
+} @else {
 <div class="page">
   <nav class="crumbs" aria-label="Breadcrumb">
     <a routerLink="/dashboard" aria-label="Dashboard home"><lucide-icon [img]="House" [size]="16" /></a>
@@ -43,3 +46,4 @@
 
   @for (b of [board()]; track b.key) { <ov-content [kpis]="b.kpis" [panels]="b.panels" /> }
 </div>
+}

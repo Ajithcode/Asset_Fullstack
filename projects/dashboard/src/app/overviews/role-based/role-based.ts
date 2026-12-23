@@ -16,8 +16,8 @@ import { ROLE_BOARDS, ROLE_HEAD_ICONS } from './role-based.data';
 export class RoleBasedDashboard {
   protected readonly roles = ROLE_BOARDS;
   /** Key of the selected role */
-  readonly role = signal(ROLE_BOARDS[0].key);
-  protected readonly board = computed<RoleBoard>(() => this.roles.find((r) => r.key === this.role()) ?? this.roles[0]);
+  readonly role = signal(ROLE_BOARDS[0]?.key ?? '');
+  protected readonly board = computed<RoleBoard>(() => this.roles.find((r) => r.key === this.role()) ?? this.roles[0]!);
   protected readonly headIcon = computed(() => ROLE_HEAD_ICONS[this.board().key] ?? this.board().icon);
 
   protected readonly House = House;
