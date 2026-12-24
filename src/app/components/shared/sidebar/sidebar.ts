@@ -416,17 +416,6 @@ export class Sidebar {
       })
     },
     {
-      label: 'Shared Platform Services',
-      path: PLATFORM_SERVICES_BASE_PATH,
-      icon: Layers,
-      // Expands in place; each engine opens its own sub pages
-      inline: true,
-      children: PLATFORM_SERVICES_MENU.map((m) => {
-        const path = `${PLATFORM_SERVICES_BASE_PATH}/${m.slug}`;
-        return { label: m.label, path, children: m.children?.map((c) => ({ label: c.label, path: `${path}/${c.slug}` })) };
-      })
-    },
-    {
       label: 'Reports & Analytics',
       path: REPORTS_ANALYTICS_BASE_PATH,
       icon: ChartColumn,
