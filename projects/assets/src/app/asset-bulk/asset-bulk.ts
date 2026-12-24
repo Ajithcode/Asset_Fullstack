@@ -32,7 +32,7 @@ import {
 import { AssetRecord, AssetStatus, Criticality } from 'shared-ui';
 import { iconForAsset } from '../asset-details/asset-details.service';
 import { AssetDropdownService, DropdownOption } from '../services/asset-dropdowns/asset-dropdown';
-import { AssetBulkImport, AssetExportFilters, ImportExportHistoryDto, ImportRecordDto, ImportValidateResult } from '../services/asset-bulk-import/asset-bulk-import';
+import { AssetBulkImport, AssetExportFilters, ImportExportOptions, ImportTemplateOption, ImportExportHistoryDto, ImportRecordDto, ImportValidateResult } from '../services/asset-bulk-import/asset-bulk-import';
 import { apiErrorMessage } from '../services/asset-api';
 import { ExportColumn, ExportMenu, ExportRequest } from 'shared-ui';
 
@@ -55,10 +55,6 @@ interface FieldDef {
   aliases: string[];
 }
 
-interface TemplateDef {
-  name: string;
-  fields: FieldKey[];
-}
 
 /** One column of the uploaded file and the Asset360 field it fills. */
 /** A field of the "Mapped To (Asset360 Field)" dropdown, from GET asset-import-export/fields. */
@@ -99,7 +95,6 @@ interface CleanRow {
   exists: boolean;
 }
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const STATUSES: AssetStatus[] = ['Active', 'Under Maintenance', 'In Repair', 'Disposed', 'In Storage', 'Checked Out'];
 const CRITICALITIES: Criticality[] = ['Critical', 'High', 'Medium', 'Low'];
 
@@ -121,11 +116,6 @@ const FIELDS: FieldDef[] = [
   { key: 'nextMaintenance', label: 'Next Maintenance', type: 'Date', mandatory: false, aliases: ['next service', 'maintenance due'] },
 ];
 
-const TEMPLATES: TemplateDef[] = [
-  { name: 'Asset Master Template (Basic)', fields: ['tag', 'name', 'category', 'type', 'manufacturer', 'model', 'serialNumber', 'purchaseDate', 'site', 'area', 'status'] },
-  { name: 'Asset Master Template (Full)', fields: FIELDS.map((f) => f.key) },
-  { name: 'Asset Assignment Template', fields: ['tag', 'name', 'category', 'type', 'custodian', 'department', 'site', 'area'] },
-];
 
 
 /** Assets imported in this session (kept in memory until the import is wired to the Assets API). */
@@ -190,7 +180,34 @@ export class AssetBulk implements OnInit, OnDestroy {
     FileDown, FileSpreadsheet, FileUp, History, Info, ListChecks, Plus, Table2, Trash2, Wand2, X,
   };
   readonly fields = FIELDS;
-  readonly templates = TEMPLATES;
+  /** Import types, templates, export choices and limits, from GET asset-import-export/options. */
+  options: ImportExportOptions | null = null;
+  get templates(): ImportTemplateOption[] {
+    return this.options?.templates ?? [];
+  }
+  /** Export Type radios: the API values this page knows (EXPORT_TYPE_API), with the server's labels. */
+  get exportTypeOptions(): { type: ExportType; label: string }[] {
+    return (this.options?.exportTypes ?? []).flatMap((o) => {
+      const type = (Object.keys(EXPORT_TYPE_API) as ExportType[]).find((k) => EXPORT_TYPE_API[k] === o.value);
+      return type ? [{ type, label: o.label }] : [];
+    });
+  }
+  /** Select Fields choices; values are the API field sets in lower case (standard / all / custom). */
+  get fieldSetOptions(): { value: FieldSet; label: string }[] {
+    return (this.options?.fieldSets ?? []).map((o) => ({ value: o.value.toLowerCase() as FieldSet, label: o.label }));
+  }
+  /** Import Type radios; values in lower case (create / update / upsert). */
+  get importTypeOptions(): { value: ImportType; label: string }[] {
+    return (this.options?.importTypes ?? []).map((o) => ({ value: o.value.toLowerCase() as ImportType, label: o.label }));
+  }
+  /** Upload formats the server takes, e.g. "Microsoft Excel (.xlsx) or CSV (.csv)". */
+  get fileFormatsText(): string {
+    return (this.options?.fileFormats ?? []).map((o) => o.label).join(' or ');
+  }
+  /** Largest file the server takes (0 until the options are loaded). */
+  get maxFileBytes(): number {
+    return this.options?.maxFileSizeBytes ?? 0;
+  }
   readonly steps = ['Download Template', 'Upload File', 'Map Fields', 'Validate', 'Import'];
   /** Master data lists; empty until a master data API serves them. */
   /** Export filter dropdowns, loaded from the master data APIs when the page opens. */
@@ -317,6 +334,7 @@ export class AssetBulk implements OnInit, OnDestroy {
   private alertSeq = 0;
 
   ngOnInit(): void {
+    this.loadOptions();
     this.loadFilterOptions();
     this.loadHistory();
     // Count refreshes 400 ms after the last filter change
@@ -379,20 +397,23 @@ export class AssetBulk implements OnInit, OnDestroy {
     return this.mapField(key)?.local ?? '';
   }
 
-  get template(): TemplateDef {
-    return TEMPLATES.find((t) => t.name === this.templateName) ?? TEMPLATES[0];
-  }
-
   // ===== Step 1: template =====
 
-  /** Downloads the server's template (GET asset-import-export/template?includeSampleData=true) on click only. */
+  private loadOptions(): void {
+    this.bulkApi.options().subscribe({
+      next: (o) => (this.options = o),
+      error: (err) => this.showToast(apiErrorMessage(err, 'The import / export options could not be loaded.'), true),
+    });
+  }
+
+  /** Downloads the chosen template (GET asset-import-export/template?template={key}) on click only. */
   downloadTemplate(): void {
     if (!this.importType) return this.showToast('Choose the import type first.', true);
     if (!this.templateName) return this.showToast('Choose the template first.', true);
     if (this.templateLoading) return;
     this.templateLoading = true;
     this.templateError = '';
-    this.bulkApi.template(true).subscribe({
+    this.bulkApi.template(this.templateName).subscribe({
       next: ({ blob, fileName }) => {
         this.templateLoading = false;
         const link = document.createElement('a');
@@ -431,8 +452,8 @@ export class AssetBulk implements OnInit, OnDestroy {
       this.fileError = 'Choose an Excel (.xlsx) or CSV (.csv) file.';
       return;
     }
-    if (file.size > MAX_FILE_BYTES) {
-      this.fileError = 'Files can be up to 10 MB.';
+    if (this.maxFileBytes && file.size > this.maxFileBytes) {
+      this.fileError = `Files can be up to ${this.formatSize(this.maxFileBytes)}.`;
       return;
     }
     this.fileError = '';
@@ -600,8 +621,26 @@ export class AssetBulk implements OnInit, OnDestroy {
   // ===== Step 3: mapping =====
 
   /** Matches each column heading to a field by its label, key or a known alias. */
+  /** Auto map: the server's mapping once the file is uploaded (POST imports/{id}/mapping/auto); before that a heading match. */
   autoMap(announce = true): void {
     this.mapMenuOpen = false;
+    if (this.importId) {
+      const importId = this.importId;
+      this.bulkApi.autoMap(importId).subscribe({
+        next: (m) => {
+          if (this.importId !== importId) return;
+          const byColumn = new Map((m.columns ?? []).map((c) => [c.column, c.mappedTo ?? '']));
+          for (const col of this.columns) {
+            const key = byColumn.get(col.header) ?? '';
+            col.field = this.mapFields.some((f) => f.key === key) ? key : '';
+          }
+          this.resetValidation();
+          if (announce) this.showToast(`${m.mappedCount} of ${this.columns.length} columns mapped automatically.`);
+        },
+        error: (err) => this.showToast(apiErrorMessage(err, 'The columns could not be mapped automatically.'), true),
+      });
+      return;
+    }
     const taken = new Set<string>();
     for (const col of this.columns) {
       const h = squash(col.header.replace('*', ''));

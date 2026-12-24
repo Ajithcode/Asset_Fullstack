@@ -37,6 +37,47 @@ export interface AssetExportFilters {
   nextMaintenanceTo?: string;
 }
 
+/** One choice of GET asset-import-export/options (AssetImportExportOptionResponse). */
+export interface ImportExportOption {
+  value: string;
+  label: string;
+}
+
+/** An import template (AssetImportTemplateResponse); `key` is what template download and upload take. */
+export interface ImportTemplateOption {
+  key: string;
+  name: string;
+  description: string;
+  importType: string;
+}
+
+/** GET asset-import-export/options (AssetImportExportOptionsResponse). */
+export interface ImportExportOptions {
+  importTypes: ImportExportOption[];
+  templates: ImportTemplateOption[];
+  exportTypes: ImportExportOption[];
+  fieldSets: ImportExportOption[];
+  fileFormats: ImportExportOption[];
+  maxImportRows: number;
+  maxExportRows: number;
+  maxFileSizeBytes: number;
+}
+
+/** One file column of AssetImportMappingResponse.columns: `mappedTo` is the field key, null when not mapped. */
+export interface ImportColumnMappingDto {
+  column: string;
+  mappedTo: string | null;
+  mappedToLabel: string | null;
+}
+
+/** AssetImportMappingResponse; only the parts the page reads. */
+export interface ImportMappingDto {
+  columns: ImportColumnMappingDto[];
+  mappedCount: number;
+  missingMandatory: string[];
+  canValidate: boolean;
+}
+
 /** Body of POST asset-import-export/exports. */
 export interface AssetExportRequest {
   exportType: string;
@@ -332,9 +373,14 @@ export class AssetBulkImport {
     );
   }
 
-  /** Downloads the import template file built by the server (GET asset-import-export/template). */
-  template(includeSampleData = true): Observable<{ blob: Blob; fileName: string }> {
-    const params = new HttpParams().set('includeSampleData', includeSampleData);
+  /** Import types, templates, export choices and limits (GET asset-import-export/options). */
+  options(): Observable<ImportExportOptions> {
+    return this.http.get<ImportExportOptions>(`${this.url}/options`);
+  }
+
+  /** Downloads the chosen import template built by the server (GET asset-import-export/template?template={key}). */
+  template(templateKey: string): Observable<{ blob: Blob; fileName: string }> {
+    const params = new HttpParams().set('template', templateKey);
     return this.http.get(`${this.url}/template`, { params, responseType: 'blob', observe: 'response' }).pipe(
       map((res) => ({ blob: res.body ?? new Blob(), fileName: fileNameOf(res.headers.get('Content-Disposition')) || 'Asset_Import_Template.xlsx' })),
       catchError((err: unknown) => blobErrorToJson(err)),
@@ -352,6 +398,11 @@ export class AssetBulkImport {
   /** Discards an import that was not confirmed (DELETE asset-import-export/imports/{id}). */
   deleteImport(importId: string): Observable<unknown> {
     return this.http.delete(`${this.url}/imports/${encodeURIComponent(importId)}`);
+  }
+
+  /** Server auto-map of the file's columns (saved as the mapping): POST asset-import-export/imports/{id}/mapping/auto. */
+  autoMap(importId: string): Observable<ImportMappingDto> {
+    return this.http.post<ImportMappingDto>(`${this.url}/imports/${encodeURIComponent(importId)}/mapping/auto`, {});
   }
 
   /** Saves the column mapping: PUT asset-import-export/imports/{id}/mapping, body { importType, mapping: { fileColumn: fieldKey | null } }. */

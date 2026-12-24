@@ -17,6 +17,9 @@
           <lucide-icon [img]="icons.RefreshCw" [size]="16"></lucide-icon>
         </button>
         <app-export-menu [source]="exportRequest" [disabled]="view !== 'assets'" />
+        <button type="button" class="btn btn-outline" (click)="exportExcel()" [disabled]="view !== 'assets' || excelBusy" title="Download the list as an Excel file">
+          <lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>{{ excelBusy ? 'Exporting…' : 'Excel' }}
+        </button>
         <a *ngIf="canAssess" routerLink="/assets/criticality/new" class="btn btn-primary">
           <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>New Assessment
         </a>

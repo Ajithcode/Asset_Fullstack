@@ -56,7 +56,7 @@ import {
 import { Observable, finalize, forkJoin, map, of, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../services/asset-api';
 import {
-  Assignment, AssignmentType, AssetKind, COST_CENTERS, DepartmentManager, ENTITIES, ENTITY_KINDS, EntityKind, LocationDetails, SiteNode, TARGET_LABELS, isoDate,
+  Assignment, AssignmentType, AssetKind, COST_CENTERS, DepartmentManager, ENTITIES, EntityKind, LocationDetails, SiteNode, TARGET_LABELS, isoDate,
 } from '../asset-assignment-data';
 import {
   AssetAssignmentDto, AssetAssignmentRequest, AssetAssignmentService, AssignmentAttachmentDto, AssignmentLookups, EMPTY_LOOKUPS, LookupEmployee, PoolItem,
@@ -173,7 +173,8 @@ export class AssignAsset implements OnInit, OnDestroy {
   };
   readonly assignmentTypes: AssignmentType[] = ['Employee', 'Department', 'Location', 'Other'];
   readonly targetLabels = TARGET_LABELS;
-  readonly entityKinds = ENTITY_KINDS;
+  /** "Other Entity" kinds, from GET /api/asset-assignments/options */
+  entityKinds: EntityKind[] = [];
   readonly selectModes: { key: SelectMode; label: string }[] = [
     { key: 'single', label: 'Single Asset' },
     { key: 'multiple', label: 'Multiple Assets' },
@@ -258,11 +259,13 @@ export class AssignAsset implements OnInit, OnDestroy {
   /** Loads the assets, the assignments they are in, master data and (when opened plainly) the user's last draft. */
   ngOnInit(): void {
     this.loading = true;
-    forkJoin({ assets: this.api.listAssets(), assignments: this.api.listAll(), lookups: this.api.lookups() })
+    forkJoin({ assets: this.api.listAssets(), assignments: this.api.listAll(), lookups: this.api.lookups(), options: this.api.options() })
       .pipe(finalize(() => (this.loading = false)))
       .subscribe({
-        next: ({ assets, assignments, lookups }) => {
+        next: ({ assets, assignments, lookups, options }) => {
           this.lookups = lookups;
+          this.entityKinds = (options.otherEntityTypes ?? []) as EntityKind[];
+          if (this.entityKinds.length && !this.entityKinds.includes(this.wizard.entityKind)) this.wizard.entityKind = this.entityKinds[0];
           this.siteTree = siteTreeOf(lookups);
           if (this.siteTree[0]) this.openNodes.add(this.siteTree[0].name);
           this.pool = this.buildPool(assets, assignments);
@@ -312,7 +315,7 @@ export class AssignAsset implements OnInit, OnDestroy {
     return {
       ...base,
       step: 1, draftId: d.id, selectMode: mode === 'multiple' || mode === 'scan' ? mode : base.selectMode, assignee,
-      entityKind: (ENTITY_KINDS.find((k) => k === e?.entityType) ?? base.entityKind), entity: e?.entityName ?? '', contact: e?.contactPerson ?? '', phone: e?.contactPhone ?? '',
+      entityKind: (this.entityKinds.find((k) => k === e?.entityType) ?? base.entityKind), entity: e?.entityName ?? '', contact: e?.contactPerson ?? '', phone: e?.contactPhone ?? '',
       email: e?.contactEmail ?? '', agreement: e?.agreementReference ?? '', approvalRef: d.approvalReference ?? '', costCenter: d.costCenter ?? '', site: l?.siteName ?? '',
       building: l?.buildingName ?? '', floor: l?.floorName ?? '', room: l?.roomName ?? '', reason: d.purpose ?? e?.reason ?? '', transfer: d.assignmentType || base.transfer,
       from: dayOf(d.fromDate) || base.from, to: dayOf(d.toDate), openEnded: d.isOpenEnded, serviceType: e?.serviceType ?? '', workOrder: e?.serviceRequestNumber ?? '',

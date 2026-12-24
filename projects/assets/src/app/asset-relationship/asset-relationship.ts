@@ -41,7 +41,7 @@ import {
   X,
   Zap,
 } from 'lucide-angular';
-import { Observable, catchError, firstValueFrom, forkJoin, of } from 'rxjs';
+import { Observable, catchError, firstValueFrom, forkJoin, of, switchMap } from 'rxjs';
 import {
   AssetCondition,
   AssetHeader,
@@ -55,7 +55,6 @@ import {
   statusPill, pushToast } from 'shared-ui';
 import { FROM_RELATIONSHIPS } from '../asset-relationship-list/user-relationships';
 import {
-  API_RELATIONSHIP_TYPES,
   AssetRelationshipDto,
   AssetRelationshipService,
   RegisteredAsset,
@@ -69,7 +68,7 @@ import {
 import { apiErrorMessage } from '../services/asset-api';
 import { ExportMenu, ExportRequest } from 'shared-ui';
 
-type RelType = 'Parent Asset' | 'Connected Asset' | 'Supporting Asset' | 'Component' | 'Sub Asset';
+type RelType = 'Parent Asset' | 'Connected Asset' | 'Supporting Asset' | 'Component' | 'Sub Asset' | 'Accessory';
 type Direction = 'Parent' | 'Child' | 'Sibling';
 type RelStatus = 'Active' | 'Inactive';
 type Condition = 'Good' | 'Fair' | 'Poor' | '';
@@ -159,6 +158,7 @@ const TYPE_COLORS: Record<RelType, string> = {
   'Supporting Asset': '#f59e0b',
   Component: '#ea580c',
   'Sub Asset': '#0891b2',
+  Accessory: '#7c3aed',
 };
 
 /** Relationship types offered before an asset from the Asset API is shown. */
@@ -512,7 +512,15 @@ export class AssetRelationship {
   private show(graph: AssetGraph): void {
     this.loading = false;
     this.graph = graph;
-    this.relTypes = graph.api ? API_RELATIONSHIP_TYPES : DEFAULT_REL_TYPES;
+    this.relTypes = graph.api ? [] : DEFAULT_REL_TYPES;
+    // Assets from the Asset API take the types the API accepts (GET /api/asset-relationships/types)
+    if (graph.api)
+      this.api.types().subscribe({
+        next: (types) => {
+          if (this.graph === graph) this.relTypes = types.filter((t): t is RelType => t in TYPE_COLORS);
+        },
+        error: (err) => this.showToast(apiErrorMessage(err, 'Could not load the relationship types.')),
+      });
     // Reset per-asset view state
     const pending = this.pendingSelect;
     this.pendingSelect = null;
@@ -784,8 +792,12 @@ export class AssetRelationship {
     let request: Observable<AssetRelationshipDto | null>;
     if (editing && link.relationshipId) {
       // Replace the edited row (it may now point at another asset) and keep the rest
-      const subs = link.subAssets.map((s) => (subAssetKey(s) === subAssetKey(editing) ? ref : toSubAssetRef(s)));
-      request = this.api.update(link.relationshipId, subs);
+      // The PUT replaces the whole list: build it from the record as saved now (GET /api/asset-relationships/{id})
+      request = this.api.get(link.relationshipId).pipe(
+        switchMap((fresh) =>
+          this.api.update(fresh.id, fresh.subAssets.map((s) => (subAssetKey(s) === subAssetKey(editing) ? ref : toSubAssetRef(s)))),
+        ),
+      );
     } else {
       request = new Observable<AssetRelationshipDto | null>((sub) =>
         this.api
@@ -830,9 +842,13 @@ export class AssetRelationship {
     if (link) {
       if (!link.relationshipId || this.saving) return;
       const removed = new Set(this.relationships.filter((r) => ids.has(r.id) && r.sub).map((r) => subAssetKey(r.sub!)));
-      const remaining = link.subAssets.filter((s) => !removed.has(subAssetKey(s))).map((s) => toSubAssetRef(s));
+      const relationshipId = link.relationshipId;
       this.saving = true;
-      this.api.replaceSubAssets(link.relationshipId, remaining).subscribe({
+      // The PUT replaces the whole list: build it from the record as saved now (GET /api/asset-relationships/{id})
+      this.api
+        .get(relationshipId)
+        .pipe(switchMap((fresh) => this.api.replaceSubAssets(fresh.id, fresh.subAssets.filter((s) => !removed.has(subAssetKey(s))).map((s) => toSubAssetRef(s)))))
+        .subscribe({
         next: (dto) => {
           this.saving = false;
           applyRelationship(graph, link.mainAssetRegistrationId, dto);

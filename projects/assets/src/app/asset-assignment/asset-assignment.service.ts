@@ -9,6 +9,13 @@ import {
 
 // ===== Asset API contracts (Contracts/AssetAssignmentContracts.cs, camelCase) =====
 
+/** GET /api/asset-assignments/options (AssetAssignmentOptionsResponse) */
+export interface AssetAssignmentOptionsDto {
+  assignTo: string[];
+  otherEntityTypes: string[];
+  selectionModes: string[];
+}
+
 export interface AssignmentAssetDto {
   assetRegistrationId: string;
   assetName: string | null;
@@ -627,6 +634,11 @@ export class AssetAssignmentService {
 
   delete(id: string): Observable<void> {
     return this.http.delete<void>(`${this.url}/${encodeURIComponent(id)}`);
+  }
+
+  /** GET /api/asset-assignments/options: the wizard's fixed choices (AssetAssignmentOptionsResponse). */
+  options(): Observable<AssetAssignmentOptionsDto> {
+    return this.http.get<AssetAssignmentOptionsDto>(`${this.url}/options`);
   }
 
   /** End Assignment for some (or, with none given, all) of its assets; returns the returned assignment. */

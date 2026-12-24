@@ -1,5 +1,5 @@
 import { Component, HostListener, OnInit, ViewChild, inject } from '@angular/core';
-import { catchError, forkJoin, map, of } from 'rxjs';
+import { forkJoin, map } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -34,7 +34,6 @@ import {
   X,
 } from 'lucide-angular';
 import {
-  BUILT_IN_FIELDS,
   CustomField,
   FieldGroup,
   FieldLayout,
@@ -42,6 +41,7 @@ import {
   FieldStatus,
   FieldType,
   LOOKUP_SOURCES,
+  isBuiltIn,
   typeClass,
 } from './custom-fields.model';
 import { CfFieldLayouts } from './field-layouts/field-layouts';
@@ -165,8 +165,8 @@ export class AssetCustomFields implements OnInit {
   fields: CustomField[] = [];
   groups: FieldGroup[] = [];
   layouts: FieldLayout[] = [];
-  /** Standard asset fields layouts can place (from the API; the built-in list until it loads). */
-  builtIns: CustomField[] = BUILT_IN_FIELDS;
+  /** Standard asset fields layouts can place (GET asset-field-layouts/available-fields; empty until it loads). */
+  builtIns: CustomField[] = [];
   categories: CategoryOption[] = [];
   activeTab: PageTab = 'asset';
 
@@ -233,12 +233,12 @@ export class AssetCustomFields implements OnInit {
       fields: this.api.listFields(),
       groups: this.api.listGroups(),
       layouts: this.api.listLayouts(),
-      builtIns: this.api.builtInFields().pipe(catchError(() => of(BUILT_IN_FIELDS))),
+      builtIns: this.api.builtInFields(),
     }).subscribe({
       next: ({ fields, groups, layouts, builtIns }) => {
         this.fields = fields;
         this.groups = groups;
-        this.builtIns = builtIns.length ? builtIns : BUILT_IN_FIELDS;
+        this.builtIns = builtIns;
         this.layouts = layouts.map((l) => toFieldLayout(l, [...this.builtIns, ...fields]));
         this.loading = false;
         this.resyncSelection();
@@ -568,7 +568,28 @@ export class AssetCustomFields implements OnInit {
   openEdit(f: CustomField, duplicate = false): void {
     this.openMenu = null;
     this.editing = duplicate ? null : f;
-    this.form = {
+    this.form = this.formOf(f, duplicate);
+    this.nameTouched = true;
+    this.formSubmitted = false;
+    this.addingGroup = false;
+    this.panelOpen = true;
+    if (duplicate || isBuiltIn(f)) return;
+    // Opened from the list; refresh from GET /api/asset-custom-fields/{id} so the edit starts from what is saved now
+    const opened = this.form;
+    const untouched = JSON.stringify(opened);
+    this.api.getField(f.id).subscribe({
+      next: (fresh) => {
+        this.fields = this.fields.map((x) => (x.id === fresh.id ? fresh : x));
+        if (this.editing !== f || this.form !== opened || JSON.stringify(this.form) !== untouched) return;
+        this.editing = fresh;
+        this.form = this.formOf(fresh, false);
+      },
+      error: (err) => this.showToast(apiErrorMessage(err, `Could not load the latest details of ${f.label}.`)),
+    });
+  }
+
+  private formOf(f: CustomField, duplicate: boolean): FieldForm {
+    return {
       scope: f.scope,
       appliesTo: f.appliesTo,
       name: duplicate ? this.uniqueCopyName(f) : f.name,
@@ -586,10 +607,6 @@ export class AssetCustomFields implements OnInit {
       tooltip: f.tooltip,
       status: f.status,
     };
-    this.nameTouched = true;
-    this.formSubmitted = false;
-    this.addingGroup = false;
-    this.panelOpen = true;
   }
 
   private uniqueCopyName(f: CustomField): string {
@@ -899,6 +916,24 @@ export class AssetCustomFields implements OnInit {
     };
     this.groupSubmitted = false;
     this.assignSearch = '';
+    const form = this.groupForm;
+    if (!g || !form) return;
+    // Opened from the list; refresh from GET /api/asset-field-groups/{id}: the group and its fields in saved order
+    const untouched = JSON.stringify({ ...form, original: null });
+    this.api.getGroup(g.id).subscribe({
+      next: (dto) => {
+        Object.assign(g, toFieldGroup(dto, g.order));
+        if (this.groupForm !== form || JSON.stringify({ ...form, original: null }) !== untouched) return;
+        const known = new Set(this.fields.map((f) => f.id));
+        Object.assign(form, {
+          name: g.name,
+          description: g.description,
+          status: g.status,
+          fieldIds: [...(dto.fields ?? [])].sort((a, b) => a.displayOrder - b.displayOrder).map((f) => f.id).filter((id) => known.has(id)),
+        });
+      },
+      error: (err) => this.showToast(apiErrorMessage(err, `Could not load the latest details of ${g.name}.`)),
+    });
   }
 
   closeGroupPanel(): void {

@@ -25,7 +25,6 @@ import {
 } from 'lucide-angular';
 import {
   ALL_ASSETS,
-  BUILT_IN_FIELDS,
   CustomField,
   FieldGroup,
   FieldLayout,
@@ -77,7 +76,7 @@ export class CfFieldLayouts implements OnInit, OnChanges {
   @Input({ required: true }) fields!: CustomField[];
   @Input({ required: true }) groups!: FieldGroup[];
   /** Standard asset fields layouts can place. */
-  @Input() builtIns: CustomField[] = BUILT_IN_FIELDS;
+  @Input() builtIns: CustomField[] = [];
   /** The page is still loading its data. */
   @Input() loading = false;
   @Output() notify = new EventEmitter<string>();
@@ -506,8 +505,19 @@ export class CfFieldLayouts implements OnInit, OnChanges {
 
   openEdit(l: FieldLayout): void {
     this.openMenu = null;
-    this.layoutForm = { original: l, name: l.name, assetType: l.assetType, description: l.description, status: l.status, copyFrom: '' };
+    const form: LayoutForm = { original: l, name: l.name, assetType: l.assetType, description: l.description, status: l.status, copyFrom: '' };
+    this.layoutForm = form;
     this.layoutSubmitted = false;
+    // Opened from the list; refresh from GET /api/asset-field-layouts/{id} so the edit starts from what is saved now
+    const untouched = JSON.stringify({ ...form, original: null });
+    this.api.getLayout(l.id).subscribe({
+      next: (dto) => {
+        Object.assign(l, toFieldLayout(dto, [...this.builtIns, ...this.fields]));
+        if (this.layoutForm !== form || JSON.stringify({ ...form, original: null }) !== untouched) return;
+        Object.assign(form, { name: l.name, assetType: l.assetType, description: l.description, status: l.status });
+      },
+      error: (err) => this.notify.emit(apiErrorMessage(err, `Could not load the latest details of ${l.name}.`)),
+    });
   }
 
   get layoutNameError(): string | null {

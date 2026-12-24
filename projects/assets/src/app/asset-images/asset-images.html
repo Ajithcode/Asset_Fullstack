@@ -108,7 +108,7 @@
         </select>
         <select class="control control--sm" aria-label="Image type" [(ngModel)]="typeFilter" (ngModelChange)="onFilterChange()">
           <option value="">Select Image Type</option>
-          <option *ngFor="let t of imageTypes" [value]="t">{{ t }}</option>
+          <option *ngFor="let t of filterTypes" [value]="t">{{ t }}</option>
         </select>
         <select class="control control--xs" aria-label="Tag" [(ngModel)]="tagFilter" (ngModelChange)="onFilterChange()">
           <option value="">Select Tag</option>

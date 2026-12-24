@@ -40,7 +40,7 @@ import {
   Upload,
   X,
 } from 'lucide-angular';
-import { DISPOSAL_IMAGES, DISPOSAL_METHODS, DisposalItem, DisposalMethod, REASONS, nowStamp } from '../asset-disposal/asset-disposal';
+import { DISPOSAL_IMAGES, DisposalItem, DisposalMethod, nowStamp } from '../asset-disposal/asset-disposal';
 import { isoDate } from '../../asset-assignment/asset-assignment-data';
 import {
   AssetDisposalService,
@@ -88,7 +88,6 @@ function fromAssetItem(a: AssetRegistrationListItemDto, condition = ''): Candida
 
 type SortKey = 'assetName' | 'tag' | 'category' | 'serial';
 
-const PRIORITIES = ['Low', 'Normal', 'High', 'Urgent'];
 type Priority = string;
 
 interface Vendor {
@@ -182,9 +181,10 @@ export class NewDisposal implements OnInit, OnDestroy {
     FileText, Funnel, GripVertical, HandHeart, Hexagon, Image, Info, MapPin, Package, Paperclip, Pencil, Plus, Recycle, RefreshCw, Save, Search, Send, ShieldCheck, Tag, Trash2, Upload, X,
   };
   readonly steps = STEPS;
-  reasons: string[] = REASONS;
-  priorities: string[] = [...PRIORITIES];
-  methods: DisposalMethod[] = DISPOSAL_METHODS;
+  /** Reasons, priorities and methods, from GET /api/asset-disposals/options */
+  reasons: string[] = [];
+  priorities: string[] = [];
+  methods: DisposalMethod[] = [];
   readonly methodCards = METHOD_CARDS;
   readonly methodIcons: Record<string, typeof Recycle> = {
     Recycle, Scrap: Trash2, 'Return to Vendor': RefreshCw, Donate: HandHeart, 'Sell / Auction': Tag, Sell: Tag, Auction: Tag,
@@ -276,11 +276,11 @@ export class NewDisposal implements OnInit, OnDestroy {
     }
     this.api.options().subscribe({
       next: (o) => {
-        if (o?.reasons?.length) this.reasons = o.reasons;
-        if (o?.priorities?.length) this.priorities = o.priorities;
-        if (o?.methods?.length) this.methods = o.methods.map((m) => m.method);
+        this.reasons = o?.reasons ?? [];
+        this.priorities = o?.priorities ?? [];
+        this.methods = (o?.methods ?? []).map((m) => m.method);
       },
-      error: () => undefined,
+      error: (err) => this.showToast(apiErrorMessage(err, 'Disposal options could not be loaded.')),
     });
     this.loadAssets();
     const id = this.route.snapshot.queryParamMap.get('id');

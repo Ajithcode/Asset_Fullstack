@@ -262,8 +262,6 @@ export interface AddUpdateBody {
 
 /** Statuses the API knows (AssetServiceRequestRepository). */
 export const SR_API_STATUSES = ['Draft', 'Open', 'In Progress', 'On Hold', 'Approved', 'Closed', 'Cancelled'] as const;
-export const SR_API_REQUEST_TYPES = ['Corrective', 'Preventive', 'Inspection', 'Breakdown', 'Calibration', 'Installation', 'Other'];
-export const SR_API_PRIORITIES = ['Low', 'Medium', 'High', 'Critical'];
 
 /** A work order of the Maintenance service (GET /api/work-orders/asset/{assetId}). */
 export interface MaintenanceWorkOrderDto {

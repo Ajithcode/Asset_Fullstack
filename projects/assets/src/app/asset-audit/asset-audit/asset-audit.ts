@@ -48,7 +48,6 @@ export interface AssetAuditRecord {
   dueDate?: string;
 }
 
-export const AUDIT_TYPES: AuditType[] = ['Periodic', 'Ad-hoc', 'Compliance', 'Annual', 'Spot Check', 'Preventive'];
 const AUDIT_STATUSES: AuditStatus[] = ['Draft', 'Scheduled', 'In Progress', 'Completed', 'Overdue'];
 
 export function isoDate(d: Date): string {
@@ -92,7 +91,8 @@ export class AssetAudit implements OnInit, OnDestroy {
   readonly icons = {
     CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleX, ClipboardList, Clock, EllipsisVertical, Funnel, Plus, Search, Upload, X,
   };
-  readonly types = AUDIT_TYPES;
+  /** Audit types for the filter, from GET /api/asset-audits/options */
+  types: string[] = [];
   readonly statuses = AUDIT_STATUSES;
   /** Location / site filter options (id and name). */
   locations: AuditLocation[] = [];
@@ -143,6 +143,7 @@ export class AssetAudit implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.api.locations().subscribe((list) => (this.locations = list));
+    this.api.options().subscribe({ next: (o) => (this.types = o.auditTypes ?? []), error: () => undefined });
     this.load();
   }
 

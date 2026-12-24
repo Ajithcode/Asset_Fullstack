@@ -130,6 +130,8 @@ export class AssetStatusCondition implements OnDestroy {
   // ===== Data =====
   /** Condition assessments, from the Asset API. */
   assessments: ConditionAssessment[] = [];
+  /** The asset's current (latest) assessment, from GET /api/asset-condition-assessments/current; null when none. */
+  current: ConditionAssessment | null = null;
   // The rest (timeline, operational details, lifecycle, readings, alarms, performance) has no Asset API yet,
   // so it stays empty until one serves it.
   timeline: TimelineEvent[] = [];
@@ -184,6 +186,7 @@ export class AssetStatusCondition implements OnDestroy {
     this.notFound = false;
     this.loadError = '';
     this.hasData = false;
+    this.current = null;
     this.closeMenus();
     this.trendRange = 'all';
     this.hoverIndex = null;
@@ -203,11 +206,13 @@ export class AssetStatusCondition implements OnDestroy {
         this.assetId = found.id;
         this.loadSub = forkJoin({
           assessments: this.conditionApi.getForAsset(found.id),
+          current: this.conditionApi.getCurrent(found.id),
           detail: from(loadAssetDetail(found.header.tag)),
         }).subscribe({
-          next: ({ assessments, detail }) => {
+          next: ({ assessments, current, detail }) => {
             this.loading = false;
             this.assessments = assessments;
+            this.current = current;
             this.applySampleDetail(detail);
             this.hasData = true;
           },
@@ -273,9 +278,18 @@ export class AssetStatusCondition implements OnDestroy {
     return [...this.assessments].sort((a, b) => a.date.localeCompare(b.date));
   }
 
+  /** Current Condition Assessment panel: the asset's latest assessment (GET /api/asset-condition-assessments/current). */
   get latest(): ConditionAssessment | undefined {
-    const list = this.sortedAssessments;
-    return list[list.length - 1];
+    return this.current ?? undefined;
+  }
+
+  /** Reloads the current assessment after one was recorded or changed. */
+  private refreshCurrent(): void {
+    if (!this.assetId) return;
+    this.conditionApi.getCurrent(this.assetId).subscribe({
+      next: (c) => (this.current = c),
+      error: (err) => this.showToast(apiErrorMessage(err, 'Could not reload the current assessment.')),
+    });
   }
 
   /** Newest first, for the assessment history table. */
@@ -515,6 +529,15 @@ export class AssetStatusCondition implements OnDestroy {
     this.formError = '';
     const { assetRegistrationId, ...fields } = a;
     this.assessmentForm = { ...fields };
+    // Then the stored record (GET /api/asset-condition-assessments/{id}), unless the form was closed or switched meanwhile
+    this.conditionApi.getById(a.id).subscribe({
+      next: (stored) => {
+        if (this.assessmentForm?.id !== a.id) return;
+        const { assetRegistrationId: _, ...storedFields } = stored;
+        this.assessmentForm = { ...storedFields };
+      },
+      error: (err) => (this.formError = apiErrorMessage(err, 'Could not load the latest assessment details.')),
+    });
   }
 
   /** Signed-in user, the default "Assessed By". */
@@ -571,6 +594,7 @@ export class AssetStatusCondition implements OnDestroy {
           this.assessments = this.assessments.map((a) => (a.id === record.id ? record : a));
           this.showToast('Assessment updated.');
         }
+        this.refreshCurrent();
         this.hoverIndex = null;
         this.assessmentForm = null;
       },

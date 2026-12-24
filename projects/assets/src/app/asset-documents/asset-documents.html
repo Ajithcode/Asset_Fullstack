@@ -106,15 +106,15 @@
         </select>
         <select class="control control--sm" aria-label="Document type" [(ngModel)]="typeFilter" (ngModelChange)="onFilterChange()">
           <option value="">Select Document Type</option>
-          <option *ngFor="let t of documentTypes" [value]="t">{{ t }}</option>
+          <option *ngFor="let t of filterTypes" [value]="t">{{ t }}</option>
         </select>
         <select class="control control--sm" aria-label="Lifecycle stage" [(ngModel)]="stageFilter" (ngModelChange)="onFilterChange()">
           <option value="">Select Lifecycle Stage</option>
-          <option *ngFor="let s of stages" [value]="s">{{ s }}</option>
+          <option *ngFor="let s of filterStages" [value]="s">{{ s }}</option>
         </select>
         <select class="control control--xs" aria-label="Status" [(ngModel)]="statusFilter" (ngModelChange)="onFilterChange()">
           <option value="">Select Status</option>
-          <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
+          <option *ngFor="let s of filterStatuses" [value]="s">{{ s }}</option>
         </select>
         <button type="button" class="link-btn" *ngIf="hasFilters" (click)="clearFilters()">Clear filters</button>
         <div class="view-toggle">

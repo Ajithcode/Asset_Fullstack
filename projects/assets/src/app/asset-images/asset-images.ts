@@ -211,6 +211,7 @@ export class AssetImages implements OnDestroy {
       next: (images) => {
         this.images = images;
         this.previewId = images[0]?.id ?? null;
+        this.loadFilterOptions();
       },
       error: (err) => (this.loadError = apiErrorMessage(err, 'Could not load the images.')),
     });
@@ -259,6 +260,7 @@ export class AssetImages implements OnDestroy {
           const photo = ASSET_PHOTO.get(this.asset.tag);
           this.headerImageId = images.find((i) => i.apiId === photo)?.id ?? 0;
           this.previewId = images[0]?.id ?? null;
+          this.loadFilterOptions(this.currentAsset?.id);
         },
         error: (err) => {
           this.loadError = apiErrorMessage(err, 'Could not load the images.');
@@ -284,12 +286,25 @@ export class AssetImages implements OnDestroy {
     return this.images.find((i) => i.id === this.headerImageId)?.src ?? this.asset.image;
   }
 
-  get tagOptions(): string[] {
-    return [...new Set(this.images.flatMap((i) => i.tags))].sort((a, b) => a.localeCompare(b));
+  /** Filter bar options, from GET /api/asset-images/filters (values in use) */
+  filterTypes: string[] = [];
+  tagOptions: string[] = [];
+  uploaderOptions: string[] = [];
+
+  private loadFilterOptions(assetRegistrationId?: string): void {
+    this.api.filters(assetRegistrationId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (f) => {
+        this.filterTypes = f.imageTypes ?? [];
+        this.tagOptions = f.tags ?? [];
+        this.uploaderOptions = f.uploaders ?? [];
+      },
+      error: (err) => this.showToast(apiErrorMessage(err, 'Could not load the image filters.')),
+    });
   }
 
-  get uploaderOptions(): string[] {
-    return [...new Set(this.images.map((i) => i.uploadedBy))].sort((a, b) => a.localeCompare(b));
+  /** Reloads the filter options after images were added, changed or deleted. */
+  private refreshFilterOptions(): void {
+    this.loadFilterOptions(this.allAssets ? undefined : this.currentAsset?.id);
   }
 
   get yearOptions(): string[] {
@@ -761,6 +776,7 @@ export class AssetImages implements OnDestroy {
           return;
         }
         this.images = [...added, ...this.images];
+        this.refreshFilterOptions();
         this.clearFilters();
         this.page = 1;
         this.openPreview(added[0]);
@@ -787,6 +803,7 @@ export class AssetImages implements OnDestroy {
   /** Puts an updated image in place of the one with the same local id. */
   private replaceImage(updated: AssetImage): void {
     this.images = this.images.map((i) => (i.id === updated.id ? updated : i));
+    this.refreshFilterOptions();
     if (this.gallery) this.gallery = this.gallery.map((i) => (i.id === updated.id ? updated : i));
   }
 
@@ -838,7 +855,22 @@ export class AssetImages implements OnDestroy {
   openEdit(image: AssetImage): void {
     this.closeMenus();
     this.editError = '';
-    this.edit = {
+    this.edit = this.editFormOf(image);
+    if (!image.apiId) return;
+    // The form opens with the listed values, then takes the stored image (GET /api/asset-images/{id})
+    this.api.get(image.apiId, image.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (fresh) => {
+        if (this.edit?.id !== image.id) return; // closed or another image opened meanwhile
+        // Keep the history already loaded from the event log when it is fuller than the record's own
+        this.replaceImage({ ...fresh, history: image.history.length > fresh.history.length ? image.history : fresh.history });
+        this.edit = this.editFormOf(fresh);
+      },
+      error: (err) => (this.editError = apiErrorMessage(err, 'Could not load the latest image details.')),
+    });
+  }
+
+  private editFormOf(image: AssetImage): EditForm {
+    return {
       id: image.id, title: image.title, description: image.description, type: image.type,
       tags: image.tags.join(', '), location: image.location, remarks: image.remarks,
     };
@@ -921,6 +953,7 @@ export class AssetImages implements OnDestroy {
           else this.galleryIndex = Math.min(this.galleryIndex, this.gallery.length - 1);
         }
         this.images = this.images.filter((i) => !ids.has(i.id));
+        this.refreshFilterOptions();
         // An asset whose photo was deleted falls back to its default picture
         for (const [tag, apiId] of ASSET_PHOTO) if (apiIds.includes(apiId)) ASSET_PHOTO.delete(tag);
         ids.forEach((id) => this.checked.delete(id));

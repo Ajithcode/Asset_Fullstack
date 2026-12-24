@@ -4,10 +4,8 @@ import { Observable, catchError, map, of, throwError } from 'rxjs';
 import { AuthService } from 'shared-ui';
 import { ASSET_API, TENANT } from '../services/asset-api';
 
-/** "Connected Asset", "Supporting Asset", "Component" or "Sub Asset" (GET /api/asset-relationships/types). */
-export type ApiRelationshipType = 'Connected Asset' | 'Supporting Asset' | 'Component' | 'Sub Asset';
-
-export const API_RELATIONSHIP_TYPES: ApiRelationshipType[] = ['Connected Asset', 'Supporting Asset', 'Component', 'Sub Asset'];
+/** A relationship type as GET /api/asset-relationships/types lists them, e.g. "Connected Asset" or "Accessory". */
+export type ApiRelationshipType = string;
 
 /** One linked sub asset (AssetRelationshipSubAssetResponse): a registered asset or a component of the main asset. */
 export interface SubAssetDto {
@@ -276,6 +274,16 @@ export class AssetRelationshipService {
       createdBy: this.auth.getUserEmail(),
       ...TENANT,
     });
+  }
+
+  /** GET /api/asset-relationships/types: the relationship types the API accepts. */
+  types(): Observable<ApiRelationshipType[]> {
+    return this.http.get<ApiRelationshipType[]>(`${this.url}/types`);
+  }
+
+  /** GET /api/asset-relationships/{id}: one main asset's relationship record as saved now. */
+  get(id: string): Observable<AssetRelationshipDto> {
+    return this.http.get<AssetRelationshipDto>(`${this.url}/${encodeURIComponent(id)}`);
   }
 
   /** Replaces the sub assets of one main asset (must keep at least one). */

@@ -40,7 +40,7 @@ import { AssignmentType, ENTITIES, TARGET_LABELS, isoDate, stamp } from '../../a
 import {
   AssetAssignmentService, AssignmentLookups, EMPTY_LOOKUPS, assignToOf, choicesFor, dayOf, departmentRequest, employeeRequest, locationFrom, uniqueSorted,
 } from '../../asset-assignment/asset-assignment.service';
-import { BulkConfirmDto, BulkDetailsRequest, BulkFieldKey, BulkFileCheckDto, BulkRecordDto, BulkAssignmentService, BulkValuesDto, saveBlob } from './bulk-assignment.service';
+import { BulkConfirmDto, BulkDetailsRequest, BulkFieldKey, BulkFileCheckDto, BulkIssueRowDto, BulkIssuesDto, BulkRecordDto, BulkAssignmentService, BulkValuesDto, saveBlob } from './bulk-assignment.service';
 import { pushToast } from 'shared-ui';
 
 type BulkField = 'tag' | 'assetName' | 'assetType' | 'type' | 'assignee' | 'department' | 'location' | 'from' | 'to' | 'reason' | 'costCenter' | 'remarks';
@@ -58,8 +58,6 @@ interface FieldDef {
   required: boolean;
   /** The file must have a column for it. */
   mustMap: boolean;
-  /** Headings auto-mapping recognises (lower case, letters only). */
-  aliases: string[];
 }
 
 interface ColumnMap {
@@ -118,18 +116,18 @@ interface CommonDetails {
 }
 
 const FIELDS: FieldDef[] = [
-  { key: 'tag', server: 'assetTag', label: 'Asset Tag / Serial', dataType: 'Text', required: true, mustMap: true, aliases: ['assettag', 'tag', 'assettagserial', 'serial', 'serialnumber', 'assetid'] },
-  { key: 'assetName', server: 'assetName', label: 'Asset Name', dataType: 'Text', required: true, mustMap: false, aliases: ['assetname', 'name', 'asset'] },
-  { key: 'assetType', server: 'assetType', label: 'Asset Type', dataType: 'Lookup', required: true, mustMap: false, aliases: ['assettype', 'category', 'assetcategory'] },
-  { key: 'type', server: 'assignmentType', label: 'Assignment Type', dataType: 'Lookup', required: true, mustMap: true, aliases: ['assignmenttype', 'type', 'assigntype'] },
-  { key: 'assignee', server: 'assignTo', label: 'Assign To', dataType: 'Lookup', required: true, mustMap: false, aliases: ['assignto', 'assigntoemployee', 'assignedto', 'assignee', 'employee', 'entity'] },
-  { key: 'department', server: 'department', label: 'Department', dataType: 'Lookup', required: true, mustMap: false, aliases: ['department', 'dept'] },
-  { key: 'location', server: 'location', label: 'Location / Site', dataType: 'Lookup', required: true, mustMap: false, aliases: ['location', 'locationsite', 'site'] },
-  { key: 'from', server: 'startDate', label: 'Start Date', dataType: 'Date', required: true, mustMap: false, aliases: ['startdate', 'fromdate', 'from', 'start'] },
-  { key: 'to', server: 'endDate', label: 'End Date', dataType: 'Date', required: false, mustMap: false, aliases: ['enddate', 'todate', 'to', 'end'] },
-  { key: 'reason', server: 'purpose', label: 'Purpose / Reason', dataType: 'Text', required: false, mustMap: false, aliases: ['purpose', 'reason', 'purposereason', 'assignmentreason'] },
-  { key: 'costCenter', server: 'costCenter', label: 'Cost Center', dataType: 'Lookup', required: false, mustMap: false, aliases: ['costcenter', 'costcentre', 'cc'] },
-  { key: 'remarks', server: 'notes', label: 'Notes / Remarks', dataType: 'Text', required: false, mustMap: false, aliases: ['notes', 'remarks', 'comment', 'comments', 'notesremarks'] },
+  { key: 'tag', server: 'assetTag', label: 'Asset Tag / Serial', dataType: 'Text', required: true, mustMap: true },
+  { key: 'assetName', server: 'assetName', label: 'Asset Name', dataType: 'Text', required: true, mustMap: false },
+  { key: 'assetType', server: 'assetType', label: 'Asset Type', dataType: 'Lookup', required: true, mustMap: false },
+  { key: 'type', server: 'assignmentType', label: 'Assignment Type', dataType: 'Lookup', required: true, mustMap: true },
+  { key: 'assignee', server: 'assignTo', label: 'Assign To', dataType: 'Lookup', required: true, mustMap: false },
+  { key: 'department', server: 'department', label: 'Department', dataType: 'Lookup', required: true, mustMap: false },
+  { key: 'location', server: 'location', label: 'Location / Site', dataType: 'Lookup', required: true, mustMap: false },
+  { key: 'from', server: 'startDate', label: 'Start Date', dataType: 'Date', required: true, mustMap: false },
+  { key: 'to', server: 'endDate', label: 'End Date', dataType: 'Date', required: false, mustMap: false },
+  { key: 'reason', server: 'purpose', label: 'Purpose / Reason', dataType: 'Text', required: false, mustMap: false },
+  { key: 'costCenter', server: 'costCenter', label: 'Cost Center', dataType: 'Lookup', required: false, mustMap: false },
+  { key: 'remarks', server: 'notes', label: 'Notes / Remarks', dataType: 'Text', required: false, mustMap: false },
 ];
 
 const VALIDATION_RULES = [
@@ -279,6 +277,10 @@ export class BulkAssignment implements OnInit, OnDestroy {
   checked = new Set<number>();
   editing = false;
   issueTab: IssueTab = 'all';
+  /** Errors & Warnings panel lines and tab counts. */
+  issues: BulkIssuesDto = { items: [], errorCount: 0, warningCount: 0 };
+  /** Server-suggested mapping for the uploaded file (field key → column). */
+  private suggested: Partial<Record<BulkFieldKey, string>> = {};
 
   previewSearch = '';
   showAll = { file: false, preview: false, warnings: false, errors: false };
@@ -362,7 +364,8 @@ export class BulkAssignment implements OnInit, OnDestroy {
   private saveMappingIfChanged(): Observable<unknown> {
     const mapping = this.mapping;
     const key = JSON.stringify(mapping);
-    if (key === this.savedMapping) return of(null);
+    // Unchanged: check the rows again against current assets and master data (POST {id}/validate)
+    if (key === this.savedMapping) return this.api.validate(this.batchId);
     return this.api.saveMapping(this.batchId, mapping).pipe(
       switchMap((r) => {
         this.savedMapping = key;
@@ -374,6 +377,7 @@ export class BulkAssignment implements OnInit, OnDestroy {
 
   private setRecords(records: BulkRecordDto[]): void {
     this.allRecords = records.map(toRecord);
+    this.loadIssues();
     this.validated = true;
     for (const i of [...this.checked]) if (!this.allRecords.some((r) => r.index === i)) this.checked.delete(i);
     if (this.page >= this.pageCount) this.page = 0;
@@ -456,12 +460,14 @@ export class BulkAssignment implements OnInit, OnDestroy {
           this.fileChecksDto = up.fileValidations ?? [];
           const empty = /(\d+) empty rows/.exec(this.fileChecksDto.find((c) => !c.passed && /empty/i.test(c.name))?.message ?? '');
           this.emptyRows = empty ? +empty[1] : 0;
+          this.suggested = up.suggestedMapping ?? {};
           this.columns = b.columns.map((h, i) => {
             const server = (Object.keys(up.suggestedMapping) as BulkFieldKey[]).find((k) => up.suggestedMapping[k] === h);
             return { header: h, field: FIELDS.find((f) => f.server === server)?.key ?? '', sample: this.rows.find((r) => r[i])?.[i] ?? '' };
           });
           this.savedMapping = '';
           this.allRecords = [];
+          this.issues = { items: [], errorCount: 0, warningCount: 0 };
           this.edits.clear();
           this.excluded.clear();
           this.checked.clear();
@@ -521,6 +527,7 @@ export class BulkAssignment implements OnInit, OnDestroy {
     this.rows = [];
     this.columns = [];
     this.allRecords = [];
+    this.issues = { items: [], errorCount: 0, warningCount: 0 };
     this.emptyRows = 0;
     this.fileChecksDto = [];
     this.savedMapping = '';
@@ -554,23 +561,28 @@ export class BulkAssignment implements OnInit, OnDestroy {
 
   // ===== Step 2: map columns =====
 
+  /** Auto-map: the server's suggested mapping for the file's headings (GET {id}/mapping). */
   autoMap(): void {
-    const used = new Set<BulkField>();
-    for (const c of this.columns) {
-      const h = norm(c.header);
-      const f = FIELDS.find((x) => !used.has(x.key) && (x.aliases.includes(h) || norm(x.label) === h));
-      c.field = f?.key ?? '';
-      if (f) used.add(f.key);
-    }
-    this.validated = false;
+    if (!this.batchId || this.busy) return;
+    this.call(this.api.mapping(this.batchId), (m) => {
+      this.suggested = m.suggestedMapping ?? {};
+      for (const c of this.columns) c.field = this.suggestedField(c.header);
+      this.onMappingChange();
+    }, 'The columns could not be auto-mapped.');
+  }
+
+  /** The field the server suggests for a file heading, or ''. */
+  private suggestedField(header: string): BulkField | '' {
+    const server = (Object.keys(this.suggested) as BulkFieldKey[]).find((k) => this.suggested[k] === header);
+    return FIELDS.find((f) => f.server === server)?.key ?? '';
   }
 
   /** Unticking a column leaves it out; ticking it again guesses its field. */
   toggleColumn(c: ColumnMap, on: boolean): void {
     if (!on) c.field = '';
     else {
-      const h = norm(c.header);
-      c.field = FIELDS.find((x) => !this.isMapped(x.key) && (x.aliases.includes(h) || norm(x.label) === h))?.key ?? '';
+      const f = this.suggestedField(c.header);
+      c.field = f && !this.isMapped(f) ? f : '';
     }
     this.onMappingChange();
   }
@@ -635,8 +647,20 @@ export class BulkAssignment implements OnInit, OnDestroy {
     return { valid: `${v} ${100 - v}`, warn: `${w} ${100 - w}`, warnOffset: -v, err: `${e} ${100 - e}`, errOffset: -(v + w) };
   }
 
-  get issueRows(): BulkRecord[] {
-    return this.records.filter((r) => r.state !== 'valid' && (this.issueTab === 'all' || r.state === this.issueTab));
+  /** Errors & Warnings panel: one line per issue (GET {id}/issues). */
+  get issueRows(): BulkIssueRowDto[] {
+    return this.issues.items.filter((i) => this.issueTab === 'all' || i.severity.toLowerCase() === this.issueTab);
+  }
+
+  private loadIssues(): void {
+    if (!this.batchId) return;
+    const id = this.batchId;
+    this.api.issues(id).subscribe({
+      next: (issues) => {
+        if (this.batchId === id) this.issues = issues;
+      },
+      error: (err) => this.showToast(apiErrorMessage(err, 'The errors and warnings could not be loaded.')),
+    });
   }
 
   setFilter(f: RecordFilter | ''): void {

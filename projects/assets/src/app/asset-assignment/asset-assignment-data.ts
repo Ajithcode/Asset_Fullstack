@@ -82,8 +82,6 @@ export interface Employee {
   location: string;
 }
 
-export const ENTITY_KINDS: EntityKind[] = ['Vendor / Supplier', 'Contractor', 'Customer / Client', 'Partner', 'Project', 'Cost Center', 'Other'];
-
 /**
  * Directory of other entities for "Assign to Other Entity". The Asset API stores the entity's details on the
  * assignment and has no entity list yet, so this stays empty until one is served.

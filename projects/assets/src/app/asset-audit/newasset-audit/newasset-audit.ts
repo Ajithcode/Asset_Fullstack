@@ -54,7 +54,7 @@ import {
 } from 'lucide-angular';
 import { ActivatedRoute } from '@angular/router';
 import { Observable, catchError, concatMap, forkJoin, from, last, map, mergeMap, of, switchMap, tap } from 'rxjs';
-import { AUDIT_TYPES, AuditType, isoDate } from '../asset-audit/asset-audit';
+import { AuditType, isoDate } from '../asset-audit/asset-audit';
 import {
   AssetAuditDto,
   AssetAuditService,
@@ -119,16 +119,6 @@ function toAuditAsset(a: RegisterAsset): AuditAsset {
   };
 }
 
-/** Fallback labels of the Audit Criteria checkboxes until the options load (same as the API's). */
-const AUDIT_CRITERIA = [
-  'Physical existence (asset present at location)',
-  'Condition check (visual inspection)',
-  'Asset tag / serial number verification',
-  'Accessories / components check',
-  'Compliance and documentation check',
-  'Update location / assignment if changed',
-  'Photo capture (mandatory)',
-];
 const OTHER_OPTION = 'Other';
 const PHOTO_OPTION = 'PhotoCapture';
 
@@ -164,8 +154,6 @@ interface CriteriaSettings {
   attachments: boolean;
 }
 
-const CRITERION_TYPES: CriterionType[] = ['Checklist', 'Condition Assessment', 'Compliance', 'Documentation', 'Custom'];
-const CHECK_METHODS = ['Visual Inspection', 'Scan Barcode / RFID', 'Compare with record', 'Functional Test', 'Measurement', 'Document Review', 'Photo Evidence'];
 const CRITERION_CATEGORIES = ['Existence', 'Identification', 'Location', 'Condition', 'Components', 'Compliance', 'Documentation', 'Safety', 'Custom', 'Other'];
 
 /** Ready-made criteria sets for "Load from Template", by API template key. */
@@ -364,7 +352,7 @@ export class NewassetAudit implements OnInit, OnDestroy {
     generator: Zap, electrical: PlugZap, tank: Cylinder, cooling: Fan, exhaust: Wind, hvac: AirVent, it: Server, vehicle: Truck, furniture: Armchair, safety: FireExtinguisher, tool: Wrench,
   };
   readonly steps = ['Basic Information', 'Scope & Assets', 'Audit Criteria', 'Assign & Schedule', 'Review & Submit'];
-  types: string[] = AUDIT_TYPES;
+  types: string[] = [];
   /** Location / site options: id and name. */
   locations: AuditLocation[] = [];
   departments: string[] = [];
@@ -378,14 +366,15 @@ export class NewassetAudit implements OnInit, OnDestroy {
   ];
   readonly calWeekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   readonly today = isoDate(new Date());
-  criteriaOptions: string[] = AUDIT_CRITERIA;
+  /** Audit Criteria checkboxes, criterion types, check methods and applies-to choices: from GET /api/asset-audits/options */
+  criteriaOptions: string[] = [];
   readonly guidelines = AUDIT_GUIDELINES;
-  criterionTypes: CriterionType[] = CRITERION_TYPES;
-  checkMethods: string[] = CHECK_METHODS;
+  criterionTypes: CriterionType[] = [];
+  checkMethods: string[] = [];
   readonly criterionCategories = CRITERION_CATEGORIES;
   /** "Load from Template" sets, with the criteria ids available. */
   templates: { name: string; ids: string[] }[] = [];
-  readonly appliesOptions: CriterionAppliesTo[] = ['All Assets', 'Selected Assets'];
+  appliesOptions: CriterionAppliesTo[] = [];
   readonly settingRows: { key: keyof CriteriaSettings; label: string; hint: string; icon: typeof Camera }[] = [
     { key: 'photos', label: 'Capture photos for all criteria', hint: 'Require photo evidence for each check item', icon: Camera },
     { key: 'passFail', label: 'Show pass/fail status', hint: 'Enable pass/fail result for checklist items', icon: CircleCheck },
@@ -424,7 +413,7 @@ export class NewassetAudit implements OnInit, OnDestroy {
   d: AuditDraft = {
     name: '', type: '', reference: '', description: '',
     location: '', department: '', category: '', selection: 'all', tags: [], rangeFrom: '', rangeTo: '', filterStatus: '', filterText: '',
-    criteria: AUDIT_CRITERIA.slice(0, 3), otherChecked: false, otherText: '', notes: '',
+    criteria: [], otherChecked: false, otherText: '', notes: '',
   };
   attachments: AuditAttachment[] = [];
   /** Notes card is being edited. */
@@ -548,6 +537,9 @@ export class NewassetAudit implements OnInit, OnDestroy {
           this.roles = options.roles as TeamRole[];
           this.optionKeys = Object.fromEntries(Object.entries(options.criteriaOptions).map(([key, label]) => [label, key]));
           this.criteriaOptions = Object.entries(options.criteriaOptions).filter(([key]) => key !== OTHER_OPTION).map(([, label]) => label);
+          this.appliesOptions = options.appliesTo as CriterionAppliesTo[];
+          // A new audit starts with the first three criteria ticked
+          if (!id && !this.d.criteria.length) this.d.criteria = this.criteriaOptions.slice(0, 3);
           this.optionTemplates = {};
           for (const t of templates) if (t.optionKey) (this.optionTemplates[t.optionKey] ??= []).push(t.key);
           this.criteria.items = templates.map(fromTemplate);

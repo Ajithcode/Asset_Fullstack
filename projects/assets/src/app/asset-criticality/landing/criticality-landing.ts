@@ -24,6 +24,7 @@ import {
 import { AccessService, ExportColumn, ExportMenu, ExportRequest, ExportService, pushToast } from 'shared-ui';
 import { Subject, Subscription, debounceTime, forkJoin, map } from 'rxjs';
 import { apiErrorMessage } from '../../services/asset-api';
+import { saveBlob } from '../../asset-documents/asset-lookup.service';
 import { FilterSelect, FilterSelectOption } from '../../shared/filter-select/filter-select';
 import {
   CriticalityApiService,
@@ -76,6 +77,8 @@ const COLUMNS: Column[] = [
 ];
 
 const DEFAULT_HIDDEN = ['condition', 'assessedBy'];
+/** Table columns that hold two export columns (CriticalityExportColumns keys); the others use their own key. */
+const EXCEL_COLUMNS: Record<string, string[]> = { category: ['category', 'assetType'], site: ['site', 'location'], department: ['department', 'owner'] };
 const COLUMNS_STORAGE_KEY = 'a360.assetCriticality.columns';
 const PAGE_SIZE = 20;
 
@@ -389,6 +392,27 @@ export class CriticalityLanding implements OnInit, OnDestroy {
 
   select(row: CriticalityAssetRow): void {
     this.selected = this.selected?.assetRegistrationId === row.assetRegistrationId ? null : row;
+  }
+
+  excelBusy = false;
+
+  /** Excel export from the server (GET /api/asset-criticality/export): same filters, sort and visible columns as the table. */
+  exportExcel(): void {
+    if (this.excelBusy || this.view !== 'assets') return;
+    this.excelBusy = true;
+    const columns = this.visibleColumns.flatMap((c) => EXCEL_COLUMNS[c.key] ?? [c.key]);
+    this.api.exportExcel(this.filters, this.sortBy, this.sortDir, columns).subscribe({
+      next: (blob) => {
+        this.excelBusy = false;
+        const d = new Date();
+        const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        saveBlob(blob, `asset-criticality-${day}.xlsx`);
+      },
+      error: (err) => {
+        this.excelBusy = false;
+        this.showToast(apiErrorMessage(err, 'Could not export the Excel file.'));
+      },
+    });
   }
 
   /** The filtered, sorted list (all pages) with the columns currently shown in the table. */

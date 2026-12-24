@@ -119,10 +119,7 @@ interface WorkflowStep {
   by?: string;
 }
 
-/** Fallback lists until GET /api/asset-disposals/options answers. */
-export const DISPOSAL_METHODS: DisposalMethod[] = ['Recycle', 'Scrap', 'Return to Vendor', 'Donate', 'Sell / Auction'];
 const DISPOSAL_STATUSES: DisposalStatus[] = ['Draft', 'Pending', 'Approved', 'Completed', 'Rejected', 'Cancelled'];
-export const REASONS = ['End of Life', 'Damaged Beyond Repair', 'Obsolete', 'Uneconomical to Repair', 'Lost / Stolen', 'Surplus / Not Required', 'Other'];
 
 /** Local "YYYY-MM-DDTHH:mm", the format the requested date is kept in. */
 export function nowStamp(): string {
@@ -237,7 +234,8 @@ export class AssetDisposal implements OnInit, OnDestroy {
     Building2, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Download, EllipsisVertical, FileText,
     Folder, Funnel, MapPin, Package, Paperclip, Pencil, Plus, Recycle, Save, Search, SlidersHorizontal, Trash2, Upload, X,
   };
-  methods: DisposalMethod[] = DISPOSAL_METHODS;
+  /** Disposal methods, from GET /api/asset-disposals/options */
+  methods: DisposalMethod[] = [];
   readonly statuses = DISPOSAL_STATUSES;
   readonly pageSizes = [10, 25, 50];
   private readonly router = inject(Router);
@@ -283,9 +281,9 @@ export class AssetDisposal implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.api.options().subscribe({
       next: (o) => {
-        if (o?.methods?.length) this.methods = o.methods.map((m) => m.method);
+        this.methods = (o?.methods ?? []).map((m) => m.method);
       },
-      error: () => undefined,
+      error: (err) => this.showToast(apiErrorMessage(err, 'Disposal options could not be loaded.')),
     });
     this.load();
   }

@@ -3,11 +3,11 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { LucideAngularModule, ArrowLeft, Box, CalendarDays, ChevronDown, ChevronRight, Network, Plus, Search, Trash2, X } from 'lucide-angular';
-import { Observable } from 'rxjs';
+import { Observable, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../services/asset-api';
 import { FROM_RELATIONSHIPS } from './user-relationships';
 import {
-  API_RELATIONSHIP_TYPES,
+  ApiRelationshipType,
   AssetRelationshipDto,
   AssetRelationshipService,
   RegisteredAsset,
@@ -137,7 +137,8 @@ function toGroup(r: AssetRelationshipDto): MainGroup {
 })
 export class AssetRelationshipList implements OnInit, OnDestroy {
   readonly icons = { ArrowLeft, Box, CalendarDays, ChevronDown, ChevronRight, Network, Plus, Search, Trash2, X };
-  readonly relationshipTypes = API_RELATIONSHIP_TYPES;
+  /** Relationship types for the sub asset type select (GET /api/asset-relationships/types). */
+  relationshipTypes: ApiRelationshipType[] = [];
 
   /** Saved relationships, one per main asset. */
   rels: AssetRelationshipDto[] = [];
@@ -184,6 +185,10 @@ export class AssetRelationshipList implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.loadAssets();
     this.loadRelationships();
+    this.api.types().subscribe({
+      next: (types) => (this.relationshipTypes = types),
+      error: (err) => this.showToast(apiErrorMessage(err, 'Could not load the relationship types.')),
+    });
   }
 
   ngOnDestroy(): void {
@@ -561,8 +566,13 @@ export class AssetRelationshipList implements OnInit, OnDestroy {
     const d = this.deleting;
     if (!d || this.saving) return;
     const r = this.savedFor(d.group.mainTag)!;
-    const remaining = r.subAssets.filter((s) => subAssetKey(s) !== d.link.key).map((s) => toSubAssetRef(s));
-    this.mutate(this.api.replaceSubAssets(r.id, remaining), 'Relationship removed.', () => (this.deleteId = null));
+    // The PUT replaces the whole sub asset list: build it from the record as saved now (GET /api/asset-relationships/{id})
+    const request = this.api.get(r.id).pipe(
+      switchMap((fresh) =>
+        this.api.replaceSubAssets(fresh.id, fresh.subAssets.filter((s) => subAssetKey(s) !== d.link.key).map((s) => toSubAssetRef(s))),
+      ),
+    );
+    this.mutate(request, 'Relationship removed.', () => (this.deleteId = null));
   }
 
   /** Runs a save / delete, then reloads the relationships and shows the message; errors stay in the open popup. */

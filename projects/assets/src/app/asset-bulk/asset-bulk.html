@@ -43,14 +43,13 @@
           <div class="form-rows">
             <span class="row-label">Import Type</span>
             <div class="radios" role="radiogroup" aria-label="Import type">
-              <label class="radio"><input type="radio" name="importType" value="create" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />Create New Assets</label>
-              <label class="radio"><input type="radio" name="importType" value="update" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />Update Existing Assets</label>
-              <label class="radio"><input type="radio" name="importType" value="upsert" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />Create or Update (Upsert)</label>
+              <label *ngFor="let o of importTypeOptions" class="radio"><input type="radio" name="importType" [value]="o.value" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />{{ o.label }}</label>
+              <span *ngIf="!options" class="muted">Loading…</span>
             </div>
             <span class="row-label">Select Template</span>
             <select class="control control--md" [(ngModel)]="templateName" name="templateName" aria-label="Template">
               <option value="" disabled>Select Template</option>
-              <option *ngFor="let t of templates" [value]="t.name">{{ t.name }}</option>
+              <option *ngFor="let t of templates" [value]="t.key" [title]="t.description">{{ t.name }}</option>
             </select>
           </div>
           <p *ngIf="templateLoading" class="muted">Downloading template…</p>
@@ -62,7 +61,7 @@
         <div *ngIf="step === 2" class="step-pane" role="tabpanel">
           <div class="form-rows">
             <span class="row-label">File Format</span>
-            <span>Microsoft Excel (.xlsx) or CSV (.csv), up to 10 MB</span>
+            <span>{{ fileFormatsText }}<ng-container *ngIf="maxFileBytes">, up to {{ formatSize(maxFileBytes) }}</ng-container></span>
           </div>
           <div class="upload-row">
             <input #fileInput type="file" hidden accept=".xlsx,.xls,.csv" (change)="onFileInput($event)" />
@@ -227,18 +226,14 @@
         <div class="form-rows form-rows--export">
           <span class="row-label">Export Type</span>
           <div class="radios" role="radiogroup" aria-label="Export type">
-            <label class="radio"><input type="radio" name="exportType" [checked]="exportType === 'master'" (change)="setExportType('master')" />Asset Master Data</label>
-            <label class="radio"><input type="radio" name="exportType" [checked]="exportType === 'related'" (change)="setExportType('related')" />Asset with Related Data</label>
-            <label class="radio"><input type="radio" name="exportType" [checked]="exportType === 'custom'" (change)="setExportType('custom')" />Custom Export</label>
+            <label *ngFor="let o of exportTypeOptions" class="radio"><input type="radio" name="exportType" [checked]="exportType === o.type" (change)="setExportType(o.type)" />{{ o.label }}</label>
           </div>
 
           <span class="row-label">Select Fields</span>
           <div>
             <select class="control control--md" [ngModel]="fieldSet" (ngModelChange)="setFieldSet($event)" name="fieldSet" aria-label="Fields to export">
               <option value="" disabled>Select Fields</option>
-              <option value="standard">Standard Fields (Recommended)</option>
-              <option value="all">All Fields</option>
-              <option value="custom">Choose Fields…</option>
+              <option *ngFor="let o of fieldSetOptions" [value]="o.value">{{ o.label }}</option>
             </select>
             <div *ngIf="fieldSet === 'custom'" class="field-checks">
               <span *ngIf="!exportFieldOptions.length" class="muted">Loading fields…</span>

@@ -232,6 +232,11 @@ export class AssetComponentsService {
     return `${this.registrationsUrl}/${encodeURIComponent(assetRegistrationId)}/components`;
   }
 
+  /** GET /api/asset-registrations/{id}/components/{componentId}: one component as saved now (same shape as a list row). */
+  getComponent(assetRegistrationId: string, componentId: string): Observable<AssetComponentDto> {
+    return this.http.get<AssetComponentDto>(`${this.componentsUrl(assetRegistrationId)}/${encodeURIComponent(componentId)}`);
+  }
+
   /** Every component of the asset (flat; parents via parentComponentId), all pages. */
   listComponents(assetRegistrationId: string): Observable<AssetComponentDto[]> {
     const page = (p: number) =>

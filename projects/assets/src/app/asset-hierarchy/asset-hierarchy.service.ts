@@ -104,6 +104,11 @@ export class AssetHierarchyService {
     return this.http.get<AssetHierarchyItemDto[]>(this.url);
   }
 
+  /** GET /api/asset-hierarchy/{id}: one item as saved now (same shape as a list row). */
+  getItem(id: string): Observable<AssetHierarchyItemDto> {
+    return this.http.get<AssetHierarchyItemDto>(`${this.url}/${encodeURIComponent(id)}`);
+  }
+
   create(input: HierarchyItemInput): Observable<AssetHierarchyItemDto> {
     return this.http.post<AssetHierarchyItemDto>(this.url, this.body(input));
   }

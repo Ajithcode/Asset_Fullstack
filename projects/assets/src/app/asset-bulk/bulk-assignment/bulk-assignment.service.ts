@@ -92,6 +92,40 @@ export interface BulkRecordDto {
   skippedReason: string | null;
 }
 
+/** GET {id}/mapping (AssetBulkAssignmentMappingResponse); only the parts the wizard reads. */
+export interface BulkMappingDto {
+  batch: BulkBatchDto;
+  mapping: Partial<Record<BulkFieldKey, string>>;
+  /** The server's guess for the file's headings (field key → column). */
+  suggestedMapping: Partial<Record<BulkFieldKey, string>>;
+}
+
+/** One line of the Errors & Warnings panel (AssetBulkAssignmentIssueResponse). */
+export interface BulkIssueRowDto {
+  rowNumber: number;
+  assetTag: string | null;
+  field: string;
+  fieldLabel: string;
+  severity: 'Error' | 'Warning';
+  message: string;
+  details: string | null;
+}
+
+interface BulkIssuesPageDto {
+  items: BulkIssueRowDto[];
+  totalCount: number;
+  errorCount: number;
+  warningCount: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface BulkIssuesDto {
+  items: BulkIssueRowDto[];
+  errorCount: number;
+  warningCount: number;
+}
+
 interface BulkRecordsPageDto {
   items: BulkRecordDto[];
   totalCount: number;
@@ -190,6 +224,31 @@ export class BulkAssignmentService {
     return page(1).pipe(
       expand(({ n, r }) => (n * PAGE < r.totalCount ? page(n + 1) : of())),
       reduce((all, { r }) => all.concat(r.items ?? []), [] as BulkRecordDto[]),
+    );
+  }
+
+  /** Map Columns: the saved mapping and the server's suggested mapping for the file's headings. */
+  mapping(id: string): Observable<BulkMappingDto> {
+    return this.http.get<BulkMappingDto>(`${this.url}/${encodeURIComponent(id)}/mapping`);
+  }
+
+  /** Checks every row again against current assets and master data (keeps Edit Data changes). */
+  validate(id: string): Observable<BulkBatchDto> {
+    return this.http.post<BulkBatchDto>(`${this.url}/${encodeURIComponent(id)}/validate`, {});
+  }
+
+  /** Every error and warning of the batch, one line per issue, with the tab counts. */
+  issues(id: string): Observable<BulkIssuesDto> {
+    const page = (n: number) =>
+      this.http
+        .get<BulkIssuesPageDto>(`${this.url}/${encodeURIComponent(id)}/issues`, { params: new HttpParams().set('page', n).set('pageSize', PAGE) })
+        .pipe(map((r) => ({ n, r })));
+    return page(1).pipe(
+      expand(({ n, r }) => (n * PAGE < r.totalCount ? page(n + 1) : of())),
+      reduce(
+        (all, { r }) => ({ items: all.items.concat(r.items ?? []), errorCount: r.errorCount, warningCount: r.warningCount }),
+        { items: [], errorCount: 0, warningCount: 0 } as BulkIssuesDto,
+      ),
     );
   }
 

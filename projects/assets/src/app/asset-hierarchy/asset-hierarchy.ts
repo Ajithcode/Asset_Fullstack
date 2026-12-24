@@ -615,6 +615,33 @@ export class AssetHierarchy implements OnInit {
     this.formError = '';
     this.resetParentInput();
     this.formOpen = true;
+    // Opened from the loaded tree; refresh from GET /api/asset-hierarchy/{id} so the edit starts from what is saved now
+    const opened = this.form;
+    const untouched = JSON.stringify(opened);
+    this.api.getItem(n.id).subscribe({
+      next: (dto) => {
+        Object.assign(n, {
+          name: dto.name,
+          tag: dto.assetTag ?? '',
+          type: dto.assetTypeName ?? '',
+          model: dto.modelName ?? '',
+          manufacturer: dto.manufacturerName ?? '',
+          status: dto.status || 'Active',
+          dto,
+        });
+        if (this.editingNode !== n || !this.formOpen || this.form !== opened || JSON.stringify(this.form) !== untouched) return;
+        this.form = {
+          ...opened,
+          name: n.name,
+          tag: n.tag,
+          typeId: dto.assetTypeId ?? '',
+          modelId: dto.modelId ?? '',
+          manufacturer: n.manufacturer,
+          status: n.status === 'Inactive' ? 'Inactive' : 'Active',
+        };
+      },
+      error: (err) => this.showToast(apiErrorMessage(err, `Could not load the latest details of ${n.name}.`)),
+    });
   }
 
   isTagTaken(tag: string): boolean {

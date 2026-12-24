@@ -394,6 +394,11 @@ export class CustomFieldsService {
     return this.fetchAll<CustomFieldDto>(this.fieldsUrl).pipe(map((items) => items.map(toCustomField)));
   }
 
+  /** GET /api/asset-custom-fields/{id}: the field as saved now (same shape as a list row). */
+  getField(id: string): Observable<CustomField> {
+    return this.http.get<CustomFieldDto>(`${this.fieldsUrl}/${encodeURIComponent(id)}`).pipe(map(toCustomField));
+  }
+
   createField(body: SaveCustomFieldRequest): Observable<CustomField> {
     return this.http.post<CustomFieldDto>(this.fieldsUrl, { ...body, ...this.createStamp() }).pipe(map(toCustomField));
   }
@@ -423,6 +428,11 @@ export class CustomFieldsService {
     return this.fetchAll<FieldGroupDto>(this.groupsUrl).pipe(map((items) => items.map(toFieldGroup)));
   }
 
+  /** GET /api/asset-field-groups/{id}: the group with its assigned fields in display order. */
+  getGroup(id: string): Observable<FieldGroupDto> {
+    return this.http.get<FieldGroupDto>(`${this.groupsUrl}/${encodeURIComponent(id)}`);
+  }
+
   createGroup(body: SaveFieldGroupRequest): Observable<FieldGroupDto> {
     return this.http.post<FieldGroupDto>(this.groupsUrl, { ...body, ...this.createStamp() });
   }
@@ -447,6 +457,11 @@ export class CustomFieldsService {
 
   listLayouts(): Observable<FieldLayoutDto[]> {
     return this.fetchAll<FieldLayoutDto>(this.layoutsUrl);
+  }
+
+  /** GET /api/asset-field-layouts/{id}: the layout as saved now. */
+  getLayout(id: string): Observable<FieldLayoutDto> {
+    return this.http.get<FieldLayoutDto>(`${this.layoutsUrl}/${encodeURIComponent(id)}`);
   }
 
   createLayout(body: SaveFieldLayoutRequest): Observable<FieldLayoutDto> {

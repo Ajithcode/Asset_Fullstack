@@ -264,6 +264,13 @@ export class CriticalityApiService {
     return this.http.get<Paged<CriticalityAssetRow>>(`${this.url}/assets`, { params });
   }
 
+  /** GET /api/asset-criticality/export — Excel (.xlsx) of the landing list with the same filters and sort; columns = export column keys in order. */
+  exportExcel(filters: CriticalityFilters, sortBy: string, sortDir: 'asc' | 'desc', columns: string[]): Observable<Blob> {
+    let params = toParams(filters).set('sortBy', sortBy).set('sortDir', sortDir).set('format', 'xlsx');
+    if (columns.length) params = params.set('columns', columns.join(','));
+    return this.http.get(`${this.url}/export`, { params, responseType: 'blob' });
+  }
+
   kpis(filters: CriticalityFilters): Observable<CriticalityKpis> {
     return this.http.get<CriticalityKpis>(`${this.url}/kpis`, { params: toParams(filters) });
   }

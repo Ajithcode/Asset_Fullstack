@@ -201,6 +201,28 @@ function toLifeUnit(value: string | null): LifeUnit {
 const LIFE_UNIT_API: Record<LifeUnit, string> = { hrs: 'Running hours', months: 'Months' };
 
 /** Builds the component tree of an asset from the API's flat list. */
+/** The saved fields of a component (AssetComponentResponse) as the screen shows them. */
+function componentFields(d: AssetComponentDto) {
+  return {
+    apiId: d.id,
+    assetRegistrationId: d.assetRegistrationId,
+    parentApiId: d.parentComponentId,
+    name: d.componentName,
+    tag: d.componentTag,
+    model: d.model ?? '',
+    manufacturer: d.manufacturer ?? '',
+    partNumber: d.partNumber ?? '',
+    serialNumber: d.serialNumber ?? '',
+    installedDate: isoDate(d.installedDate),
+    expectedReplacement: isoDate(d.expectedReplacementDate),
+    lifeUsed: Number(d.lifecycleUsed) || 0,
+    lifeTotal: Number(d.lifecycleRatedLife) || 0,
+    lifeUnit: toLifeUnit(d.lifecycleUnit),
+    status: toStatus(d.status),
+    description: d.description ?? '',
+  };
+}
+
 function buildTree(dtos: AssetComponentDto[], previous: AssetComponent[]): AssetComponent[] {
   // Keep the in-session maintenance / service data of components that are still there.
   const old = new Map<string, AssetComponent>();
@@ -212,22 +234,7 @@ function buildTree(dtos: AssetComponentDto[], previous: AssetComponent[]): Asset
     const before = old.get(d.id);
     nodes.set(d.id, {
       id: numericIdOf(d.id),
-      apiId: d.id,
-      assetRegistrationId: d.assetRegistrationId,
-      parentApiId: d.parentComponentId,
-      name: d.componentName,
-      tag: d.componentTag,
-      model: d.model ?? '',
-      manufacturer: d.manufacturer ?? '',
-      partNumber: d.partNumber ?? '',
-      serialNumber: d.serialNumber ?? '',
-      installedDate: isoDate(d.installedDate),
-      expectedReplacement: isoDate(d.expectedReplacementDate),
-      lifeUsed: Number(d.lifecycleUsed) || 0,
-      lifeTotal: Number(d.lifecycleRatedLife) || 0,
-      lifeUnit: toLifeUnit(d.lifecycleUnit),
-      status: toStatus(d.status),
-      description: d.description ?? '',
+      ...componentFields(d),
       icon: guessComponentIcon(d.componentName),
       children: [],
       maintenance: before?.maintenance,
@@ -908,6 +915,24 @@ export class AssetComponents {
     this.formSubmitted = false;
     this.formError = '';
     this.formOpen = true;
+    if (!c.apiId || !c.assetRegistrationId) return;
+    // Opened from the loaded list; refresh from GET .../components/{componentId} so the edit starts from what is saved now
+    const opened = this.form;
+    const untouched = JSON.stringify(opened);
+    this.api.getComponent(c.assetRegistrationId, c.apiId).subscribe({
+      next: (dto) => {
+        // keep its place in the loaded tree; a moved component shows under its new parent on the next load
+        Object.assign(c, { ...componentFields(dto), parentApiId: c.parentApiId });
+        if (this.editing !== c || !this.formOpen || this.form !== opened || JSON.stringify(this.form) !== untouched) return;
+        this.form = {
+          ...opened,
+          name: c.name, tag: c.tag, model: c.model, manufacturer: c.manufacturer, partNumber: c.partNumber, serialNumber: c.serialNumber,
+          installedDate: c.installedDate, expectedReplacement: c.expectedReplacement, lifeUsed: c.lifeUsed, lifeTotal: c.lifeTotal,
+          lifeUnit: c.lifeUnit, status: c.status, description: c.description,
+        };
+      },
+      error: (err) => this.showToast(apiErrorMessage(err, `Could not load the latest details of ${c.name}.`)),
+    });
   }
 
   isTagTaken(tag: string): boolean {

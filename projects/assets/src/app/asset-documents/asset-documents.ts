@@ -142,7 +142,10 @@ export class AssetDocuments implements OnDestroy {
     'Decommissioning', 'Disposal', 'Other',
   ];
   readonly stages = Object.keys(STAGE_TONES);
-  readonly statuses: DocStatus[] = ['Active', 'Expired', 'Draft'];
+  /** Filter bar options, from GET /api/asset-documents/filters (values in use) */
+  filterTypes: string[] = [];
+  filterStages: string[] = [];
+  filterStatuses: DocStatus[] = [];
   readonly pageSizes = [10, 20, 50];
 
   documents: ApiDocument[] = [];
@@ -226,6 +229,7 @@ export class AssetDocuments implements OnDestroy {
         this.documents = docs;
         this.previewId = docs[0]?.id ?? null;
         this.refreshFileUrl();
+        this.loadFilterOptions();
       },
       error: (err) => (this.loadError = apiErrorMessage(err, 'Could not load the documents.')),
     });
@@ -264,12 +268,26 @@ export class AssetDocuments implements OnDestroy {
           this.documents = docs;
           this.previewId = docs[0]?.id ?? null;
           this.refreshFileUrl();
+          this.loadFilterOptions(this.currentAsset?.id);
         },
         error: (err) => {
           this.loadError = apiErrorMessage(err, 'Could not load the documents.');
           this.showToast(this.loadError);
         },
       });
+  }
+
+  /** Filter dropdowns: the document types, lifecycle stages and statuses in use (GET /api/asset-documents/filters). */
+  private loadFilterOptions(assetRegistrationId?: string): void {
+    this.api.filters(assetRegistrationId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (f) => {
+        this.filterTypes = f.documentTypes ?? [];
+        this.filterStages = f.lifecycleStages ?? [];
+        // The service calls a draft document "Inactive"; this page shows it as Draft
+        this.filterStatuses = (f.statuses ?? []).map((s) => (s === 'Inactive' ? 'Draft' : s)) as DocStatus[];
+      },
+      error: (err) => this.showToast(apiErrorMessage(err, 'Could not load the document filters.')),
+    });
   }
 
   /** Clears the per-asset view state. */
@@ -758,6 +776,7 @@ export class AssetDocuments implements OnDestroy {
         }
         created.forEach((d) => d.versions.forEach((v) => (v.note = note)));
         this.documents = [...created, ...this.documents];
+        this.refreshFilterOptions();
         this.upload = null;
         this.clearFilters();
         this.page = 1;
@@ -780,6 +799,12 @@ export class AssetDocuments implements OnDestroy {
   /** Puts an updated document in place of the one with the same local id. */
   private replaceDoc(updated: ApiDocument): void {
     this.documents = this.documents.map((d) => (d.id === updated.id ? updated : d));
+    this.refreshFilterOptions();
+  }
+
+  /** Reloads the filter options after documents were added, changed or deleted. */
+  private refreshFilterOptions(): void {
+    this.loadFilterOptions(this.allAssets ? undefined : this.currentAsset?.id);
   }
 
   // ===== Edit details =====
@@ -787,7 +812,21 @@ export class AssetDocuments implements OnDestroy {
   openEdit(doc: ApiDocument): void {
     this.closeMenus();
     this.editError = '';
-    this.edit = {
+    this.edit = this.editFormOf(doc);
+    if (!doc.apiId) return;
+    // The form opens with the listed values, then takes the stored document (GET /api/asset-documents/{id})
+    this.api.get(doc.apiId, doc.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (fresh) => {
+        if (this.edit?.id !== doc.id) return; // closed or another document opened meanwhile
+        this.replaceDoc({ ...fresh, versions: fresh.versions.length ? fresh.versions : doc.versions });
+        this.edit = this.editFormOf(fresh);
+      },
+      error: (err) => (this.editError = apiErrorMessage(err, 'Could not load the latest document details.')),
+    });
+  }
+
+  private editFormOf(doc: ApiDocument): EditForm {
+    return {
       id: doc.id, name: doc.name, type: doc.type, stage: doc.stage, expiryDate: doc.expiryDate,
       draft: doc.draft, description: doc.description, tags: doc.tags.join(', '),
     };
@@ -873,6 +912,7 @@ export class AssetDocuments implements OnDestroy {
       request,
       () => {
         this.documents = this.documents.filter((d) => !ids.has(d.id));
+        this.refreshFilterOptions();
         ids.forEach((id) => this.checked.delete(id));
         if (this.previewId !== null && ids.has(this.previewId)) {
           this.previewId = this.documents[0]?.id ?? null;

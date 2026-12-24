@@ -34,7 +34,6 @@ import {
   AssetCriticalityService,
   CriticalityAssessment,
   CriticalityOptions,
-  MITIGATION_STATUSES,
   MitigationAction,
   MitigationStatus,
   RISK_SCALE,
@@ -87,16 +86,6 @@ interface MitigationForm {
 const LEVELS: CriticalityLevel[] = ['Critical', 'High', 'Medium', 'Low'];
 /** Matrix axis labels, index 0 = 1 (very low). */
 const SCALE = RISK_SCALE;
-/** Criteria the first assessment of an asset starts with, until GET /api/asset-criticality/options answers. */
-const DEFAULT_CRITERIA = [
-  { name: 'Operational Impact', weight: 25 },
-  { name: 'Safety Impact', weight: 20 },
-  { name: 'Financial Impact', weight: 20 },
-  { name: 'Compliance / Regulatory', weight: 15 },
-  { name: 'Environmental Impact', weight: 10 },
-  { name: 'Reputation Impact', weight: 10 },
-];
-
 /** Radar geometry in SVG user units. */
 const RADAR = { cx: 210, cy: 120, r: 78, labelR: 104 };
 
@@ -139,9 +128,8 @@ export class AssetCriticality implements OnDestroy {
   readonly scale = SCALE;
   readonly radar = RADAR;
   readonly scoreSteps = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
-  readonly mitigationStatuses: MitigationStatus[] = MITIGATION_STATUSES;
-  readonly assessmentMethods = ['Risk Matrix (Weighted)', 'Risk Matrix (Simple)', 'FMECA', 'Expert Judgement'];
-  readonly reviewFrequencies = ['Every 3 Months', 'Every 6 Months', 'Every 12 Months'];
+  /** Status choices of a mitigation action, from GET /api/asset-risk-mitigation-actions/statuses. */
+  mitigationStatuses: MitigationStatus[] = [];
 
   @ViewChild('subtabsEl') private subtabsEl?: ElementRef<HTMLElement>;
 
@@ -219,6 +207,10 @@ export class AssetCriticality implements OnDestroy {
       });
     this.loadList();
     this.api.getOptions().subscribe({ next: (o) => (this.options = o), error: () => (this.options = null) });
+    this.api.getMitigationStatuses().subscribe({
+      next: (list) => (this.mitigationStatuses = list),
+      error: (err) => this.showToast(apiErrorMessage(err, 'Could not load the mitigation statuses.')),
+    });
   }
 
   ngOnDestroy(): void {
@@ -249,14 +241,14 @@ export class AssetCriticality implements OnDestroy {
         this.asset = found.header;
         this.assetId = found.id;
         this.loadSub = forkJoin({
+          current: this.api.getCurrent(found.id),
           history: this.api.getHistory(found.id),
           mitigations: this.api.getMitigations(found.id),
           related: this.api.getRelated(found.id).pipe(catchError(() => of([] as RelatedAssetLink[]))),
           detail: from(loadAssetDetail(found.header.tag)),
         }).subscribe({
-          next: ({ history, mitigations, related, detail }) => {
+          next: ({ current, history, mitigations, related, detail }) => {
             this.loading = false;
-            const current = history.find((h) => h.isCurrent) ?? history[0];
             this.crit = current
               ? {
                   ...current,

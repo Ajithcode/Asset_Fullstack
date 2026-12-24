@@ -430,20 +430,20 @@
         </ul>
       </section>
       <section class="card panel">
-        <div class="panel-head"><lucide-icon class="head-icon t-red" [img]="icons.CircleX" [size]="20"></lucide-icon><h3 class="grow">Errors &amp; Warnings ({{ errorCount + warningRecords.length }})</h3></div>
+        <div class="panel-head"><lucide-icon class="head-icon t-red" [img]="icons.CircleX" [size]="20"></lucide-icon><h3 class="grow">Errors &amp; Warnings ({{ issues.errorCount + issues.warningCount }})</h3></div>
         <div class="sub-tabs sub-tabs--flush" role="tablist">
-          <button type="button" role="tab" [class.is-on]="issueTab === 'all'" (click)="issueTab = 'all'">All ({{ errorCount + warningRecords.length }})</button>
-          <button type="button" role="tab" [class.is-on]="issueTab === 'error'" (click)="issueTab = 'error'">Errors ({{ errorCount }})</button>
-          <button type="button" role="tab" [class.is-on]="issueTab === 'warning'" (click)="issueTab = 'warning'">Warnings ({{ warningRecords.length }})</button>
+          <button type="button" role="tab" [class.is-on]="issueTab === 'all'" (click)="issueTab = 'all'">All ({{ issues.errorCount + issues.warningCount }})</button>
+          <button type="button" role="tab" [class.is-on]="issueTab === 'error'" (click)="issueTab = 'error'">Errors ({{ issues.errorCount }})</button>
+          <button type="button" role="tab" [class.is-on]="issueTab === 'warning'" (click)="issueTab = 'warning'">Warnings ({{ issues.warningCount }})</button>
         </div>
         <div class="issue-list">
           <table class="aa-table side-table">
             <thead><tr><th>Row</th><th>Field</th><th>Issue</th></tr></thead>
             <tbody>
-              <tr *ngFor="let r of issueRows" [title]="r.detail">
-                <td>{{ r.row - 1 }}</td>
-                <td>{{ r.field }}</td>
-                <td><span class="issue" [ngClass]="'issue--' + r.state"><lucide-icon [img]="r.state === 'error' ? icons.CircleX : icons.TriangleAlert" [size]="14"></lucide-icon>{{ r.issue }}</span></td>
+              <tr *ngFor="let r of issueRows" [title]="r.details || r.message">
+                <td>{{ r.rowNumber - 1 }}</td>
+                <td>{{ r.fieldLabel }}</td>
+                <td><span class="issue" [ngClass]="r.severity === 'Error' ? 'issue--error' : 'issue--warning'"><lucide-icon [img]="r.severity === 'Error' ? icons.CircleX : icons.TriangleAlert" [size]="14"></lucide-icon>{{ r.message }}</span></td>
               </tr>
               <tr *ngIf="!issueRows.length"><td colspan="3" class="empty">No issues.</td></tr>
             </tbody>

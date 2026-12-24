@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
 import { AuthService } from 'shared-ui';
@@ -6,6 +6,13 @@ import { ASSET_API, TENANT } from '../services/asset-api';
 import { AssetImage, ImageEvent } from '../asset-details/asset-details';
 import { AssetLookupService, EventLogDto, toLocalDateTime } from '../asset-documents/asset-lookup.service';
 import { num, splitAssetFiles, str, strList } from '../asset-documents/asset-files';
+
+/** GET /api/asset-images/filters (AssetImageFilterOptionsResponse): the values in use. */
+export interface AssetImageFilterOptions {
+  imageTypes: string[];
+  tags: string[];
+  uploaders: string[];
+}
 
 /** Raw shape returned by /api/asset-images (AssetImageResponse). */
 interface AssetImageDto {
@@ -298,6 +305,17 @@ export class AssetImagesService {
       }),
       map((d) => toApiImage(d, image.id)),
     );
+  }
+
+  /** GET /api/asset-images/filters: image types, tags and uploaders in use (one asset when given). */
+  filters(assetRegistrationId?: string): Observable<AssetImageFilterOptions> {
+    const params = assetRegistrationId ? new HttpParams().set('assetRegistrationId', assetRegistrationId) : new HttpParams();
+    return this.http.get<AssetImageFilterOptions>(`${this.apiUrl}/filters`, { params });
+  }
+
+  /** GET /api/asset-images/{id}: the stored image, kept under the local id `id`. */
+  get(apiId: string, id: number): Observable<ApiImage> {
+    return this.http.get<AssetImageDto>(`${this.apiUrl}/${encodeURIComponent(apiId)}`).pipe(map((d) => toApiImage(d, id)));
   }
 
   /** DELETE /api/asset-images/{id} */

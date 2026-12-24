@@ -46,8 +46,6 @@ import {
   AssetDocumentItemDto,
   MaintenanceSparePartDto,
   MaintenanceWorkOrderDto,
-  SR_API_PRIORITIES,
-  SR_API_REQUEST_TYPES,
   ServiceRequestApiService,
   ServiceRequestDto,
   ServiceRequestRelatedDto,
@@ -201,8 +199,9 @@ export class ServiceRequest implements OnDestroy {
   };
   readonly typeIcons = ASSET_TYPE_ICONS;
   readonly tabs = TABS;
-  categories: string[] = SR_API_REQUEST_TYPES;
-  priorities: string[] = SR_API_PRIORITIES;
+  /** Request types and priorities, from GET /api/service-requests/options */
+  categories: string[] = [];
+  priorities: string[] = [];
   readonly technicians = TECHNICIANS;
   readonly pageSizes = [10, 25, 50];
   readonly uploadAccept = UPLOAD_EXTS.map((e) => '.' + e).join(',');
@@ -259,10 +258,10 @@ export class ServiceRequest implements OnDestroy {
     const destroyRef = inject(DestroyRef);
     this.api.options().pipe(takeUntilDestroyed(destroyRef)).subscribe({
       next: (o) => {
-        if (o.requestTypes?.length) this.categories = o.requestTypes;
-        if (o.priorities?.length) this.priorities = o.priorities;
+        this.categories = o.requestTypes ?? [];
+        this.priorities = o.priorities ?? [];
       },
-      error: () => undefined, // keep the built-in lists
+      error: (err) => this.showToast(apiErrorMessage(err, 'Service request options could not be loaded.')),
     });
 
     this.load$.pipe(switchMap((k) => this.loadAll(k.tag, k.id)), takeUntilDestroyed(destroyRef)).subscribe();
