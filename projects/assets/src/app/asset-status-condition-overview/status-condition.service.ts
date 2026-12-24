@@ -2,10 +2,128 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import { ASSET_API, MEDIA_API } from '../services/asset-api';
+import { dueBand } from './asset-state';
 
 /** Statuses an asset can be given on the Asset Status & Condition pages. */
 export const OPERATIONAL_STATUSES = ['Active', 'Under Maintenance', 'Out of Service'] as const;
 export const PHYSICAL_CONDITIONS = ['Excellent', 'Good', 'Fair', 'Poor', 'Critical'] as const;
+
+/** Operational Status Master row (Administration › Master Data › Asset Status & Condition). */
+export interface StatusMasterRow {
+  code: string;
+  name: string;
+  meaning: string;
+  color: string;
+  sortOrder: number;
+  /** Counts as available for operation (Operational Assets KPI). */
+  operational: boolean;
+}
+
+/** The statuses the API accepts (GET /options statuses), with their meaning. */
+export const STATUS_MASTER: StatusMasterRow[] = [
+  { code: 'ACT', name: 'Active', meaning: 'Available for intended operation', color: '#16a34a', sortOrder: 1, operational: true },
+  { code: 'UMT', name: 'Under Maintenance', meaning: 'Temporarily unavailable due to planned / corrective maintenance', color: '#d97706', sortOrder: 2, operational: false },
+  { code: 'OOS', name: 'Out of Service', meaning: 'Unavailable for operation', color: '#dc2626', sortOrder: 3, operational: false },
+];
+
+/** Condition Master: score ranges are illustrative; they are not Health Score ranges. */
+export const CONDITION_MASTER: { name: string; min: number; max: number; meaning: string; color: string }[] = [
+  { name: 'Excellent', min: 90, max: 100, meaning: 'Near-new or exceptionally good condition', color: '#15803d' },
+  { name: 'Good', min: 75, max: 89, meaning: 'Normal operating condition', color: '#16a34a' },
+  { name: 'Fair', min: 50, max: 74, meaning: 'Some deterioration', color: '#d97706' },
+  { name: 'Poor', min: 25, max: 49, meaning: 'Significant deterioration', color: '#ea580c' },
+  { name: 'Critical', min: 0, max: 24, meaning: 'Severe deterioration or immediate attention required', color: '#dc2626' },
+];
+
+/** Status Transition Rules: the statuses each status may change to. */
+export const STATUS_TRANSITIONS: Record<string, string[]> = {
+  Active: ['Under Maintenance', 'Out of Service'],
+  'Under Maintenance': ['Active', 'Out of Service'],
+  'Out of Service': ['Active', 'Under Maintenance'],
+};
+
+/** One row of the Status Transition Rules table: from → to, allowed, approval and what triggers it. */
+export interface StatusTransitionRule {
+  from: string;
+  to: string;
+  allowed: boolean;
+  requiresApproval: boolean;
+  trigger: string;
+}
+
+/** Every submitted status change goes through the approval levels (the API's rule); high-impact moves also need a justification. */
+export const STATUS_TRANSITION_RULES: StatusTransitionRule[] = [
+  { from: 'Active', to: 'Under Maintenance', allowed: true, requiresApproval: true, trigger: 'Maintenance work order started' },
+  { from: 'Active', to: 'Out of Service', allowed: true, requiresApproval: true, trigger: 'Manual (Critical & High assets need a justification)' },
+  { from: 'Under Maintenance', to: 'Active', allowed: true, requiresApproval: true, trigger: 'Work order completed + functional test' },
+  { from: 'Under Maintenance', to: 'Out of Service', allowed: true, requiresApproval: true, trigger: 'Fault found during maintenance' },
+  { from: 'Out of Service', to: 'Active', allowed: true, requiresApproval: true, trigger: 'Return to service after verification (justification required)' },
+  { from: 'Out of Service', to: 'Under Maintenance', allowed: true, requiresApproval: true, trigger: 'Corrective work order raised' },
+  { from: 'Any', to: 'Disposed', allowed: false, requiresApproval: false, trigger: 'Not an operational status: Disposed is a Lifecycle Stage (Asset Disposal workflow)' },
+  { from: 'Any', to: 'Retired', allowed: false, requiresApproval: false, trigger: 'Not an operational status: Retired is a Lifecycle Stage (Asset Lifecycle)' },
+  { from: 'Tracking Status', to: 'Operational Status', allowed: false, requiresApproval: false, trigger: 'Tracker offline / stale updates Tracking Status only' },
+];
+
+/** The 8 separate state dimensions of an asset and their value sets. */
+export const STATE_DIMENSIONS: { name: string; owner: string; source: string; values: string[]; note: string }[] = [
+  { name: 'Lifecycle Stage', owner: 'Asset Lifecycle', source: 'BE', values: ['Procured', 'Installed', 'In Service', 'Retired', 'Disposed'], note: 'Disposed / Retired live here, never in Operational Status' },
+  { name: 'Operational Status', owner: 'Status & Condition', source: 'FE', values: ['Active', 'Under Maintenance', 'Out of Service'], note: 'Changed via Status Transition Rules' },
+  { name: 'Physical Condition', owner: 'Condition Service', source: 'FE', values: ['Excellent', 'Good', 'Fair', 'Poor', 'Critical'], note: 'From Inspection / Maintenance assessments' },
+  { name: 'Health Score', owner: 'Health Calculation Engine', source: 'BE', values: ['0–100', 'Not Assessed'], note: 'Calculated; missing inputs never count as healthy' },
+  { name: 'Criticality', owner: 'Asset Criticality', source: 'BE', values: ['Critical', 'High', 'Medium', 'Low'], note: 'Weighted assessment; separate from health' },
+  { name: 'Custody Status', owner: 'Assignment / Movement & Custody', source: 'LM', values: ['Available', 'Assigned', 'Checked Out', 'In Transit'], note: 'Read-only here' },
+  { name: 'Tracking Status', owner: 'Tracking & IoT', source: 'FD', values: ['Online', 'Offline', 'Stale', 'Not Tracked'], note: 'Tracker offline changes this only' },
+  { name: 'Verification Status', owner: 'Audit & Verification', source: 'BE', values: ['Verified', 'Unverified', 'Missing', 'Discrepancy'], note: 'From the last physical verification' },
+];
+
+/** What a submitted change must satisfy (shown in the Update form; the API validates the same on save). */
+export interface ChangeRuleInput {
+  newStatus: string | null;
+  newCondition: string | null;
+  reasonCode: string | null;
+  remarks: string | null;
+  assessmentMethod: string | null;
+  assessmentSource: string | null;
+  assessedBy: string | null;
+  conditionAssessmentDate: string | null;
+  evidenceCount: number;
+}
+
+/**
+ * Status and condition are updated independently: either or both. Returns blocking errors and, when the change is
+ * high impact (same rule as the API's HighImpactReasons), why it needs a justification.
+ */
+export function changeRules(asset: StatusConditionAsset, c: ChangeRuleInput): { errors: string[]; approvalReasons: string[] } {
+  const errors: string[] = [];
+  const approvalReasons: string[] = [];
+  const statusChange = !!c.newStatus && c.newStatus !== asset.status;
+  const conditionGiven = !!c.newCondition;
+  if (!c.newStatus && !conditionGiven) errors.push('Choose a new operational status, a new condition, or both.');
+  if (statusChange && asset.lifecycleState && asset.lifecycleState !== 'In Service') {
+    errors.push(`The asset is ${asset.lifecycleState.toLowerCase()} (a lifecycle state); its operational status can't be changed here.`);
+  }
+  if (statusChange && !c.reasonCode) errors.push('Choose the reason / failure code for the status change.');
+  if (conditionGiven) {
+    if (!c.assessmentMethod) errors.push('Choose the assessment method for the condition assessment.');
+    if (!c.assessmentSource) errors.push('Choose the assessment source.');
+    if (!c.assessedBy && c.assessmentSource !== 'IoT') errors.push('Enter who assessed the condition (needed for manual assessments).');
+  }
+  const critical = asset.criticality === 'Critical' || asset.criticality === 'High';
+  if (statusChange && c.newStatus === 'Out of Service' && critical) approvalReasons.push(`${asset.criticality} asset taken out of service`);
+  if (statusChange && asset.status === 'Out of Service' && c.newStatus === 'Active') approvalReasons.push('Return to service needs verification');
+  if (statusChange && asset.status === 'In Repair' && c.newStatus === 'Out of Service') approvalReasons.push('Repair not possible: asset taken out of service');
+  if (c.newCondition === 'Critical' && asset.condition !== 'Critical') approvalReasons.push('Condition downgraded to Critical');
+  if (approvalReasons.length && !(c.remarks ?? '').trim()) errors.push('Enter the justification for this high-impact change.');
+  return { errors, approvalReasons };
+}
+
+export type DueState = 'Overdue' | 'Due Soon' | 'Not Due' | 'Not Scheduled';
+
+/** Assessment due status: overdue, due within 30 days, not due, or not scheduled (same rule as the API's due filter). */
+export function dueState(a: StatusConditionAsset): DueState {
+  return dueBand(a.nextAssessmentDue, !a.lifecycleState || a.lifecycleState === 'In Service');
+}
+
 
 export type ChangeState = 'Draft' | 'Pending Approval' | 'Approved' | 'Rejected';
 export type ApprovalStatus = 'Not Started' | 'Pending' | 'Approved' | 'Rejected';
@@ -69,6 +187,10 @@ export interface StatusConditionAsset {
   nextAssessmentDue: string | null;
   pendingChangeId: string | null;
   pendingChangeNumber: string | null;
+  /** Lifecycle state (In Service, Retired, Disposed), separate from the operational status. */
+  lifecycleState: string | null;
+  /** User or system that made the latest applied change. */
+  lastUpdatedBy: string | null;
 }
 
 export interface Evidence {
@@ -158,6 +280,19 @@ export interface Paged<T> {
 
 export interface ListFilters {
   search?: string;
+  site?: string;
+  category?: string;
+  assetType?: string;
+  criticality?: string;
+  /** Source of the last assessment. */
+  source?: string;
+  /** Overdue | Due Soon | Not Due | Not Scheduled */
+  due?: string;
+  /** Last assessment (assets) or change date (changes) range, yyyy-mm-dd. */
+  from?: string;
+  to?: string;
+  /** Change history: status changes or condition assessments. */
+  kind?: 'status' | 'condition';
   status?: string;
   condition?: string;
   state?: string;

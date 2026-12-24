@@ -2,6 +2,7 @@
   <nav class="breadcrumb" aria-label="Breadcrumb">
     <a routerLink="/assets/list">Assets</a><span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
     <a routerLink="/assets/criticality">Asset Criticality</a><span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
+    <a routerLink="/assets/criticality" [queryParams]="{ view: 'history' }">Assessment History</a><span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
     <span class="breadcrumb-current">Assessment {{ a?.assessmentNumber || '' }}</span>
   </nav>
 
@@ -141,5 +142,10 @@
         </table>
       </section>
     </div>
+
+    <!-- Assessor, next review due, approval status, history; influence; overrides; weights -->
+    <section class="card panel" aria-label="Criticality model">
+      <app-criticality-review-panel [asset]="panelAsset" [tab]="'influence'"></app-criticality-review-panel>
+    </section>
   </ng-container>
 </section>

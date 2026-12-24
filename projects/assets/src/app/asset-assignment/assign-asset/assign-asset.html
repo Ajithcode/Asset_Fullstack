@@ -1,5 +1,5 @@
 <nav class="breadcrumb" aria-label="Breadcrumb">
-  <a routerLink="/assets/list">Assets</a><span class="sep" aria-hidden="true">›</span><a routerLink="/assets/assignment">Assignment</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">Assign Asset</span>
+  <a routerLink="/movement-custody">Movement &amp; Custody</a><span class="sep" aria-hidden="true">›</span><a routerLink="/movement-custody/assignment-ownership">Assignment / Ownership</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">Assign Asset</span>
 </nav>
 
 <section *ngIf="wizard as w" class="aa-page">
@@ -75,13 +75,13 @@
           <ng-container *ngIf="w.selectMode === 'multiple'">
             <div class="pool-filters">
               <label class="search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" [(ngModel)]="w.assetSearch" (ngModelChange)="page = 0" placeholder="Search by asset name, tag, serial number, category..." aria-label="Search assets" /></label>
-              <label class="field"><span class="field-label">Category</span><select class="control" [(ngModel)]="poolCategory" (ngModelChange)="page = 0"><option value="">Select Category</option><option *ngFor="let c of poolCategories" [value]="c">{{ c }}</option></select></label>
-              <label class="field"><span class="field-label">Location</span><select class="control" [(ngModel)]="poolLocation" (ngModelChange)="page = 0"><option value="">Select Location</option><option *ngFor="let l of poolLocations" [value]="l">{{ l }}</option></select></label>
-              <label class="field"><span class="field-label">Status</span><select class="control" [(ngModel)]="poolStatus" (ngModelChange)="page = 0"><option value="">Select Status</option><option value="Available">Available</option><option value="Assigned">Assigned</option></select></label>
+              <label class="field"><span class="field-label">Category</span><select class="control" [(ngModel)]="poolCategory" (ngModelChange)="page = 0"><option value="">All Categories</option><option *ngFor="let c of poolCategories" [value]="c">{{ c }}</option></select></label>
+              <label class="field"><span class="field-label">Location</span><select class="control" [(ngModel)]="poolLocation" (ngModelChange)="page = 0"><option value="">All Locations</option><option *ngFor="let l of poolLocations" [value]="l">{{ l }}</option></select></label>
+              <label class="field"><span class="field-label">Status</span><select class="control" [(ngModel)]="poolStatus" (ngModelChange)="page = 0"><option value="">All Statuses</option><option value="Available">Available</option><option value="Assigned">Assigned</option></select></label>
               <button type="button" class="btn btn-outline" [class.is-on]="moreFilters" [attr.aria-expanded]="moreFilters" (click)="moreFilters = !moreFilters"><lucide-icon [img]="icons.ListFilter" [size]="16"></lucide-icon>More Filters</button>
             </div>
             <div *ngIf="moreFilters" class="pool-filters pool-filters--more">
-              <label class="field"><span class="field-label">Asset Type</span><select class="control" [(ngModel)]="poolType" (ngModelChange)="page = 0"><option value="">Select Asset Type</option><option *ngFor="let t of poolTypes" [value]="t">{{ t }}</option></select></label>
+              <label class="field"><span class="field-label">Asset Type</span><select class="control" [(ngModel)]="poolType" (ngModelChange)="page = 0"><option value="">All Types</option><option *ngFor="let t of poolTypes" [value]="t">{{ t }}</option></select></label>
               <button type="button" class="link-btn link-btn--accent" [disabled]="!filtersOn" (click)="resetFilters()">Reset Filters</button>
             </div>
 
@@ -224,11 +224,11 @@
 
           <!-- Shared: assignment type and period -->
           <ng-template #period>
-            <label class="field"><span class="field-label">Assignment Type <em>*</em></span><select class="control" [(ngModel)]="w.transfer"><option value="" disabled>Select Assignment Type</option><option *ngFor="let t of transferTypes" [value]="t">{{ t }}</option></select></label>
+            <label class="field"><span class="field-label">Assignment Type <em>*</em></span><select class="control" [(ngModel)]="w.transfer"><option value="" disabled>Select Assignment Type</option><option *ngFor="let t of transferTypes" [value]="t">{{ t }}</option></select><small *ngIf="roleDesc(w.transfer)" class="role-hint">{{ roleDesc(w.transfer) }}</small></label>
             <label class="field"><span class="field-label">From Date <em>*</em></span><input class="control" type="date" [(ngModel)]="w.from" /></label>
-            <div class="period-to">
-              <label class="field"><span class="field-label">To Date <em *ngIf="!w.openEnded">*</em></span><input class="control" type="date" [(ngModel)]="w.to" [disabled]="w.openEnded" /></label>
-              <label class="check"><input type="checkbox" [(ngModel)]="w.openEnded" (ngModelChange)="onOpenEnded()" />Open Ended</label>
+            <div class="field period-to">
+              <span class="field-label period-to-label"><span>To Date <em *ngIf="!w.openEnded">*</em></span><label class="check check--inline"><input type="checkbox" [(ngModel)]="w.openEnded" (ngModelChange)="onOpenEnded()" />Open Ended</label></span>
+              <input class="control" type="date" aria-label="To Date" [(ngModel)]="w.to" [disabled]="w.openEnded" />
             </div>
           </ng-template>
 

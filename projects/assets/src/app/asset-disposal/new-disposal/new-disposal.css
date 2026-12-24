@@ -148,3 +148,15 @@
   .nd-methods, .nd-vendor-grid { grid-template-columns: minmax(0, 1fr); }
   .stepper--5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Fit to the space the page has (see assign-asset.css): method cards wrap instead of squeezing their text */
+.nd-methods { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+
+@container wz (max-width: 1180px) {
+  .stepper--5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container wz (max-width: 760px) {
+  .nd-vendor-grid { grid-template-columns: minmax(0, 1fr); }
+  .stepper--5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

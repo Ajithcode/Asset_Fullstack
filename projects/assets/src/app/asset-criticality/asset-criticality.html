@@ -74,6 +74,15 @@
     </ng-template>
   </div>
 
+  <!-- Reassessment not yet approved: the current criticality stays until it is approved -->
+  <p *ngIf="open as p" class="pending-note" role="status">
+    <lucide-icon [img]="icons.TriangleAlert" [size]="16"></lucide-icon>
+    {{ p.status === 'Draft' ? 'Draft reassessment' : 'Reassessment ' + statusText(p.status) }}:
+    {{ p.score != null ? (p.score | number: '1.0-1') + ' / 100' : 'not scored' }}{{ p.level ? ' (' + p.level + ')' : '' }} by {{ p.assessedBy || '–' }} on {{ p.assessmentDate | date: 'dd MMM yyyy' }}.
+    The current criticality stays until it is approved.
+    <a [routerLink]="['/assets/criticality/assessments', p.id]">Open {{ p.assessmentNumber || p.id }}</a>
+  </p>
+
   <ng-container *ngIf="crit as c">
   <!-- ===== Overview, score breakdown, matrix ===== -->
   <div class="crit-top">
@@ -429,6 +438,11 @@
       <button type="button" *ngFor="let n of pageNumbers" class="page-btn" [class.is-on]="n === safePage" (click)="goToPage(n)" [attr.aria-current]="n === safePage ? 'page' : null">{{ n }}</button>
       <button type="button" class="icon-btn" [disabled]="safePage === pageCount" (click)="goToPage(safePage + 1)" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
     </footer>
+  </section>
+
+  <!-- Assessor, dates, approval, history; weights & thresholds; influence; overrides; templates -->
+  <section class="card panel" aria-label="Criticality model">
+    <app-criticality-review-panel [asset]="panelAsset" [tab]="'influence'"></app-criticality-review-panel>
   </section>
   </ng-container>
 </section>

@@ -140,14 +140,14 @@
         <article *ngFor="let img of pageItems" class="img-card" [class.is-selected]="previewOpen && img.id === previewId">
           <button type="button" class="img-thumb" [attr.aria-label]="'Preview ' + img.title" (click)="openPreview(img)" (dblclick)="openLightbox(img)">
             <img [src]="img.src" [alt]="img.title" loading="lazy" />
-            <span *ngIf="isAssetPhoto(img)" class="photo-badge" title="Asset photo">
+            <span *ngIf="isAssetPhoto(img)" class="photo-badge" title="Primary image">
               <lucide-icon [img]="icons.Star" [size]="12"></lucide-icon>
             </span>
           </button>
           <div class="img-card-foot">
             <button type="button" class="img-card-text" (click)="openPreview(img)">
               <strong [title]="img.title">{{ img.title }}</strong>
-              <span>{{ img.uploadedAt | date: 'dd MMM yyyy' }}</span>
+              <span>{{ img.uploadedAt | date: 'dd MMM yyyy' }}<ng-container *ngIf="isAssetPhoto(img)"> · Primary</ng-container></span>
             </button>
             <div class="menu-wrap">
               <button type="button" class="icon-btn" [attr.aria-label]="'Actions for ' + img.title" aria-haspopup="menu"
@@ -175,8 +175,11 @@
               <ng-container *ngIf="allAssets"><th>Asset Name</th><th>Asset ID</th></ng-container>
               <th>Image</th>
               <th>Image Type</th>
+              <th>Component</th>
+              <th>Source</th>
               <th>Tags</th>
               <th>Uploaded By</th>
+              <th>Capture Date</th>
               <th>Upload Date</th>
               <th>File Size</th>
               <th class="col-actions">Actions</th>
@@ -209,6 +212,8 @@
                 </span>
               </td>
               <td><span class="tag-list"><span class="type-tag" *ngFor="let t of distinct(g, typeOf)">{{ t }}</span></span></td>
+              <td>–</td>
+              <td class="nowrap">–</td>
               <td>
                 <span class="tag-list">
                   <span class="tag" *ngFor="let t of distinct(g, tagsOf).slice(0, 4)">{{ t }}</span>
@@ -216,6 +221,7 @@
                 </span>
               </td>
               <td>{{ g.images[0].uploadedBy }}</td>
+              <td class="nowrap">–</td>
               <td class="nowrap">{{ g.images[0].uploadedAt | date: 'dd MMM yyyy' }}</td>
               <td class="nowrap">{{ formatSize(groupSize(g)) }}</td>
               <td class="col-actions" (click)="$event.stopPropagation()">
@@ -253,12 +259,15 @@
               <td>
                 <span class="row-image">
                   <img [src]="img.src" alt="" loading="lazy" />
-                  <span>{{ img.title }}</span>
+                  <span>{{ img.title }}<small *ngIf="isAssetPhoto(img)" class="primary-flag"> ★ Primary</small></span>
                 </span>
               </td>
               <td><span class="type-tag">{{ img.type }}</span></td>
+              <td>–</td>
+              <td class="nowrap">–</td>
               <td><span class="tag-list"><span class="tag" *ngFor="let t of img.tags">{{ t }}</span></span></td>
               <td>{{ img.uploadedBy }}</td>
+              <td class="nowrap">–</td>
               <td class="nowrap">{{ img.uploadedAt | date: 'dd MMM yyyy' }}</td>
               <td class="nowrap">{{ formatSize(img.size) }}</td>
               <td class="col-actions" (click)="$event.stopPropagation()">
@@ -273,7 +282,7 @@
             </tr>
             </ng-container>
             <tr *ngIf="!pageItems.length" class="empty-row">
-              <td [attr.colspan]="allAssets ? 11 : 9">{{ loading ? 'Loading images…' : loadError || 'No images match the current filters.' }}</td>
+              <td [attr.colspan]="allAssets ? 14 : 12">{{ loading ? 'Loading images…' : loadError || 'No images match the current filters.' }}</td>
             </tr>
           </tbody>
         </table>
@@ -313,6 +322,7 @@
 
       <div class="stage">
         <img [src]="img.src" [alt]="img.title" />
+        <span *ngIf="isAssetPhoto(img)" class="stage-primary"><lucide-icon [img]="icons.Star" [size]="12"></lucide-icon> Primary Image</span>
         <button type="button" class="stage-btn stage-btn--full" title="View full screen" (click)="openLightbox()">
           <lucide-icon [img]="icons.Maximize2" [size]="16"></lucide-icon>
         </button>
@@ -344,7 +354,12 @@
           <span class="tag-list" *ngIf="img.tags.length; else noTags"><span class="tag" *ngFor="let t of img.tags">{{ t }}</span></span>
           <ng-template #noTags>-</ng-template>
         </dd>
+        <dt>Primary Image</dt><dd>{{ isAssetPhoto(img) ? 'Yes' : 'No' }}</dd>
+        <dt>Component</dt><dd>–</dd>
+        <dt>Source</dt><dd>–</dd>
+        <dt>Linked WO / Inspection</dt><dd>–</dd>
         <dt>Uploaded By</dt><dd>{{ img.uploadedBy }}</dd>
+        <dt>Capture Date</dt><dd>–</dd>
         <dt>Upload Date</dt><dd>{{ img.uploadedAt | date: 'dd MMM yyyy, HH:mm' }}</dd>
         <dt>Location</dt><dd>{{ img.location || '-' }}</dd>
         <dt>File Name</dt><dd>{{ img.fileName }}</dd>
@@ -376,7 +391,7 @@
       <button type="button" role="menuitem" (click)="openEdit(img)"><lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon>Edit Details</button>
       <button type="button" role="menuitem" (click)="startReplace(img, replaceInput)"><lucide-icon [img]="icons.RefreshCw" [size]="15"></lucide-icon>Replace Image</button>
       <button type="button" role="menuitem" [disabled]="isAssetPhoto(img)" (click)="setAsAssetPhoto(img)">
-        <lucide-icon [img]="icons.Star" [size]="15"></lucide-icon>{{ isAssetPhoto(img) ? 'Current Asset Photo' : 'Set as Asset Photo' }}
+        <lucide-icon [img]="icons.Star" [size]="15"></lucide-icon>{{ isAssetPhoto(img) ? 'Current Primary Image' : 'Set as Primary Image' }}
       </button>
       <button type="button" role="menuitem" (click)="openHistory(img)"><lucide-icon [img]="icons.History" [size]="15"></lucide-icon>View History</button>
       <hr />

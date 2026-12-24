@@ -170,6 +170,7 @@
             <p *ngIf="serverChecking" class="muted">Saving mapping and validating on the server…</p>
             <p *ngIf="serverCheckError" class="form-error" role="alert">{{ serverCheckError }} <button type="button" class="link-btn link-btn--u" (click)="runServerCheck()">Retry</button></p>
             <p *ngIf="serverCheck" class="muted">Server check: {{ serverCheck.valid ?? '-' }} valid, {{ serverCheck.invalid ?? '-' }} invalid{{ serverCheck.message ? ' · ' + serverCheck.message : '' }}</p>
+            <p class="muted">Validation Status · nothing is written until you Import.</p>
             <ul class="results">
               <li><lucide-icon class="c-good" [img]="icons.CircleCheck" [size]="20"></lucide-icon><span class="grow">Valid Records</span><strong class="c-good">{{ validCount }}</strong></li>
               <li><lucide-icon class="c-bad" [img]="icons.CircleX" [size]="20"></lucide-icon><span class="grow">Invalid Records</span><strong class="c-bad">{{ invalidTotal }}</strong></li>
@@ -177,6 +178,28 @@
               <li><lucide-icon class="c-blue" [img]="icons.Info" [size]="20"></lucide-icon><span class="grow">Total Records</span><strong>{{ rows.length }}</strong></li>
             </ul>
             <div *ngIf="issues.length" class="right"><span class="muted grow">{{ serverIssues ? 'The server rejected ' + serverBadRows + ' rows (' + issues.length + ' problems).' : 'In-page checks flagged ' + issues.length + ' rows (the server result above decides the import).' }}</span><button type="button" class="pill-btn" (click)="issuesOpen = true"><lucide-icon [img]="icons.Plus" [size]="12"></lucide-icon>View Details</button></div>
+            <ng-container *ngIf="serverRecords.length">
+              <div class="pane-tools">
+                <h4 class="sub-head grow">Row-level Status</h4>
+                <select class="control control--sm" [(ngModel)]="rowFilter" name="rowFilter" aria-label="Row status filter">
+                  <option value="">All rows ({{ rowStatuses.length }})</option><option value="Valid">Valid</option><option value="Invalid">Invalid</option><option value="Duplicate">Duplicate</option>
+                </select>
+                <button *ngIf="importId" type="button" class="btn btn-outline btn-sm" [disabled]="errorsDownloading" (click)="downloadErrors()"><lucide-icon [img]="icons.Download" [size]="15"></lucide-icon>{{ errorsDownloading ? 'Downloading…' : 'Download Error Report' }}</button>
+              </div>
+              <div class="table-wrap row-status">
+                <table class="grid-table grid-table--sm">
+                  <thead><tr><th class="num">Row</th><th>Asset ID</th><th>Status</th><th>Check</th><th>Message</th></tr></thead>
+                  <tbody>
+                    <tr *ngFor="let r of filteredRowStatuses.slice(0, 50)">
+                      <td class="num">{{ r.row }}</td><td class="nowrap">{{ r.tag }}</td>
+                      <td><span class="map-status" [ngClass]="rowStateClass(r.state)"><span class="dot"></span>{{ r.state }}</span></td>
+                      <td class="nowrap">{{ r.category }}</td><td>{{ r.message }}</td>
+                    </tr>
+                    <tr *ngIf="!filteredRowStatuses.length"><td colspan="5" class="empty-line">No rows.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </ng-container>
           </ng-container>
           <div class="step-foot">
             <button type="button" class="btn btn-outline" (click)="goStep(3)"><lucide-icon [img]="icons.ArrowLeft" [size]="16"></lucide-icon>Back</button>
@@ -290,7 +313,7 @@
   <section class="card panel" aria-labelledby="bulk-hist-title">
     <header class="panel-head">
       <lucide-icon class="head-icon" [img]="icons.History" [size]="20"></lucide-icon>
-      <h3 id="bulk-hist-title" class="grow">Import History</h3>
+      <h3 id="bulk-hist-title" class="grow">Import / Export History</h3>
       <button type="button" class="link-btn link-btn--u" (click)="openHistory()">View All</button>
     </header>
     <div class="table-wrap">

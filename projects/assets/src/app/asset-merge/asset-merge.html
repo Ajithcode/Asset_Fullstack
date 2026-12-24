@@ -71,13 +71,21 @@
     </div>
   </div>
 
+  <!-- ===== Duplicate counts ===== -->
+  <div class="card count-defs" aria-label="Duplicate counts">
+    <div class="count-item"><strong>{{ groupTotal }}</strong><span>Duplicate Groups</span></div>
+    <div class="count-item"><strong>{{ pairTotal }}</strong><span>Duplicate Pairs</span></div>
+    <div class="count-item"><strong>{{ recordTotal }}</strong><span>Records Involved</span></div>
+    <div class="count-item"><strong>{{ afterMergeTotal }}</strong><span>Records After Merge</span></div>
+  </div>
+
   <!-- ===== Duplicate assets ===== -->
   <section class="card panel" aria-labelledby="mg-dup-title">
     <header class="table-head">
       <lucide-icon class="head-icon" [img]="icons.Filter" [size]="22"></lucide-icon>
       <h2 id="mg-dup-title">Duplicate Assets</h2>
       <div class="chips" role="group" aria-label="Confidence">
-        <button type="button" class="chip chip--all" [class.is-on]="level === ''" (click)="setLevel('')"><span class="dot"></span>All ({{ groupCount('') }})</button>
+        <button type="button" class="chip chip--all" [class.is-on]="level === ''" (click)="setLevel('')" title="Counts are duplicate groups"><span class="dot"></span>All Groups ({{ groupCount('') }})</button>
         <button type="button" class="chip chip--high" [class.is-on]="level === 'High'" (click)="setLevel('High')"><span class="dot"></span>High ({{ groupCount('High') }})</button>
         <button type="button" class="chip chip--medium" [class.is-on]="level === 'Medium'" (click)="setLevel('Medium')"><span class="dot"></span>Medium ({{ groupCount('Medium') }})</button>
         <button type="button" class="chip chip--low" [class.is-on]="level === 'Low'" (click)="setLevel('Low')"><span class="dot"></span>Low ({{ groupCount('Low') }})</button>
@@ -113,14 +121,15 @@
         <thead>
           <tr>
             <th><input type="checkbox" [checked]="allPageChecked" (change)="toggleAll($any($event.target).checked)" aria-label="Select all on this page" /></th>
-            <th>#</th><th>Asset Name</th><th>Asset Type</th><th>Model</th><th>Serial Number</th><th>Category</th><th>Location</th><th>Status</th>
-            <th class="center">Match Score</th><th class="center">Potential Duplicates</th><th>Last Modified</th><th class="center">Actions</th>
+            <th>#</th><th>Duplicate Group</th><th>Asset Name <small class="th-sub">(Primary Asset)</small></th><th>Asset Type</th><th>Model</th><th>Serial Number</th><th>Category</th><th>Location</th><th>Status</th>
+            <th class="center">Match Score</th><th>Matching Fields</th><th class="center">Potential Duplicates <small class="th-sub">(Duplicate Assets)</small></th><th>Last Modified</th><th>Merge Status</th><th class="center">Actions</th>
           </tr>
         </thead>
         <tbody>
           <tr *ngFor="let g of pageRows; let i = index" [class.is-current]="g.primary.tag === reviewKey">
             <td><input type="checkbox" [checked]="checked.has(g.primary.tag)" (change)="toggleRow(g.primary.tag, $any($event.target).checked)" [attr.aria-label]="'Select ' + g.primary.tag" /></td>
             <td>{{ rowNumber(i) }}</td>
+            <td class="nowrap"><strong>{{ groupId(g) }}</strong><small class="muted block">{{ g.members.length + 1 }} records</small></td>
             <td><strong class="asset-name">{{ g.primary.name }}</strong><small class="muted block">{{ g.primary.tag }}</small></td>
             <td>{{ g.primary.type }}</td>
             <td>{{ g.primary.model || '-' }}</td>
@@ -128,9 +137,11 @@
             <td>{{ g.primary.category }}</td>
             <td>{{ g.primary.location }}</td>
             <td><span class="status" [ngClass]="'status--' + (g.primary.status === 'Active' ? 'good' : g.primary.status === 'Disposed' ? 'bad' : 'warn')"><span class="dot"></span>{{ g.primary.status }}</span></td>
-            <td class="center"><span class="score" [ngClass]="'score--' + scoreTone(g.maxScore)">{{ g.maxScore }}%</span></td>
-            <td class="center">{{ g.members.length }}</td>
+            <td class="center"><span class="score" [ngClass]="'score--' + scoreTone(g.maxScore)">{{ g.maxScore }}%</span><small class="muted block">{{ confidenceOf(g.maxScore) }}</small></td>
+            <td><span class="mf-list"><span *ngFor="let m of matchingFields(g)" class="mf-chip">{{ m }}</span><span *ngIf="!matchingFields(g).length" class="muted">-</span></span></td>
+            <td class="center">{{ g.members.length }}<small class="muted block dup-tags">{{ g.members.length > 1 ? g.members[0].rec.tag + ' +' + (g.members.length - 1) : g.members.length ? g.members[0].rec.tag : '' }}</small></td>
             <td class="nowrap">{{ g.primary.lastModified ? (g.primary.lastModified | date: 'dd MMM yyyy') : '-' }}</td>
+            <td class="nowrap"><span class="status" [ngClass]="mergeStatus(g) === 'In Review' ? 'status--warn' : 'status--muted'"><span class="dot"></span>{{ mergeStatus(g) }}</span></td>
             <td class="nowrap center">
               <button type="button" class="btn btn-outline btn-xs" (click)="openReview(g)">Review</button>
               <span class="menu-wrap">
@@ -144,7 +155,7 @@
               </span>
             </td>
           </tr>
-          <tr *ngIf="!pageRows.length"><td colspan="13" class="empty">{{ groups.length ? 'No duplicates match the filters.' : 'No duplicates found. Run a scan after importing assets.' }}</td></tr>
+          <tr *ngIf="!pageRows.length"><td colspan="16" class="empty">{{ groups.length ? 'No duplicates match the filters.' : 'No duplicates found. Run a scan after importing assets.' }}</td></tr>
         </tbody>
       </table>
     </div>

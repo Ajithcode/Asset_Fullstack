@@ -19,7 +19,11 @@ import {
   Eye,
   FolderPlus,
   GripVertical,
+  History,
   Inbox,
+  Info,
+  Lock,
+  TriangleAlert,
   LayoutList,
   Layers,
   ListTree,
@@ -42,7 +46,9 @@ import {
   FieldType,
   LOOKUP_SOURCES,
   isBuiltIn,
+  standardFieldMatch,
   typeClass,
+  typeLabel,
 } from './custom-fields.model';
 import { CfFieldLayouts } from './field-layouts/field-layouts';
 import {
@@ -63,13 +69,26 @@ import { pushToast } from 'shared-ui';
 type ListTab = FieldScope | 'compound';
 type PageTab = ListTab | 'groups' | 'layouts';
 
-type FieldForm = Omit<CustomField, 'id' | 'order' | 'options' | 'parts' | 'partDefs' | 'appliesToId' | 'groupId'> & { optionsText: string; partsText: string };
+type FieldForm = Required<Omit<
+  CustomField,
+  'id' | 'order' | 'options' | 'parts' | 'partDefs' | 'appliesToId' | 'groupId' | 'schemaVersion' | 'updatedAt' | 'updatedBy'
+>> & { optionsText: string; partsText: string };
+
+/** One saved field definition version, for the schema history (from the fields' schemaVersion / updatedAt / updatedBy). */
+interface SchemaVersion {
+  version: number;
+  at: string;
+  by: string;
+  change: string;
+}
 
 interface GroupForm {
   original: FieldGroup | null;
   name: string;
   description: string;
   status: FieldStatus;
+  /** Asset field group or component field group. */
+  kind: 'Asset' | 'Component';
   /** Assigned fields in display order; applied to the fields on save. */
   fieldIds: string[];
 }
@@ -81,7 +100,19 @@ interface TabMeta {
   subtitle: string;
 }
 
-const FIELD_TYPES: FieldType[] = ['Text', 'Text Area', 'Number', 'Date', 'Dropdown', 'Checkbox', 'Compound', 'Lookup'];
+/** Field types the API accepts (CustomFieldTypes.All). */
+const FIELD_TYPES: FieldType[] = [
+  'Text', 'Text Area', 'Number', 'Decimal', 'Date', 'Date-Time', 'Dropdown', 'Multi-select', 'Checkbox', 'Unit-based Numeric',
+  'Lookup', 'Asset Reference', 'File', 'Calculated', 'Read-only Integration', 'Compound',
+];
+const NUMERIC_TYPES: FieldType[] = ['Number', 'Decimal', 'Unit-based Numeric'];
+const TEXT_TYPES: FieldType[] = ['Text', 'Text Area'];
+/** Types whose value is produced elsewhere, so they take no default and aren't editable on the asset form. */
+const SYSTEM_VALUE_TYPES: FieldType[] = ['Calculated', 'Read-only Integration', 'Compound', 'File'];
+/** Configuration choices offered by the form (the API stores them as free text). */
+const UNITS = ['kVA', 'kW', 'V', 'A', 'Hz', 'L', 'L/h', 'kg', 'mm', '°C', 'bar', 'hrs', 'km', '%'];
+const INTEGRATION_SOURCES = ['ERP (SAP S/4HANA)', 'HRMS', 'MES', 'BMS', 'Tracking & IoT (sensor telemetry)', 'Inventory'];
+const EDIT_ROLES = ['Asset Administrator', 'Asset Manager', 'Maintenance Supervisor', 'Technician', 'Auditor'];
 const NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 const DESCRIPTION_MAX = 500;
 const TOOLTIP_MAX = 250;
@@ -117,6 +148,18 @@ function toFieldName(label: string): string {
     .replace(/^(\d)/, 'f_$1');
 }
 
+/** The API's default key: "asset.custom.<name>" or "component.custom.<name>". */
+function apiKeyFor(scope: FieldScope, name: string): string {
+  return `${scope === 'component' ? 'component' : 'asset'}.custom.${name}`;
+}
+
+function formatStamp(iso: string): string {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return '–';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function splitLines(text: string): string[] {
   return [...new Set(text.split('\n').map((o) => o.trim()).filter(Boolean))];
 }
@@ -143,7 +186,86 @@ export class AssetCustomFields implements OnInit {
   readonly icons = {
     CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Cog, Combine, Copy, Download, EllipsisVertical, Eye,
     FolderPlus, GripVertical, Inbox, LayoutList, Layers, ListTree, Plus, Power, PowerOff, Search, Settings, SquarePen, Trash2, Upload, X,
+    History, Info, Lock, TriangleAlert,
   };
+
+  readonly typeLabel = typeLabel;
+  readonly units = UNITS;
+  readonly integrationSources = INTEGRATION_SOURCES;
+  readonly editRoleOptions = EDIT_ROLES;
+  historyOpen = false;
+
+  /** Schema changes published so far: every field's create (v1) and each later save count once. */
+  get schemaVersion(): number {
+    return this.fields.reduce((sum, f) => sum + (f.schemaVersion || 0), 0);
+  }
+
+  /** Latest saved definition of every field, newest first. */
+  get schemaHistory(): SchemaVersion[] {
+    return this.fields
+      .filter((f) => !isBuiltIn(f))
+      .slice()
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
+      .map((f) => ({
+        version: f.schemaVersion ?? 1,
+        at: formatStamp(f.updatedAt ?? ''),
+        by: f.updatedBy || '–',
+        change: `${f.label} (${f.name}, ${typeLabel(f.type)}) ${(f.schemaVersion ?? 1) > 1 ? 'updated' : 'added'}`,
+      }));
+  }
+
+  isNumericType(t: FieldType): boolean {
+    return NUMERIC_TYPES.includes(t);
+  }
+
+  isTextType(t: FieldType): boolean {
+    return TEXT_TYPES.includes(t);
+  }
+
+  /** Values of these types come from a formula, another system or a file, so there is no default value. */
+  isSystemValueType(t: FieldType): boolean {
+    return SYSTEM_VALUE_TYPES.includes(t);
+  }
+
+  /** Warning when the label or name matches a standard asset-master field. */
+  get standardMatch(): { label: string; owner: string } | null {
+    return standardFieldMatch(this.form.label) ?? standardFieldMatch(this.form.name);
+  }
+
+  /** Fields the form's field can depend on for conditional visibility (choice fields of the same scope). */
+  get visibilitySources(): CustomField[] {
+    return this.fields.filter(
+      (f) =>
+        f.id !== this.editing?.id &&
+        f.scope === this.form.scope &&
+        (f.type === 'Dropdown' || f.type === 'Checkbox' || f.type === 'Multi-select'),
+    );
+  }
+
+  visibilityValues(name: string): string[] {
+    const src = this.fields.find((f) => f.scope === this.form.scope && f.name === name);
+    if (!src) return [];
+    return src.type === 'Checkbox' ? ['true', 'false'] : src.options;
+  }
+
+  onVisibilityFieldChange(): void {
+    this.form.visibleWhenValue = this.visibilityValues(this.form.visibleWhenField)[0] ?? '';
+  }
+
+  toggleEditRole(role: string): void {
+    const roles = this.form.editRoles;
+    this.form.editRoles = roles.includes(role) ? roles.filter((r) => r !== role) : [...roles, role];
+  }
+
+  get formApiKey(): string {
+    return this.form.apiKey.trim() || apiKeyFor(this.form.scope, this.form.name.trim() || 'field_name');
+  }
+
+  /** Groups for the asset form (asset and category fields) or the component form. */
+  groupsFor(scope: FieldScope): FieldGroup[] {
+    const kind = scope === 'component' ? 'Component' : 'Asset';
+    return this.sortedGroups.filter((g) => g.kind === kind);
+  }
 
   @ViewChild(CfFieldLayouts) private layoutsView?: CfFieldLayouts;
 
@@ -514,6 +636,7 @@ export class AssetCustomFields implements OnInit {
     this.deleteTargets = [];
     this.groupDeleteTargets = [];
     this.pickerOpen = false;
+    this.historyOpen = false;
   }
 
   // ===== Field side panel =====
@@ -542,6 +665,18 @@ export class AssetCustomFields implements OnInit {
       description: '',
       tooltip: '',
       status: 'Active',
+      unit: '',
+      formula: '',
+      integrationSource: '',
+      apiKey: '',
+      inherit: scope === 'category',
+      minValue: '',
+      maxValue: '',
+      maxLength: '',
+      pattern: '',
+      visibleWhenField: '',
+      visibleWhenValue: '',
+      editRoles: [],
     };
   }
 
@@ -611,6 +746,18 @@ export class AssetCustomFields implements OnInit {
       description: f.description,
       tooltip: f.tooltip,
       status: f.status,
+      unit: f.unit ?? '',
+      formula: f.formula ?? '',
+      integrationSource: f.integrationSource ?? '',
+      apiKey: duplicate ? '' : f.apiKey ?? '',
+      inherit: !!f.inherit,
+      minValue: f.minValue ?? '',
+      maxValue: f.maxValue ?? '',
+      maxLength: f.maxLength ?? '',
+      pattern: f.pattern ?? '',
+      visibleWhenField: f.visibleWhenField ?? '',
+      visibleWhenValue: f.visibleWhenValue ?? '',
+      editRoles: [...(f.editRoles ?? [])],
     };
   }
 
@@ -635,12 +782,24 @@ export class AssetCustomFields implements OnInit {
 
   onScopeChange(): void {
     this.form.appliesTo = this.defaultAppliesTo(this.form.scope);
-    if (this.form.scope === 'component') this.form.group = '';
+    const kind = this.form.scope === 'component' ? 'Component' : 'Asset';
+    const current = this.groups.find((g) => g.name === this.form.group);
+    if (!current || current.kind !== kind) this.form.group = '';
+    this.form.inherit = this.form.scope === 'category';
+    this.form.visibleWhenField = '';
+    this.form.visibleWhenValue = '';
   }
 
   onTypeChange(): void {
     // A default that doesn't fit the new type would be rejected later; clear it.
     this.form.defaultValue = this.form.type === 'Checkbox' ? 'false' : '';
+    if (this.form.type === 'Lookup' && !this.form.lookupSource) this.form.lookupSource = this.lookupSources[0];
+    if (this.form.type === 'Unit-based Numeric' && !this.form.unit) this.form.unit = UNITS[0];
+    if (this.form.type === 'Read-only Integration') {
+      if (!this.form.integrationSource) this.form.integrationSource = INTEGRATION_SOURCES[0];
+      this.form.required = false;
+    }
+    if (this.form.type === 'Calculated') this.form.required = false;
   }
 
   get formOptions(): string[] {
@@ -678,13 +837,41 @@ export class AssetCustomFields implements OnInit {
   get defaultError(): string | null {
     const v = this.form.defaultValue.trim();
     if (!v) return null;
-    if (this.form.type === 'Number' && !Number.isFinite(Number(v))) return 'Default must be a number.';
+    if (this.isNumericType(this.form.type)) {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return 'Default must be a number.';
+      if (this.form.minValue.trim() && n < Number(this.form.minValue)) return `Default is below the minimum (${this.form.minValue}).`;
+      if (this.form.maxValue.trim() && n > Number(this.form.maxValue)) return `Default is above the maximum (${this.form.maxValue}).`;
+    }
     if (this.form.type === 'Dropdown' && !this.formOptions.includes(v)) return 'Default must be one of the options.';
     return null;
   }
 
   get optionsError(): string | null {
-    return this.form.type === 'Dropdown' && this.formOptions.length < 2 ? 'Add at least two options, one per line.' : null;
+    return (this.form.type === 'Dropdown' || this.form.type === 'Multi-select') && this.formOptions.length < 2
+      ? 'Add at least two options, one per line.'
+      : null;
+  }
+
+  /** Validation-rule problems: min above max, or a pattern that isn't a valid regular expression. */
+  get rulesError(): string | null {
+    const { minValue, maxValue, pattern, maxLength } = this.form;
+    if (minValue.trim() && !Number.isFinite(Number(minValue))) return 'Minimum must be a number.';
+    if (maxValue.trim() && !Number.isFinite(Number(maxValue))) return 'Maximum must be a number.';
+    if (minValue.trim() && maxValue.trim() && Number(minValue) > Number(maxValue)) return 'Minimum cannot be greater than maximum.';
+    if (maxLength.trim() && !(Number(maxLength) > 0)) return 'Max length must be a positive number.';
+    if (pattern.trim()) {
+      try {
+        new RegExp(pattern);
+      } catch {
+        return 'Pattern is not a valid regular expression.';
+      }
+    }
+    return null;
+  }
+
+  get formulaError(): string | null {
+    return this.form.type === 'Calculated' && !this.form.formula.trim() ? 'Enter the calculation formula.' : null;
   }
 
   get partsError(): string | null {
@@ -696,6 +883,9 @@ export class AssetCustomFields implements OnInit {
     const f = this.form;
     if (this.saving) return;
     if (this.nameError || !f.label.trim() || this.defaultError || this.optionsError || this.partsError) return;
+    if (this.rulesError || this.formulaError) return;
+    // Standard asset-master fields (Warranty Expiry, Asset Condition, Installation Date…) can't be recreated as custom fields.
+    if (this.standardMatch) return;
     if (f.description.length > DESCRIPTION_MAX || f.tooltip.length > TOOLTIP_MAX) return;
     if (f.scope !== 'asset' && !f.appliesTo) return;
     if (!f.type || (f.type === 'Lookup' && !f.lookupSource)) return;
@@ -705,7 +895,10 @@ export class AssetCustomFields implements OnInit {
       this.showToast(`Asset category "${f.appliesTo}" was not found. Pick another category.`);
       return;
     }
-    const group = f.scope === 'component' ? '' : f.group;
+    const group = f.group;
+    const numeric = this.isNumericType(f.type);
+    const text = this.isTextType(f.type);
+    const systemFilled = f.type === 'Read-only Integration' || f.type === 'Calculated';
 
     const values: CustomField = {
       id: this.editing?.id ?? '',
@@ -717,11 +910,11 @@ export class AssetCustomFields implements OnInit {
       type: f.type,
       group,
       groupId: group ? this.groupIdOf(group) : '',
-      required: f.required,
+      required: systemFilled ? false : f.required,
       showInDetails: f.showInDetails,
       searchable: f.searchable,
-      defaultValue: f.type === 'Compound' ? '' : f.defaultValue.trim(),
-      options: f.type === 'Dropdown' ? this.formOptions : [],
+      defaultValue: this.isSystemValueType(f.type) ? '' : f.defaultValue.trim(),
+      options: f.type === 'Dropdown' || f.type === 'Multi-select' ? this.formOptions : [],
       parts: f.type === 'Compound' ? this.formParts : [],
       partDefs: this.editing?.partDefs ?? [],
       lookupSource: f.type === 'Lookup' ? f.lookupSource : '',
@@ -729,6 +922,21 @@ export class AssetCustomFields implements OnInit {
       tooltip: f.tooltip.trim(),
       status: f.status,
       order: this.editing?.order ?? 0,
+      unit: f.type === 'Unit-based Numeric' ? f.unit : '',
+      formula: f.type === 'Calculated' ? f.formula.trim() : '',
+      integrationSource: f.type === 'Read-only Integration' ? f.integrationSource : '',
+      apiKey: this.formApiKey,
+      inherit: f.scope === 'category' && f.inherit,
+      minValue: numeric ? f.minValue.trim() : '',
+      maxValue: numeric ? f.maxValue.trim() : '',
+      maxLength: text ? f.maxLength.trim() : '',
+      pattern: text ? f.pattern.trim() : '',
+      visibleWhenField: f.visibleWhenField,
+      visibleWhenValue: f.visibleWhenField ? f.visibleWhenValue : '',
+      editRoles: systemFilled ? [] : [...f.editRoles],
+      schemaVersion: this.editing?.schemaVersion ?? 0,
+      updatedAt: this.editing?.updatedAt ?? '',
+      updatedBy: this.editing?.updatedBy ?? '',
     };
 
     const editing = this.editing;
@@ -744,7 +952,7 @@ export class AssetCustomFields implements OnInit {
           this.nameTouched = true;
         }
         this.formSubmitted = false;
-        this.showToast(`${saved.label} ${editing ? 'saved' : 'added'}.`);
+        this.showToast(`${saved.label} ${editing ? 'saved' : 'added'} · v${saved.schemaVersion}.`);
       },
       error: (err) => {
         this.saving = false;
@@ -764,7 +972,8 @@ export class AssetCustomFields implements OnInit {
       return;
     }
     this.saving = true;
-    this.api.createGroup({ groupName: name, description: null, status: 'Active', fieldIds: null }).subscribe({
+    const kind = this.form.scope === 'component' ? 'Component' : 'Asset';
+    this.api.createGroup({ groupName: name, description: null, status: 'Active', fieldIds: null, kind }).subscribe({
       next: (dto) => {
         this.saving = false;
         this.groups.push(toFieldGroup(dto, this.groups.length));
@@ -886,9 +1095,10 @@ export class AssetCustomFields implements OnInit {
     else this.checkedGroups.add(g);
   }
 
-  /** Field groups organise the asset form, so component fields aren't counted. */
+  /** Asset groups hold asset and category fields; component groups hold component fields. */
   groupFields(group: string): CustomField[] {
-    return this.fields.filter((f) => f.scope !== 'component' && f.group === group).sort((a, b) => a.order - b.order);
+    const component = this.groups.find((g) => g.name === group)?.kind === 'Component';
+    return this.fields.filter((f) => (f.scope === 'component') === component && f.group === group).sort((a, b) => a.order - b.order);
   }
 
   setGroupStatus(groups: FieldGroup[], status: FieldStatus): void {
@@ -896,7 +1106,7 @@ export class AssetCustomFields implements OnInit {
     this.checkedGroups.clear();
     const targets = groups.filter((g) => g.status !== status);
     if (!targets.length) return;
-    const body = (g: FieldGroup): SaveFieldGroupRequest => ({ groupName: g.name, description: g.description || null, status, fieldIds: null });
+    const body = (g: FieldGroup): SaveFieldGroupRequest => ({ groupName: g.name, description: g.description || null, status, fieldIds: null, kind: g.kind });
     runAll(targets, (g) => this.api.updateGroup(g.id, body(g))).subscribe((result) => {
       result.ok.forEach((dto) => {
         const g = this.groups.find((x) => x.id === dto.id);
@@ -919,6 +1129,7 @@ export class AssetCustomFields implements OnInit {
       name: g?.name ?? '',
       description: g?.description ?? '',
       status: g?.status ?? ('' as FieldStatus),
+      kind: g?.kind ?? 'Asset',
       fieldIds: g ? this.groupFields(g.name).map((f) => f.id) : [],
     };
     this.groupSubmitted = false;
@@ -936,6 +1147,7 @@ export class AssetCustomFields implements OnInit {
           name: g.name,
           description: g.description,
           status: g.status,
+          kind: g.kind,
           fieldIds: [...(dto.fields ?? [])].sort((a, b) => a.displayOrder - b.displayOrder).map((f) => f.id).filter((id) => known.has(id)),
         });
       },
@@ -1012,6 +1224,7 @@ export class AssetCustomFields implements OnInit {
       description: e.description.trim() || null,
       status: e.status,
       fieldIds: [...e.fieldIds],
+      kind: e.kind,
     };
     this.saving = true;
     (e.original ? this.api.updateGroup(e.original.id, body) : this.api.createGroup(body)).subscribe({
@@ -1044,9 +1257,10 @@ export class AssetCustomFields implements OnInit {
   get pickerRows(): CustomField[] {
     const assigned = new Set(this.groupForm?.fieldIds ?? []);
     const q = this.pickerSearch.trim().toLowerCase();
+    const component = this.groupForm?.kind === 'Component';
     return this.fields.filter(
       (f) =>
-        f.scope !== 'component' &&
+        (f.scope === 'component') === component &&
         !assigned.has(f.id) &&
         (!q || [f.name, f.label, f.group, f.appliesTo].some((v) => v.toLowerCase().includes(q))),
     );

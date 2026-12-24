@@ -35,7 +35,10 @@
   min-height: 480px;
 }
 
+/* position: relative keeps absolutely placed bits (clear buttons, status dots, counters, screen-reader labels) inside
+   this scroll area; without it they hang below the page and the app's content area shows a second scrollbar */
 .reg-scroll {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;

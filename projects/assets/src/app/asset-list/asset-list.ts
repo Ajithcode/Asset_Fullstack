@@ -16,6 +16,7 @@ import {
   ChevronUp,
   ChevronsUpDown,
   Cog,
+  Columns3,
   Download,
   EllipsisVertical,
   Eye,
@@ -26,6 +27,7 @@ import {
   GitBranch,
   History,
   Inbox,
+  Info,
   Laptop,
   Lightbulb,
   LocateFixed,
@@ -34,10 +36,13 @@ import {
   Pencil,
   Plus,
   Printer,
+  RotateCcw,
+  Save,
   Search,
   SolarPanel,
   Trash2,
   UserRound,
+  WifiOff,
   Wrench,
   X,
   Zap,
@@ -47,37 +52,29 @@ import { TODAY, ExportMenu, ExportRequest, pushToast } from 'shared-ui';
 import { FilterSelect, FilterSelectOption } from '../shared/filter-select/filter-select';
 import { apiErrorMessage } from '../services/asset-api';
 import {
-  AssetRegistrationFilters, AssetRegistrationListItem, AssetRegistrationResult, AssetRegistrationListQuery, AssetRegistrationListResult, AssetRegistrationService,
+  AssetRegistrationFilters, AssetRegistrationResult, AssetRegistrationListResult, AssetRegistrationService,
 } from '../services/asset-registration/asset-registration';
 import { AssetHierarchyItemDto, AssetHierarchyService } from '../asset-hierarchy/asset-hierarchy.service';
 import { TagLinkService } from '../services/tag-link.service';
+import {
+  AssetListApiItem, AssetListApiQuery, AssetListFilterExtras, AssetListRow, DATA_SOURCES, DataSource, LIFECYCLE_STAGES, toListRow,
+} from './asset-list.data';
 
-type SortKey = 'name' | 'tag' | 'category' | 'location' | 'custodian' | 'status' | 'criticality' | 'nextMaintenance';
+type ColumnKey =
+  | 'tag' | 'category' | 'type' | 'manufacturer' | 'model' | 'location' | 'custodian'
+  | 'opStatus' | 'condition' | 'criticality' | 'lastKnown' | 'lastSeen' | 'health' | 'tracking'
+  | 'nextMaintenance' | 'nextInspection' | 'warranty' | 'lifecycle' | 'workOrders' | 'verification';
+type SortKey = 'name' | ColumnKey;
 type MaintenanceDue = '' | 'overdue' | '30' | '90' | 'none';
-type AssetIconKey = 'generator' | 'chiller' | 'ups' | 'forklift' | 'fire' | 'ac' | 'laptop' | 'cctv' | 'transformer' | 'solar' | 'box';
 
-/** One row of GET /api/asset-registrations, shaped for the table and grid. */
-interface AssetRow {
-  /** Record id (Mongo); assetRegistrationId is the business id such as "AR000003". */
-  id: string;
-  registrationId: string;
-  name: string;
-  tag: string;
-  imageUrl: string | null;
-  category: string;
-  type: string;
-  site: string;
-  /** Location below the site, e.g. "Street One > Third Right > Second Colony". */
-  area: string;
-  locationPath: string;
-  custodian: string;
-  department: string;
-  status: string;
-  criticality: string;
-  manufacturer: string;
-  /** yyyy-mm-dd, or null when not scheduled. */
-  nextMaintenance: string | null;
-  icon: AssetIconKey;
+type AssetRow = AssetListRow;
+
+interface ColumnDef {
+  key: ColumnKey;
+  label: string;
+  source: DataSource;
+  /** Owner module / definition, shown as the header tooltip. */
+  hint: string;
 }
 
 /** A child of an asset in Asset Hierarchy, shown under that asset's name. */
@@ -98,56 +95,6 @@ interface SelectOption {
   label: string;
 }
 
-/** API sortBy names for each sortable column. */
-const SORT_FIELDS: Record<SortKey, string> = {
-  name: 'assetName',
-  tag: 'assetTag',
-  category: 'category',
-  location: 'location',
-  custodian: 'custodian',
-  status: 'status',
-  criticality: 'criticality',
-  nextMaintenance: 'nextMaintenanceDate',
-};
-
-/** Picks a row icon from the asset type / category name. */
-const ICON_KEYWORDS: [RegExp, AssetIconKey][] = [
-  [/generator/i, 'generator'],
-  [/transformer|switchgear|panel/i, 'transformer'],
-  [/chiller|cooling|hvac|ahu|air handling/i, 'chiller'],
-  [/\bups\b|battery/i, 'ups'],
-  [/forklift|truck|vehicle/i, 'forklift'],
-  [/fire/i, 'fire'],
-  [/air ?con|\bac\b/i, 'ac'],
-  [/laptop|computer|server|it /i, 'laptop'],
-  [/cctv|camera/i, 'cctv'],
-  [/solar/i, 'solar'],
-];
-
-function toRow(item: AssetRegistrationListItem): AssetRow {
-  const below = [item.buildingName, item.floorName, item.zoneName, item.roomName].filter(Boolean).join(' > ');
-  const kind = `${item.assetType ?? ''} ${item.category ?? ''}`;
-  return {
-    id: item.id,
-    registrationId: item.assetRegistrationId,
-    name: item.assetName ?? '',
-    tag: item.assetTag ?? '',
-    imageUrl: item.imageUrl,
-    category: item.category ?? '',
-    type: item.assetType ?? '',
-    site: item.siteName ?? '',
-    area: below,
-    locationPath: item.locationPath ?? '',
-    custodian: item.custodianName ?? '',
-    department: item.department ?? '',
-    status: item.status ?? '',
-    criticality: item.criticality ?? '',
-    manufacturer: item.manufacturer ?? '',
-    nextMaintenance: item.nextMaintenanceDate ? item.nextMaintenanceDate.slice(0, 10) : null,
-    icon: ICON_KEYWORDS.find(([re]) => re.test(kind))?.[1] ?? 'box',
-  };
-}
-
 interface Filters {
   category: string;
   type: string;
@@ -158,6 +105,8 @@ interface Filters {
   criticality: string;
   manufacturer: string;
   maintenanceDue: MaintenanceDue;
+  lifecycle: string;
+  condition: string;
 }
 
 interface StatusCard {
@@ -166,7 +115,43 @@ interface StatusCard {
   value: string;
   dot: string;
   count: number;
+  /** KPI definition (counting rule). */
+  hint: string;
 }
+
+interface SavedView {
+  columns: ColumnKey[];
+  filters: Filters;
+  sortKey: SortKey | null;
+  sortDir: 'asc' | 'desc';
+  pageSize: number;
+}
+
+interface ViewPreset {
+  id: string;
+  label: string;
+  columns: ColumnKey[];
+}
+
+type PageResult = { rows: AssetRow[]; total: number; all: number; summary?: AssetRegistrationListResult['summary'] } | null;
+
+/** API sortBy names (AssetRegistrationRepository.SortFields); columns without one are not sortable. */
+const SORT_FIELDS: Partial<Record<SortKey, string>> = {
+  name: 'assetName',
+  tag: 'assetTag',
+  category: 'category',
+  type: 'assetType',
+  manufacturer: 'manufacturer',
+  model: 'model',
+  location: 'location',
+  custodian: 'custodian',
+  opStatus: 'status',
+  condition: 'condition',
+  criticality: 'criticality',
+  nextMaintenance: 'nextMaintenance',
+  warranty: 'warranty',
+  lifecycle: 'lifecycle',
+};
 
 const EMPTY_FILTERS: Filters = {
   category: '',
@@ -178,24 +163,57 @@ const EMPTY_FILTERS: Filters = {
   criticality: '',
   manufacturer: '',
   maintenanceDue: '',
+  lifecycle: '',
+  condition: '',
 };
 
 const MAIN_STATUSES = ['Active', 'Under Maintenance', 'In Repair', 'Disposed'];
 const CRITICALITY_RANK: Record<string, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
 const AVATAR_COLORS = ['#6d4aff', '#2563eb', '#0891b2', '#db2777', '#7c3aed', '#059669', '#ea580c', '#4f46e5'];
+const SAVED_VIEW_KEY = 'assets360.assetList.savedView';
+
+const COLUMNS: ColumnDef[] = [
+  { key: 'tag', label: 'Asset Tag / ID', source: 'BE', hint: 'Visible Asset Tag generated at registration (the internal asset_id UUID is separate and permanent).' },
+  { key: 'category', label: 'Category', source: 'LM', hint: 'Category › Subcategory, from Asset Categories.' },
+  { key: 'type', label: 'Asset Type', source: 'LM', hint: 'From Asset Types & Models.' },
+  { key: 'manufacturer', label: 'Manufacturer', source: 'LM', hint: 'From the Model / Manufacturer Master.' },
+  { key: 'model', label: 'Model', source: 'LM', hint: 'From the Model / Manufacturer Master.' },
+  { key: 'location', label: 'Assigned Location', source: 'LM', hint: 'Where the asset should be, from Assignment.' },
+  { key: 'custodian', label: 'Custodian', source: 'LM', hint: 'Responsible person, from Assignment.' },
+  { key: 'opStatus', label: 'Operational Status', source: 'FE', hint: 'Active, Standby, Under Maintenance, In Repair or Out of Service, from Status & Condition.' },
+  { key: 'condition', label: 'Condition', source: 'FE', hint: 'Physical condition, from the Condition Service.' },
+  { key: 'criticality', label: 'Criticality', source: 'BE', hint: 'From Asset Criticality assessment.' },
+  { key: 'lastKnown', label: 'Last Known Location', source: 'FD', hint: 'Observed physical location from the Location Engine (Tracking & IoT). Not returned by the asset list API yet.' },
+  { key: 'lastSeen', label: 'Last Seen', source: 'FD', hint: 'Time of the last tracker read (RFID / BLE / GPS). Not returned by the asset list API yet.' },
+  { key: 'health', label: 'Health Score', source: 'BE', hint: '0–100 from the Health Calculation Engine, or Not Assessed. Not returned by the asset list API yet.' },
+  { key: 'tracking', label: 'Tracking Status', source: 'FD', hint: 'Online, Offline, Stale or Not Tracked, from Tracking & IoT. Not returned by the asset list API yet.' },
+  { key: 'nextMaintenance', label: 'Next Maintenance', source: 'BE', hint: 'Read-only, from Maintenance.' },
+  { key: 'nextInspection', label: 'Next Inspection', source: 'BE', hint: 'Read-only, from Inspection. Not returned by the asset list API yet.' },
+  { key: 'warranty', label: 'Warranty Expiry', source: 'LM', hint: 'Standard field, from Warranty & Contracts.' },
+  { key: 'lifecycle', label: 'Lifecycle Stage', source: 'BE', hint: 'Procured, Installed, In Service, Retired or Disposed, from Asset Lifecycle / Asset Disposal.' },
+  { key: 'workOrders', label: 'Open Work Orders', source: 'BE', hint: 'Count of open work orders, read-only from Maintenance. Not returned by the asset list API yet.' },
+  { key: 'verification', label: 'Verification Status', source: 'BE', hint: 'Verified, Unverified, Missing or Discrepancy, from Audit & Verification. Not returned by the asset list API yet.' },
+];
+
+const VIEW_PRESETS: ViewPreset[] = [
+  { id: 'default', label: 'Default', columns: ['tag', 'category', 'type', 'location', 'custodian', 'opStatus', 'condition', 'criticality', 'health', 'tracking', 'nextMaintenance'] },
+  { id: 'operations', label: 'Operations & Tracking', columns: ['tag', 'location', 'opStatus', 'condition', 'criticality', 'lastKnown', 'lastSeen', 'tracking', 'health', 'workOrders', 'nextMaintenance'] },
+  { id: 'compliance', label: 'Compliance & Lifecycle', columns: ['tag', 'category', 'type', 'manufacturer', 'model', 'lifecycle', 'warranty', 'nextInspection', 'verification'] },
+  { id: 'all', label: 'All columns', columns: COLUMNS.map((c) => c.key) },
+];
 
 @Component({
   selector: 'app-asset-list',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, FilterSelect, ExportMenu],
   templateUrl: './asset-list.html',
-  styleUrls: ['./asset-list.css', './asset-list-drafts.css'],
+  styleUrls: ['./asset-list.css', './asset-list-drafts.css', './asset-list-ext.css'],
 })
 export class AssetList {
   readonly icons = {
-    Box, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown,
-    Download, EllipsisVertical, Eye, Funnel, GitBranch, History, Inbox, LayoutGrid, Lightbulb, List, LocateFixed, Pencil, Plus,
-    Printer, Search, Trash2, UserRound, Wrench, X,
+    Box, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown, Columns3,
+    Download, EllipsisVertical, Eye, Funnel, GitBranch, History, Inbox, Info, LayoutGrid, Lightbulb, List, LocateFixed, Pencil, Plus,
+    Printer, RotateCcw, Save, Search, Trash2, UserRound, WifiOff, Wrench, X,
   };
 
   readonly assetIcons = {
@@ -211,6 +229,10 @@ export class AssetList {
     solar: SolarPanel,
     box: Box,
   };
+
+  readonly columns = COLUMNS;
+  readonly dataSources = DATA_SOURCES;
+  readonly viewPresets = VIEW_PRESETS;
 
   private readonly api = inject(AssetRegistrationService);
   private readonly hierarchyApi = inject(AssetHierarchyService);
@@ -229,14 +251,19 @@ export class AssetList {
   custodianOptions: SelectOption[] = [];
   criticalityOptions: string[] = [];
   manufacturerOptions: string[] = [];
-  readonly pageSizeOptions = [5, 10, 20];
+  conditionOptions: string[] = [];
+  lifecycleOptions: string[] = [...LIFECYCLE_STAGES];
+  readonly pageSizeOptions = [10, 25, 50, 100];
   /** Status filter choices: the API's statuses plus "Other". */
-  get statusFilterOptions(): string[] {
+  get statusFilterOptions(): FilterSelectOption[] {
     return this.statusFilterCache.source === this.statusOptions
       ? this.statusFilterCache.list
-      : (this.statusFilterCache = { source: this.statusOptions, list: [...this.statusOptions, 'Other'] }).list;
+      : (this.statusFilterCache = {
+          source: this.statusOptions,
+          list: [...this.statusOptions, { value: 'Other', label: 'Other (Standby / Out of Service)' }],
+        }).list;
   }
-  private statusFilterCache: { source: readonly string[] | null; list: string[] } = { source: null, list: [] };
+  private statusFilterCache: { source: readonly string[] | null; list: FilterSelectOption[] } = { source: null, list: [] };
 
   readonly maintenanceOptions: FilterSelectOption[] = [
     { value: 'overdue', label: 'Overdue' },
@@ -270,13 +297,11 @@ export class AssetList {
   pageRows: AssetRow[] = [];
   loading = false;
 
-  toast = '';
-  private toastTimer?: ReturnType<typeof setTimeout>;
-
   private readonly reload$ = new Subject<void>();
   private readonly searchInput$ = new Subject<void>();
 
   constructor(private readonly router: Router) {
+    this.loadSavedView();
     this.reload$
       .pipe(
         switchMap(() => this.fetchPage()),
@@ -332,9 +357,10 @@ export class AssetList {
 
   private loadFilterOptions(): void {
     this.api.getFilters().subscribe({
-      next: (f) => {
+      next: (res) => {
+        const f = res as AssetRegistrationFilters & AssetListFilterExtras;
         this.filterData = f;
-        const sorted = (values: string[] = []) => [...new Set(values)].sort((a, b) => a.localeCompare(b));
+        const sorted = (values: string[] | null | undefined = []) => [...new Set(values ?? [])].sort((a, b) => a.localeCompare(b));
         this.categoryOptions = sorted(f.categories);
         this.statusOptions = sorted(f.statuses);
         this.locationOptions = (f.locations ?? []).map((l) => ({ value: l.id, label: l.path || l.name }));
@@ -344,9 +370,104 @@ export class AssetList {
         this.custodianOptions = [...custodians].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
         this.criticalityOptions = [...new Set(f.criticalities ?? [])].sort((a, b) => (CRITICALITY_RANK[a] ?? 9) - (CRITICALITY_RANK[b] ?? 9));
         this.manufacturerOptions = sorted(f.manufacturers);
+        this.conditionOptions = sorted(f.conditions);
+        // the API lists the standard stages first, in order; keep that order
+        if (f.lifecycleStages?.length) this.lifecycleOptions = [...new Set(f.lifecycleStages)];
       },
       error: () => this.showToast('Could not load the filter options.'),
     });
+  }
+
+  // ===== Columns & saved views (kept in this browser) =====
+
+  visible = new Set<ColumnKey>(VIEW_PRESETS[0].columns);
+  columnsOpen = false;
+  activeViewId = 'default';
+  hasSavedView = false;
+
+  get shownColumns(): ColumnDef[] {
+    return this.columns.filter((c) => this.visible.has(c.key));
+  }
+
+  isShown(key: ColumnKey): boolean {
+    return this.visible.has(key);
+  }
+
+  toggleColumnsPanel(event: MouseEvent): void {
+    event.stopPropagation();
+    this.columnsOpen = !this.columnsOpen;
+    this.openMenuId = null;
+  }
+
+  toggleColumn(key: ColumnKey): void {
+    if (this.visible.has(key)) this.visible.delete(key);
+    else this.visible.add(key);
+    this.activeViewId = 'custom';
+  }
+
+  applyPreset(id: string): void {
+    if (id === 'saved') {
+      this.loadSavedView(true);
+      return;
+    }
+    const preset = VIEW_PRESETS.find((p) => p.id === id);
+    if (!preset) return;
+    this.visible = new Set(preset.columns);
+    this.activeViewId = id;
+  }
+
+  /** Saves columns, filters, sort and page size as "My saved view" (this browser). */
+  saveView(): void {
+    const view: SavedView = {
+      columns: this.shownColumns.map((c) => c.key),
+      filters: { ...this.applied },
+      sortKey: this.sortKey,
+      sortDir: this.sortDir,
+      pageSize: this.pageSize,
+    };
+    try {
+      localStorage.setItem(SAVED_VIEW_KEY, JSON.stringify(view));
+      this.hasSavedView = true;
+      this.activeViewId = 'saved';
+      this.showToast('View saved. It opens by default next time.');
+    } catch {
+      this.showToast('Could not save the view in this browser.');
+    }
+  }
+
+  clearSavedView(): void {
+    try {
+      localStorage.removeItem(SAVED_VIEW_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+    this.hasSavedView = false;
+    this.applyPreset('default');
+    this.showToast('Saved view removed.');
+  }
+
+  private loadSavedView(apply = false): void {
+    let view: SavedView | null = null;
+    try {
+      const raw = localStorage.getItem(SAVED_VIEW_KEY);
+      view = raw ? (JSON.parse(raw) as SavedView) : null;
+    } catch {
+      view = null;
+    }
+    this.hasSavedView = !!view;
+    if (!view) return;
+    const known = new Set(COLUMNS.map((c) => c.key));
+    this.visible = new Set((view.columns ?? []).filter((k) => known.has(k)));
+    this.applied = { ...EMPTY_FILTERS, ...view.filters };
+    this.draft = { ...this.applied };
+    this.sortKey = view.sortKey && SORT_FIELDS[view.sortKey] ? view.sortKey : null;
+    this.sortDir = view.sortDir === 'desc' ? 'desc' : 'asc';
+    if (this.pageSizeOptions.includes(view.pageSize)) this.pageSize = view.pageSize;
+    this.activeViewId = 'saved';
+    if (apply) {
+      this.page = 1;
+      this.refresh();
+    }
   }
 
   // ===== Filters =====
@@ -370,7 +491,8 @@ export class AssetList {
   }
 
   get moreFiltersCount(): number {
-    return this.applied.maintenanceDue ? 1 : 0;
+    const f = this.applied;
+    return [f.maintenanceDue, f.lifecycle, f.condition].filter((v) => v !== '').length;
   }
 
   applyFilters(): void {
@@ -399,10 +521,14 @@ export class AssetList {
     this.refresh();
   }
 
-  /** Status cards act as a quick filter; clicking the active card clears it. */
-  filterByStatusCard(value: string): void {
-    const next = this.applied.status === value ? '' : value;
-    this.draft.status = next;
+  isCardActive(card: StatusCard): boolean {
+    return this.applied.status === card.value;
+  }
+
+  /** KPI cards act as a quick filter; clicking the active card clears it. */
+  filterByStatusCard(card: StatusCard): void {
+    const next = this.isCardActive(card) ? '' : card.value;
+    this.draft = { ...this.draft, status: next };
     this.applied = { ...this.applied, status: next };
     this.page = 1;
     this.refresh();
@@ -410,8 +536,8 @@ export class AssetList {
 
   private matchesStatus(asset: AssetRow, status: string): boolean {
     if (!status) return true;
-    if (status === 'Other') return !MAIN_STATUSES.includes(asset.status);
-    return asset.status === status;
+    if (status === 'Other') return !MAIN_STATUSES.includes(asset.opStatus);
+    return asset.opStatus === status;
   }
 
   private matchesMaintenanceDue(asset: AssetRow, due: MaintenanceDue): boolean {
@@ -423,19 +549,30 @@ export class AssetList {
     return days >= 0 && days <= Number(due);
   }
 
+  /** KPI cards from the list API's status summary (counted over every filter except status). */
   private buildStatusCards(summary?: AssetRegistrationListResult['summary']): StatusCard[] {
     return [
-      { label: 'Active', value: 'Active', dot: '#22a95b', count: summary?.active ?? 0 },
-      { label: 'Under Maintenance', value: 'Under Maintenance', dot: '#f59e0b', count: summary?.underMaintenance ?? 0 },
-      { label: 'In Repair', value: 'In Repair', dot: '#e11d48', count: summary?.inRepair ?? 0 },
-      { label: 'Disposed', value: 'Disposed', dot: '#94a3b8', count: summary?.disposed ?? 0 },
-      { label: 'Other', value: 'Other', dot: '#4f2bd8', count: summary?.other ?? 0 },
+      { label: 'Active', value: 'Active', dot: '#22a95b', count: summary?.active ?? 0,
+        hint: 'Operational Status = Active. Includes assets checked out to a person (custody is tracked separately).' },
+      { label: 'Under Maintenance', value: 'Under Maintenance', dot: '#f59e0b', count: summary?.underMaintenance ?? 0,
+        hint: 'Operational Status = Under Maintenance (planned / preventive work in Maintenance).' },
+      { label: 'In Repair', value: 'In Repair', dot: '#e11d48', count: summary?.inRepair ?? 0,
+        hint: 'Operational Status = In Repair (corrective work in progress).' },
+      { label: 'Other', value: 'Other', dot: '#4f2bd8', count: summary?.other ?? 0,
+        hint: 'Any other status, e.g. Standby or Out of Service.' },
+      { label: 'Disposed', value: 'Disposed', dot: '#94a3b8', count: summary?.disposed ?? 0,
+        hint: 'Status = Disposed (from Asset Disposal).' },
     ];
   }
 
   // ===== Sorting (server side) =====
 
+  isSortable(key: SortKey): boolean {
+    return !!SORT_FIELDS[key];
+  }
+
   sortBy(key: SortKey): void {
+    if (!this.isSortable(key)) return;
     if (this.sortKey === key) {
       if (this.sortDir === 'asc') {
         this.sortDir = 'desc';
@@ -462,7 +599,7 @@ export class AssetList {
   }
 
   /** Search, filters and sort as API query parameters (status and maintenance due are added by the caller). */
-  private baseQuery(): AssetRegistrationListQuery {
+  private baseQuery(): AssetListApiQuery {
     const f = this.applied;
     return {
       search: this.search.trim() || undefined,
@@ -473,35 +610,37 @@ export class AssetList {
       custodianUserId: f.custodian || undefined,
       criticality: f.criticality || undefined,
       manufacturer: f.manufacturer || undefined,
+      condition: f.condition || undefined,
+      lifecycle: f.lifecycle || undefined,
       sortBy: this.sortKey ? SORT_FIELDS[this.sortKey] : undefined,
       sortDirection: this.sortKey ? this.sortDir : undefined,
     };
   }
 
   /**
-   * The API has no "Other" status or maintenance-due filter. Those load every matching asset (page by page) and
-   * filter and page here; everything else is filtered, sorted and paged by the API.
+   * The API has no "Other" status. That, and the maintenance-due filter, load every matching asset (page by page)
+   * and filter and page here; everything else is filtered, sorted and paged by the API.
    */
   private get filtersLocally(): boolean {
     return this.applied.status === 'Other' || !!this.applied.maintenanceDue;
   }
 
-  private fetchPage(): Observable<{ rows: AssetRow[]; total: number; all: number; summary?: AssetRegistrationListResult['summary'] } | null> {
+  private fetchPage(): Observable<PageResult> {
     this.loading = true;
     const query = this.baseQuery();
     const request$ = this.filtersLocally
       ? this.api.getAllMatching(query).pipe(
           map((items) => {
-            const all = items.map(toRow);
+            const all = items.map((i) => toListRow(i as AssetListApiItem));
             const rows = all.filter((a) => this.matchesStatus(a, this.applied.status) && this.matchesMaintenanceDue(a, this.applied.maintenanceDue));
             const count = (fn: (a: AssetRow) => boolean) => all.filter(fn).length;
             const summary = {
               total: all.length,
-              active: count((a) => a.status === 'Active'),
-              underMaintenance: count((a) => a.status === 'Under Maintenance'),
-              inRepair: count((a) => a.status === 'In Repair'),
-              disposed: count((a) => a.status === 'Disposed'),
-              other: count((a) => !MAIN_STATUSES.includes(a.status)),
+              active: count((a) => a.opStatus === 'Active'),
+              underMaintenance: count((a) => a.opStatus === 'Under Maintenance'),
+              inRepair: count((a) => a.opStatus === 'In Repair'),
+              disposed: count((a) => a.opStatus === 'Disposed'),
+              other: count((a) => !MAIN_STATUSES.includes(a.opStatus)),
             };
             const start = (this.page - 1) * this.pageSize;
             return { rows: rows.slice(start, start + this.pageSize), total: rows.length, all: all.length, summary };
@@ -509,7 +648,14 @@ export class AssetList {
         )
       : this.api
           .getAll({ ...query, status: this.applied.status || undefined, page: this.page, pageSize: this.pageSize })
-          .pipe(map((res) => ({ rows: res.items.map(toRow), total: res.totalCount, all: res.summary?.total ?? res.totalCount, summary: res.summary })));
+          .pipe(
+            map((res) => ({
+              rows: res.items.map((i) => toListRow(i as AssetListApiItem)),
+              total: res.totalCount,
+              all: res.summary?.total ?? res.totalCount,
+              summary: res.summary,
+            })),
+          );
     return request$.pipe(
       catchError(() => {
         this.showToast('Could not load assets. Please try again.');
@@ -518,7 +664,7 @@ export class AssetList {
     );
   }
 
-  private showPage(result: { rows: AssetRow[]; total: number; all: number; summary?: AssetRegistrationListResult['summary'] } | null): void {
+  private showPage(result: PageResult): void {
     this.loading = false;
     if (!result) return;
     this.pageRows = result.rows;
@@ -598,16 +744,19 @@ export class AssetList {
   toggleMenu(id: string, event: MouseEvent): void {
     event.stopPropagation();
     this.openMenuId = this.openMenuId === id ? null : id;
+    this.columnsOpen = false;
   }
 
   @HostListener('document:click')
   closeMenu(): void {
     this.openMenuId = null;
+    this.columnsOpen = false;
   }
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.openMenuId = null;
+    this.columnsOpen = false;
   }
 
   registerAsset(): void {
@@ -803,20 +952,34 @@ export class AssetList {
     title: 'Asset List',
     fileBase: 'asset-list',
     columns: [
-      { label: 'Asset Name', key: 'name' }, { label: 'Asset Tag', key: 'tag' }, { label: 'Category', key: 'category' }, { label: 'Type', key: 'type' },
-      { label: 'Site', key: 'site' }, { label: 'Area', key: 'area' }, { label: 'Custodian', key: 'custodian' }, { label: 'Department', key: 'department' },
-      { label: 'Status', key: 'status' }, { label: 'Criticality', key: 'criticality' }, { label: 'Manufacturer', key: 'manufacturer' },
+      { label: 'Asset Name', key: 'name' }, { label: 'Asset Tag', key: 'tag' }, { label: 'Category', key: 'category' },
+      { label: 'Subcategory', key: 'subcategory' }, { label: 'Asset Type', key: 'type' }, { label: 'Manufacturer', key: 'manufacturer' },
+      { label: 'Model', key: 'model' }, { label: 'Serial Number', key: 'serialNumber' }, { label: 'Site', key: 'site' }, { label: 'Area', key: 'area' },
+      { label: 'Custodian', key: 'custodian' }, { label: 'Department', key: 'department' }, { label: 'Operational Status', key: 'opStatus' },
+      { label: 'Condition', key: 'condition' }, { label: 'Criticality', key: 'criticality' }, { label: 'Lifecycle Stage', key: 'lifecycle' },
       { label: 'Next Maintenance', value: (a) => a.nextMaintenance ?? '' },
+      { label: 'Warranty Expiry', value: (a) => a.warrantyExpiry ?? '' },
     ],
     filters: this.selected.size
       ? { Selection: `${this.selected.size} selected asset${this.selected.size === 1 ? '' : 's'}` }
-      : { Search: this.search.trim(), Category: this.applied.category, Type: this.applied.type, Status: this.applied.status, Location: this.applied.location, Department: this.applied.department, Criticality: this.applied.criticality, Manufacturer: this.applied.manufacturer, 'Maintenance Due': this.applied.maintenanceDue },
+      : {
+          Search: this.search.trim(), Category: this.applied.category, Type: this.applied.type, Status: this.applied.status,
+          Location: this.locationOptions.find((l) => l.value === this.applied.location)?.label ?? this.applied.location,
+          Department: this.applied.department, Criticality: this.applied.criticality, Manufacturer: this.applied.manufacturer,
+          'Maintenance Due': this.applied.maintenanceDue, 'Lifecycle Stage': this.applied.lifecycle, Condition: this.applied.condition,
+        },
     rows: () =>
       this.selected.size
         ? [...this.selected.values()]
         : this.api
             .getAllMatching({ ...this.baseQuery(), status: this.applied.status && this.applied.status !== 'Other' ? this.applied.status : undefined })
-            .pipe(map((items) => items.map(toRow).filter((a) => this.matchesStatus(a, this.applied.status) && this.matchesMaintenanceDue(a, this.applied.maintenanceDue)))),
+            .pipe(
+              map((items) =>
+                items
+                  .map((i) => toListRow(i as AssetListApiItem))
+                  .filter((a) => this.matchesStatus(a, this.applied.status) && this.matchesMaintenanceDue(a, this.applied.maintenanceDue)),
+              ),
+            ),
   });
 
   print(): void {
@@ -839,12 +1002,54 @@ export class AssetList {
     return AVATAR_COLORS[h % AVATAR_COLORS.length];
   }
 
+  private slug(v: string): string {
+    return v.toLowerCase().replace(/\s+/g, '-');
+  }
+
   statusClass(status: string): string {
-    return 'status--' + status.toLowerCase().replace(/\s+/g, '-');
+    return 'status--' + this.slug(status);
   }
 
   criticalityClass(c: string): string {
     return 'crit--' + c.toLowerCase();
+  }
+
+  conditionClass(c: string): string {
+    return 'cond--' + this.slug(c);
+  }
+
+  lifecycleClass(c: string): string {
+    return 'life--' + this.slug(c);
+  }
+
+  trackingClass(c: string): string {
+    return 'trk--' + this.slug(c);
+  }
+
+  verificationClass(c: string): string {
+    return 'ver--' + this.slug(c);
+  }
+
+  healthClass(score: number | null): string {
+    if (score === null) return 'hs--na';
+    if (score >= 80) return 'hs--good';
+    if (score >= 50) return 'hs--fair';
+    return 'hs--poor';
+  }
+
+  sourceLabel(code: DataSource): string {
+    return DATA_SOURCES.find((s) => s.code === code)?.label ?? code;
+  }
+
+  /** "4 min ago", "3 h ago", "2 d ago". */
+  seenAgo(mins: number): string {
+    if (mins < 60) return `${mins} min ago`;
+    if (mins < 1440) return `${Math.round(mins / 60)} h ago`;
+    return `${Math.round(mins / 1440)} d ago`;
+  }
+
+  seenAt(mins: number): Date {
+    return new Date(Date.now() - mins * 60_000);
   }
 
   daysUntil(iso: string): number {
@@ -852,14 +1057,22 @@ export class AssetList {
     return Math.round((new Date(y, m - 1, d).getTime() - TODAY.getTime()) / 86_400_000);
   }
 
+  isPast(iso: string | null): boolean {
+    return !!iso && this.daysUntil(iso) < 0;
+  }
+
+  isWithin(iso: string | null, days: number): boolean {
+    if (!iso) return false;
+    const d = this.daysUntil(iso);
+    return d >= 0 && d <= days;
+  }
+
   isOverdue(asset: AssetRow): boolean {
-    return !!asset.nextMaintenance && this.daysUntil(asset.nextMaintenance) < 0;
+    return this.isPast(asset.nextMaintenance);
   }
 
   isDueSoon(asset: AssetRow): boolean {
-    if (!asset.nextMaintenance) return false;
-    const days = this.daysUntil(asset.nextMaintenance);
-    return days >= 0 && days <= 14;
+    return this.isWithin(asset.nextMaintenance, 14);
   }
 
   trackById(_: number, row: AssetRow): string {

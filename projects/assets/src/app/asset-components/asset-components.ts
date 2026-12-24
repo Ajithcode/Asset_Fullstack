@@ -31,6 +31,7 @@ import {
   Paperclip,
   Plus,
   Puzzle,
+  Replace,
   Search,
   Settings,
   Snowflake,
@@ -48,6 +49,7 @@ import { ComponentServiceHistory, type ServiceRecord } from './component-service
 import { ComponentDocuments, type ComponentDocument } from './component-documents/component-documents';
 import { ComponentAttachments, type ComponentAttachment } from './component-attachments/component-attachments';
 import { ComponentOverview } from './component-overview/component-overview';
+import { ENTITY_TYPES, EntityKind, REPLACEMENT_REASONS } from './component-replace.data';
 import {
   AssetComponentsService,
   isoDate,
@@ -129,6 +131,12 @@ export interface AssetComponent {
   documents?: ComponentDocument[];
   /** Attachments, created on first visit to the Attachments tab. */
   attachments?: ComponentAttachment[];
+  /** Entity classification from the API (default Installed Component). */
+  entity?: string;
+  /** ISO date the previous unit was removed (last replacement); empty when never replaced. */
+  removalDate?: string;
+  /** ISO warranty expiry date; empty when not recorded. */
+  warrantyExpiry?: string;
 }
 
 interface AssetRecord {
@@ -221,6 +229,9 @@ function componentFields(d: AssetComponentDto) {
     lifeUnit: toLifeUnit(d.lifecycleUnit),
     status: toStatus(d.status),
     description: d.description ?? '',
+    entity: d.entity || 'Installed Component',
+    removalDate: isoDate(d.removalDate),
+    warrantyExpiry: isoDate(d.warrantyExpiry),
   };
 }
 
@@ -396,13 +407,23 @@ const TODAY_ISO = `${NOW.getFullYear()}-${String(NOW.getMonth() + 1).padStart(2,
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ComponentMaintenance, ComponentServiceHistory, ComponentDocuments, ComponentAttachments, ComponentOverview],
   templateUrl: './asset-components.html',
-  styleUrl: './asset-components.css',
+  styleUrls: ['./asset-components.css', './asset-components-ext.css'],
 })
 export class AssetComponents {
   readonly icons = {
     ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, EllipsisVertical, Eye, FileText, History, Inbox, Paperclip,
-    Plus, Puzzle, Search, SquarePen, Trash2, Wrench, X, ComponentIcon,
+    Plus, Puzzle, Replace, Search, SquarePen, Trash2, Wrench, X, ComponentIcon,
   };
+
+  /** Asset vs component vs inventory item reference table. */
+  readonly entityTypes = ENTITY_TYPES;
+  entityLegendOpen = true;
+
+  // ===== Replace Component workflow =====
+  readonly replaceReasons = REPLACEMENT_REASONS;
+  replaceTarget: AssetComponent | null = null;
+  replaceForm = { reason: REPLACEMENT_REASONS[0], removalDate: '', newSerial: '', resetWarranty: true, warrantyMonths: 12 };
+  replaceSubmitted = false;
 
   readonly componentIcons = COMPONENT_ICONS;
 
@@ -851,6 +872,9 @@ export class AssetComponents {
       createdBy: null,
       clientId: '',
       tenantId: '',
+      entity: v.entity || null,
+      removalDate: v.removalDate || null,
+      warrantyExpiry: v.warrantyExpiry || null,
     };
   }
 
@@ -894,6 +918,109 @@ export class AssetComponents {
     this.openMenu = null;
     this.formOpen = false;
     this.deleteTarget = null;
+    this.replaceTarget = null;
+  }
+
+  // ===== Entity, warranty and condition =====
+
+  entityOf(c: AssetComponent): EntityKind | string {
+    return c.entity || 'Installed Component';
+  }
+
+  /** Warranty expiry as recorded on the component; empty when not recorded. */
+  warrantyOf(c: AssetComponent): string {
+    return c.warrantyExpiry ?? '';
+  }
+
+  isWarrantyExpired(c: AssetComponent): boolean {
+    const w = this.warrantyOf(c);
+    return !!w && w < TODAY_ISO;
+  }
+
+  /** Physical condition from life used (Good / Fair / Poor); '–' when life isn't tracked. */
+  conditionOf(c: AssetComponent): 'Good' | 'Fair' | 'Poor' | '–' {
+    if (!c.lifeTotal) return '–';
+    const p = this.lifePercent(c);
+    return p >= 90 ? 'Poor' : p >= 70 ? 'Fair' : 'Good';
+  }
+
+  /** Service records loaded for the component (after a visit to Service History); 0 until then. */
+  serviceCount(c: AssetComponent): number {
+    return c.serviceHistory?.length ?? 0;
+  }
+
+  private iso(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  // ===== Replace Component =====
+
+  openReplace(c: AssetComponent | null = this.detail): void {
+    this.openMenu = null;
+    if (!c || !c.apiId) return;
+    this.replaceTarget = c;
+    this.replaceForm = {
+      reason: this.isReplacementDue(c) || this.lifePercent(c) >= 90 ? REPLACEMENT_REASONS[0] : REPLACEMENT_REASONS[2],
+      removalDate: TODAY_ISO,
+      newSerial: '',
+      resetWarranty: true,
+      warrantyMonths: 12,
+    };
+    this.replaceSubmitted = false;
+  }
+
+  get replaceWarrantyExpiry(): string {
+    const f = this.replaceForm;
+    if (!f.resetWarranty || !f.removalDate) return this.replaceTarget ? this.warrantyOf(this.replaceTarget) : '';
+    const d = new Date(f.removalDate + 'T00:00:00');
+    d.setMonth(d.getMonth() + (Number(f.warrantyMonths) || 0));
+    return this.iso(d);
+  }
+
+  isSerialTaken(serial: string): boolean {
+    const s = serial.trim().toUpperCase();
+    if (!s) return false;
+    let taken = false;
+    this.walk(this.asset.components, (n) => {
+      if (n.serialNumber.toUpperCase() === s) taken = true;
+    });
+    return taken;
+  }
+
+  get replaceValid(): boolean {
+    const f = this.replaceForm;
+    return !!f.newSerial.trim() && !this.isSerialTaken(f.newSerial) && !!f.removalDate;
+  }
+
+  /** Saves the swap on the component (PUT): new serial, install / removal date, life counter reset, warranty. */
+  confirmReplace(): void {
+    this.replaceSubmitted = true;
+    const c = this.replaceTarget;
+    if (!c?.apiId || !this.replaceValid || this.saving) return;
+    const f = this.replaceForm;
+    const newSerial = f.newSerial.trim().toUpperCase();
+    const removedSerial = c.serialNumber || '–';
+    const body = this.requestOf(c, {
+      serialNumber: newSerial,
+      installedDate: f.removalDate,
+      removalDate: f.removalDate,
+      lifeUsed: 0,
+      status: 'Active',
+      warrantyExpiry: this.replaceWarrantyExpiry,
+    });
+    this.saving = true;
+    this.api.updateComponent(this.asset.assetRegistrationId, c.apiId, body).subscribe({
+      next: () => {
+        this.saving = false;
+        this.replaceTarget = null;
+        this.loadComponents(false, () => (this.detailId = c.id));
+        this.showToast(`${c.name} replaced (${f.reason.toLowerCase()}): ${removedSerial} → ${newSerial}.`);
+      },
+      error: (err) => {
+        this.saving = false;
+        this.showToast(apiErrorMessage(err, `Could not replace ${c.name}.`));
+      },
+    });
   }
 
   // ===== Add / edit =====
@@ -1012,6 +1139,9 @@ export class AssetComponents {
       createdBy: null,
       clientId: '',
       tenantId: '',
+      entity: this.editing?.entity || null,
+      removalDate: this.editing?.removalDate || null,
+      warrantyExpiry: this.editing?.warrantyExpiry || null,
     };
     const editing = this.editing;
     const assetId = this.asset.assetRegistrationId;

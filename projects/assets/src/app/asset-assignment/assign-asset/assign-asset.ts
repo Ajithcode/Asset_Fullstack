@@ -56,7 +56,7 @@ import {
 import { Observable, finalize, forkJoin, map, of, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../services/asset-api';
 import {
-  Assignment, AssignmentType, AssetKind, COST_CENTERS, DepartmentManager, ENTITIES, EntityKind, LocationDetails, SiteNode, TARGET_LABELS, isoDate,
+  ASSIGNMENT_ROLES, Assignment, AssignmentType, AssetKind, COST_CENTERS, DepartmentManager, ENTITIES, EntityKind, LocationDetails, SiteNode, TARGET_LABELS, isoDate,
 } from '../asset-assignment-data';
 import {
   AssetAssignmentDto, AssetAssignmentRequest, AssetAssignmentService, AssignmentAttachmentDto, AssignmentLookups, EMPTY_LOOKUPS, LookupEmployee, PoolItem,
@@ -154,13 +154,13 @@ type BarcodeReaderCtor = new (options?: { formats?: string[] }) => BarcodeReader
 const ACCEPTED_FILES = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'];
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-/** Assign Asset page (route assets/assignment/assign-asset); ?type= preselects the assignee kind, ?assets= the asset tags. */
+/** Assign Asset page (route movement-custody/assignment-ownership/assign-asset); ?type= preselects the assignee kind, ?assets= the asset tags. */
 @Component({
   selector: 'app-assign-asset',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './assign-asset.html',
-  styleUrls: ['../asset-assignment.css', '../asset-assignment-table.css', './assign-asset.css'],
+  styleUrls: ['../asset-assignment.css', '../asset-assignment-table.css', './assign-asset.css', '../asset-assignment-ext.css'],
 })
 export class AssignAsset implements OnInit, OnDestroy {
   readonly icons = {
@@ -709,6 +709,12 @@ export class AssignAsset implements OnInit, OnDestroy {
     this.profileOpen = false;
   }
 
+  /** Short description of an Assignment Type, shown under the select. */
+  roleDesc(type: string): string {
+    const t = (type || '').toLowerCase();
+    return t ? (ASSIGNMENT_ROLES.find((r) => t.includes(r.key))?.desc ?? '') : '';
+  }
+
   get transferTypes(): string[] {
     return TRANSFER_TYPES[this.wizard.target];
   }
@@ -1023,7 +1029,7 @@ export class AssignAsset implements OnInit, OnDestroy {
 
   wizardBack(): void {
     const w = this.wizard;
-    if (w.step === 1) return void this.router.navigate(['/assets/assignment']);
+    if (w.step === 1) return void this.router.navigate(['/movement-custody/assignment-ownership']);
     this.goStep(w.step - 1);
   }
 
@@ -1147,7 +1153,7 @@ export class AssignAsset implements OnInit, OnDestroy {
       .subscribe({
         next: () => {
           this.stopCamera();
-          this.router.navigate(['/assets/assignment'], { state: { toast: message } });
+          this.router.navigate(['/movement-custody/assignment-ownership'], { state: { toast: message } });
         },
         error: (err) => (this.wizardError = apiErrorMessage(err, 'The assignment could not be saved.')),
       });

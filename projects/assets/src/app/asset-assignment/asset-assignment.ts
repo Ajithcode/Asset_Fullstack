@@ -1,10 +1,12 @@
-import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
+import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   ArrowUp,
+  BellRing,
   Building2,
   CalendarPlus,
   Cctv,
@@ -27,22 +29,25 @@ import {
   RotateCcw,
   ScanBarcode,
   Search,
+  Signature,
   SlidersHorizontal,
   Smartphone,
   Tablet,
+  TriangleAlert,
+  UserMinus,
   UserRound,
   Wrench,
   X,
 } from 'lucide-angular';
 import { Observable, finalize, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../services/asset-api';
-import { Assignment, AssignmentStatus, AssignmentType, AssetKind, ENTITIES, TARGET_LABELS, isoDate } from './asset-assignment-data';
+import { ASSIGNMENT_ROLES, Assignment, AssignmentStatus, AssignmentType, AssetKind, ENTITIES, HrmsExit, TARGET_LABELS, isoDate, roleOf } from './asset-assignment-data';
 import {
   AssetAssignmentDto, AssetAssignmentService, AssignmentLookups, DEFAULT_ASSIGNMENT_TYPE, EMPTY_LOOKUPS, choicesFor, requestFrom, targetFor, toRows, uniqueSorted,
 } from './asset-assignment.service';
-import { ExportMenu, ExportRequest, pushToast } from 'shared-ui';
+import { DateScopeService, SiteScopeService, pushToast, siteIdOf } from 'shared-ui';
 
-type ColumnKey = 'tag' | 'type' | 'assignee' | 'from' | 'to' | 'status';
+type ColumnKey = 'tag' | 'role' | 'type' | 'assignee' | 'from' | 'to' | 'status' | 'acceptance';
 type DetailTab = 'assignment' | 'history' | 'related';
 
 interface AssignForm {
@@ -54,23 +59,27 @@ interface AssignForm {
   tag: string;
   serial: string;
   type: AssignmentType | '';
+  /** New Assignment Type (role); '' uses the default for the assignee type. */
+  role: string;
   assignee: string;
   from: string;
   to: string;
   remarks: string;
+  /** Reassignment triggered by an HRMS employee exit. */
+  exitOf: string;
 }
 
 @Component({
   selector: 'app-asset-assignment',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './asset-assignment.html',
-  styleUrls: ['./asset-assignment.css', './asset-assignment-table.css'],
+  styleUrls: ['./asset-assignment.css', './asset-assignment-table.css', './asset-assignment-ext.css'],
 })
 export class AssetAssignment implements OnInit, OnDestroy {
   readonly icons = {
-    ArrowUp, Building2, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Columns3, Download, EllipsisVertical, Layers, MapPin, Plus,
-    Repeat, RotateCcw, Search, SlidersHorizontal, UserRound, X,
+    ArrowUp, BellRing, Building2, CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, CircleStop, Columns3, Download, EllipsisVertical, Layers, MapPin, Plus,
+    Repeat, RotateCcw, Search, Signature, SlidersHorizontal, TriangleAlert, UserMinus, UserRound, X,
   };
   readonly kindIcons: Record<AssetKind, typeof Laptop> = {
     laptop: Laptop, phone: Smartphone, scanner: ScanBarcode, projector: Projector, forklift: Forklift, tool: Wrench, card: CreditCard, monitor: Monitor, tablet: Tablet, camera: Cctv,
@@ -82,12 +91,15 @@ export class AssetAssignment implements OnInit, OnDestroy {
   readonly pageSizes = [10, 25, 50];
   readonly columns: { key: ColumnKey; label: string }[] = [
     { key: 'tag', label: 'Asset Tag / Serial' },
-    { key: 'type', label: 'Assignment Type' },
+    { key: 'role', label: 'Assignment Type' },
+    { key: 'type', label: 'Assignee Type' },
     { key: 'assignee', label: 'Assigned To' },
     { key: 'from', label: 'From Date' },
     { key: 'to', label: 'To Date' },
     { key: 'status', label: 'Status' },
+    { key: 'acceptance', label: 'Acceptance' },
   ];
+  readonly roleOf = roleOf;
   /** One row per asset of each assignment (drafts are not listed). */
   assignments: Assignment[] = [];
   /** API records by id, for building update requests. */
@@ -101,6 +113,9 @@ export class AssetAssignment implements OnInit, OnDestroy {
   // Filters
   search = '';
   typeFilter: AssignmentType | '' = '';
+  roleFilter = '';
+  /** Attention panel tab. */
+  alertTab: 'overdue' | 'hrms' | 'pending' = 'overdue';
   assigneeFilter = '';
   departmentFilter = '';
   locationFilter = '';
@@ -130,11 +145,26 @@ export class AssetAssignment implements OnInit, OnDestroy {
   private toastTimer?: ReturnType<typeof setTimeout>;
   private readonly router = inject(Router);
   private readonly api = inject(AssetAssignmentService);
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
+  /** Date range chosen in the header: assignments made (from date) in it. */
+  private readonly dateScope = inject(DateScopeService);
 
   constructor() {
     // Message handed over by the Assign Asset page after saving
     const message = this.router.getCurrentNavigation()?.extras.state?.['toast'];
     if (typeof message === 'string') this.showToast(message);
+    // New header site or date range: back to the first page
+    effect(() => {
+      this.siteScope.selected();
+      this.dateScope.value();
+      untracked(() => (this.page = 0));
+    });
+  }
+
+  /** Assignments at the header site (a location the site list doesn't know falls back to its site) and in the header date range. */
+  private get siteAssignments(): Assignment[] {
+    return this.siteScope.filter(this.assignments, (a) => (siteIdOf(a.location) ? a.location : a.assigneeSub)).filter((a) => this.dateScope.matches(a.from));
   }
 
   ngOnInit(): void {
@@ -197,7 +227,7 @@ export class AssetAssignment implements OnInit, OnDestroy {
   // ===== Summary =====
 
   get active(): Assignment[] {
-    return this.assignments.filter((a) => a.status !== 'Returned');
+    return this.siteAssignments.filter((a) => a.status !== 'Returned');
   }
 
   countOf(type: AssignmentType): number {
@@ -214,6 +244,103 @@ export class AssetAssignment implements OnInit, OnDestroy {
     };
     const of = (t: AssignmentType) => this.active.filter((a) => a.type === t);
     return { total: trend(this.active), Employee: trend(of('Employee')), Department: trend(of('Department')), Location: trend(of('Location')), Other: trend(of('Other')) };
+  }
+
+  // ===== KPI counting rules (records vs assets) =====
+
+  /** Distinct assets with at least one active (not returned) assignment record. */
+  get activeAssets(): number {
+    return new Set(this.active.map((a) => a.tag)).size;
+  }
+
+  // ===== Assignment Types (roles, the API's assignment type) =====
+
+  /** Every Assignment Type in use, with its description when it is a known role. */
+  get roles(): { role: string; desc: string }[] {
+    return this.roleNames.map((role) => ({ role, desc: this.roleDesc(role) }));
+  }
+
+  /** Assignment Types of the loaded assignments plus the default types the wizard uses. */
+  get roleNames(): string[] {
+    return uniqueSorted([...this.assignments.map((a) => a.role), ...Object.values(DEFAULT_ASSIGNMENT_TYPE)]);
+  }
+
+  roleCount(role: string): number {
+    return this.active.filter((a) => roleOf(a) === role).length;
+  }
+
+  /** Active roles of one asset, for the "roles per asset" chips. */
+  rolesOfTag(tag: string): string[] {
+    return [...new Set(this.active.filter((a) => a.tag === tag).map((a) => roleOf(a)))];
+  }
+
+  /** Active records of the selected asset (all its simultaneous roles). */
+  get assetRoles(): Assignment[] {
+    const s = this.selected;
+    return s ? this.assignments.filter((a) => a.tag === s.tag && a.status !== 'Returned') : [];
+  }
+
+  roleDesc(role: string): string {
+    const r = role.toLowerCase();
+    return ASSIGNMENT_ROLES.find((x) => r.includes(x.key))?.desc ?? '';
+  }
+
+  /** Colour class of an Assignment Type chip. */
+  roleClass(role: string): string {
+    const r = role.toLowerCase();
+    return 'role-' + (ASSIGNMENT_ROLES.find((x) => r.includes(x.key))?.css ?? 'other');
+  }
+
+  /** Approval reference saved on the assignment (the API has no approval status). */
+  approvalRef(a: Assignment): string {
+    return this.records.get(a.assignmentId)?.approvalReference ?? '';
+  }
+
+  // ===== Attention: overdue, HRMS exits, pending acceptance / approval =====
+
+  get overdue(): Assignment[] {
+    return this.active.filter((a) => a.status === 'Overdue').sort((a, b) => a.to.localeCompare(b.to));
+  }
+
+  daysOverdue(a: Assignment): number {
+    return a.to ? Math.max(0, Math.round((new Date(isoDate(new Date())).getTime() - new Date(a.to).getTime()) / 86_400_000)) : 0;
+  }
+
+  /** Employees leaving (HRMS integration): none until that integration serves them. */
+  readonly hrmsExits: HrmsExit[] = [];
+
+  get exits(): { exit: HrmsExit; rows: Assignment[] }[] {
+    return this.hrmsExits.map((exit) => ({ exit, rows: this.active.filter((a) => a.type === 'Employee' && a.assignee === exit.name) }));
+  }
+
+  readonly tagOf = (a: Assignment): string => a.tag;
+
+  get exitAssets(): number {
+    return this.exits.reduce((n, e) => n + e.rows.length, 0);
+  }
+
+  /** Awaiting acceptance / approval: the Assignment API has no acceptance or approval status, so nothing is listed. */
+  get pending(): Assignment[] {
+    return [];
+  }
+
+  /** Sends a reminder: turns on the assignment's reminder for today (the API notifies the assignee). */
+  remind(a: Assignment): void {
+    this.closeMenus();
+    const dto = this.records.get(a.assignmentId);
+    if (!dto) return;
+    const message = a.status === 'Overdue' ? `Return of ${a.tag} is overdue since ${a.to}` : `Reminder about ${a.tag}`;
+    this.saveRow(dto, { ...requestFrom(dto), reminder: { isEnabled: true, reminderDate: isoDate(new Date()), message } }, `Reminder sent to ${a.assignee} for ${a.tag}.`);
+  }
+
+  /** HRMS exit: reassign everything the leaver holds in one go. */
+  reassignExit(e: { exit: HrmsExit; rows: Assignment[] }): void {
+    if (!e.rows.length) return;
+    this.formError = '';
+    this.assignForm = {
+      mode: 'bulk', ids: e.rows.map((a) => a.id), assetName: '', assetType: '', tag: '', serial: '', type: 'Employee', role: '', assignee: '', from: isoDate(new Date()), to: '',
+      remarks: `HRMS exit: ${e.exit.name} (${e.exit.id}) leaves on ${e.exit.lastDay}`, exitOf: e.exit.name,
+    };
   }
 
   get departments(): string[] {
@@ -233,14 +360,15 @@ export class AssetAssignment implements OnInit, OnDestroy {
 
   /** "Assignee Type" narrows by the kind of assignee: employees by job title, others by department / site. */
   get assigneeOptions(): string[] {
-    return [...new Set(this.assignments.filter((a) => !this.typeFilter || a.type === this.typeFilter).map((a) => a.assigneeSub))].sort();
+    return [...new Set(this.siteAssignments.filter((a) => !this.typeFilter || a.type === this.typeFilter).map((a) => a.assigneeSub))].sort();
   }
 
   get filtered(): Assignment[] {
     const q = this.search.trim().toLowerCase();
-    return this.assignments.filter(
+    return this.siteAssignments.filter(
       (a) =>
         (!this.typeFilter || a.type === this.typeFilter) &&
+        (!this.roleFilter || roleOf(a) === this.roleFilter) &&
         (!this.assigneeFilter || a.assigneeSub === this.assigneeFilter) &&
         (!this.departmentFilter || a.department === this.departmentFilter) &&
         (!this.locationFilter || a.location === this.locationFilter) &&
@@ -283,7 +411,7 @@ export class AssetAssignment implements OnInit, OnDestroy {
   }
 
   resetFilters(): void {
-    this.search = this.typeFilter = this.assigneeFilter = this.departmentFilter = this.locationFilter = this.statusFilter = this.fromDate = this.toDate = '';
+    this.search = this.typeFilter = this.roleFilter = this.assigneeFilter = this.departmentFilter = this.locationFilter = this.statusFilter = this.fromDate = this.toDate = '';
     this.moreFilters = false;
     this.onFilter();
   }
@@ -368,13 +496,13 @@ export class AssetAssignment implements OnInit, OnDestroy {
   /** Opens the Assign Asset page, optionally for one kind of assignee. */
   goAssign(type?: AssignmentType): void {
     this.closeMenus();
-    this.router.navigate(['/assets/assignment/assign-asset'], { queryParams: { type: type ?? null } });
+    this.router.navigate(['/movement-custody/assignment-ownership/assign-asset'], { queryParams: { type: type ?? null } });
   }
 
   openReassign(a: Assignment): void {
     this.closeMenus();
     this.formError = '';
-    this.assignForm = { mode: 'reassign', ids: [a.id], assetName: a.assetName, assetType: a.assetType, tag: a.tag, serial: a.serial, type: '', assignee: '', from: isoDate(new Date()), to: '', remarks: '' };
+    this.assignForm = { mode: 'reassign', ids: [a.id], assetName: a.assetName, assetType: a.assetType, tag: a.tag, serial: a.serial, type: '', role: a.role, assignee: '', from: isoDate(new Date()), to: '', remarks: '', exitOf: '' };
   }
 
   openBulk(): void {
@@ -382,7 +510,7 @@ export class AssetAssignment implements OnInit, OnDestroy {
     this.formError = '';
     const ids = [...this.checked].filter((id) => this.assignments.some((a) => a.id === id && a.status !== 'Returned'));
     if (!ids.length) return this.showToast('Tick the assignments to move in the table first.');
-    this.assignForm = { mode: 'bulk', ids, assetName: '', assetType: '', tag: '', serial: '', type: '', assignee: '', from: isoDate(new Date()), to: '', remarks: '' };
+    this.assignForm = { mode: 'bulk', ids, assetName: '', assetType: '', tag: '', serial: '', type: '', role: '', assignee: '', from: isoDate(new Date()), to: '', remarks: '', exitOf: '' };
   }
 
   /** Asks to delete the assignments behind the ticked rows (POST /api/asset-assignments/bulk-delete). */
@@ -417,6 +545,7 @@ export class AssetAssignment implements OnInit, OnDestroy {
     if (!f) return;
     if (!f.type) return void (this.formError = 'Choose the assignment type.');
     if (!f.assignee) return void (this.formError = `Choose the ${f.type.toLowerCase()} to assign to.`);
+    if (f.exitOf && f.type === 'Employee' && f.assignee === f.exitOf) return void (this.formError = `${f.exitOf} is leaving: choose another employee.`);
     if (!f.from) return void (this.formError = 'Choose the from date.');
     if (f.to && f.to < f.from) return void (this.formError = 'The to date must be on or after the from date.');
 
@@ -437,7 +566,7 @@ export class AssetAssignment implements OnInit, OnDestroy {
       ...target,
       selectionMode: rows.length > 1 ? 'Multiple' : 'Single',
       assetRegistrationIds: [...new Set(rows.map((r) => r.assetRegistrationId))],
-      assignmentType: DEFAULT_ASSIGNMENT_TYPE[f.type],
+      assignmentType: f.role || DEFAULT_ASSIGNMENT_TYPE[f.type],
       fromDate: f.from,
       toDate: f.to || null,
       isOpenEnded: !f.to,
@@ -531,20 +660,18 @@ export class AssetAssignment implements OnInit, OnDestroy {
 
   // ===== Export =====
 
-  /** Selected assignments, or else every assignment matching the filters. */
-  exportRequest = (): ExportRequest<Assignment> => ({
-    title: 'Asset Assignments',
-    fileBase: 'asset-assignments',
-    columns: [
-      { label: 'Asset', key: 'assetName', width: 2 }, { label: 'Asset Type', key: 'assetType' }, { label: 'Asset Tag', key: 'tag' }, { label: 'Serial Number', key: 'serial' },
-      { label: 'Assignment Type', key: 'type' }, { label: 'Assigned To', key: 'assignee' }, { label: 'Department', key: 'department' }, { label: 'Location', key: 'location' },
-      { label: 'From Date', key: 'from' }, { label: 'To Date', key: 'to' }, { label: 'Status', key: 'status' }, { label: 'Assigned By', key: 'assignedBy' }, { label: 'Remarks', key: 'remarks', width: 2 },
-    ],
-    filters: this.checked.size
-      ? { Selection: `${this.checked.size} selected` }
-      : { Search: this.search, Type: this.typeFilter, 'Assigned To': this.assigneeFilter, Department: this.departmentFilter, Location: this.locationFilter, Status: this.statusFilter },
-    rows: () => (this.checked.size ? this.filtered.filter((a) => this.checked.has(a.id)) : this.filtered),
-  });
+  /** Ticked assignments, or else every assignment matching the filters, as an Excel sheet. */
+  export(): void {
+    const source = this.checked.size ? this.filtered.filter((a) => this.checked.has(a.id)) : this.filtered;
+    const rows = source.map((a, i) => ({
+      '#': i + 1, Asset: a.assetName, 'Asset Type': a.assetType, 'Asset Tag': a.tag, 'Serial Number': a.serial, 'Assignment Type': roleOf(a), 'Assignee Type': a.type, 'Assigned To': a.assignee,
+      Department: a.department, Location: a.location, 'From Date': a.from, 'To Date': a.to, Status: a.status, 'Approval Reference': this.approvalRef(a), 'Assigned By': a.assignedBy, Remarks: a.remarks,
+    }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Asset Assignments');
+    XLSX.writeFile(book, 'Asset_Assignments.xlsx');
+    this.menuOpen = '';
+  }
 
   toggleMenu(name: string, event: Event): void {
     event.stopPropagation();

@@ -175,7 +175,7 @@ const MAX_ALERTS = 4;
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
   templateUrl: './asset-bulk.html',
   // Split to keep each stylesheet under the anyComponentStyle budget
-  styleUrls: ['./asset-bulk.css', './asset-bulk-panels.css', './asset-bulk-alerts.css'],
+  styleUrls: ['./asset-bulk.css', './asset-bulk-panels.css', './asset-bulk-alerts.css', './asset-bulk-ext.css'],
 })
 export class AssetBulk implements OnInit, OnDestroy {
   readonly icons = {
@@ -865,6 +865,7 @@ export class AssetBulk implements OnInit, OnDestroy {
     this.serverCheck = null;
     this.serverCheckError = '';
     this.serverIssues = null;
+    this.serverRecords = [];
     this.clean = [];
     this.issues = [];
     this.mappingError = '';
@@ -946,6 +947,28 @@ export class AssetBulk implements OnInit, OnDestroy {
     );
   }
 
+  /** Every server row (GET imports/{id}/records) for the Row-level Status table. */
+  serverRecords: ImportRecordDto[] = [];
+  rowFilter: '' | 'Valid' | 'Invalid' | 'Duplicate' = '';
+
+  /** Row-level status: valid / invalid / duplicate per file row, with the first problem's column as the check. */
+  get rowStatuses(): { row: number; tag: string; state: 'Valid' | 'Invalid' | 'Duplicate'; category: string; message: string }[] {
+    return this.serverRecords.map((r) => {
+      const state = r.valid ? ('Valid' as const) : /duplicate/i.test(r.status) ? ('Duplicate' as const) : ('Invalid' as const);
+      const first = r.issues[0] ?? '';
+      const i = first.indexOf(':');
+      return { row: r.row, tag: r.tag || '-', state, category: r.valid ? '–' : i > 0 ? first.slice(0, i) : r.status || '–', message: r.valid ? r.message || 'Ready to import' : r.issues.join('; ') || r.message || r.status };
+    });
+  }
+
+  get filteredRowStatuses() {
+    return this.rowFilter ? this.rowStatuses.filter((r) => r.state === this.rowFilter) : this.rowStatuses;
+  }
+
+  rowStateClass(state: string): string {
+    return state === 'Valid' ? 'map--mapped' : state === 'Duplicate' ? 'map--duplicate' : 'map--failed';
+  }
+
   /** Server row errors (GET imports/{id}/records); they replace the in-page issues in View Details. */
   serverIssues: RowIssue[] | null = null;
   errorsDownloading = false;
@@ -973,6 +996,7 @@ export class AssetBulk implements OnInit, OnDestroy {
       next: (records) => {
         if (importId !== this.importId || !records.length) return;
         const bad = records.filter((r) => !r.valid);
+        this.serverRecords = records;
         this.setServerIssues(bad);
         // Fill in counts the validate response did not send
         const check = this.serverCheck;
@@ -994,7 +1018,12 @@ export class AssetBulk implements OnInit, OnDestroy {
       next: (check) => {
         this.serverChecking = false;
         // Row errors come in the validate response ("problems"); else ask GET imports/{id}/records
-        if (check.problems.length || check.valid !== null) this.setServerIssues(check.problems);
+        if (check.problems.length || check.valid !== null) {
+          this.setServerIssues(check.problems);
+          // Row-level Status lists every row: ask GET imports/{id}/records, the rejected rows until it answers
+          this.serverRecords = check.problems;
+          this.bulkApi.records(importId).subscribe({ next: (r) => { if (importId === this.importId && r.length) this.serverRecords = r; }, error: () => undefined });
+        }
         else this.loadServerIssues(importId);
         const bad = this.invalidTotal;
         if (bad) this.notify('warning', `${this.validCount} valid, ${bad} invalid record${bad > 1 ? 's' : ''}. See View Details.`, 'Validation finished');

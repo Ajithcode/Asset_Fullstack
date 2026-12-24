@@ -94,6 +94,39 @@
         </div>
       </div>
 
+      <div class="doc-kpis" *ngIf="kpis as k">
+        <div class="doc-kpi" title="All documents associated with the asset(s) in view">
+          <span class="doc-kpi-label">Total</span><strong>{{ k.total }}</strong>
+          <small>all documents</small>
+        </div>
+        <div class="doc-kpi" title="Not a draft, and expiry date is today or later (or none)">
+          <span class="doc-kpi-label">Active</span><strong>{{ k.active }}</strong><small>valid, not expired</small>
+        </div>
+        <button type="button" class="doc-kpi doc-kpi--warn" [class.is-on]="expiringOnly" (click)="showExpiring()"
+          [title]="'Active documents whose expiry date falls within the next ' + expiryWindow + ' days'">
+          <span class="doc-kpi-label"><lucide-icon [img]="icons.BellRing" [size]="13"></lucide-icon> Expiring Soon</span><strong>{{ k.expiring }}</strong>
+          <small>≤ {{ expiryWindow }} days</small>
+        </button>
+        <div class="doc-kpi doc-kpi--bad" title="Expiry date is before today">
+          <span class="doc-kpi-label">Expired</span><strong>{{ k.expired }}</strong><small>expiry date passed</small>
+        </div>
+        <div class="doc-kpi" title="Saved as Inactive (draft)">
+          <span class="doc-kpi-label">Draft</span><strong>{{ k.draft }}</strong><small>not yet active</small>
+        </div>
+        <div class="doc-kpi" title="The Asset Documents API has no approval workflow yet">
+          <span class="doc-kpi-label">Pending Approval</span><strong>–</strong><small>approval workflow</small>
+        </div>
+        <div class="doc-kpi" title="The Asset Documents API lists documents uploaded in Assets only">
+          <span class="doc-kpi-label">Other Modules</span><strong>–</strong><small>read-only here</small>
+        </div>
+      </div>
+
+      <div *ngIf="kpis.expiring" class="expiry-banner" role="status">
+        <lucide-icon [img]="icons.BellRing" [size]="15"></lucide-icon>
+        {{ kpis.expiring }} document(s) expire within {{ expiryWindow }} days.
+        <button type="button" class="link-btn" (click)="showExpiring()">{{ expiringOnly ? 'Show all' : 'Show them' }}</button>
+      </div>
+
       <div class="toolbar">
         <label class="search">
           <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
@@ -146,6 +179,8 @@
               <th>Uploaded By</th>
               <th>Expiry Date</th>
               <th>Status</th>
+              <th>Approval Status</th>
+              <th>Owner Module</th>
               <th class="col-actions">Actions</th>
             </tr>
           </thead>
@@ -173,10 +208,15 @@
               <td>{{ current(d)?.version ?? '-' }}</td>
               <td class="nowrap">{{ current(d) ? (current(d)!.uploadedAt | date: 'dd MMM yyyy') : '-' }}</td>
               <td>{{ current(d)?.uploadedBy || '-' }}</td>
-              <td class="nowrap" [class.text-danger]="statusOf(d) === 'Expired'">{{ d.expiryDate ? (d.expiryDate | date: 'dd MMM yyyy') : '-' }}</td>
+              <td class="nowrap" [class.text-danger]="statusOf(d) === 'Expired'">
+                {{ d.expiryDate ? (d.expiryDate | date: 'dd MMM yyyy') : '-' }}
+                <span *ngIf="isExpiringSoon(d)" class="soon-chip" [title]="daysToExpiry(d) + ' day(s) left'">in {{ daysToExpiry(d) }}d</span>
+              </td>
               <td>
                 <span class="pill pill--xs" [ngClass]="'pill--' + statusOf(d).toLowerCase()"><span class="dot"></span>{{ statusOf(d) }}</span>
               </td>
+              <td class="nowrap">–</td>
+              <td class="nowrap"><span class="owner-chip owner-chip--own">Assets</span></td>
               <td class="col-actions" (click)="$event.stopPropagation()">
                 <div class="menu-wrap">
                   <button type="button" class="icon-btn" [attr.aria-label]="'Actions for ' + d.name" aria-haspopup="menu"
@@ -188,7 +228,7 @@
               </td>
             </tr>
             <tr *ngIf="!pageRows.length" class="empty-row">
-              <td [attr.colspan]="allAssets ? 13 : 11">{{ loading ? "Loading documents…" : loadError || "No documents match the current filters." }}</td>
+              <td [attr.colspan]="allAssets ? 15 : 13">{{ loading ? "Loading documents…" : loadError || "No documents match the current filters." }}</td>
             </tr>
           </tbody>
         </table>
@@ -383,6 +423,18 @@
         <dd [class.text-danger]="statusOf(doc) === 'Expired'">{{ doc.expiryDate ? (doc.expiryDate | date: 'dd MMM yyyy') : '-' }}</dd>
         <dt>Status</dt>
         <dd><span class="pill pill--xs" [ngClass]="'pill--' + statusOf(doc).toLowerCase()"><span class="dot"></span>{{ statusOf(doc) }}</span></dd>
+        <dt>Approval Status</dt><dd>–</dd>
+        <dt>Digital Signature</dt><dd>–</dd>
+        <dt>Access Level</dt><dd>–</dd>
+        <dt>Expiry</dt>
+        <dd>
+          <ng-container *ngIf="doc.expiryDate; else noExpiry">
+            <span [class.text-danger]="isExpiringSoon(doc)">{{ isExpiringSoon(doc) ? 'Expiring soon' : statusOf(doc) === 'Expired' ? 'Expired' : 'Valid' }}</span>
+            <small *ngIf="isExpiringSoon(doc)" class="soon-chip">in {{ daysToExpiry(doc) }}d</small>
+          </ng-container>
+          <ng-template #noExpiry>Not applicable</ng-template>
+        </dd>
+        <dt>Owner Module</dt><dd>Assets</dd>
         <dt>Tags</dt>
         <dd>
           <span class="tag-list" *ngIf="doc.tags.length; else noTags"><span class="tag" *ngFor="let t of doc.tags">{{ t }}</span></span>
@@ -604,13 +656,18 @@
 </div>
 
 <!-- Version history -->
-<div *ngIf="historyDoc as h" class="overlay" (click)="historyId = null">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="doc-history-title" (click)="$event.stopPropagation()">
+<div *ngIf="historyDoc as h" class="overlay overlay--drawer" (click)="historyId = null">
+  <div class="modal doc-drawer" role="dialog" aria-modal="true" aria-labelledby="doc-history-title" (click)="$event.stopPropagation()">
     <div class="modal-head">
       <h2 id="doc-history-title">Version History · {{ h.name }}</h2>
       <button type="button" class="icon-btn" (click)="historyId = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
     </div>
     <div class="modal-body">
+      <div class="drawer-meta">
+        <span class="pill pill--xs" [ngClass]="'pill--' + statusOf(h).toLowerCase()"><span class="dot"></span>{{ statusOf(h) }}</span>
+        <span class="owner-chip owner-chip--own">Assets</span>
+      </div>
+      <h4 class="drawer-sub">Versions</h4>
       <ol class="history" *ngIf="historyVersions.length; else noHistory">
         <li *ngFor="let v of historyVersions; let first = first" class="history-item">
           <span class="history-version">v{{ v.version }}</span>

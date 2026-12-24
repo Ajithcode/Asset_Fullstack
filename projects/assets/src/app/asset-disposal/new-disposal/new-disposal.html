@@ -9,6 +9,7 @@
       <h1>{{ requestNumber ? 'Edit Disposal Request · ' + requestNumber : 'New Disposal Request' }}</h1>
       <p>{{ step === 5 ? 'Review the details below and submit the disposal request.' : 'Create a disposal request for end-of-life or unwanted assets.' }}</p>
     </div>
+    <a *ngIf="fromLifecycle" class="btn btn-outline" routerLink="/assets/lifecycle" [queryParams]="{ tag: handoffTag }"><lucide-icon [img]="icons.ArrowLeft" [size]="17"></lucide-icon>Back to Asset Lifecycle</a>
   </div>
 
   <ol class="card stepper stepper--5">
@@ -124,6 +125,23 @@
             </ng-container>
             <button type="button" class="pg-btn" [disabled]="page >= pageCount - 1" (click)="page = page + 1" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
           </div>
+
+          <!-- Pre-disposal checks of the selected assets -->
+          <section *ngIf="chosen.length" class="nd-section">
+            <h3 class="nd-sub"><lucide-icon [img]="icons.ListChecks" [size]="17"></lucide-icon> Pre-Disposal Checks ({{ blockedChecks }} blocked)</h3>
+            <p class="muted dx-small">Read from the Asset API for every selected asset. Blocked checks don't stop the request, but should be resolved before the disposal is completed.</p>
+            <div *ngFor="let g of checkGroups" class="nd-check-group">
+              <p class="dx-small"><b>{{ g.asset.tag }}</b> · {{ g.asset.assetName }} <span [class.dx-blocked]="g.blocked">{{ g.blocked ? '– ' + g.blocked + ' blocked' : '– all checks pass' }}</span></p>
+              <ul class="dx-checks">
+                <li *ngFor="let c of g.checks" [ngClass]="'dx-check--' + c.state">
+                  <lucide-icon [img]="c.state === 'pass' ? icons.CircleCheck : c.state === 'blocked' ? icons.Ban : icons.Clock" [size]="16"></lucide-icon>
+                  <span class="grow"><b>{{ c.label }}</b><small>{{ c.detail }}</small></span>
+                  <span class="dx-owner">{{ c.owner }}</span>
+                  <span class="dx-state">{{ c.state === 'pass' ? 'Pass' : c.state === 'blocked' ? 'Blocked' : 'Pending' }}</span>
+                </li>
+              </ul>
+            </div>
+          </section>
         </ng-container>
 
         <!-- ===== Step 3: method ===== -->
@@ -154,6 +172,16 @@
               <span><strong>{{ v.name }}</strong><small>{{ v.address }}</small><small>Trade License: {{ v.license }}</small></span>
             </div>
             <label class="field"><span class="field-label nd-label-strong">Disposal Instructions</span><textarea class="control remarks" rows="3" name="instr" [(ngModel)]="instructions" maxlength="500" placeholder="Handling, data wiping, pickup or certificate requirements for the vendor"></textarea><small class="counter">{{ instructions.length }}/500</small></label>
+          </fieldset>
+          <fieldset class="group">
+            <legend>Valuation &amp; Evidence</legend>
+            <div class="form-grid">
+              <label class="field"><span class="field-label">Disposal Value (Est.)</span><input class="control" [value]="totalValue | number: '1.2-2'" readonly /></label>
+              <label class="field"><span class="field-label">Disposal Cost</span><input class="control" value="–" readonly /></label>
+              <label class="field"><span class="field-label">Current Book Value</span><input class="control" value="–" readonly /></label>
+              <label class="field"><span class="field-label">Gain / (Loss)</span><input class="control" value="–" readonly /></label>
+              <label class="field"><span class="field-label">Certificates &amp; Evidence</span><input class="control" value="Recorded when the disposal is completed" readonly /></label>
+            </div>
           </fieldset>
           <section>
             <h3 class="nd-sub">Selected Assets ({{ chosen.length }})</h3>

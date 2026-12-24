@@ -214,13 +214,13 @@
         <table class="data-table acl-table">
           <thead>
             <tr>
-              <th>Asset ID</th><th>Asset Name</th><th>Type</th><th>Assessment Date</th><th>Level</th><th>Score</th>
+              <th>Assessment / Asset</th><th>Asset Name</th><th>Type / Reason</th><th>Assessment Date</th><th>Level</th><th>Score</th>
               <th>Assessed By</th><th>Approved By</th><th>Status</th><th class="col-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
             <tr *ngFor="let a of assessments; trackBy: trackAssessment">
-              <td class="nowrap"><a class="acl-link" [routerLink]="['/assets/criticality/asset', a.assetTag || a.assetRegistrationId]">{{ a.assetTag || a.assetRegistrationId }}</a></td>
+              <td class="nowrap"><a class="acl-link" [routerLink]="['/assets/criticality/assessments', a.id]">{{ a.id }}</a><a class="muted acl-sub" [routerLink]="['/assets/criticality/asset', a.assetTag || a.assetRegistrationId]">{{ a.assetTag || a.assetRegistrationId }}</a></td>
               <td>{{ a.assetName || '-' }}</td>
               <td class="nowrap">{{ a.assessmentType || '-' }}<span *ngIf="a.isCurrent" class="acl-current">Current</span></td>
               <td class="nowrap">{{ formatDate(a.assessmentDate) }}</td>
@@ -230,7 +230,7 @@
               <td>{{ a.approvedBy || '-' }}</td>
               <td class="nowrap"><span class="acl-status" [ngClass]="statusTone(a.approvalStatus)">{{ statusLabel(a.approvalStatus) }}</span></td>
               <td class="col-actions">
-                <button type="button" class="btn btn-outline btn-xs" (click)="openAssessment(a)"><lucide-icon [img]="icons.Eye" [size]="13"></lucide-icon>View</button>
+                <button type="button" class="btn btn-outline btn-xs" (click)="openAssessment(a)"><lucide-icon [img]="icons.Eye" [size]="13"></lucide-icon>{{ a.approvalStatus === 'PendingApproval' || a.approvalStatus === 'Submitted' ? 'Review' : 'View' }}</button>
               </td>
             </tr>
             <tr *ngIf="loading && !assessments.length"><td colspan="10" class="empty-line">Loading assessments…</td></tr>
@@ -246,6 +246,9 @@
         <button type="button" class="btn btn-outline btn-sm" [disabled]="page >= pageCount || loading" (click)="reload(page + 1)">Next</button>
       </footer>
       <p *ngIf="total > 0 && total <= pageSize" class="muted acl-count">{{ total }} {{ view === 'assets' ? 'asset' : 'assessment' }}{{ total === 1 ? '' : 's' }}</p>
+
+      <!-- Weights & thresholds, influence, overrides & approval rules, templates, counts -->
+      <app-criticality-review-panel [asset]="panelAsset" [counts]="panelCounts" [settingsLink]="settingsLink"></app-criticality-review-panel>
     </section>
 
     <!-- Right-side quick view of the selected asset -->

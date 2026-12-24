@@ -7,6 +7,10 @@ import { AuthService, pushToast } from 'shared-ui';
 import {
   LucideAngularModule,
   ArrowLeft,
+  Ban,
+  CircleCheck,
+  Clock,
+  ListChecks,
   ArrowRight,
   ArrowUpDown,
   Building2,
@@ -53,6 +57,7 @@ import {
   dateOnly,
 } from '../asset-disposal.service';
 import { apiErrorMessage } from '../../services/asset-api';
+import { AssetLifecycleService, ComplianceHoldDto } from '../../asset-lifecycle/asset-lifecycle.service';
 
 /** A registered asset offered in the Select Assets step (GET /api/asset-registrations). */
 interface CandidateAsset extends DisposalItem {
@@ -173,11 +178,12 @@ interface PendingFile {
     '../../asset-assignment/asset-assignment-table.css',
     '../../asset-assignment/assign-asset/assign-asset.css',
     './new-disposal.css',
+    '../disposal-ext.css',
   ],
 })
 export class NewDisposal implements OnInit, OnDestroy {
   readonly icons = {
-    ArrowLeft, ArrowRight, ArrowUpDown, Building2, CalendarDays, Check, ChevronLeft, ChevronRight, CloudUpload, EllipsisVertical, FileSpreadsheet,
+    ArrowLeft, Ban, CircleCheck, Clock, ListChecks, ArrowRight, ArrowUpDown, Building2, CalendarDays, Check, ChevronLeft, ChevronRight, CloudUpload, EllipsisVertical, FileSpreadsheet,
     FileText, Funnel, GripVertical, HandHeart, Hexagon, Image, Info, MapPin, Package, Paperclip, Pencil, Plus, Recycle, RefreshCw, Save, Search, Send, ShieldCheck, Tag, Trash2, Upload, X,
   };
   readonly steps = STEPS;
@@ -197,6 +203,12 @@ export class NewDisposal implements OnInit, OnDestroy {
 
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly lifecycleApi = inject(AssetLifecycleService);
+  /** ?tag= hand-over from Asset Lifecycle (Request Disposal). */
+  readonly handoffTag = this.route.snapshot.queryParamMap.get('tag') ?? '';
+  readonly fromLifecycle = !!this.handoffTag;
+  /** Active compliance holds per asset registration id (GET /api/compliance-holds?assetId=); null while loading. */
+  private readonly holds = new Map<string, ComplianceHoldDto[] | null>();
   private readonly api = inject(AssetDisposalService);
   private readonly auth = inject(AuthService);
 
@@ -383,6 +395,7 @@ export class NewDisposal implements OnInit, OnDestroy {
       this.included.add(tag);
     }
     if (!this.category) this.category = this.chosen[0]?.category ?? '';
+    this.loadChecks();
   }
 
   /** Registered assets for the picker; the condition filter is applied by the API. */
@@ -395,6 +408,13 @@ export class NewDisposal implements OnInit, OnDestroy {
         this.loadingAssets = false;
         this.loadedCondition = condition;
         this.pool = items.map((a) => fromAssetItem(a, condition));
+        // ?tag= hand-over from Asset Lifecycle (Request Disposal): the asset starts picked
+        const handoff = this.route.snapshot.queryParamMap.get('tag');
+        if (handoff && !this.requestId && !this.included.size) {
+          const hit = this.pool.find((a) => a.tag.toUpperCase() === handoff.toUpperCase());
+          if (hit) this.select(hit.tag);
+          else this.showToast(`Asset ${handoff} is not in the asset list for disposal.`);
+        }
       },
       error: (err) => {
         this.loadingAssets = false;
@@ -608,6 +628,38 @@ export class NewDisposal implements OnInit, OnDestroy {
     else this.select(tag);
   }
 
+  // ===== Pre-disposal checks of the selected assets (compliance holds, Asset Lifecycle) =====
+
+  private loadChecks(): void {
+    for (const a of this.chosen) {
+      if (!a.id || this.holds.has(a.id)) continue;
+      this.holds.set(a.id, null);
+      this.lifecycleApi.holds(a.id).subscribe({
+        next: (h) => this.holds.set(a.id, h.filter((x) => x.active)),
+        error: () => this.holds.delete(a.id),
+      });
+    }
+  }
+
+  get checkGroups(): { asset: CandidateAsset; blocked: number; checks: { label: string; owner: string; state: 'pass' | 'blocked' | 'pending'; detail: string }[] }[] {
+    return this.chosen.map((asset) => {
+      const h = this.holds.get(asset.id);
+      const holdCheck = !h
+        ? { label: 'Compliance Holds', owner: 'Asset Lifecycle', state: 'pending' as const, detail: h === null ? 'Checking…' : 'Not checked' }
+        : h.length
+          ? { label: 'Compliance Holds', owner: 'Asset Lifecycle', state: 'blocked' as const, detail: h.map((x) => `${x.holdNumber} (${x.holdType}): ${x.reason}`).join('; ') }
+          : { label: 'Compliance Holds', owner: 'Asset Lifecycle', state: 'pass' as const, detail: 'No active compliance hold' };
+      const disposed = /dispos/i.test(asset.status);
+      const statusCheck = { label: 'Asset Status', owner: 'Asset Registration', state: disposed ? ('blocked' as const) : ('pass' as const), detail: disposed ? 'Already disposed' : asset.status || 'Registered' };
+      const checks = [holdCheck, statusCheck];
+      return { asset, checks, blocked: checks.filter((c) => c.state === 'blocked').length };
+    });
+  }
+
+  get blockedChecks(): number {
+    return this.checkGroups.reduce((n, g) => n + g.blocked, 0);
+  }
+
   private select(tag: string): void {
     const asset = this.picked.get(tag) ?? this.pool.find((a) => a.tag === tag);
     if (!asset) return;
@@ -615,6 +667,7 @@ export class NewDisposal implements OnInit, OnDestroy {
     this.picked.set(tag, asset);
     // The first asset picked sets the category when none was chosen
     if (!this.category) this.category = asset.category;
+    this.loadChecks();
   }
 
   private unselect(tag: string): void {

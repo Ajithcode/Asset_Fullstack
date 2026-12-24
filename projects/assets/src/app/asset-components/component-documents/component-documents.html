@@ -23,11 +23,11 @@
         <input type="search" placeholder="Search documents..." [(ngModel)]="search" (ngModelChange)="onFilterChange()" aria-label="Search documents" />
       </div>
       <select class="control" [(ngModel)]="typeFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by document type">
-        <option value="">Select Document Type</option>
+        <option value="">All Document Types</option>
         <option *ngFor="let t of types" [value]="t">{{ t }}</option>
       </select>
       <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by status">
-        <option value="">Select Status</option>
+        <option value="">All Status</option>
         <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
       </select>
     </div>

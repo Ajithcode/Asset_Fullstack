@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { environment } from 'shared-ui';
+import { MEDIA_API } from '../asset-api';
 
 /**
  * Asset categories API.
@@ -58,6 +59,23 @@ export interface AssetCategory {
   tenantId: string | null;
   /** AssetCategoryDetailsDto; only the asset type is used here (the Asset Type filter). */
   details?: { assetType: string | null } | null;
+  /** Direct child categories plus Master Data sub-categories (AssetCategoryCounts.Subcategories). */
+  subcategoryCount?: number;
+  /** Registered assets whose category is this category's name (sub-categories not included). */
+  assetCount?: number;
+  /** Icon key chosen for the category (the API falls back to details.icon). */
+  icon?: string | null;
+  /** Asset tag pattern, e.g. "{TYPE}-#####"; null inherits from the parent. */
+  numberingRule?: string | null;
+  /** Default templates; a null entry inherits from the parent. */
+  templates?: AssetCategoryTemplates | null;
+}
+
+/** AssetCategoryTemplatesDto: default registration / maintenance / inspection templates. */
+export interface AssetCategoryTemplates {
+  registration: string | null;
+  maintenance: string | null;
+  inspection: string | null;
 }
 
 /** GET /api/asset-categories/summary (AssetCategorySummaryResponse): the cards above the list. */
@@ -96,6 +114,10 @@ export interface UpdateAssetCategoryRequest {
   description: string | null;
   status: CategoryStatus;
   imageUrl: string | null;
+  /** Left out: kept as stored. "" clears it (the category then inherits its parent's rule). */
+  numberingRule?: string;
+  /** Left out: kept as stored. Sent: replaces all three (null entries inherit). */
+  templates?: AssetCategoryTemplates;
 }
 
 export interface CreateCustomFieldRequest {
@@ -191,6 +213,14 @@ export class AssetCategoryService {
   /** DELETE /api/asset-categories/{id}/attributes/{attributeId} — only on the category that defined it. */
   deleteAttribute(id: string, attributeId: string): Observable<void> {
     return this.http.delete<void>(`${this.url(id)}/attributes/${encodeURIComponent(attributeId)}`);
+  }
+
+  /** POST {media}upload: stores a category image and returns its URL (then saved on the category with PUT). */
+  uploadImage(file: File): Observable<string> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('category', 'asset-categories');
+    return this.http.post<{ url: string }>(`${MEDIA_API}upload`, form).pipe(map((r) => r.url));
   }
 
   /** PUT body that keeps a category as it is; spread over it to change one thing (status, image). */

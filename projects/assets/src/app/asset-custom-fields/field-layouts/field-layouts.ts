@@ -325,7 +325,7 @@ export class CfFieldLayouts implements OnInit, OnChanges {
   /** Active groups without a section yet, for "Add Group". */
   get addableGroups(): FieldGroup[] {
     const present = new Set(this.draft.map((s) => s.groupId));
-    return [...this.groups].sort((a, b) => a.order - b.order).filter((g) => g.status === 'Active' && !present.has(g.id));
+    return [...this.groups].sort((a, b) => a.order - b.order).filter((g) => g.status === 'Active' && g.kind !== 'Component' && !present.has(g.id));
   }
 
   // ===== Designer edits =====

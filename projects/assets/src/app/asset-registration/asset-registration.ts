@@ -11,7 +11,7 @@ import {
   AssetCustomFieldDefinition, AssetDropdownService, AssetRegistrationOptions, DropdownOption, LocationHierarchy, textOptions,
 } from '../services/asset-dropdowns/asset-dropdown';
 import { apiErrorMessage } from '../services/asset-api';
-import { Observable, concat, defer, forkJoin, last, map, of, shareReplay, switchMap, tap } from 'rxjs';
+import { Observable, Subject, catchError, concat, debounceTime, defer, forkJoin, last, map, of, shareReplay, switchMap, tap } from 'rxjs';
 import {
   LucideAngularModule,
   ArrowLeft,
@@ -27,9 +27,11 @@ import {
   ClipboardList,
   CloudUpload,
   Cog,
+  Copy,
   Cpu,
   Download,
   EllipsisVertical,
+  FileClock,
   FileCog,
   FileImage,
   FileSpreadsheet,
@@ -42,6 +44,7 @@ import {
   Info,
   LayoutGrid,
   ListChecks,
+  Lock,
   Map as MapIcon,
   MapPin,
   Maximize,
@@ -63,6 +66,7 @@ import {
   SquareCheck,
   Tag,
   Trash2,
+  TriangleAlert,
   Upload,
   User,
   Users,
@@ -72,6 +76,21 @@ import {
 } from 'lucide-angular';
 import { OptionMenu } from './option-menu';
 import { ScanPrintDialog, ScanPrintResult } from './scan-print-dialog';
+
+/** A registered asset that already uses the entered Asset Tag or Serial Number. */
+interface DuplicateGroup {
+  tag: string;
+  name: string;
+  fields: string[];
+}
+
+/** The list API row fields the duplicate check reads (serialNumber is returned by the API beyond the shared contract). */
+interface DuplicateMatchItem {
+  assetRegistrationId: string;
+  assetName: string | null;
+  assetTag: string | null;
+  serialNumber?: string | null;
+}
 
 interface Step {
   title: string;
@@ -448,15 +467,16 @@ function buildLocationModel(tree: LocationNode[]): LocationModel {
     './asset-registration.css',
     './asset-registration-classification-location.css',
     './asset-registration-purchase-additional.css',
+    './asset-registration-ext.css',
   ],
 })
 export class AssetRegistration {
   readonly icons = {
     ArrowLeft, ArrowRight, Box, Building, Calendar, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList,
-    CloudUpload, Cog, Cpu, Download, EllipsisVertical, FileCog, FileImage, FileSpreadsheet, FileText, Flag, Folder, House,
-    IdCard, Images, Info, LayoutGrid, ListChecks, MapIcon, MapPin, Maximize, Minimize, Minus, Paperclip, Pencil, Plus,
+    CloudUpload, Cog, Copy, Cpu, Download, EllipsisVertical, FileClock, FileCog, FileImage, FileSpreadsheet, FileText, Flag, Folder,
+    House, IdCard, Images, Info, LayoutGrid, ListChecks, Lock, MapIcon, MapPin, Maximize, Minimize, Minus, Paperclip, Pencil, Plus,
     Printer, QrCode, RotateCcw,
-    ScanBarcode, ScanLine, Search, Settings, ShieldCheck, ShoppingCart, Square, SquareCheck, Tag, Trash2, Upload, User,
+    ScanBarcode, ScanLine, Search, Settings, ShieldCheck, ShoppingCart, Square, SquareCheck, Tag, Trash2, TriangleAlert, Upload, User,
     Users, UsersRound, Wifi, X,
   };
 
@@ -761,6 +781,11 @@ export class AssetRegistration {
 
   constructor(private readonly router: Router, route: ActivatedRoute) {
     this.generateQr();
+    this.loadDrafts();
+    this.duplicateCheck$.pipe(debounceTime(400), switchMap(() => this.findDuplicates())).subscribe((r) => {
+      this.duplicateGroups = r.groups;
+      this.nextFreeTag = r.nextTag;
+    });
     // Asset List > Edit Asset opens /assets/registration?id=AR000012&tag=GEN-00045
     const params = route.snapshot.queryParamMap;
     const id = params.get('id') ?? '';
@@ -784,6 +809,7 @@ export class AssetRegistration {
       next: (draft) => {
         this.loadingAsset = false;
         this.draftId = draft.assetRegistrationId;
+        this.recordId = draft.id ?? '';
         this.draftIsSaved = true;
         this.savedSteps = {};
         this.applyAsset(draft);
@@ -841,7 +867,9 @@ export class AssetRegistration {
       next: (asset) => {
         this.loadingAsset = false;
         this.editId = asset.assetRegistrationId;
+        this.recordId = asset.id ?? '';
         this.applyAsset(asset);
+        this.checkDuplicates();
         this.steps.forEach((_, step) => this.loadStepDropdowns(step));
       },
       error: (err) => {
@@ -1814,6 +1842,9 @@ export class AssetRegistration {
     if (this.docMenuKey !== null && !(event.target as HTMLElement).closest('.doc-menu-wrap')) {
       this.docMenuKey = null;
     }
+    if (this.draftsOpen && !(event.target as HTMLElement).closest('.drafts-wrap')) {
+      this.draftsOpen = false;
+    }
   }
 
   // ===== Keywords / tags =====
@@ -1909,6 +1940,11 @@ export class AssetRegistration {
       return;
     }
     if (this.registering || this.waitForUploads()) return;
+    if (this.duplicateGroups.length && !this.duplicateAcknowledged) {
+      this.currentStep = 0;
+      this.showToast('Possible duplicate found. Use a new tag / serial or confirm it is not a duplicate.');
+      return;
+    }
     if (this.editId) {
       this.saveChanges();
       return;
@@ -2018,6 +2054,7 @@ export class AssetRegistration {
       return request$.pipe(
         map((r) => {
           this.draftId ||= r.assetRegistrationId;
+          this.recordId ||= r.id ?? '';
           this.savedSteps[step] = json;
         }),
       );
@@ -2335,5 +2372,130 @@ export class AssetRegistration {
   private showToast(message: string): void {
     // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
     pushToast(message);
+  }
+
+  // ===== Internal Asset ID (the record id the backend generates on the first save) =====
+
+  /** Record id of the draft or asset (GET / POST /api/asset-registrations… → id); empty until the first save. */
+  recordId = '';
+
+  copyInternalId(): void {
+    if (!this.recordId) return;
+    navigator.clipboard?.writeText(this.recordId).then(
+      () => this.showToast('Internal Asset ID copied.'),
+      () => this.showToast('Could not copy the Internal Asset ID.'),
+    );
+  }
+
+  // ===== Drafts: save and resume (GET /api/asset-registrations/drafts) =====
+
+  drafts: AssetRegistrationResult[] = [];
+  draftsOpen = false;
+
+  private loadDrafts(): void {
+    this.registrationApi.getDrafts().subscribe({
+      next: (drafts) => (this.drafts = drafts ?? []),
+      error: () => (this.drafts = []),
+    });
+  }
+
+  toggleDraftsMenu(): void {
+    this.draftsOpen = !this.draftsOpen;
+    if (this.draftsOpen) this.loadDrafts();
+  }
+
+  get currentDraftId(): string {
+    return this.draftId;
+  }
+
+  /** Opens a saved draft in the wizard (same as Asset List › Drafts › Continue). */
+  resumeDraft(id: string): void {
+    this.draftsOpen = false;
+    if (id === this.draftId && !this.hasUnsavedChanges) {
+      this.showToast(`Draft ${id} is already open.`);
+      return;
+    }
+    if (this.hasUnsavedChanges && !confirm(`Discard unsaved changes and resume draft ${id}?`)) return;
+    this.router.navigate(['/assets/registration'], { queryParams: { draft: id }, replaceUrl: true });
+    this.editId = '';
+    this.loadDraft(id);
+  }
+
+  // ===== Duplicate validation: Asset Tag and Serial Number against registered assets (GET /api/asset-registrations?search=) =====
+
+  /** Set by the user to register anyway after reviewing a possible duplicate. */
+  duplicateAcknowledged = false;
+  duplicateGroups: DuplicateGroup[] = [];
+  /** Next free tag for the entered tag's prefix, e.g. AST-0001 → AST-0002 (or higher if taken). */
+  nextFreeTag = '';
+  private readonly duplicateCheck$ = new Subject<void>();
+
+  /** Called when Asset Tag or Serial Number changes; the lookup runs 400 ms after typing stops. */
+  checkDuplicates(): void {
+    this.duplicateAcknowledged = false;
+    this.duplicateCheck$.next();
+  }
+
+  private findDuplicates(): Observable<{ groups: DuplicateGroup[]; nextTag: string }> {
+    const norm = (v: string | null | undefined) => (v ?? '').trim().toLowerCase();
+    const tag = this.form.assetTag.trim();
+    const serial = this.form.serialNumber.trim();
+    const tagMatch = /^(.*?)(\d+)$/.exec(tag);
+    const prefix = tagMatch?.[1] ?? '';
+    const empty: DuplicateMatchItem[] = [];
+    const search = (q: string) =>
+      q
+        ? this.registrationApi.getAll({ search: q, page: 1, pageSize: 200 }).pipe(
+            map((r) => r.items as DuplicateMatchItem[]),
+            catchError(() => of(empty)),
+          )
+        : of(empty);
+    return forkJoin({
+      byTag: search(tag),
+      bySerial: serial && norm(serial) !== norm(tag) ? search(serial) : of(empty),
+      byPrefix: prefix && prefix !== tag ? search(prefix) : of(empty),
+    }).pipe(
+      map(({ byTag, bySerial, byPrefix }) => {
+        // the asset being edited / the open draft is not a duplicate of itself
+        const others = (items: DuplicateMatchItem[]) =>
+          items.filter((a) => a.assetRegistrationId !== this.editId && a.assetRegistrationId !== this.draftId);
+        const groups = new Map<string, DuplicateGroup>();
+        const add = (a: DuplicateMatchItem, field: string) => {
+          const key = a.assetTag || a.assetRegistrationId;
+          const group = groups.get(key) ?? { tag: key, name: a.assetName || a.assetRegistrationId, fields: [] };
+          if (!group.fields.includes(field)) group.fields.push(field);
+          groups.set(key, group);
+        };
+        for (const a of others([...byTag, ...bySerial])) {
+          if (tag && norm(a.assetTag) === norm(tag)) add(a, 'Asset Tag');
+          if (serial && norm(a.serialNumber) === norm(serial)) add(a, 'Serial Number');
+        }
+        let nextTag = '';
+        if (tagMatch && groups.size) {
+          const digits = tagMatch[2];
+          const used = others([...byTag, ...byPrefix])
+            .map((a) => a.assetTag ?? '')
+            .filter((t) => t.toLowerCase().startsWith(prefix.toLowerCase()))
+            .map((t) => parseInt(t.slice(prefix.length), 10))
+            .filter((n) => !isNaN(n));
+          nextTag = prefix + String(Math.max(parseInt(digits, 10), ...used) + 1).padStart(digits.length, '0');
+        }
+        return { groups: [...groups.values()], nextTag };
+      }),
+    );
+  }
+
+  useNextTag(): void {
+    const tag = this.nextFreeTag;
+    if (!tag) return;
+    this.form.assetTag = tag;
+    this.generateQr();
+    this.touched = true;
+    this.checkDuplicates();
+    this.showToast(`Asset Tag changed to ${tag}.`);
+  }
+
+  openExistingAsset(tag: string): void {
+    window.open(`/assets/overview?tag=${encodeURIComponent(tag)}`, '_blank');
   }
 }

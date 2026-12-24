@@ -6,12 +6,13 @@ import { LucideAngularModule, Check, Pencil, RefreshCw, X } from 'lucide-angular
 import { AccessService, pushToast } from 'shared-ui';
 import { apiErrorMessage } from '../../services/asset-api';
 import { AssessmentDetail, AssessmentVersion, CriticalityApiService, CriticalityTemplateVersion } from '../criticality-api.service';
+import { CriticalityPanelAsset, CriticalityReviewPanel } from '../criticality-review-panel/criticality-review-panel';
 
 /** One assessment: score breakdown, override, consequences, documents, approval trail, version history, Approve / Reject. */
 @Component({
   selector: 'app-assessment-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, CriticalityReviewPanel],
   templateUrl: './assessment-detail.html',
   styleUrl: './assessment-detail.css',
 })
@@ -24,6 +25,28 @@ export class AssessmentDetailPage implements OnInit {
   readonly icons = { Check, Pencil, RefreshCw, X };
   a: AssessmentDetail | null = null;
   versions: AssessmentVersion[] = [];
+
+  /** This assessment's fields for the criticality model panel. */
+  get panelAsset(): CriticalityPanelAsset | null {
+    const x = this.a;
+    if (!x) return null;
+    if (this.panelCache?.a === x && this.panelCache.versions === this.versions) return this.panelCache.value;
+    const value: CriticalityPanelAsset = {
+      tag: x.asset.tag || x.asset.assetRegistrationId,
+      name: x.asset.name,
+      level: x.isComplete ? x.finalLevel : null,
+      score: x.isComplete ? x.score : null,
+      assessor: x.assessedBy || null,
+      assessmentDate: x.assessmentDate || null,
+      nextReview: x.nextReviewDate,
+      approval: x.status === 'Approved' && x.approvedBy ? `Approved by ${x.approvedBy}` : x.status === 'PendingApproval' ? 'Pending Approval' : x.status,
+      history: this.versions.length ? this.versions.filter((v) => v.status === 'Approved').length : null,
+      health: null,
+    };
+    this.panelCache = { a: x, versions: this.versions, value };
+    return value;
+  }
+  private panelCache: { a: AssessmentDetail; versions: AssessmentVersion[]; value: CriticalityPanelAsset } | null = null;
   loading = true;
   loadError = '';
   busy = false;

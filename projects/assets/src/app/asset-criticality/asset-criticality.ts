@@ -41,6 +41,8 @@ import {
   RelatedAssetLink,
 } from './asset-criticality.service';
 import { ExportMenu, ExportRequest } from 'shared-ui';
+import { AssessmentVersion, CriticalityApiService } from './criticality-api.service';
+import { CriticalityPanelAsset, CriticalityReviewPanel } from './criticality-review-panel/criticality-review-panel';
 
 type SubTab = 'details' | 'impact' | 'mitigation' | 'history' | 'related';
 type ViewMode = 'list' | 'grid';
@@ -110,7 +112,7 @@ function addMonths(iso: string, months: number): string {
 @Component({
   selector: 'app-asset-criticality',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu, CriticalityReviewPanel],
   templateUrl: './asset-criticality.html',
   // Shares the Status & Condition page's header, tab, table and modal styles
   styleUrls: [
@@ -137,6 +139,11 @@ export class AssetCriticality implements OnDestroy {
   private readonly router = inject(Router);
   private readonly lookup = inject(AssetLookupService);
   private readonly api = inject(AssetCriticalityService);
+  private readonly assessmentApi = inject(CriticalityApiService);
+  /** Reassessment of this asset that is not approved yet (Draft / Submitted / Pending Approval), from GET /assets/{id}/versions. */
+  open: AssessmentVersion | null = null;
+  /** Approved assessments of this asset (versions), or null until loaded. */
+  private approvedCount: number | null = null;
   private readonly auth = inject(AuthService);
   private loadSub?: Subscription;
   private options: CriticalityOptions | null = null;
@@ -232,6 +239,8 @@ export class AssetCriticality implements OnDestroy {
     this.notFound = false;
     this.loadError = '';
     this.crit = null;
+    this.open = null;
+    this.approvedCount = null;
     this.related = [];
     this.subTab = 'details';
     this.closeMenus();
@@ -252,10 +261,13 @@ export class AssetCriticality implements OnDestroy {
           history: this.api.getHistory(found.id),
           mitigations: this.api.getMitigations(found.id),
           related: this.api.getRelated(found.id).pipe(catchError(() => of([] as RelatedAssetLink[]))),
+          versions: this.assessmentApi.versions(found.id).pipe(catchError(() => of([] as AssessmentVersion[]))),
           detail: from(loadAssetDetail(found.header.tag)),
         }).subscribe({
-          next: ({ current, history, mitigations, related, detail }) => {
+          next: ({ current, history, mitigations, related, versions, detail }) => {
             this.loading = false;
+            this.open = versions.find((v) => !v.isCurrent && ['Draft', 'Submitted', 'PendingApproval'].includes(v.status)) ?? null;
+            this.approvedCount = versions.filter((v) => v.status === 'Approved').length;
             this.crit = current
               ? {
                   ...current,
@@ -514,6 +526,35 @@ export class AssetCriticality implements OnDestroy {
   }
 
   // ===== Assessment =====
+
+  /** "Pending Approval" for PendingApproval, other statuses as they are. */
+  statusText(status: string): string {
+    return status === 'PendingApproval' ? 'Pending Approval' : status;
+  }
+
+  /** The current assessment's fields for the criticality model panel. */
+  get panelAsset(): CriticalityPanelAsset | null {
+    const c = this.crit;
+    if (!c) return null;
+    if (this.panelCache?.crit === c && this.panelCache.open === this.open) return this.panelCache.value;
+    const value: CriticalityPanelAsset = {
+      tag: this.asset.tag,
+      name: this.asset.name || null,
+      level: c.level,
+      score: c.score,
+      assessor: c.assessedBy || null,
+      assessmentDate: c.assessmentDate || null,
+      nextReview: c.nextReview || null,
+      approval: this.open
+        ? `${this.statusText(this.open.status)} (${this.open.assessmentDate.slice(0, 10)} reassessment by ${this.open.assessedBy || '–'})`
+        : c.approvedBy ? `Approved by ${c.approvedBy}` : this.statusText(c.approvalStatus || '') || null,
+      history: this.approvedCount,
+      health: null,
+    };
+    this.panelCache = { crit: c, open: this.open, value };
+    return value;
+  }
+  private panelCache: { crit: CriticalityView; open: AssessmentVersion | null; value: CriticalityPanelAsset } | null = null;
 
   /** Assess / Re-assess opens the assessment form (Draft -> Submit -> Approve); nothing is saved on this page. */
   openAssessment(): void {

@@ -28,7 +28,7 @@ import {
 } from 'lucide-angular';
 import { ASSET_TYPE_ICONS, AssetIconKey, AuthService, TOAST_CONFIG } from 'shared-ui';
 import { iconForAsset } from '../asset-details/asset-details.service';
-import { Comparable, DEFAULT_RULES, DedupRules, MATCH_FIELDS, MatchField, confidence } from './dedup-match';
+import { Comparable, DEFAULT_RULES, DedupRules, MATCH_FIELDS, MatchField, confidence, similarity } from './dedup-match';
 import { AssetDedupService, AssetMergeDto, DedupGroupDto, DedupRecordDto, MergeField, dedupErrorMessage } from './asset-dedup.service';
 import { ExportMenu, ExportRequest } from 'shared-ui';
 
@@ -120,7 +120,7 @@ function toLog(m: AssetMergeDto): MergeLog {
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
   templateUrl: './asset-merge.html',
   // Split to keep each stylesheet under the anyComponentStyle budget
-  styleUrls: ['./asset-merge.css', './asset-merge-panels.css'],
+  styleUrls: ['./asset-merge.css', './asset-merge-panels.css', './asset-merge-ext.css'],
 })
 export class AssetMerge implements OnDestroy {
   readonly icons = {
@@ -226,6 +226,48 @@ export class AssetMerge implements OnDestroy {
 
   confidenceOf(score: number): Confidence | null {
     return confidence(score, this.rules);
+  }
+
+  // ----- Duplicate counts (from GET dedup/groups) -----
+  get groupTotal(): number {
+    return this.groups.length;
+  }
+
+  /** Duplicate pairs: each potential duplicate compared with its group's primary. */
+  get pairTotal(): number {
+    return this.allMembers.length;
+  }
+
+  get recordTotal(): number {
+    return this.groupTotal + this.pairTotal;
+  }
+
+  /** Records left after merging every group (one per group). */
+  get afterMergeTotal(): number {
+    return this.groupTotal;
+  }
+
+  /** Group number in this scan, e.g. DG-001. */
+  groupId(g: DuplicateGroup): string {
+    return `DG-${String(this.groups.indexOf(g) + 1).padStart(3, '0')}`;
+  }
+
+  /** Rule fields on which the primary and its best match agree (serial exact, others >= 80% similar). */
+  matchingFields(g: DuplicateGroup): string[] {
+    const best = g.members[0]?.rec;
+    if (!best) return [];
+    return MATCH_FIELDS.filter((f) => {
+      if (!this.rules.fields.includes(f.key)) return false;
+      const a = g.primary[f.key];
+      const b = best[f.key];
+      if (!a || !b) return false;
+      return f.key === 'serialNumber' ? a.replace(/[^a-z0-9]/gi, '').toLowerCase() === b.replace(/[^a-z0-9]/gi, '').toLowerCase() : similarity(a, b) >= 0.8;
+    }).map((f) => f.label);
+  }
+
+  /** Listed groups are not merged yet; the one open in the review panel is In Review. */
+  mergeStatus(g: DuplicateGroup): string {
+    return g.primary.tag === this.reviewKey ? 'In Review' : 'Pending Review';
   }
 
   get allMembers(): Member[] {

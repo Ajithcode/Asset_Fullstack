@@ -221,13 +221,14 @@ function applyRelationship(graph: AssetGraph, mainId: string, dto: AssetRelation
     id: i + 1,
     tag: subTag(s),
     type: ((TYPE_COLORS as Record<string, string>)[s.relationshipType] ? s.relationshipType : 'Sub Asset') as RelType,
-    direction: 'Child',
-    since: toDate(dto?.createdAt),
-    to: '',
-    status: 'Active',
-    description: `${s.componentId ? 'Component' : 'Sub asset'} of ${mainId}.`,
-    reference: 'Asset Relationship',
-    remarks: dto?.createdBy ? `Linked by ${dto.createdBy}` : '',
+    // Link details as the API saved them (direction defaults to Child and status to Active there)
+    direction: (['Parent', 'Child', 'Sibling'].includes(s.direction ?? '') ? s.direction : 'Child') as Direction,
+    since: toDate(s.since) || toDate(dto?.createdAt),
+    to: toDate(s.to),
+    status: s.status === 'Inactive' ? 'Inactive' : 'Active',
+    description: s.description ?? '',
+    reference: s.reference ?? '',
+    remarks: s.remarks ?? '',
     sub: s,
   }));
   graph.nextId = subs.length + 1;
@@ -784,9 +785,24 @@ export class AssetRelationship {
       this.formError = 'Select the relationship type.';
       return;
     }
+    if (f.since && f.to && f.to < f.since) {
+      this.formError = 'The end date cannot be before the start date.';
+      return;
+    }
     const target = this.catalog.find((a) => a.tag === f.tag);
     if (!target?.ref || this.saving) return;
-    const ref: SubAssetRef = { ...target.ref, relationshipType: f.type };
+    // Link details (AssetRelationshipSubAssetRequest); empty values fall back to the API's defaults
+    const ref: SubAssetRef = {
+      ...target.ref,
+      relationshipType: f.type,
+      direction: f.direction || null,
+      since: f.since || null,
+      to: f.to || null,
+      status: f.status || null,
+      description: f.description.trim() || null,
+      reference: f.reference.trim() || null,
+      remarks: f.remarks.trim() || null,
+    };
     const editing = this.relationships.find((r) => r.id === this.editingId)?.sub;
 
     let request: Observable<AssetRelationshipDto | null>;

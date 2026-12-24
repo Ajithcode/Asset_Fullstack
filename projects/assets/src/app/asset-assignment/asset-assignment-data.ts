@@ -7,6 +7,41 @@ export type AssignmentType = 'Employee' | 'Department' | 'Location' | 'Other';
 export type AssignmentStatus = 'Assigned' | 'Overdue' | 'Returned';
 export type AssetKind = 'laptop' | 'phone' | 'scanner' | 'projector' | 'forklift' | 'tool' | 'card' | 'monitor' | 'tablet' | 'camera' | 'other';
 
+/**
+ * Assignment Type (the API's assignmentType, e.g. Primary User, Department Use, Primary Location, Temporary Transfer): the role the
+ * assignee plays for the asset. One asset can hold several at once. The `type` field (Employee / Department / Location / Other) is the
+ * Assignee Type. Keywords of the type pick the chip colour and the description shown with it.
+ */
+export const ASSIGNMENT_ROLES: { key: string; css: string; desc: string }[] = [
+  { key: 'temporary', css: 'temporary', desc: 'Time-bound use with a To Date; raises overdue alerts' },
+  { key: 'loan', css: 'temporary', desc: 'Time-bound loan with a To Date; raises overdue alerts' },
+  { key: 'custod', css: 'custodianship', desc: 'Named person responsible for day-to-day care and safekeeping' },
+  { key: 'project', css: 'project', desc: 'Allocated to a project or cost object for a period' },
+  { key: 'customer', css: 'customer', desc: 'Placed with a customer (rental / lease / on-site service)' },
+  { key: 'department', css: 'ownership', desc: 'Accountable department: budget, lifecycle and disposal decisions' },
+  { key: 'permanent', css: 'ownership', desc: 'Permanent transfer of accountability for the asset' },
+  { key: 'location', css: 'location', desc: 'Where the asset should normally be (compared with the observed location in Location History)' },
+  { key: 'storage', css: 'location', desc: 'Kept in storage at a location' },
+  { key: 'space', css: 'location', desc: 'Shared space where the asset should normally be' },
+  { key: 'user', css: 'user', desc: 'Person who operates or uses the asset' },
+  { key: 'shared', css: 'user', desc: 'Shared by several users or teams' },
+];
+
+/** Assignment Type of a record ('—' when the API record has none). */
+export function roleOf(a: Pick<Assignment, 'role'>): string {
+  return a.role || '—';
+}
+
+/** Employee HRMS reports as leaving; their open assignments must be reassigned. */
+export interface HrmsExit {
+  name: string;
+  id: string;
+  department: string;
+  /** "YYYY-MM-DD" */
+  lastDay: string;
+  reason: string;
+}
+
 export interface AssignmentEvent {
   /** "YYYY-MM-DDTHH:mm" */
   at: string;
@@ -29,6 +64,8 @@ export interface Assignment {
   tag: string;
   serial: string;
   type: AssignmentType;
+  /** Assignment Type (role) from the API; see roleOf(). */
+  role: string;
   /** Employee name, department name or location name. */
   assignee: string;
   /** Job title, "Department" or the site the location belongs to. */

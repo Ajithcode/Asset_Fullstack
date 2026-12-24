@@ -798,18 +798,6 @@ select.control {
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
 }
 
-/* ============ Load error ============ */
-.load-error {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  color: #b91c1c;
-  font-size: 0.844rem;
-}
-
 
 
 /* ============ Page ============ */
@@ -879,18 +867,21 @@ select.control {
 
 .tabs button.is-active {
   color: var(--cf-accent);
-  font-weight: 600;
 }
 
-.tabs button.is-active::after {
-  content: '';
-  position: absolute;
-  right: 8px;
-  bottom: 0;
-  left: 8px;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: var(--cf-accent);
+/* The app styles every .tabs bar as a segmented control (the active tab is a white box with a primary border), so this
+   bar has no underline: an underline inside the box looked broken. Every tab keeps one height and one weight, so
+   switching tabs never moves the text */
+.cf-page .tabs:not(#\9) {
+  align-items: center;
+  padding: 4px;
+  gap: 4px;
+}
+
+.cf-page .tabs:not(#\9) > button {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 0.813rem;
 }
 
 /* ============ Body ============ */
@@ -1436,4 +1427,62 @@ tr.drop-before td {
   .filters--2 {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ===== Review 4.10: shared engine note, data-source tags, advanced field options ===== */
+.cf-engine { display: grid; gap: 8px; padding: 12px 16px; font-size: 13px; color: #475569; }
+.cf-engine-row { display: flex; align-items: center; gap: 10px; }
+.cf-engine-row > lucide-icon { color: var(--cf-accent); flex-shrink: 0; }
+.cf-engine-row--warn { padding: 8px 10px; border-radius: 8px; background: #fff7ed; color: #9a3412; }
+.cf-engine-row--warn > lucide-icon { color: #c2410c; }
+.ds-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12px; color: #64748b; }
+.ds-legend-title { font-weight: 600; color: #334155; }
+.ds-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.ds-tag { display: inline-block; min-width: 26px; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.03em; text-align: center; line-height: 16px; vertical-align: middle; }
+.ds-tag--fe { background: #ede9fe; color: #4f2bd8; }
+.ds-tag--lm { background: #e0f2fe; color: #0369a1; }
+.ds-tag--be { background: #f1f5f9; color: #475569; }
+.ds-tag--fd { background: #dcfce7; color: #15803d; }
+.ds-tag--ext { background: #fef3c7; color: #b45309; }
+.row-flag { margin-left: 4px; color: #94a3b8; vertical-align: middle; }
+.inherit-chip { margin-left: 6px; padding: 1px 6px; border-radius: 10px; background: #ede9fe; color: #4f2bd8; font-size: 11px; white-space: nowrap; }
+.kind-chip { padding: 2px 8px; border-radius: 10px; background: #f1f5f9; color: #475569; font-size: 12px; white-space: nowrap; }
+.kind-chip--comp { background: #fef3c7; color: #a16207; }
+.std-guard { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border: 1px solid #fecaca; border-radius: 8px; background: #fef2f2; color: #b91c1c; font-size: 12.5px; line-height: 1.45; }
+.std-guard > lucide-icon { flex-shrink: 0; margin-top: 1px; }
+.unit-input { display: flex; align-items: center; gap: 8px; }
+.unit-input .control { flex: 1; }
+.unit-suffix { font-size: 13px; font-weight: 600; color: #475569; }
+.adv { display: grid; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px dashed #e2e8f0; }
+.adv-title { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #64748b; }
+.adv .hint { margin: 0; display: inline-flex; align-items: center; gap: 4px; }
+.role-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.role-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid #e2e8f0; border-radius: 16px; font-size: 12px; color: #475569; cursor: pointer; }
+.role-chip.is-on { border-color: #4f2bd8; background: #f5f3ff; color: #4f2bd8; }
+.role-chip input { margin: 0; accent-color: #4f2bd8; }
+.schema-note { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 12px; color: #64748b; }
+.schema-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.schema-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 8px; }
+.schema-list li.is-current { border-color: #c4b5fd; background: #faf8ff; }
+.schema-list li .grow { display: grid; gap: 2px; font-size: 13px; }
+.schema-ver { min-width: 40px; font-weight: 700; color: #4f2bd8; }
+.type--decimal { background: #e3f6e8; color: #166534; }
+.type--date-time { background: #fbe8f6; color: #86198f; }
+.type--multi-select { background: #e0edff; color: #1e40af; }
+.type--unit-based-numeric { background: #dcfce7; color: #15803d; }
+.type--asset-reference { background: #e0f2fe; color: #0369a1; }
+.type--file { background: #f1f5f9; color: #334155; }
+.type--calculated { background: #ede9fe; color: #4f2bd8; }
+.type--read-only-integration { background: #fef3c7; color: #b45309; }
+
+/* ============ Load error ============ */
+.load-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.844rem;
 }

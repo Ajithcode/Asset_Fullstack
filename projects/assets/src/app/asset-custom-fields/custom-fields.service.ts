@@ -18,7 +18,23 @@ import {
 // ===== API contracts (System.Text.Json camelCase) =====
 
 type ApiScope = 'Asset' | 'Component' | 'Category';
-type ApiFieldType = 'Text' | 'TextArea' | 'Number' | 'Date' | 'Dropdown' | 'Checkbox' | 'Compound' | 'Lookup';
+type ApiFieldType =
+  | 'Text'
+  | 'TextArea'
+  | 'Number'
+  | 'Date'
+  | 'Dropdown'
+  | 'Checkbox'
+  | 'Compound'
+  | 'Lookup'
+  | 'Decimal'
+  | 'Date-Time'
+  | 'Multi-select'
+  | 'Unit-based Numeric'
+  | 'Asset Reference'
+  | 'File'
+  | 'Calculated'
+  | 'Read-only Integration';
 
 interface PagedResponse<T> {
   items: T[];
@@ -60,6 +76,19 @@ export interface CustomFieldDto {
   createdAt: string | null;
   updatedBy: string | null;
   updatedAt: string | null;
+  unit: string | null;
+  formula: string | null;
+  integrationSource: string | null;
+  apiKey: string | null;
+  inherit: boolean;
+  minValue: number | null;
+  maxValue: number | null;
+  maxLength: number | null;
+  pattern: string | null;
+  visibleWhenField: string | null;
+  visibleWhenValue: string | null;
+  editRoles: string[];
+  schemaVersion: number;
 }
 
 /** SaveAssetCustomFieldRequest (create and update). */
@@ -81,6 +110,18 @@ export interface SaveCustomFieldRequest {
   options: string[];
   compoundParts: CustomFieldPartDto[];
   lookupSource: string | null;
+  unit: string | null;
+  formula: string | null;
+  integrationSource: string | null;
+  apiKey: string | null;
+  inherit: boolean;
+  minValue: number | null;
+  maxValue: number | null;
+  maxLength: number | null;
+  pattern: string | null;
+  visibleWhenField: string | null;
+  visibleWhenValue: string | null;
+  editRoles: string[];
   createdBy?: string | null;
   clientId?: string | null;
   tenantId?: string | null;
@@ -130,14 +171,18 @@ export interface FieldGroupDto {
   createdAt: string | null;
   updatedBy: string | null;
   updatedAt: string | null;
+  kind: string | null;
+  order: number | null;
 }
 
-/** SaveAssetFieldGroupRequest; fieldIds null keeps the current assignment. */
+/** SaveAssetFieldGroupRequest; fieldIds null keeps the current assignment, order null keeps the position. */
 export interface SaveFieldGroupRequest {
   groupName: string;
   description: string | null;
   status: FieldStatus;
   fieldIds: string[] | null;
+  kind?: 'Asset' | 'Component';
+  order?: number | null;
   createdBy?: string | null;
   clientId?: string | null;
   tenantId?: string | null;
@@ -249,6 +294,21 @@ export function toCustomField(dto: CustomFieldDto): CustomField {
     tooltip: dto.helpText ?? '',
     status: toStatus(dto.status),
     order: dto.displayOrder ?? 0,
+    unit: dto.unit ?? '',
+    formula: dto.formula ?? '',
+    integrationSource: dto.integrationSource ?? '',
+    apiKey: dto.apiKey ?? '',
+    inherit: !!dto.inherit,
+    minValue: dto.minValue == null ? '' : String(dto.minValue),
+    maxValue: dto.maxValue == null ? '' : String(dto.maxValue),
+    maxLength: dto.maxLength == null ? '' : String(dto.maxLength),
+    pattern: dto.pattern ?? '',
+    visibleWhenField: dto.visibleWhenField ?? '',
+    visibleWhenValue: dto.visibleWhenValue ?? '',
+    editRoles: dto.editRoles ?? [],
+    schemaVersion: dto.schemaVersion ?? 1,
+    updatedAt: dto.updatedAt ?? dto.createdAt ?? '',
+    updatedBy: dto.updatedBy ?? dto.createdBy ?? '',
   };
 }
 
@@ -271,13 +331,14 @@ export function toCompoundParts(labels: string[], existing: CompoundPart[]): Cus
 
 /** Save request for a field as it stands in the UI model. */
 export function toFieldRequest(f: CustomField): SaveCustomFieldRequest {
-  const blank = (v: string) => (v.trim() ? v.trim() : null);
+  const blank = (v: string | undefined) => (v?.trim() ? v.trim() : null);
+  const num = (v: string | undefined) => (v?.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
   return {
     scope: toApiScope(f.scope),
     fieldName: f.name,
     displayLabel: f.label,
     fieldType: toApiFieldType(f.type),
-    groupId: f.scope === 'component' ? null : blank(f.groupId),
+    groupId: blank(f.groupId),
     appliesToCategoryId: f.scope === 'category' ? blank(f.appliesToId) : null,
     componentType: f.scope === 'component' ? blank(f.appliesTo) : null,
     required: f.required,
@@ -287,14 +348,27 @@ export function toFieldRequest(f: CustomField): SaveCustomFieldRequest {
     defaultValue: f.type === 'Compound' ? null : blank(f.defaultValue),
     description: blank(f.description),
     helpText: blank(f.tooltip),
-    options: f.type === 'Dropdown' ? f.options : [],
+    options: f.type === 'Dropdown' || f.type === 'Multi-select' ? f.options : [],
     compoundParts: f.type === 'Compound' ? toCompoundParts(f.parts, f.partDefs) : [],
     lookupSource: f.type === 'Lookup' ? blank(f.lookupSource) : null,
+    unit: f.type === 'Unit-based Numeric' ? blank(f.unit) : null,
+    formula: f.type === 'Calculated' ? blank(f.formula) : null,
+    integrationSource: f.type === 'Read-only Integration' ? blank(f.integrationSource) : null,
+    apiKey: blank(f.apiKey),
+    inherit: f.scope === 'category' && !!f.inherit,
+    minValue: num(f.minValue),
+    maxValue: num(f.maxValue),
+    maxLength: num(f.maxLength),
+    pattern: blank(f.pattern),
+    visibleWhenField: blank(f.visibleWhenField),
+    visibleWhenValue: blank(f.visibleWhenField) ? blank(f.visibleWhenValue) : null,
+    editRoles: f.editRoles ?? [],
   };
 }
 
 export function toFieldGroup(dto: FieldGroupDto, order: number): FieldGroup {
-  return { id: dto.id, name: dto.groupName, description: dto.description ?? '', status: toStatus(dto.status), order };
+  const kind = dto.kind === 'Component' ? 'Component' : 'Asset';
+  return { id: dto.id, name: dto.groupName, description: dto.description ?? '', status: toStatus(dto.status), kind, order: dto.order ?? order };
 }
 
 /**

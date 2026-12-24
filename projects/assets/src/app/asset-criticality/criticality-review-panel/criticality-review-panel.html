@@ -1,0 +1,145 @@
+<section class="rv" aria-label="Criticality model">
+  <header class="rv-head">
+    <h2>Criticality Model</h2>
+    <span class="grow"></span>
+    <div class="rv-tabs" role="tablist">
+      <button type="button" role="tab" [class.is-active]="tab === 'weights'" [attr.aria-selected]="tab === 'weights'" (click)="tab = 'weights'">Weights &amp; Thresholds</button>
+      <button type="button" role="tab" [class.is-active]="tab === 'influence'" [attr.aria-selected]="tab === 'influence'" (click)="tab = 'influence'">Influence</button>
+      <button type="button" role="tab" [class.is-active]="tab === 'override'" [attr.aria-selected]="tab === 'override'" (click)="tab = 'override'">Overrides &amp; Approval</button>
+      <button type="button" role="tab" [class.is-active]="tab === 'templates'" [attr.aria-selected]="tab === 'templates'" (click)="tab = 'templates'">Assessment Templates</button>
+    </div>
+  </header>
+
+  <ul class="rv-notes rv-notes--info">
+    <li><b>Criticality is separate from health.</b> Criticality = business impact if the asset fails (consequence); Health Score = the asset's current physical state (likelihood). A Critical asset can be healthy, and a Low asset can be in poor health. Neither is calculated from the other.</li>
+  </ul>
+
+  <p *ngIf="loadError" class="form-error" role="alert">{{ loadError }}</p>
+
+  <!-- Selected asset -->
+  <div *ngIf="asset as a" class="rv-card">
+    <h3>{{ a.tag }}<ng-container *ngIf="a.name"> · {{ a.name }}</ng-container></h3>
+    <dl class="rv-dl">
+      <dt>Criticality Level</dt><dd>{{ a.level || 'Not Assessed' }}<ng-container *ngIf="a.score !== null"> · score {{ a.score | number: '1.0-1' }}</ng-container></dd>
+      <dt>Assessor</dt><dd>{{ a.assessor || '–' }}</dd>
+      <dt>Assessment Date</dt><dd>{{ a.assessmentDate ? (a.assessmentDate | date: 'dd MMM yyyy') : '–' }}</dd>
+      <dt>Next Review Due</dt><dd>{{ a.nextReview ? (a.nextReview | date: 'dd MMM yyyy') : 'Not scheduled' }}</dd>
+      <dt>Approval Status</dt><dd>{{ a.approval || '–' }}</dd>
+      <dt>Assessment History</dt><dd>{{ a.history !== null ? a.history + ' approved assessment' + (a.history === 1 ? '' : 's') : '–' }}</dd>
+      <dt>Health Score</dt><dd>{{ a.health !== null ? a.health + '%' : '–' }} <span class="muted">(shown for reference, not an input)</span></dd>
+    </dl>
+  </div>
+
+  <!-- Weights & thresholds -->
+  <ng-container *ngIf="tab === 'weights'">
+    <div class="rv-grid2">
+      <div class="rv-card">
+        <h3>Assessment Criteria &amp; Weights</h3>
+        <p class="rv-p">Template: {{ template?.name || '–' }}<ng-container *ngIf="template"> (v{{ template.version }})</ng-container>. Each criterion is rated 1–5; score = Σ (rating ÷ 5 × weight). Weights must total 100%.</p>
+        <table class="data-table">
+          <thead><tr><th>Criterion</th><th>Weight %</th><th></th></tr></thead>
+          <tbody>
+            <tr *ngFor="let c of template?.criteria ?? []">
+              <td>{{ c.name }}</td>
+              <td>{{ c.weight }}%</td>
+              <td><span class="rv-bar"><span [style.width.%]="c.weight"></span></span></td>
+            </tr>
+            <tr *ngIf="template">
+              <td><b>Total</b></td>
+              <td class="rv-total" [class.is-bad]="template.totalWeight !== 100">{{ template.totalWeight }}%</td>
+              <td><span *ngIf="template.totalWeight !== 100" class="rv-err">Must total 100%</span></td>
+            </tr>
+            <tr *ngIf="!template"><td colspan="3" class="muted">{{ loading ? 'Loading…' : 'No assessment template is configured.' }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="rv-card">
+        <h3>Criticality Level Thresholds</h3>
+        <p class="rv-p">A score within a level's range maps to that level (Criticality master).</p>
+        <table class="data-table">
+          <thead><tr><th>Level</th><th>Score range</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let l of levels">
+              <td><span class="pill pill--xs" [style.background]="colorOf(l) + '1a'" [style.color]="colorOf(l)">{{ l.name }}</span></td>
+              <td>{{ range(l) }}</td>
+            </tr>
+            <tr *ngIf="!levels.length"><td colspan="2" class="muted">{{ loading ? 'Loading…' : '–' }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="rv-actions">
+      <a class="btn btn-outline btn-sm" [routerLink]="settingsLink">Edit in Settings</a>
+      <span class="muted">Weights, thresholds and templates are configured in Administration › Master Data › Criticality Configuration. Saving there creates a new template version; approved assessments keep the version they were scored with.</span>
+    </div>
+  </ng-container>
+
+  <!-- Influence -->
+  <ng-container *ngIf="tab === 'influence'">
+    <p class="rv-p">The approved criticality level is read by other modules. Review intervals come from the reassessment rules; the other modules' rules are not served by the Asset API yet (–).</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Level</th><th>Reassessment Interval</th><th>Maintenance Priority</th><th>Alert Escalation</th><th>Spare Parts Planning</th><th>Replacement Planning</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let lv of influenceLevels" [class.is-sel]="isLevel(lv)">
+            <td><span class="pill pill--xs" [style.background]="colorOf(lv) + '1a'" [style.color]="colorOf(lv)">{{ lv }}</span><b *ngIf="isLevel(lv)"> ← {{ asset?.tag }}</b></td>
+            <td>{{ intervalOf(lv) }}</td>
+            <td>–</td>
+            <td>–</td>
+            <td>–</td>
+            <td>–</td>
+          </tr>
+          <tr *ngIf="!influenceLevels.length"><td colspan="6" class="muted">{{ loading ? 'Loading…' : '–' }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="rv-p">Owner modules: Maintenance (work order priority), Alerts &amp; Notifications (escalation), Inventory (spare parts), Asset Lifecycle (replacement planning).</p>
+  </ng-container>
+
+  <!-- Overrides & approval rules -->
+  <ng-container *ngIf="tab === 'override'">
+    <ul class="rv-notes">
+      <li>Any manual override (raising or lowering the calculated level) needs a <b>written justification</b> and <b>approval</b> before it is published.</li>
+      <li>An override can never lower a safety-critical asset below its mandatory level.</li>
+    </ul>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Scenario</th><th>Approvers</th><th>Approval Type</th><th>Justification</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let r of approvalRules">
+            <td><b>{{ r.label || r.scenario }}</b></td>
+            <td>{{ r.approverRoles.join(' → ') || r.approverPermission || '–' }}</td>
+            <td>{{ r.approvalType || '–' }}</td>
+            <td>{{ r.requiresJustification ? 'Mandatory' : 'Optional' }}</td>
+            <td>{{ r.description || '–' }}</td>
+          </tr>
+          <tr *ngIf="!approvalRules.length"><td colspan="5" class="muted">{{ loading ? 'Loading…' : 'No approval rules configured.' }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </ng-container>
+
+  <!-- Templates -->
+  <ng-container *ngIf="tab === 'templates'">
+    <p class="rv-p">Industry / category templates define which criteria are assessed and their weights. A template's weights must total 100%; saving a change creates a new version.</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Template</th><th>Industry</th><th>Version</th><th>Criteria &amp; Weights</th><th>Total</th><th>Default</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let t of templates">
+            <td><b>{{ t.name }}</b><span class="muted"> · {{ t.code }}</span></td>
+            <td>{{ t.industry || '–' }}</td>
+            <td>v{{ t.version }}</td>
+            <td>{{ criteriaOf(t) }}</td>
+            <td [class.rv-err]="t.totalWeight !== 100">{{ t.totalWeight }}%</td>
+            <td>{{ t.isDefault ? 'Yes' : '' }}</td>
+            <td><span class="pill pill--xs" [ngClass]="t.isActive ? 'pill--good' : ''">{{ t.isActive ? 'Active' : 'Inactive' }}</span></td>
+          </tr>
+          <tr *ngIf="!templates.length"><td colspan="7" class="muted">{{ loading ? 'Loading…' : 'No templates configured.' }}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </ng-container>
+
+  <app-assessment-counts [here]="'Criticality'" [counts]="counts"></app-assessment-counts>
+</section>

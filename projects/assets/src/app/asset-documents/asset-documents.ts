@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import {
   LucideAngularModule,
+  BellRing,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -99,6 +100,9 @@ const STAGE_TONES: Record<string, string> = {
 
 const MB = 1024 * 1024;
 
+/** Active documents expiring within this many days count as "Expiring Soon". */
+const EXPIRY_WINDOW_DAYS = 30;
+
 @Component({
   selector: 'app-asset-documents',
   standalone: true,
@@ -111,7 +115,7 @@ export class AssetDocuments implements OnDestroy {
   readonly icons = {
     ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Download, EllipsisVertical, ExternalLink, Eye, FileImage,
     FileStack, FileText, History, LayoutGrid, List, Maximize2, Minus, Pencil, Plus, Printer, RotateCw, Search, Trash2,
-    Upload, X,
+    Upload, X, BellRing,
   };
 
   /** The asset named by ?tag=; when it is missing or unknown the page shows a "not found" message. */
@@ -147,6 +151,10 @@ export class AssetDocuments implements OnDestroy {
   filterStages: string[] = [];
   filterStatuses: DocStatus[] = [];
   readonly pageSizes = [10, 20, 50];
+  /** Days before expiry that count as "Expiring Soon". */
+  readonly expiryWindow = EXPIRY_WINDOW_DAYS;
+  /** Expiring Soon KPI pressed: only active documents expiring within the window. */
+  expiringOnly = false;
 
   documents: ApiDocument[] = [];
 
@@ -329,6 +337,44 @@ export class AssetDocuments implements OnDestroy {
     return doc.expiryDate && doc.expiryDate < this.today ? 'Expired' : 'Active';
   }
 
+  /** Days until expiry (negative once expired); null when the document does not expire. */
+  daysToExpiry(doc: ApiDocument): number | null {
+    if (!doc.expiryDate) return null;
+    const ms = new Date(doc.expiryDate.slice(0, 10) + 'T00:00:00').getTime() - new Date(this.today + 'T00:00:00').getTime();
+    return Math.round(ms / 86400000);
+  }
+
+  isExpiringSoon(doc: ApiDocument): boolean {
+    const d = this.daysToExpiry(doc);
+    return !doc.draft && d !== null && d >= 0 && d <= EXPIRY_WINDOW_DAYS;
+  }
+
+  /** KPI counts from the loaded documents; Active + Expired + Draft = Total, Expiring Soon is a subset of Active. */
+  get kpis(): { total: number; active: number; expired: number; draft: number; expiring: number } {
+    const docs = this.documents.filter((d) => !this.assetFilter || d.assetTag === this.assetFilter);
+    const count = (st: DocStatus) => docs.filter((d) => this.statusOf(d) === st).length;
+    return {
+      total: docs.length,
+      active: count('Active'),
+      expired: count('Expired'),
+      draft: count('Draft'),
+      expiring: docs.filter((d) => this.statusOf(d) === 'Active' && this.isExpiringSoon(d)).length,
+    };
+  }
+
+  showExpiring(): void {
+    this.expiringOnly = !this.expiringOnly;
+    this.page = 1;
+  }
+
+  /** Drawer history: the document's saved versions, newest first (the API keeps no approval or signature events). */
+  historyEvents(doc: ApiDocument): { at: string; by: string; text: string; kind: string }[] {
+    return doc.versions
+      .map((v) => ({ at: v.uploadedAt, by: v.uploadedBy, text: `Version ${v.version} uploaded${v.note ? ' — ' + v.note : ''}`, kind: 'version' }))
+      .filter((e) => e.at)
+      .sort((a, b) => b.at.localeCompare(a.at));
+  }
+
   stageTone(stage: string): string {
     return STAGE_TONES[stage] ?? 'violet';
   }
@@ -349,6 +395,7 @@ export class AssetDocuments implements OnDestroy {
         (!this.typeFilter || d.type === this.typeFilter) &&
         (!this.stageFilter || d.stage === this.stageFilter) &&
         (!this.statusFilter || this.statusOf(d) === this.statusFilter) &&
+        (!this.expiringOnly || this.isExpiringSoon(d)) &&
         (!q ||
           [d.name, d.type, d.stage, this.current(d)?.uploadedBy ?? '', d.assetTag ?? '', this.allAssets ? this.assetName(d) : '', ...d.tags]
             .some((v) => v.toLowerCase().includes(q))),
@@ -394,11 +441,12 @@ export class AssetDocuments implements OnDestroy {
   }
 
   get hasFilters(): boolean {
-    return !!(this.search || this.assetFilter || this.typeFilter || this.stageFilter || this.statusFilter);
+    return !!(this.search || this.assetFilter || this.typeFilter || this.stageFilter || this.statusFilter || this.expiringOnly);
   }
 
   clearFilters(): void {
     this.search = this.assetFilter = this.typeFilter = this.stageFilter = this.statusFilter = '';
+    this.expiringOnly = false;
     this.page = 1;
   }
 

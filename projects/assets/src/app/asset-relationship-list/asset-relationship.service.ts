@@ -16,6 +16,14 @@ export interface SubAssetDto {
   relationshipType: string;
   category: string | null;
   location: string | null;
+  /** Link details (AssetRelationshipSubAssetResponse): Parent | Child | Sibling, Active | Inactive, ISO dates. */
+  direction?: string | null;
+  since?: string | null;
+  to?: string | null;
+  status?: string | null;
+  description?: string | null;
+  reference?: string | null;
+  remarks?: string | null;
 }
 
 /** A main asset and its sub assets (AssetRelationshipResponse). */
@@ -63,6 +71,14 @@ export interface SubAssetRef {
   assetRegistrationId?: string | null;
   componentId?: string | null;
   relationshipType?: string | null;
+  /** Optional link details (AssetRelationshipSubAssetRequest); dates as yyyy-mm-dd. */
+  direction?: string | null;
+  since?: string | null;
+  to?: string | null;
+  status?: string | null;
+  description?: string | null;
+  reference?: string | null;
+  remarks?: string | null;
 }
 
 /** One row of GET /api/asset-registrations, reduced to what the relationship screens show. */
@@ -151,11 +167,23 @@ export function subAssetKey(sub: { assetRegistrationId?: string | null; componen
   return sub.componentId ? `component:${sub.componentId}` : `asset:${sub.assetRegistrationId ?? ''}`;
 }
 
-/** A saved sub asset as a request entry, optionally with a new relationship type. */
+/**
+ * A saved sub asset as a request entry, optionally with a new relationship type. Keeps the link's saved details
+ * (direction, dates, status, description, reference, remarks) so a PUT of the full list does not clear them.
+ */
 export function toSubAssetRef(sub: SubAssetDto, relationshipType: string = sub.relationshipType): SubAssetRef {
+  const details: SubAssetRef = {
+    direction: sub.direction ?? null,
+    since: sub.since ?? null,
+    to: sub.to ?? null,
+    status: sub.status ?? null,
+    description: sub.description ?? null,
+    reference: sub.reference ?? null,
+    remarks: sub.remarks ?? null,
+  };
   return sub.componentId
-    ? { componentId: sub.componentId, relationshipType }
-    : { assetRegistrationId: sub.assetRegistrationId, relationshipType };
+    ? { componentId: sub.componentId, relationshipType, ...details }
+    : { assetRegistrationId: sub.assetRegistrationId, relationshipType, ...details };
 }
 
 /** GET /api/asset-relationships/assets/{id} (AssetRelationshipDetailsResponse), the parts the Relationships tab reads. */
@@ -194,6 +222,13 @@ function toSubAsset(r: Record<string, unknown>): SubAssetDto {
     relationshipType: str('relationshipType', 'type') ?? 'Connected Asset',
     category: str('category'),
     location: str('location', 'locationPath'),
+    direction: str('direction'),
+    since: str('since'),
+    to: str('to'),
+    status: str('status'),
+    description: str('description'),
+    reference: str('reference'),
+    remarks: str('remarks'),
   };
 }
 

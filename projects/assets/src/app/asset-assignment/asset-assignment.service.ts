@@ -430,6 +430,7 @@ export function toRows(dto: AssetAssignmentDto): Assignment[] {
     tag: a.assetTag || a.assetRegistrationId,
     serial: a.serialNumber ?? '',
     type,
+    role: dto.assignmentType ?? '',
     assignee,
     assigneeSub,
     department: dto.employee?.departmentName || dto.department?.departmentName || '',

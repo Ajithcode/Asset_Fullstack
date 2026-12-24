@@ -14,6 +14,7 @@ import {
   Car,
   Cctv,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircuitBoard,
@@ -25,14 +26,22 @@ import {
   Eye,
   Fan,
   FileStack,
+  Factory,
   Flame,
   Forklift,
+  GitBranch,
+  Globe,
   Hexagon,
+  History,
   ImageUp,
   Inbox,
+  Info,
   KeyRound,
   Laptop,
   Layers,
+  LayoutTemplate,
+  Link2,
+  Lock,
   Monitor,
   Network,
   Package,
@@ -40,6 +49,7 @@ import {
   Power,
   PowerOff,
   Printer,
+  Puzzle,
   Ruler,
   Search,
   Server,
@@ -53,40 +63,75 @@ import {
   Zap,
 } from 'lucide-angular';
 import { Observable, finalize, forkJoin } from 'rxjs';
-import {
-  AssetModelRecord, AssetTypeRecord, AssetTypes, TypeModelStatus, toStatus,
-} from '../services/asset-types/asset-types';
-import { AssetCategory, AssetCategoryService } from '../services/asset-category/asset-category';
-import { AssetDropdownService, DropdownOption } from '../services/asset-dropdowns/asset-dropdown';
-import { FilterSelect } from '../shared/filter-select/filter-select';
 import { pushToast } from 'shared-ui';
+import { AssetCategory, AssetCategoryService } from '../services/asset-category/asset-category';
+import {
+  AppAssetModel, AppAssetType, AppManufacturer, AssetTypesModelsService, Status,
+} from './asset-types-models.service';
 
-type Status = TypeModelStatus;
+/** Data-source codes from the owner review: FE frontend input, LM linked master, BE backend-calculated. */
+type DataSource = 'FE' | 'LM' | 'BE';
+type TypeIconKey = keyof AssetTypesModels['typeIcons'];
+
+/** Model Master record (GET /api/asset-models). Fields the API does not keep are empty and shown as "–". */
+interface ModelSpec {
+  specs: { label: string; value: string }[];
+  warrantyMonths: number | null;
+  usefulLifeYears: number | null;
+  /** Model Component Template code ('' when none). */
+  componentTemplate: string;
+  /** No spare-part mapping in the API: always empty. */
+  spareParts: string[];
+  maintenanceTemplate: string;
+  inspectionTemplate: string;
+  meters: string[];
+  sensors: string[];
+  /** ISO date, '' when not announced. */
+  endOfSupport: string;
+}
+
+interface AssetModel {
+  id: string;
+  name: string;
+  /** Model number (shown as "Model Number"). */
+  code: string;
+  manufacturer: string;
+  manufacturerId: string | null;
+  assetCount: number;
+  status: Status;
+  spec: ModelSpec;
+  record: AppAssetModel;
+}
+
+/** Manufacturer Master row (Master Data manufacturers API). */
+type Manufacturer = AppManufacturer;
+
+/**
+ * Model Component Template, as referenced by models (componentTemplate code). The API keeps only the code,
+ * so name, version, date, status and component lines are not available.
+ */
+interface ComponentTemplate {
+  code: string;
+  typeIds: string[];
+}
+
+type DrawerTab = 'overview' | 'components' | 'service' | 'versions' | 'inherit';
 
 interface AssetType {
   id: string;
   name: string;
   code: string;
   categoryId: string;
+  /** Category name (from the type record or the categories API). */
   category: string;
   description: string;
   status: Status;
-  icon: keyof AssetTypesModels['typeIcons'];
+  icon: TypeIconKey;
+  /** Saved image URL; the icon is shown when absent. */
   image?: string;
-  modelCount: number;
-  /** The record as last loaded, for PUTs that change one thing. */
-  record: AssetTypeRecord;
-}
-
-interface AssetModel {
-  id: string;
-  /** Asset type the model belongs to. */
-  typeId: string;
-  name: string;
-  code: string;
-  manufacturer: string;
-  status: Status;
-  record: AssetModelRecord;
+  assetCount: number;
+  models: AssetModel[];
+  record: AppAssetType;
 }
 
 /** A model with the asset type it belongs to, as listed on the Models tab. */
@@ -95,7 +140,7 @@ interface ModelRow {
   t: AssetType;
 }
 
-type PageTab = 'types' | 'models';
+type PageTab = 'types' | 'models' | 'manufacturers' | 'templates';
 
 interface TypeForm {
   name: string;
@@ -108,8 +153,26 @@ interface TypeForm {
 interface ModelForm {
   name: string;
   code: string;
+  /** Manufacturer Master id; CURRENT_MFR keeps a name that is not in the master. */
   manufacturerId: string;
   status: Status;
+  warrantyMonths: number | null;
+  usefulLifeYears: number | null;
+  endOfSupport: string;
+}
+
+interface ManufacturerForm {
+  name: string;
+  code: string;
+  country: string;
+  website: string;
+  support: string;
+  status: Status;
+}
+
+interface CategoryOption {
+  id: string;
+  label: string;
 }
 
 /**
@@ -150,38 +213,44 @@ class Pager {
   }
 }
 
-const EMPTY_TYPE: TypeForm = { name: '', code: '', categoryId: '', description: '', status: '' as Status };
-const EMPTY_MODEL: ModelForm = { name: '', code: '', manufacturerId: '', status: '' as Status };
-/** Matches the popup-out animation length in the stylesheet. */
-const POPUP_CLOSE_MS = 180;
-
-/** Keyword → icon, so types from the API get a fitting icon. First match wins. */
-const ICON_KEYWORDS: [RegExp, string][] = [
+/** Keyword → icon for types from the API. First match wins. */
+const ICON_KEYWORDS: [RegExp, TypeIconKey][] = [
   [/generat/i, 'generator'], [/transformer/i, 'transformer'], [/\bups\b/i, 'ups'], [/switchgear/i, 'switchgear'],
-  [/panel/i, 'panel'], [/chiller/i, 'chiller'], [/ahu|air handling/i, 'ahu'], [/split|\bac\b|air con/i, 'ac'], [/vrf/i, 'vrf'],
-  [/cctv|camera/i, 'cctv'], [/laptop|notebook/i, 'laptop'], [/desktop|workstation|monitor/i, 'desktop'], [/server/i, 'server'],
-  [/network|switch|router/i, 'network'], [/printer|scanner/i, 'printer'], [/alarm/i, 'alarm'], [/access/i, 'access'],
-  [/fire/i, 'fire'], [/forklift/i, 'forklift'], [/conveyor/i, 'conveyor'], [/crane/i, 'crane'], [/pallet/i, 'pallet'],
-  [/truck|van/i, 'truck'], [/car|vehicle/i, 'car'], [/drill/i, 'drill'], [/meter|gauge|instrument/i, 'meter'],
-  [/cabinet/i, 'cabinet'], [/furniture|chair|desk/i, 'furniture'],
+  [/panel/i, 'panel'], [/chiller|hvac|cooling/i, 'chiller'], [/ahu|air handling/i, 'ahu'], [/split|\bac\b|air con/i, 'ac'],
+  [/vrf/i, 'vrf'], [/cctv|camera/i, 'cctv'], [/laptop|notebook/i, 'laptop'], [/desktop|monitor|workstation/i, 'desktop'],
+  [/server/i, 'server'], [/network|switch|router/i, 'network'], [/printer|scanner/i, 'printer'], [/fire alarm|alarm/i, 'alarm'],
+  [/access/i, 'access'], [/fire/i, 'fire'], [/forklift/i, 'forklift'], [/conveyor/i, 'conveyor'], [/crane/i, 'crane'],
+  [/car\b|vehicle|suv/i, 'car'], [/truck|van/i, 'truck'], [/drill|tool/i, 'drill'], [/meter|gauge|instrument/i, 'meter'],
+  [/cabinet|storage/i, 'cabinet'], [/furniture|chair|desk/i, 'furniture'],
 ];
 
-function iconFor(text: string): AssetType['icon'] | undefined {
-  return ICON_KEYWORDS.find(([re]) => re.test(text))?.[1] as AssetType['icon'] | undefined;
-}
+const EMPTY_TYPE: TypeForm = { name: '', code: '', categoryId: '', description: '', status: 'Active' };
+const EMPTY_MODEL: ModelForm = { name: '', code: '', manufacturerId: '', status: 'Active', warrantyMonths: null, usefulLifeYears: null, endOfSupport: '' };
+const EMPTY_MANUFACTURER: ManufacturerForm = { name: '', code: '', country: '', website: '', support: '', status: 'Active' };
+const CURRENT_MFR = '__current__';
+const TODAY_ISO = new Date().toISOString().slice(0, 10);
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
 @Component({
   selector: 'app-asset-types-models',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, FilterSelect],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './asset-types-models.html',
   styleUrl: './asset-types-models.css',
 })
 export class AssetTypesModels {
   readonly icons = {
-    Check, ChevronLeft, ChevronRight, EllipsisVertical, ExternalLink, Eye, FileStack, Hexagon, ImageUp, Inbox,
-    Layers, Plus, Power, PowerOff, Search, SquarePen, Trash2, X,
+    Check, ChevronDown, ChevronLeft, ChevronRight, EllipsisVertical, ExternalLink, Eye, Factory, FileStack, GitBranch, Globe, Hexagon,
+    History, ImageUp, Inbox, Info, Layers, LayoutTemplate, Link2, Lock, Plus, Power, PowerOff, Puzzle, Search, SquarePen,
+    Trash2, X,
   };
+
+  /** Legend for the data-source tags shown on fields and columns. */
+  readonly dataSources: { code: DataSource; label: string; hint: string }[] = [
+    { code: 'FE', label: 'Frontend Input', hint: 'Entered or configured on this screen' },
+    { code: 'LM', label: 'Linked Master', hint: "Selected from another module's master" },
+    { code: 'BE', label: 'Backend Processing', hint: 'Generated, calculated or aggregated' },
+  ];
 
   readonly typeIcons = {
     generator: Zap,
@@ -214,172 +283,189 @@ export class AssetTypesModels {
     furniture: Armchair,
   };
 
-  readonly pageSizeOptions = [5, 10, 20];
-  readonly statusChoices: Status[] = ['Active', 'Inactive'];
+  readonly pageSizeOptions = [10, 25, 50];
+  readonly currentMfr = CURRENT_MFR;
 
-  private readonly api = inject(AssetTypes);
+  private readonly api = inject(AssetTypesModelsService);
   private readonly categoryApi = inject(AssetCategoryService);
-  private readonly dropdowns = inject(AssetDropdownService);
   private readonly destroyRef = inject(DestroyRef);
 
-  types: AssetType[] = [];
-  /** Models of every asset type (the Models tab filters them by type). */
-  models: AssetModel[] = [];
-  /** Highlighted type; also the default type for a new model. */
-  selectedTypeId: string | null = null;
-  /** Asset Types tab (types table) or Models tab (models of every type). */
-  tab: PageTab = 'types';
   loading = false;
   loadError = '';
-  modelsLoading = false;
   saving = false;
 
-  /** Category choices (Parent › Child) and manufacturers for the popups. */
-  categories: { value: string; label: string }[] = [];
-  manufacturers: DropdownOption[] = [];
+  types: AssetType[] = [];
+  manufacturers: Manufacturer[] = [];
+  /** Categories from the Asset Categories API (picker, path and numbering rule). */
+  private categories: AssetCategory[] = [];
+  selectedTypeId: string | null = null;
+  /** Asset Types tab (types table + details) or Models tab (models of every type). */
+  tab: PageTab = 'types';
 
   // Types table
   typeSearch = '';
+  /** Category filter (category id), '' for all. */
   typeCategory = '';
   typePager = new Pager();
   checkedTypes = new Set<string>();
 
+  // Type details (read-only until "Edit")
+  editing = false;
+  detailForm: TypeForm = { ...EMPTY_TYPE };
+  detailSubmitted = false;
+
   // Models table
   modelSearch = '';
   /** Asset type filter (type id), '' for all types. */
-  modelType: string | '' = '';
+  modelType: string = '';
   modelStatus: '' | Status = '';
   modelPager = new Pager();
   checkedModels = new Set<string>();
 
-  // Add / edit type popup
+  // Add-type modal
   typeModalOpen = false;
-  typeModalClosing = false;
-  editingTypeId: string | null = null;
   typeModal: TypeForm = { ...EMPTY_TYPE };
   typeModalSubmitted = false;
   private typeCodeTouched = false;
 
-  // Add / edit model popup
+  // Add/edit-model modal
   modelModalOpen = false;
-  modelModalClosing = false;
   editingModel: AssetModel | null = null;
   modelModal: ModelForm = { ...EMPTY_MODEL };
   /** Asset type the model in the modal belongs to. */
   modelModalTypeId: string | null = null;
   modelModalSubmitted = false;
 
+  // Manufacturer Master
+  mfrSearch = '';
+  mfrStatus: '' | Status = '';
+  mfrPager = new Pager();
+  mfrModalOpen = false;
+  editingMfr: Manufacturer | null = null;
+  mfrModal: ManufacturerForm = { ...EMPTY_MANUFACTURER };
+  mfrModalSubmitted = false;
+
+  // Model Component Templates
+  tplSearch = '';
+  expandedTpl: string | null = null;
+
+  // Model Master details drawer
+  detailModel: AssetModel | null = null;
+  drawerTab: DrawerTab = 'overview';
+
   openMenu: string | null = null;
-  deleteTarget: { kind: 'type'; item: AssetType } | { kind: 'model'; item: AssetModel } | null = null;
-  deleteClosing = false;
-
-  private readonly closeTimers: Record<'type' | 'model' | 'delete', ReturnType<typeof setTimeout> | undefined> = {
-    type: undefined, model: undefined, delete: undefined,
-  };
-
-  toast = '';
-  private toastTimer?: ReturnType<typeof setTimeout>;
+  deleteTarget:
+    | { kind: 'type'; item: AssetType }
+    | { kind: 'model'; item: AssetModel }
+    | { kind: 'manufacturer'; item: Manufacturer }
+    | null = null;
 
   constructor(private readonly router: Router) {
-    this.loadTypes();
-    this.loadChoices();
+    this.load();
   }
 
   // ===== Loading =====
 
-  /** GET /api/asset-category-types; keeps the selection where it still exists. */
-  loadTypes(selectId?: string): void {
+  /** Types, models, categories and manufacturers; keeps the selection where it still exists. */
+  load(selectTypeId?: string): void {
     this.loading = true;
     this.loadError = '';
-    this.api
-      .getTypes()
+    forkJoin({ types: this.api.getTypes(), models: this.api.getModels(), categories: this.categoryApi.getAll() })
       .pipe(finalize(() => (this.loading = false)), takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (rows) => {
-          this.types = (rows ?? []).map((r) => this.toType(r)).sort((a, b) => a.name.localeCompare(b.name));
-          if (selectId) this.selectedTypeId = selectId;
-          if (!this.selectedType) this.selectedTypeId = this.types[0]?.id ?? null;
+        next: ({ types, models, categories }) => {
+          this.categories = categories ?? [];
+          this.types = (types ?? [])
+            .map((t) => this.toType(t, models ?? []))
+            .sort((a, b) => a.name.localeCompare(b.name));
+          if (selectTypeId) this.selectedTypeId = selectTypeId;
+          if (!this.types.some((t) => t.id === this.selectedTypeId)) this.selectedTypeId = this.types[0]?.id ?? null;
           [...this.checkedTypes].forEach((id) => !this.types.some((t) => t.id === id) && this.checkedTypes.delete(id));
-          this.loadModels();
+          const modelIds = new Set(this.modelRows.map((r) => r.m.id));
+          [...this.checkedModels].forEach((id) => !modelIds.has(id) && this.checkedModels.delete(id));
+          if (this.modelType && !this.types.some((t) => t.id === this.modelType)) this.modelType = '';
+          if (this.detailModel) this.detailModel = this.modelRows.find((r) => r.m.id === this.detailModel?.id)?.m ?? null;
+          if (!this.editing) this.loadDetailForm();
         },
         error: (err) => (this.loadError = this.api.errorMessage(err, 'Could not load asset types.')),
       });
+    this.loadManufacturers();
   }
 
-  /** GET /api/asset-models: every type's models, for the Models tab (filtered by type on the page). */
-  loadModels(): void {
-    this.modelsLoading = true;
-    this.api
-      .getModels()
-      .pipe(finalize(() => (this.modelsLoading = false)), takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (rows) => {
-          this.models = (rows ?? []).map((r) => this.toModel(r)).sort((a, b) => a.name.localeCompare(b.name));
-          if (this.modelType && !this.types.some((t) => t.id === this.modelType)) this.modelType = '';
-          [...this.checkedModels].forEach((id) => !this.models.some((m) => m.id === id) && this.checkedModels.delete(id));
-        },
-        error: (err) => this.showToast(this.api.errorMessage(err, 'Could not load models.')),
-      });
+  private loadManufacturers(): void {
+    this.api.getManufacturers().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (list) => (this.manufacturers = list.sort((a, b) => a.name.localeCompare(b.name))),
+      error: (err) => this.showToast(this.api.errorMessage(err, 'Could not load the Manufacturer Master.')),
+    });
   }
 
-  /** Categories (asset categories API) and manufacturers (Master Data) for the popups. */
-  private loadChoices(): void {
-    forkJoin({ categories: this.categoryApi.getAll(), manufacturers: this.dropdowns.getManufacturers() })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: ({ categories, manufacturers }) => {
-          this.categories = this.categoryChoices(categories ?? []);
-          this.manufacturers = manufacturers;
-        },
-        error: () => this.showToast('Could not load categories.'),
-      });
-  }
-
-  /** Every category as "Parent › Child", sorted by that path. */
-  private categoryChoices(rows: AssetCategory[]): { value: string; label: string }[] {
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    const path = (r: AssetCategory): string => {
-      const names: string[] = [];
-      const seen = new Set<string>();
-      let current: AssetCategory | undefined = r;
-      while (current && !seen.has(current.id)) {
-        seen.add(current.id);
-        names.unshift(current.name);
-        current = current.parentCategoryId ? byId.get(current.parentCategoryId) : undefined;
-      }
-      return names.join(' › ');
-    };
-    return rows.map((r) => ({ value: r.id, label: path(r) })).sort((a, b) => a.label.localeCompare(b.label));
-  }
-
-  private toType(r: AssetTypeRecord): AssetType {
+  private toType(t: AppAssetType, models: AppAssetModel[]): AssetType {
+    const category = this.categories.find((c) => c.id === t.categoryId);
     return {
-      id: r.id,
-      name: r.typeName,
-      code: r.typeCode,
-      categoryId: r.categoryId,
-      category: r.categoryName ?? '–',
-      description: r.description ?? '',
-      status: toStatus(r.status),
-      icon: iconFor(r.typeName) ?? iconFor(r.categoryName ?? '') ?? 'pallet',
-      image: r.imageUrl || undefined,
-      modelCount: r.modelCount ?? 0,
-      record: r,
+      id: t.id,
+      name: t.name,
+      code: t.code,
+      categoryId: t.categoryId,
+      category: category?.name ?? t.categoryName ?? '',
+      description: t.description,
+      status: t.status,
+      icon: ICON_KEYWORDS.find(([re]) => re.test(t.name))?.[1] ?? 'pallet',
+      image: t.imageUrl || undefined,
+      assetCount: t.assetCount,
+      models: models
+        .filter((m) => m.assetTypeId === t.id)
+        .map((m) => this.toModel(m))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      record: t,
     };
   }
 
-  private toModel(r: AssetModelRecord): AssetModel {
-    return { id: r.id, typeId: r.assetTypeId, name: r.modelName, code: r.modelCode, manufacturer: r.manufacturerName, status: toStatus(r.status), record: r };
+  private toModel(m: AppAssetModel): AssetModel {
+    return {
+      id: m.id,
+      name: m.name,
+      code: m.code,
+      manufacturer: m.manufacturer,
+      manufacturerId: m.manufacturerId,
+      assetCount: m.assetCount,
+      status: m.status,
+      spec: {
+        specs: m.specs,
+        warrantyMonths: m.warrantyMonths,
+        usefulLifeYears: m.usefulLifeYears,
+        componentTemplate: m.componentTemplate,
+        spareParts: [],
+        maintenanceTemplate: m.maintenanceTemplate,
+        inspectionTemplate: m.inspectionTemplate,
+        meters: m.meters.map((x) => (x.unit ? `${x.name} (${x.unit})` : x.name)),
+        sensors: m.sensors,
+        endOfSupport: m.endOfSupport,
+      },
+      record: m,
+    };
   }
 
-  /** Runs a write, shows the result, then reloads types (and the selected type's models). */
-  private write<T>(call: Observable<T>, success: (result: T) => string, after?: (result: T) => void, selectId?: string): void {
+  /** Runs a write, then reloads; shows the API's message on failure. */
+  private write<T>(call: Observable<T>, success: (result: T) => string, after?: (result: T) => void, selectTypeId?: string): void {
     this.saving = true;
     call.pipe(finalize(() => (this.saving = false)), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (result) => {
         after?.(result);
         this.showToast(success(result));
-        this.loadTypes(selectId);
+        this.load(selectTypeId);
+      },
+      error: (err) => this.showToast(this.api.errorMessage(err, 'Something went wrong. Please try again.')),
+    });
+  }
+
+  /** Same for Manufacturer Master writes (only the manufacturers and models reload). */
+  private writeMfr<T>(call: Observable<T>, success: (result: T) => string, after?: (result: T) => void): void {
+    this.saving = true;
+    call.pipe(finalize(() => (this.saving = false)), takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        after?.(result);
+        this.showToast(success(result));
+        this.load(this.selectedTypeId ?? undefined);
       },
       error: (err) => this.showToast(this.api.errorMessage(err, 'Something went wrong. Please try again.')),
     });
@@ -387,13 +473,59 @@ export class AssetTypesModels {
 
   // ===== Lookups =====
 
-  /** Categories used by at least one type, for the table filter. */
-  get categoryOptions(): string[] {
-    return [...new Set(this.types.map((t) => t.category))].sort((a, b) => a.localeCompare(b));
+  /** Every category as "Parent › Child" for the pickers and the category filter. */
+  get categoryOptions(): CategoryOption[] {
+    return this.categories
+      .map((c) => ({ id: c.id, label: this.categoryPath(c.id) }))
+      .sort((a, b) => a.label.localeCompare(b.label));
   }
 
   get selectedType(): AssetType | null {
     return this.types.find((t) => t.id === this.selectedTypeId) ?? null;
+  }
+
+  typeAssetCount(t: AssetType): number {
+    return t.assetCount;
+  }
+
+  private lineage(categoryId: string): AssetCategory[] {
+    const chain: AssetCategory[] = [];
+    let current = this.categories.find((c) => c.id === categoryId);
+    while (current && !chain.includes(current)) {
+      chain.unshift(current);
+      const parentId = current.parentCategoryId;
+      current = parentId ? this.categories.find((c) => c.id === parentId) : undefined;
+    }
+    return chain;
+  }
+
+  /** "Category › Subcategory" for a category id; '–' when unknown. */
+  categoryPath(categoryId: string): string {
+    const chain = this.lineage(categoryId);
+    return chain.length ? chain.map((c) => c.name).join(' › ') : this.types.find((t) => t.categoryId === categoryId)?.category || '–';
+  }
+
+  /** Asset tag numbering rule inherited from the type's category lineage, resolved for this type; '–' when none is set. */
+  numberingFor(t: AssetType): string {
+    const rule = [...this.lineage(t.categoryId)].reverse().find((c) => c.numberingRule?.trim())?.numberingRule?.trim();
+    if (!rule) return '–';
+    const cat = this.categories.find((c) => c.id === t.categoryId)?.code ?? '';
+    return rule.replace('{TYPE}', t.code).replace('{CAT}', cat);
+  }
+
+  /** Numbering rule with an example tag, for the read-only details field. */
+  numberingDisplay(t: AssetType): string {
+    const rule = this.numberingFor(t);
+    if (rule === '–') return '– (no numbering rule on the category)';
+    return `${rule}  (e.g. ${rule.replace(/#+/, (m) => '1'.padStart(m.length, '0'))})`;
+  }
+
+  /** Delete restriction for a type in use, or null when it can be deleted. */
+  typeDeleteBlock(t: AssetType): string | null {
+    const assets = this.typeAssetCount(t);
+    if (assets > 0) return `In use by ${assets} asset${assets === 1 ? '' : 's'}. Reassign them before deleting.`;
+    if (t.models.length) return `Has ${t.models.length} model${t.models.length === 1 ? '' : 's'}. Delete or move them first.`;
+    return null;
   }
 
   // ===== Types table =====
@@ -403,7 +535,7 @@ export class AssetTypesModels {
     return this.types.filter(
       (t) =>
         (!q || [t.name, t.code, t.category, t.description].some((v) => v.toLowerCase().includes(q))) &&
-        (!this.typeCategory || t.category === this.typeCategory),
+        (!this.typeCategory || t.categoryId === this.typeCategory),
     );
   }
 
@@ -415,32 +547,38 @@ export class AssetTypesModels {
     this.typePager.page = 1;
   }
 
-  /** Highlights a type in the types table (new models default to it). */
   selectType(t: AssetType): void {
+    if (t.id === this.selectedTypeId) return;
+    if (this.editing && !confirm('Discard unsaved changes to this asset type?')) return;
     this.selectedTypeId = t.id;
+    this.editing = false;
+    this.loadDetailForm();
   }
 
   // ===== Tabs =====
 
   setTab(tab: PageTab): void {
     if (tab === this.tab) return;
+    if (this.editing && !confirm('Discard unsaved changes to this asset type?')) return;
+    this.editing = false;
+    this.loadDetailForm();
     this.tab = tab;
     this.openMenu = null;
   }
 
   /** Opens the Models tab filtered to one asset type. */
   showModelsOf(t: AssetType): void {
-    this.selectType(t);
+    this.openMenu = null;
     this.setTab('models');
+    if (this.tab !== 'models') return;
     this.modelType = t.id;
     this.modelSearch = '';
     this.modelStatus = '';
-    this.checkedModels.clear();
     this.onModelFilterChange();
   }
 
   get modelCount(): number {
-    return this.models.length;
+    return this.types.reduce((sum, t) => sum + t.models.length, 0);
   }
 
   get allTypesChecked(): boolean {
@@ -461,7 +599,7 @@ export class AssetTypesModels {
     else set.add(id);
   }
 
-  /** PUT each checked type with the new status. */
+  /** Bulk Activate / Deactivate: one PUT per checked type whose status changes. */
   setTypeStatusForChecked(status: Status): void {
     const rows = this.types.filter((t) => this.checkedTypes.has(t.id) && t.status !== status);
     if (!rows.length || this.saving) {
@@ -469,19 +607,57 @@ export class AssetTypesModels {
       return;
     }
     this.write(
-      forkJoin(rows.map((t) => this.api.updateType(t.id, { ...this.api.toTypeRequest(t.record), status }))),
-      (saved) => `${saved.length} asset type${saved.length === 1 ? '' : 's'} marked ${status.toLowerCase()}.`,
+      forkJoin(rows.map((t) => this.api.updateType(t.id, { ...this.api.typeForm(t.record), status }))),
+      () => `${rows.length} asset type${rows.length === 1 ? '' : 's'} marked ${status.toLowerCase()}.`,
       () => this.checkedTypes.clear(),
     );
   }
 
-  toggleTypeStatus(t: AssetType): void {
+  // ===== Type details =====
+
+  private loadDetailForm(): void {
+    const t = this.selectedType;
+    this.detailForm = t
+      ? { name: t.name, code: t.code, categoryId: t.categoryId, description: t.description, status: t.status }
+      : { ...EMPTY_TYPE };
+    this.detailSubmitted = false;
+  }
+
+  startEdit(t?: AssetType): void {
     this.openMenu = null;
-    const status: Status = t.status === 'Active' ? 'Inactive' : 'Active';
+    if (t) this.selectType(t);
+    if (this.selectedTypeId === t?.id || !t) {
+      this.loadDetailForm();
+      this.editing = !!this.selectedType;
+    }
+  }
+
+  cancelEdit(): void {
+    this.editing = false;
+    this.loadDetailForm();
+  }
+
+  /** PUT /api/asset-category-types/{id} */
+  saveDetails(): void {
+    const t = this.selectedType;
+    if (!t || this.saving) return;
+    this.detailSubmitted = true;
+    const error = this.validateType(this.detailForm, t.id);
+    if (error) {
+      this.showToast(error);
+      return;
+    }
+    const f = this.cleanType(this.detailForm);
     this.write(
-      this.api.updateType(t.id, { ...this.api.toTypeRequest(t.record), status }),
-      (saved) => `${saved.typeName} is now ${status.toLowerCase()}.`,
+      this.api.updateType(t.id, { ...this.api.typeForm(t.record), ...f, categoryId: f.categoryId }),
+      (saved) => `${saved.name} updated.`,
+      () => (this.editing = false),
+      t.id,
     );
+  }
+
+  private cleanType(f: TypeForm): TypeForm {
+    return { ...f, name: f.name.trim(), code: f.code.trim().toUpperCase(), categoryId: f.categoryId, description: f.description.trim() };
   }
 
   isTypeCodeTaken(code: string, exceptId: string | null): boolean {
@@ -493,27 +669,58 @@ export class AssetTypesModels {
     if (!f.name.trim()) return 'Type name is required.';
     if (!f.code.trim()) return 'Type code is required.';
     if (!f.categoryId) return 'Category is required.';
-    if (!f.status) return 'Status is required.';
     if (this.isTypeCodeTaken(f.code, exceptId)) return `Code "${f.code.trim().toUpperCase()}" is already used by another type.`;
     return null;
   }
 
-  // ===== Add / edit type popup =====
-
-  openTypeModal(t?: AssetType): void {
-    this.openMenu = null;
-    this.editingTypeId = t?.id ?? null;
-    this.typeModal = t
-      ? { name: t.name, code: t.code, categoryId: t.categoryId, description: t.description, status: t.status }
-      : { ...EMPTY_TYPE };
-    this.typeModalSubmitted = false;
-    this.typeCodeTouched = !!t; // editing keeps the saved code
-    this.cancelClose('type');
-    this.typeModalOpen = true;
+  /** Uploads to the media service, then saves the URL on the type (PUT). */
+  onImageSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    const target = this.selectedType;
+    if (!file || !target || this.saving) return;
+    if (!['image/jpeg', 'image/png'].includes(file.type)) {
+      this.showToast('Please choose a JPG or PNG image.');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      this.showToast('Image must be 2 MB or smaller.');
+      return;
+    }
+    this.saving = true;
+    this.api.uploadImage(file).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (url) => {
+        this.saving = false;
+        this.write(this.api.updateType(target.id, { ...this.api.typeForm(target.record), imageUrl: url }), () => 'Type image updated.', undefined, target.id);
+      },
+      error: (err) => {
+        this.saving = false;
+        this.showToast(this.api.errorMessage(err, 'Could not upload the image.'));
+      },
+    });
   }
 
-  get editingType(): AssetType | null {
-    return this.types.find((t) => t.id === this.editingTypeId) ?? null;
+  removeImage(): void {
+    const t = this.selectedType;
+    if (!t || this.saving) return;
+    this.write(this.api.updateType(t.id, { ...this.api.typeForm(t.record), imageUrl: null }), () => 'Type image removed.', undefined, t.id);
+  }
+
+  toggleTypeStatus(t: AssetType): void {
+    this.openMenu = null;
+    if (this.saving) return;
+    const status: Status = t.status === 'Active' ? 'Inactive' : 'Active';
+    this.write(this.api.updateType(t.id, { ...this.api.typeForm(t.record), status }), (saved) => `${saved.name} is now ${status.toLowerCase()}.`);
+  }
+
+  // ===== Add type modal =====
+
+  openTypeModal(): void {
+    this.typeModal = { ...EMPTY_TYPE, categoryId: this.typeCategory };
+    this.typeModalSubmitted = false;
+    this.typeCodeTouched = false;
+    this.typeModalOpen = true;
   }
 
   /** Suggests a code from the name until the user types their own. */
@@ -529,60 +736,29 @@ export class AssetTypesModels {
     this.typeCodeTouched = true;
   }
 
-  /** POST (add) or PUT (edit) /api/asset-category-types. */
+  /** POST /api/asset-category-types */
   saveTypeModal(): void {
     this.typeModalSubmitted = true;
-    if (this.validateType(this.typeModal, this.editingTypeId) || this.saving) return;
-    const f = this.typeModal;
-    const values = {
-      categoryId: f.categoryId,
-      typeName: f.name.trim(),
-      typeCode: f.code.trim().toUpperCase(),
-      description: f.description.trim() || null,
-      status: f.status,
-    };
-    const editing = this.editingType;
-    if (editing) {
-      this.write(
-        this.api.updateType(editing.id, { ...this.api.toTypeRequest(editing.record), ...values }),
-        (saved) => `${saved.typeName} updated.`,
-        () => this.closeTypeModal(),
-      );
-      return;
-    }
+    if (this.validateType(this.typeModal, null) || this.saving) return;
+    const f = this.cleanType(this.typeModal);
     this.write(
-      this.api.createType(values),
-      (created) => `${created.typeName} added.`,
-      () => {
-        this.closeTypeModal();
+      this.api.createType({ ...f, imageUrl: null }),
+      (created) => `${created.name} added.`,
+      (created) => {
+        this.typeModalOpen = false;
         this.typeSearch = '';
         this.typeCategory = '';
+        this.editing = false;
+        this.selectedTypeId = created.id;
       },
-      undefined,
     );
-  }
-
-  closeTypeModal(): void {
-    this.close('type', () => (this.typeModalOpen = false));
-  }
-
-  /** Delete button in the edit-type popup. */
-  deleteTypeFromModal(): void {
-    const t = this.editingType;
-    if (!t) return;
-    this.closeTypeModal();
-    this.askDeleteType(t);
   }
 
   // ===== Models table =====
 
-  /** Every model with its asset type (models of a type that no longer exists are left out). */
+  /** Every model with its asset type, in type order. */
   private get modelRows(): ModelRow[] {
-    const byId = new Map(this.types.map((t) => [t.id, t]));
-    return this.models.flatMap((m) => {
-      const t = byId.get(m.typeId);
-      return t ? [{ m, t }] : [];
-    });
+    return this.types.flatMap((t) => t.models.map((m) => ({ m, t })));
   }
 
   get filteredModels(): ModelRow[] {
@@ -610,7 +786,7 @@ export class AssetTypesModels {
 
   /** Asset type a model belongs to. */
   typeOf(m: AssetModel): AssetType | null {
-    return this.types.find((t) => t.id === m.typeId) ?? null;
+    return this.types.find((t) => t.models.includes(m)) ?? null;
   }
 
   get allModelsChecked(): boolean {
@@ -626,27 +802,24 @@ export class AssetTypesModels {
     this.pageModels.forEach((r) => (on ? this.checkedModels.add(r.m.id) : this.checkedModels.delete(r.m.id)));
   }
 
-  /** PUT each checked model with the new status. */
   setModelStatusForChecked(status: Status): void {
-    const rows = this.models.filter((m) => this.checkedModels.has(m.id) && m.status !== status);
+    const rows = this.modelRows.filter((r) => this.checkedModels.has(r.m.id) && r.m.status !== status);
     if (!rows.length || this.saving) {
       this.checkedModels.clear();
       return;
     }
     this.write(
-      forkJoin(rows.map((m) => this.api.updateModel(m.id, { ...this.api.toModelRequest(m.record), status }))),
-      (saved) => `${saved.length} model${saved.length === 1 ? '' : 's'} marked ${status.toLowerCase()}.`,
+      forkJoin(rows.map((r) => this.api.updateModel(r.m.record, { ...this.api.modelForm(r.m.record), status }))),
+      () => `${rows.length} model${rows.length === 1 ? '' : 's'} marked ${status.toLowerCase()}.`,
       () => this.checkedModels.clear(),
     );
   }
 
   toggleModelStatus(m: AssetModel): void {
     this.openMenu = null;
+    if (this.saving) return;
     const status: Status = m.status === 'Active' ? 'Inactive' : 'Active';
-    this.write(
-      this.api.updateModel(m.id, { ...this.api.toModelRequest(m.record), status }),
-      (saved) => `${saved.modelName} is now ${status.toLowerCase()}.`,
-    );
+    this.write(this.api.updateModel(m.record, { ...this.api.modelForm(m.record), status }), (saved) => `${saved.name} is now ${status.toLowerCase()}.`);
   }
 
   viewModelAssets(m: AssetModel): void {
@@ -654,7 +827,7 @@ export class AssetTypesModels {
     this.router.navigate(['/assets/list'], { queryParams: { type: this.typeOf(m)?.code, model: m.code } });
   }
 
-  // ===== Add / edit model popup =====
+  // ===== Add / edit model modal =====
 
   get modalType(): AssetType | null {
     return this.types.find((t) => t.id === this.modelModalTypeId) ?? null;
@@ -667,122 +840,306 @@ export class AssetTypesModels {
       ? {
           name: m.name,
           code: m.code,
-          // Older records may only carry the name; match it to a manufacturer when possible.
-          manufacturerId: m.record.manufacturerId ?? this.manufacturers.find((o) => o.label === m.manufacturer)?.value ?? '',
+          manufacturerId: this.manufacturerIdOf(m),
           status: m.status,
+          warrantyMonths: m.spec.warrantyMonths,
+          usefulLifeYears: m.spec.usefulLifeYears,
+          endOfSupport: m.spec.endOfSupport,
         }
       : { ...EMPTY_MODEL };
-    this.modelModalTypeId = m ? m.typeId : null;
+    // a new model goes to the type the table is filtered to, else the selected type
+    this.modelModalTypeId = m ? (this.typeOf(m)?.id ?? null) : this.modelType === '' ? this.selectedTypeId : this.modelType;
     this.modelModalSubmitted = false;
-    this.cancelClose('model');
     this.modelModalOpen = true;
+  }
+
+  /** The model's manufacturer in the master (by id, else by name); CURRENT_MFR when it is not in the master. */
+  private manufacturerIdOf(m: AssetModel): string {
+    if (m.manufacturerId && this.manufacturers.some((x) => x.id === m.manufacturerId)) return m.manufacturerId;
+    const byName = this.manufacturers.find((x) => x.name.toLowerCase() === m.manufacturer.toLowerCase());
+    return byName?.id ?? (m.manufacturer ? CURRENT_MFR : '');
+  }
+
+  /** Manufacturer picker (Manufacturer Master, active only) plus the model's current one if it was deactivated or is not in the master. */
+  get modalManufacturerOptions(): { id: string; name: string }[] {
+    const options = this.activeManufacturers.map((x) => ({ id: x.id, name: x.name }));
+    const id = this.modelModal.manufacturerId;
+    if (id === CURRENT_MFR && this.editingModel) return [{ id: CURRENT_MFR, name: this.editingModel.manufacturer }, ...options];
+    const current = this.manufacturers.find((x) => x.id === id);
+    return current && !options.some((o) => o.id === id) ? [{ id: current.id, name: current.name }, ...options] : options;
   }
 
   /** Model codes are unique within their asset type. */
   isModelCodeTaken(code: string): boolean {
     const c = code.trim().toUpperCase();
-    const typeId = this.modelModalTypeId;
-    return !!c && this.models.some((m) => m.typeId === typeId && m.id !== this.editingModel?.id && m.code.toUpperCase() === c);
+    return !!c && (this.modalType?.models ?? []).some((m) => m.id !== this.editingModel?.id && m.code.toUpperCase() === c);
   }
 
-  /** POST (add) or PUT (edit) /api/asset-models. */
+  /** POST or PUT /api/asset-models */
   saveModelModal(): void {
     this.modelModalSubmitted = true;
     const f = this.modelModal;
-    // the type chosen in the popup; changing it on an existing model moves the model to that type
     const t = this.modalType;
-    const manufacturer = this.manufacturers.find((o) => o.value === f.manufacturerId);
-    if (!t || !f.name.trim() || !f.code.trim() || !manufacturer || !f.status || this.isModelCodeTaken(f.code) || this.saving) return;
-
-    const request = {
-      assetTypeId: t.id,
-      modelName: f.name.trim(),
-      modelCode: f.code.trim().toUpperCase(),
-      manufacturerId: manufacturer.value,
-      manufacturerName: manufacturer.label,
-      status: f.status,
-    };
+    if (!t || !f.name.trim() || !f.code.trim() || !f.manufacturerId || this.isModelCodeTaken(f.code) || this.saving) return;
+    const mfr = this.manufacturers.find((x) => x.id === f.manufacturerId);
     const editing = this.editingModel;
+    const values = {
+      assetTypeId: t.id,
+      name: f.name.trim(),
+      code: f.code.trim().toUpperCase(),
+      manufacturerId: mfr?.id ?? (f.manufacturerId === CURRENT_MFR ? editing?.manufacturerId ?? null : null),
+      manufacturer: mfr?.name ?? editing?.manufacturer ?? '',
+      status: f.status,
+      warrantyMonths: f.warrantyMonths === null || (f.warrantyMonths as unknown) === '' ? null : Number(f.warrantyMonths),
+      usefulLifeYears: f.usefulLifeYears === null || (f.usefulLifeYears as unknown) === '' ? null : Number(f.usefulLifeYears),
+      endOfSupport: f.endOfSupport,
+    };
     this.write(
-      editing ? this.api.updateModel(editing.id, request) : this.api.createModel(request),
-      (saved) => (editing ? `${saved.modelName} updated.` : `${saved.modelName} added to ${t.name}.`),
+      editing ? this.api.updateModel(editing.record, values) : this.api.createModel(values),
+      (saved) => (editing ? `${saved.name} updated.` : `${saved.name} added to ${t.name}.`),
       () => {
-        this.closeModelModal();
+        this.modelModalOpen = false;
         if (!editing) {
-          // show the new model: filter the table to its type
+          // show the new model: filter to its type
           this.modelType = t.id;
           this.modelSearch = '';
           this.modelStatus = '';
-          this.onModelFilterChange();
+          this.modelPager.page = this.modelPager.totalPages(t.models.length + 1);
         }
       },
     );
-  }
-
-  closeModelModal(): void {
-    this.close('model', () => (this.modelModalOpen = false));
   }
 
   // ===== Delete =====
 
   askDeleteType(t: AssetType): void {
     this.openMenu = null;
-    this.cancelClose('delete');
+    const reason = this.typeDeleteBlock(t);
+    if (reason) {
+      this.showToast(`${t.name} cannot be deleted. ${reason}`);
+      return;
+    }
     this.deleteTarget = { kind: 'type', item: t };
+  }
+
+  modelDeleteBlock(m: AssetModel): string | null {
+    return m.assetCount > 0 ? `In use by ${m.assetCount} asset${m.assetCount === 1 ? '' : 's'}. Deactivate it instead.` : null;
   }
 
   askDeleteModel(m: AssetModel): void {
     this.openMenu = null;
-    this.cancelClose('delete');
+    if (m.assetCount > 0) {
+      this.showToast(`${m.name} has ${m.assetCount} asset${m.assetCount === 1 ? '' : 's'} registered. Reassign them before deleting.`);
+      return;
+    }
     this.deleteTarget = { kind: 'model', item: m };
   }
 
-  /** DELETE the type (refused while it has models or field layouts) or the model. */
   confirmDelete(): void {
     const target = this.deleteTarget;
     if (!target || this.saving) return;
-    const call = target.kind === 'type' ? this.api.deleteType(target.item.id) : this.api.deleteModel(target.item.id);
-    this.write(call, () => `${target.item.name} deleted.`, () => {
-      this.closeDelete();
+    const done = () => {
+      this.deleteTarget = null;
       if (target.kind === 'type') {
         this.checkedTypes.delete(target.item.id);
-        if (this.modelType === target.item.id) this.modelType = '';
-      } else {
+        if (target.item.id === this.selectedTypeId) {
+          this.editing = false;
+          this.selectedTypeId = null;
+        }
+      } else if (target.kind === 'model') {
         this.checkedModels.delete(target.item.id);
+        if (this.detailModel?.id === target.item.id) this.detailModel = null;
       }
-    });
+    };
+    const message = () => `${target.item.name} deleted.`;
+    if (target.kind === 'type') this.write(this.api.deleteType(target.item.id), message, done);
+    else if (target.kind === 'model') this.write(this.api.deleteModel(target.item.id), message, done);
+    else this.writeMfr(this.api.deleteManufacturer(target.item.id), message, done);
   }
 
-  closeDelete(): void {
-    this.close('delete', () => (this.deleteTarget = null));
+  // ===== Manufacturer Master =====
+
+  /** Active manufacturers for the model picker (linked master). */
+  get activeManufacturers(): Manufacturer[] {
+    return this.manufacturers.filter((x) => x.status === 'Active').sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  // ===== Popup close animation =====
-
-  /** Plays the popup-out animation, then removes the popup. */
-  private close(which: 'type' | 'model' | 'delete', remove: () => void): void {
-    const open = which === 'type' ? this.typeModalOpen : which === 'model' ? this.modelModalOpen : !!this.deleteTarget;
-    if (!open || this.isClosing(which)) return;
-    this.setClosing(which, true);
-    this.closeTimers[which] = setTimeout(() => {
-      remove();
-      this.setClosing(which, false);
-    }, POPUP_CLOSE_MS);
+  private modelsOfManufacturer(x: Manufacturer): ModelRow[] {
+    return this.modelRows.filter((r) => r.m.manufacturerId === x.id || (!r.m.manufacturerId && r.m.manufacturer.toLowerCase() === x.name.toLowerCase()));
   }
 
-  private cancelClose(which: 'type' | 'model' | 'delete'): void {
-    clearTimeout(this.closeTimers[which]);
-    this.setClosing(which, false);
+  mfrModelCount(x: Manufacturer): number {
+    return Math.max(this.modelsOfManufacturer(x).length, x.modelCount);
   }
 
-  private isClosing(which: 'type' | 'model' | 'delete'): boolean {
-    return which === 'type' ? this.typeModalClosing : which === 'model' ? this.modelModalClosing : this.deleteClosing;
+  mfrTypeNames(x: Manufacturer): string {
+    return [...new Set(this.modelsOfManufacturer(x).map((r) => r.t.name))].join(', ');
   }
 
-  private setClosing(which: 'type' | 'model' | 'delete', value: boolean): void {
-    if (which === 'type') this.typeModalClosing = value;
-    else if (which === 'model') this.modelModalClosing = value;
-    else this.deleteClosing = value;
+  get filteredMfrs(): Manufacturer[] {
+    const q = this.mfrSearch.trim().toLowerCase();
+    return this.manufacturers.filter(
+      (x) =>
+        (!q || [x.name, x.code, x.country, x.website].some((v) => v.toLowerCase().includes(q))) &&
+        (!this.mfrStatus || x.status === this.mfrStatus),
+    );
+  }
+
+  get pageMfrs(): Manufacturer[] {
+    return this.mfrPager.slice(this.filteredMfrs);
+  }
+
+  onMfrFilterChange(): void {
+    this.mfrPager.page = 1;
+  }
+
+  /** Opens the Models tab searched to one manufacturer. */
+  showModelsOfMfr(x: Manufacturer): void {
+    this.openMenu = null;
+    this.setTab('models');
+    if (this.tab !== 'models') return;
+    this.modelType = '';
+    this.modelStatus = '';
+    this.modelSearch = x.name;
+    this.onModelFilterChange();
+  }
+
+  openMfrModal(x?: Manufacturer): void {
+    this.openMenu = null;
+    this.editingMfr = x ?? null;
+    this.mfrModal = x ? this.api.manufacturerForm(x) : { ...EMPTY_MANUFACTURER };
+    this.mfrModalSubmitted = false;
+    this.mfrModalOpen = true;
+  }
+
+  isMfrTaken(field: 'name' | 'code', value: string): boolean {
+    const v = value.trim().toLowerCase();
+    return !!v && this.manufacturers.some((x) => x.id !== this.editingMfr?.id && x[field].toLowerCase() === v);
+  }
+
+  /** POST / PUT /api/master-data/manufacturers */
+  saveMfrModal(): void {
+    this.mfrModalSubmitted = true;
+    const f = this.mfrModal;
+    if (!f.name.trim() || !f.code.trim() || this.isMfrTaken('name', f.name) || this.isMfrTaken('code', f.code) || this.saving) return;
+    const values: ManufacturerForm = {
+      name: f.name.trim(),
+      code: f.code.trim().toUpperCase(),
+      country: f.country.trim(),
+      website: f.website.trim(),
+      support: f.support.trim(),
+      status: f.status,
+    };
+    const x = this.editingMfr;
+    this.writeMfr(
+      x ? this.api.updateManufacturer(x, values) : this.api.createManufacturer(values),
+      () => (x ? `${values.name} updated.` : `${values.name} added to the Manufacturer Master.`),
+      () => {
+        this.mfrModalOpen = false;
+        if (!x) {
+          this.mfrSearch = '';
+          this.mfrStatus = '';
+          this.mfrPager.page = this.mfrPager.totalPages(this.manufacturers.length + 1);
+        }
+      },
+    );
+  }
+
+  toggleMfrStatus(x: Manufacturer): void {
+    this.openMenu = null;
+    if (this.saving) return;
+    const status: Status = x.status === 'Active' ? 'Inactive' : 'Active';
+    this.writeMfr(this.api.updateManufacturer(x, { ...this.api.manufacturerForm(x), status }), () => `${x.name} is now ${status.toLowerCase()}.`);
+  }
+
+  mfrDeleteBlock(x: Manufacturer): string | null {
+    const n = this.mfrModelCount(x);
+    return n > 0 ? `Linked to ${n} model${n === 1 ? '' : 's'}. Deactivate it instead.` : null;
+  }
+
+  askDeleteMfr(x: Manufacturer): void {
+    this.openMenu = null;
+    const reason = this.mfrDeleteBlock(x);
+    if (reason) {
+      this.showToast(`${x.name} cannot be deleted. ${reason}`);
+      return;
+    }
+    this.deleteTarget = { kind: 'manufacturer', item: x };
+  }
+
+  // ===== Model Component Templates (codes referenced by models) =====
+
+  get componentTemplates(): ComponentTemplate[] {
+    const byCode = new Map<string, ComponentTemplate>();
+    for (const { m, t } of this.modelRows) {
+      const code = m.spec.componentTemplate.trim();
+      if (!code) continue;
+      const tpl = byCode.get(code) ?? { code, typeIds: [] };
+      if (!tpl.typeIds.includes(t.id)) tpl.typeIds.push(t.id);
+      byCode.set(code, tpl);
+    }
+    return [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code));
+  }
+
+  get filteredTemplates(): ComponentTemplate[] {
+    const q = this.tplSearch.trim().toLowerCase();
+    return this.componentTemplates.filter((c) => !q || [c.code, this.typeNamesOf(c), this.templateModels(c)].some((v) => v.toLowerCase().includes(q)));
+  }
+
+  template(code: string): ComponentTemplate | null {
+    return code ? (this.componentTemplates.find((c) => c.code === code) ?? null) : null;
+  }
+
+  typeNamesOf(c: ComponentTemplate): string {
+    return c.typeIds.map((id) => this.types.find((t) => t.id === id)?.name ?? '').filter(Boolean).join(', ');
+  }
+
+  /** Models that use a component template. */
+  templateModels(c: ComponentTemplate): string {
+    return this.modelRows
+      .filter((r) => r.m.spec.componentTemplate === c.code)
+      .map((r) => r.m.name)
+      .join(', ');
+  }
+
+  toggleTemplate(c: ComponentTemplate): void {
+    this.expandedTpl = this.expandedTpl === c.code ? null : c.code;
+  }
+
+  // ===== Model Master details =====
+
+  openModelDetail(m: AssetModel, tab: DrawerTab = 'overview'): void {
+    this.openMenu = null;
+    this.detailModel = m;
+    this.drawerTab = tab;
+  }
+
+  closeModelDetail(): void {
+    this.detailModel = null;
+  }
+
+  isEndOfSupport(m: AssetModel): boolean {
+    return !!m.spec.endOfSupport && m.spec.endOfSupport < TODAY_ISO;
+  }
+
+  /** Fields that registration auto-fills when this model is selected (model inheritance). */
+  inheritance(m: AssetModel): { field: string; value: string; source: DataSource; owner: string }[] {
+    const t = this.typeOf(m);
+    const s = m.spec;
+    return [
+      { field: 'Asset Type', value: t?.name ?? '–', source: 'LM', owner: 'Asset Types' },
+      { field: 'Category › Subcategory', value: t ? this.categoryPath(t.categoryId) : '–', source: 'LM', owner: 'Asset Categories' },
+      { field: 'Manufacturer', value: m.manufacturer || '–', source: 'LM', owner: 'Manufacturer Master' },
+      { field: 'Model / Model Number', value: `${m.name} (${m.code})`, source: 'LM', owner: 'Model Master' },
+      { field: 'Asset Tag Numbering', value: t ? this.numberingFor(t) : '–', source: 'BE', owner: 'Category rule' },
+      { field: 'Technical Specifications', value: s.specs.map((x) => `${x.label}: ${x.value || '–'}`).join(' · ') || '–', source: 'LM', owner: 'Model Master' },
+      { field: 'Installed Components', value: s.componentTemplate || 'No template', source: 'LM', owner: 'Component Template' },
+      { field: 'Maintenance Plan', value: s.maintenanceTemplate || '–', source: 'LM', owner: 'from Maintenance' },
+      { field: 'Inspection Checklist', value: s.inspectionTemplate || '–', source: 'LM', owner: 'from Inspection' },
+      { field: 'Warranty Expiry', value: s.warrantyMonths !== null ? `Install date + ${s.warrantyMonths} months` : '–', source: 'BE', owner: 'Warranty & Contracts' },
+      { field: 'Expected End of Life', value: s.usefulLifeYears !== null ? `Install date + ${s.usefulLifeYears} years` : '–', source: 'BE', owner: 'Asset Lifecycle' },
+      { field: 'Meters & Sensors', value: [...s.meters, ...s.sensors].join(', ') || 'None', source: 'LM', owner: 'Tracking & IoT' },
+    ];
   }
 
   // ===== Menus =====
@@ -800,21 +1157,18 @@ export class AssetTypesModels {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.openMenu = null;
-    this.closeTypeModal();
-    this.closeModelModal();
-    this.closeDelete();
+    this.typeModalOpen = false;
+    this.modelModalOpen = false;
+    this.mfrModalOpen = false;
+    if (!this.deleteTarget) this.detailModel = null;
+    this.deleteTarget = null;
   }
 
   trackById(_: number, row: { id: string }): string {
     return row.id;
   }
 
-  trackByModel(_: number, row: ModelRow): string {
-    return row.m.id;
-  }
-
   private showToast(message: string): void {
-    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
     pushToast(message);
   }
 }

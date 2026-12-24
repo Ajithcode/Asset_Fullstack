@@ -270,6 +270,25 @@ export interface CriticalityTemplateVersion {
   createdBy: string | null;
 }
 
+/** GET /api/asset-criticality/config/approval-rules row. */
+export interface CriticalityApprovalRule {
+  id: string;
+  scenario: string;
+  label: string;
+  approverPermission: string;
+  approverRoles: string[];
+  approvalType: string;
+  requiresJustification: boolean;
+  description: string | null;
+}
+
+/** GET /api/asset-criticality/config/reassessment-rules row: review interval per level. */
+export interface CriticalityReassessmentRule {
+  id: string;
+  levelName: string;
+  reviewIntervalMonths: number;
+}
+
 /** Asset Criticality landing page API (Asset service, /api/asset-criticality). */
 @Injectable({ providedIn: 'root' })
 export class CriticalityApiService {
@@ -340,6 +359,21 @@ export class CriticalityApiService {
   /** GET /api/asset-criticality/config/templates/{id} — the exact template version an assessment used. */
   template(id: string): Observable<CriticalityTemplateVersion> {
     return this.http.get<CriticalityTemplateVersion>(`${this.url}/config/templates/${encodeURIComponent(id)}`);
+  }
+
+  /** GET /api/asset-criticality/config/templates — latest version of every assessment template. */
+  templates(): Observable<CriticalityTemplateVersion[]> {
+    return this.http.get<CriticalityTemplateVersion[]>(`${this.url}/config/templates`);
+  }
+
+  /** GET /api/asset-criticality/config/approval-rules */
+  approvalRules(): Observable<CriticalityApprovalRule[]> {
+    return this.http.get<CriticalityApprovalRule[]>(`${this.url}/config/approval-rules`);
+  }
+
+  /** GET /api/asset-criticality/config/reassessment-rules */
+  reassessmentRules(): Observable<CriticalityReassessmentRule[]> {
+    return this.http.get<CriticalityReassessmentRule[]>(`${this.url}/config/reassessment-rules`);
   }
 
   versions(assetId: string): Observable<AssessmentVersion[]> {
