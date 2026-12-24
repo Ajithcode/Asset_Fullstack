@@ -10,7 +10,7 @@
       <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CirclePause" [size]="22"></lucide-icon></span><div><strong>{{ countStatus('Paused') }}</strong><span>Paused</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleX" [size]="22"></lucide-icon></span><div><strong>{{ countStatus('Inactive') }}</strong><span>Inactive</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Target" [size]="22"></lucide-icon></span><div><strong>{{ overallPerformance }}%</strong><span>Overall Performance</span></div></div>
-      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.TrendingUp" [size]="22"></lucide-icon></span><div><strong>+{{ vsPrevious }}%</strong><span>vs. Previous Period</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.TrendingUp" [size]="22"></lucide-icon></span><div><strong>{{ vsPrevious }}%</strong><span>vs. Previous Period</span></div></div>
     </div>
   </div>
 
@@ -81,8 +81,8 @@
       <label class="filter"><span>Status</span><select [(ngModel)]="fStatus" (ngModelChange)="onFilter()" name="fStatus"><option value="">All Status</option><option *ngFor="let x of statuses" [value]="x">{{ x }}</option></select></label>
       <label class="filter"><span>Assigned To</span><select [(ngModel)]="fAssigned" (ngModelChange)="onFilter()" name="fAssigned"><option value="">All</option><option *ngFor="let x of teams" [value]="x">{{ x }}</option></select></label>
       <span class="grow"></span>
-      <button type="button" class="btn btn-primary" (click)="openAdd()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add KPI</button>
-      <label class="btn btn-outline"><lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Import<input type="file" hidden accept=".csv,.xlsx" (change)="importFile($event)" /></label>
+      <button type="button" class="btn btn-primary" (click)="openAdd()" [disabled]="busy"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add KPI</button>
+      <label class="btn btn-outline"><lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Import<input type="file" hidden accept=".csv" [disabled]="busy" (change)="importFile($event)" /></label>
       <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
     </div>
 
@@ -111,16 +111,19 @@
             <td><span class="status" [ngClass]="statusClass(k.status)">{{ k.status }}</span></td>
             <td class="actions">
               <button type="button" class="icon-btn" (click)="openEdit(k)" aria-label="Edit" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
-              <button type="button" class="icon-btn" (click)="clone(k)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+              <button type="button" class="icon-btn" (click)="clone(k)" [disabled]="busy" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
               <span class="menu-wrap">
                 <button type="button" class="icon-btn" (click)="toggleMenu(k.code, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
                 <div *ngIf="menuFor === k.code" class="menu" role="menu" (click)="$event.stopPropagation()">
-                  <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="k.status === s" (click)="setStatus(k, s)">Mark as {{ s }}</button>
+                  <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="busy || k.status === s" (click)="setStatus(k, s)">Mark as {{ s }}</button>
+                  <button type="button" role="menuitem" [disabled]="busy" (click)="remove(k)">Delete</button>
                 </div>
               </span>
             </td>
           </tr>
-          <tr *ngIf="!rows.length"><td colspan="10" class="empty">No KPIs match the filters.</td></tr>
+          <tr *ngIf="loading"><td colspan="10" class="empty">Loading KPIs…</td></tr>
+          <tr *ngIf="!loading && error"><td colspan="10" class="empty">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></td></tr>
+          <tr *ngIf="!loading && !error && !rows.length"><td colspan="10" class="empty">{{ kpis.length ? 'No KPIs match the filters.' : 'No KPIs yet. Use Add KPI to create one.' }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -151,7 +154,7 @@
       <label class="row"><span class="lbl">Status</span><select class="control" [(ngModel)]="form.status" name="fStat"><option *ngFor="let x of statuses" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Description</span><textarea class="control" rows="2" [(ngModel)]="form.description" name="fDesc"></textarea></label>
       <p *ngIf="showErrors && form.amberFrom >= form.target" class="req-note">Amber lower bound must be below the target.</p>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="save()">{{ editingCode ? 'Save KPI' : 'Add KPI' }}</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="save()" [disabled]="busy">{{ editingCode ? 'Save KPI' : 'Add KPI' }}</button></div>
     </div>
   </div>
 

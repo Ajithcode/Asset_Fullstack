@@ -1,5 +1,6 @@
-import { SiteScopeService } from 'shared-ui';
-import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
+import { AuthService, SiteScopeService } from 'shared-ui';
+import { Component, DestroyRef, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -32,230 +33,15 @@ import {
   Wallet,
   X
 } from 'lucide-angular';
-import { WIP_JOBS, WORK_CENTERS, WipJobStatus, jobRef, templateRef } from '../shared/wip-reference.data';
-import {
-  COST_ELEMENTS,
-  CostElement,
-  CostStatus,
-  ELEMENT_SOURCE,
-  JOB_COSTS,
-  JobCost,
-  LabourLine,
-  MachineLine,
-  MaterialLine
-} from './job-costing.data';
-import { rdm } from '../shared/wip-dates';
+import { Band, COST_ELEMENTS, CostElement, CostStatus, ELEMENT_SOURCE, JobCalc } from './job-costing.data';
+import { ApiJobCalc, JobCostKpis, JobCostingApiService, costStamp } from './job-costing-api.service';
 import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
-type Band = 'Under' | 'On budget' | 'Over';
 type DrawerTab = 'breakdown' | 'lines' | 'variance';
-
-/** Cost figures for one line or element (INR) */
-interface Calc {
-  /** Estimate for the full job (standard x planned qty) */
-  budget: number;
-  /** Standard allowed for the work done (standard x equivalent units) */
-  std: number;
-  actual: number;
-  /** Price / rate / spending variance */
-  price: number;
-  /** Usage / efficiency variance */
-  usage: number;
-  /** Remaining estimate to complete */
-  remaining: number;
-  stdQty: number;
-}
-
-interface ElemRow extends Calc {
-  el: CostElement;
-  eac: number;
-  variance: number;
-}
-
-interface StageRow {
-  stage: string;
-  std: number;
-  actual: number;
-}
-
-interface JobCalc {
-  c: JobCost;
-  code: string;
-  name: string;
-  templateCode: string;
-  templateName: string;
-  product: string;
-  workCenter: string;
-  jobStatus: WipJobStatus;
-  plannedQty: number;
-  uom: string;
-  ext: string;
-  eq: number;
-  budget: number;
-  std: number;
-  actual: number;
-  remaining: number;
-  eac: number;
-  variance: number;
-  variancePct: number;
-  band: Band;
-  cpu: number | null;
-  stdCpu: number;
-  copq: number;
-  elems: ElemRow[];
-  stages: StageRow[];
-  mats: { l: MaterialLine; r: Calc }[];
-  labs: { l: LabourLine; r: Calc }[];
-  macs: { l: MachineLine; r: Calc }[];
-  ohBase: number;
-  ohStdBase: number;
-}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
-
-function lineCalc(perUnit: number, stdPrice: number, qty: number, price: number, planned: number, eq: number, material: boolean, done: boolean): Calc {
-  const stdQty = perUnit * eq;
-  let remQty = 0;
-  if (!done) {
-    if (material) {
-      remQty = Math.max(0, perUnit * planned - qty);
-    } else {
-      const eff = stdQty > 0 && qty > 0 ? clamp(qty / stdQty, 0.8, 1.5) : 1;
-      remQty = perUnit * (planned - eq) * eff;
-    }
-  }
-  return {
-    budget: perUnit * planned * stdPrice,
-    std: stdQty * stdPrice,
-    actual: qty * price,
-    price: (price - stdPrice) * qty,
-    usage: (qty - stdQty) * stdPrice,
-    remaining: remQty * (qty > 0 ? price : stdPrice),
-    stdQty
-  };
-}
-
-function total(list: Calc[]): Calc {
-  return {
-    budget: sum(list.map((x) => x.budget)),
-    std: sum(list.map((x) => x.std)),
-    actual: sum(list.map((x) => x.actual)),
-    price: sum(list.map((x) => x.price)),
-    usage: sum(list.map((x) => x.usage)),
-    remaining: sum(list.map((x) => x.remaining)),
-    stdQty: sum(list.map((x) => x.stdQty))
-  };
-}
-
-function calcJob(c: JobCost): JobCalc {
-  const j = jobRef(c.jobCode);
-  const t = j ? templateRef(j.templateCode) : undefined;
-  const planned = j ? j.plannedQty : 1;
-  const eq = (planned * c.pctComplete) / 100;
-  const done = c.pctComplete >= 100;
-
-  const mats = c.materials.map((l) => ({ l, r: lineCalc(l.perUnit, l.stdPrice, l.actQty, l.actPrice, planned, eq, true, done) }));
-  const labs = c.labour.map((l) => ({ l, r: lineCalc(l.perUnit, l.stdRate, l.hours, l.rate, planned, eq, false, done) }));
-  const macs = c.machines.map((l) => ({ l, r: lineCalc(l.perUnit, l.stdRate, l.hours, l.rate, planned, eq, false, done) }));
-
-  // Overhead absorbed on labour or machine hours
-  const oh = c.overhead;
-  const basis = oh.basis === 'Labour hours' ? labs : macs;
-  const stdBasePerUnit = sum(basis.map((b) => b.l.perUnit));
-  const base = sum(basis.map((b) => b.l.hours));
-  const remBase = sum(basis.map((b) => (b.r.remaining > 0 ? b.r.remaining / (b.l.hours > 0 ? b.l.rate : b.l.stdRate) : 0)));
-  const ohCalc: Calc = {
-    budget: stdBasePerUnit * planned * oh.stdRate,
-    std: stdBasePerUnit * eq * oh.stdRate,
-    actual: base * oh.rate,
-    price: (oh.rate - oh.stdRate) * base,
-    usage: (base - stdBasePerUnit * eq) * oh.stdRate,
-    remaining: remBase * oh.rate,
-    stdQty: stdBasePerUnit * eq
-  };
-
-  const lossCost = sum(c.losses.map((x) => x.cost));
-  const allowStd = (c.qualityAllowance * c.pctComplete) / 100;
-  const qCalc: Calc = {
-    budget: c.qualityAllowance,
-    std: allowStd,
-    actual: lossCost,
-    price: 0,
-    usage: lossCost - allowStd,
-    remaining: done ? 0 : c.qualityAllowance - allowStd,
-    stdQty: 0
-  };
-
-  const parts: Record<CostElement, Calc> = {
-    Material: total(mats.map((m) => m.r)),
-    Labour: total(labs.map((m) => m.r)),
-    Machine: total(macs.map((m) => m.r)),
-    Overhead: ohCalc,
-    'Rework & Scrap': qCalc
-  };
-  const elems: ElemRow[] = COST_ELEMENTS.map((el) => {
-    const p = parts[el];
-    return { ...p, el, eac: p.actual + p.remaining, variance: p.actual - p.std };
-  });
-  const all = total(elems);
-  const eac = all.actual + all.remaining;
-  const variance = eac - all.budget;
-  const variancePct = all.budget ? (variance / all.budget) * 100 : 0;
-
-  // Cost by process stage; overhead follows the basis hours of each stage
-  const stages = new Map<string, StageRow>();
-  const add = (stage: string, std: number, actual: number) => {
-    const s = stages.get(stage) || { stage, std: 0, actual: 0 };
-    s.std += std;
-    s.actual += actual;
-    stages.set(stage, s);
-  };
-  [...mats, ...labs, ...macs].forEach((m) => add(m.l.stage, m.r.std, m.r.actual));
-  const baseStd = sum(basis.map((b) => b.r.stdQty));
-  basis.forEach((b) => add(b.l.stage, baseStd ? (ohCalc.std * b.r.stdQty) / baseStd : 0, base ? (ohCalc.actual * b.l.hours) / base : 0));
-  c.losses.forEach((x) => add(x.stage, 0, x.cost));
-  if (allowStd > 0) add('Quality allowance (all stages)', allowStd, 0);
-
-  return {
-    c,
-    code: c.jobCode,
-    name: j ? j.name : c.jobCode,
-    templateCode: j ? j.templateCode : '',
-    templateName: t ? t.name : '',
-    product: j ? j.product : '—',
-    workCenter: j ? j.workCenter : '',
-    jobStatus: j ? j.status : 'Draft',
-    plannedQty: planned,
-    uom: j ? j.uom : '',
-    ext: j ? j.externalRef : '',
-    eq,
-    budget: all.budget,
-    std: all.std,
-    actual: all.actual,
-    remaining: all.remaining,
-    eac,
-    variance,
-    variancePct,
-    band: variancePct > 5 ? 'Over' : variancePct < -5 ? 'Under' : 'On budget',
-    cpu: eq > 0 ? all.actual / eq : null,
-    stdCpu: all.budget / planned,
-    copq: lossCost,
-    elems,
-    stages: [...stages.values()],
-    mats,
-    labs,
-    macs,
-    ohBase: base,
-    ohStdBase: stdBasePerUnit * eq
-  };
-}
-
-function stamp(d: Date): string {
-  return `${pad(d.getDate())}-${MONTHS[d.getMonth()]}-${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 @Component({
   selector: 'app-job-costing',
@@ -266,6 +52,9 @@ function stamp(d: Date): string {
 })
 export class JobCosting implements OnDestroy {
   private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(JobCostingApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly icons = {
     Calculator, ChartColumn, ChartLine, Coins, Cog, Download, ExternalLink, Eye, Factory, Info, Layers, Lock, LockOpen, Package,
     Recycle, RefreshCw, RotateCcw, Scale, Search, Send, TrendingDown, TrendingUp, TriangleAlert, Users, Wallet, X
@@ -274,14 +63,19 @@ export class JobCosting implements OnDestroy {
   readonly elements = COST_ELEMENTS;
   readonly elementSource = ELEMENT_SOURCE;
   readonly bands: Band[] = ['Under', 'On budget', 'Over'];
-  readonly jobs = WIP_JOBS.filter((j) => JOB_COSTS.some((c) => c.jobCode === j.code));
-  readonly statuses = [...new Set(this.jobs.map((j) => j.status))];
-  readonly workCenters = WORK_CENTERS.filter((w) => this.jobs.some((j) => j.workCenter === w.code));
-  readonly periods = [...new Set(JOB_COSTS.map((c) => c.period))];
+  jobs: { code: string }[] = [];
+  statuses: string[] = [];
+  workCenters: { id: string; code: string; name: string }[] = [];
+  periods: string[] = [];
+  private allWorkCenters: { id: string; code: string; name: string }[] = [];
 
   // ===== State =====
-  readonly costs = signal<JobCost[]>(JOB_COSTS.map((c) => ({ ...c })));
-  readonly lastCalc = signal(rdm('18-Nov-2026 08:30'));
+  readonly costs = signal<ApiJobCalc[]>([]);
+  readonly lastCalc = signal('—');
+  private serverKpis: JobCostKpis | null = null;
+  loading = false;
+  error = '';
+  busy = false;
   readonly fJob = signal('');
   readonly fStatus = signal('');
   readonly fWc = signal('');
@@ -294,15 +88,89 @@ export class JobCosting implements OnDestroy {
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
-  private jvNo = 10418;
+  constructor() {
+    this.api
+      .options()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (o) => {
+          this.allWorkCenters = o.workCenters ?? [];
+          this.applyLists(this.costs());
+          this.costs.set(this.costs().map((c) => this.withWc(c)));
+        },
+        error: () => undefined
+      });
+    this.load();
+  }
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
   }
 
+  load(after?: () => void): void {
+    this.loading = true;
+    this.error = '';
+    this.api
+      .list()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ kpis, rows }) => {
+          this.serverKpis = kpis;
+          this.lastCalc.set(costStamp(kpis?.lastCalculatedAt));
+          const list = rows.map((r) => this.withWc(r));
+          this.applyLists(list);
+          this.costs.set(list);
+          this.loading = false;
+          const code = this.selected();
+          if (code) {
+            const row = list.find((r) => r.code === code);
+            if (row) this.fetchDetail(row.jobOrderId);
+            else this.selected.set(null);
+          }
+          after?.();
+        },
+        error: (err) => {
+          this.loading = false;
+          this.error = this.auth.errorMessage(err, 'Could not load job costs.');
+        }
+      });
+  }
+
+  /** Work center code of a row (the API gives the job's work center id or code). */
+  private withWc<T extends JobCalc>(r: T): T {
+    const w = this.allWorkCenters.find((x) => x.id === r.workCenter || x.code === r.workCenter);
+    return w ? { ...r, workCenter: w.code } : r;
+  }
+
+  private applyLists(list: ApiJobCalc[]): void {
+    this.jobs = list.map((r) => ({ code: r.code }));
+    this.statuses = [...new Set(list.map((r) => r.jobStatus).filter((s) => !!s))];
+    this.workCenters = this.allWorkCenters.filter((w) => list.some((r) => r.workCenter === w.code));
+    this.periods = [...new Set(list.map((r) => r.c.period).filter((p) => !!p))];
+  }
+
+  private fetchDetail(jobOrderId: string): void {
+    this.api
+      .get(jobOrderId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => this.replace(d),
+        error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the cost detail.'), true)
+      });
+  }
+
+  private replace(d: ApiJobCalc): void {
+    const row = this.withWc(d);
+    this.costs.update((list) => list.map((c) => (c.jobOrderId === row.jobOrderId ? row : c)));
+  }
+
+  private row(code: string): ApiJobCalc | undefined {
+    return this.costs().find((c) => c.code === code);
+  }
+
   // ===== Derived =====
 
-  readonly calcs = computed(() => this.costs().filter((c) => this.siteScope.matches(wipJobSite(c.jobCode))).map(calcJob));
+  readonly calcs = computed(() => this.costs().filter((c) => this.siteScope.matches(wipJobSite(c.code))));
 
   readonly rows = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -331,8 +199,8 @@ export class JobCosting implements OnDestroy {
       avgStdCpu: withUnits.length ? sum(withUnits.map((r) => r.stdCpu)) / withUnits.length : 0,
       over: rows.filter((r) => r.band === 'Over').length,
       copq: sum(rows.map((r) => r.copq)),
-      rework: sum(rows.map((r) => sum(r.c.losses.filter((x) => x.kind === 'Rework').map((x) => x.cost)))),
-      scrap: sum(rows.map((r) => sum(r.c.losses.filter((x) => x.kind === 'Scrap').map((x) => x.cost))))
+      rework: this.serverKpis?.rework ?? 0,
+      scrap: this.serverKpis?.scrap ?? 0
     };
   });
 
@@ -468,6 +336,8 @@ export class JobCosting implements OnDestroy {
   view(code: string): void {
     this.selected.set(code);
     this.tab.set('breakdown');
+    const row = this.row(code);
+    if (row) this.fetchDetail(row.jobOrderId);
   }
   close(): void {
     this.selected.set(null);
@@ -491,25 +361,51 @@ export class JobCosting implements OnDestroy {
   }
 
   recalcAll(): void {
-    const s = stamp(new Date());
-    const n = this.costs().filter((c) => c.status === 'Open').length;
-    this.costs.update((list) => list.map((c) => (c.status === 'Open' ? { ...c, lastCalc: s } : c)));
-    this.lastCalc.set(s);
-    this.showToast(`Recalculated ${n} open job(s) from Material Consumption, labour bookings and machine run hours. Locked / posted jobs were skipped.`);
+    if (this.busy) return;
+    this.busy = true;
+    this.api
+      .recalculateAll()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.busy = false;
+          this.showToast(res?.message || 'Job costs recalculated.');
+          this.load();
+        },
+        error: (err) => {
+          this.busy = false;
+          this.showToast(this.auth.errorMessage(err, 'Could not recalculate job costs.'), true);
+        }
+      });
   }
 
   recalcOne(code: string): void {
-    const s = stamp(new Date());
-    this.patch(code, { lastCalc: s });
-    this.lastCalc.set(s);
-    this.showToast(`${code} recalculated at ${s}.`);
+    const row = this.row(code);
+    if (!row || this.busy) return;
+    this.busy = true;
+    this.api
+      .recalculate(row.jobOrderId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => {
+          this.busy = false;
+          this.replace(d);
+          this.lastCalc.set(d.c.lastCalc);
+          this.showToast(`${code} recalculated at ${d.c.lastCalc}.`);
+        },
+        error: (err) => {
+          this.busy = false;
+          this.showToast(this.auth.errorMessage(err, `Could not recalculate ${code}.`), true);
+        }
+      });
   }
 
   toggleLock(r: JobCalc): void {
     if (r.c.status === 'Posted') return;
+    const row = this.row(r.code);
+    if (!row) return;
     const lock = r.c.status === 'Open';
-    this.patch(r.code, { status: lock ? 'Locked' : 'Open' });
-    this.showToast(lock ? `${r.code} job cost locked and closed – actuals are frozen at ${this.inr(r.actual)}.` : `${r.code} job cost reopened.`);
+    this.act(lock ? this.api.lock(row.jobOrderId) : this.api.unlock(row.jobOrderId), lock ? `Could not lock ${r.code}.` : `Could not reopen ${r.code}.`);
   }
 
   postErp(r: JobCalc): void {
@@ -517,19 +413,31 @@ export class JobCosting implements OnDestroy {
       this.showToast(`Lock / close the job cost of ${r.code} before posting to ERP.`, true);
       return;
     }
-    const doc = `ERP-JV-26-${this.jvNo++}`;
-    this.patch(r.code, { status: 'Posted', erpDoc: doc });
-    this.showToast(`${r.code} posted to ERP as ${doc} – ${this.inr(r.actual)} WIP cost (variance ${this.signed(r.variance)}).`);
+    const row = this.row(r.code);
+    if (row) this.act(this.api.postErp(row.jobOrderId), `Could not post ${r.code} to ERP.`);
+  }
+
+  /** Runs a lock / unlock / post call, shows the API message and reloads. */
+  private act(call: ReturnType<JobCostingApiService['lock']>, fail: string): void {
+    if (this.busy) return;
+    this.busy = true;
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (res) => {
+        this.busy = false;
+        if (res?.message) this.showToast(res.message);
+        this.load();
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, fail), true);
+      }
+    });
   }
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
     if (this.selected()) this.close();
     else this.toast = '';
-  }
-
-  private patch(code: string, p: Partial<JobCost>): void {
-    this.costs.update((list) => list.map((c) => (c.jobCode === code ? { ...c, ...p } : c)));
   }
 
   private showToast(message: string, error = false): void {

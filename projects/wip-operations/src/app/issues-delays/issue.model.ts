@@ -5,6 +5,8 @@ export type ActionStatus = 'Completed' | 'In Progress' | 'Pending';
 export type SlaState = 'On Track' | 'At Risk' | 'Breached';
 
 export interface ActionItem {
+  /** Item number on the issue (API key) */
+  no?: number;
   item: string;
   owner: string;
   /** Local date-time yyyy-MM-ddTHH:mm */
@@ -35,7 +37,7 @@ export interface Issue {
   costImpact: number;
   rootCause: string;
   /** Time each workflow step was reached; empty if not yet */
-  steps: { status: IssueStatus; at: string }[];
+  steps: { status: IssueStatus; at: string; reached?: boolean }[];
   actions: ActionItem[];
   slaTargetHrs: number;
   elapsedHrs: number;

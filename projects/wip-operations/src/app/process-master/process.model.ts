@@ -3,6 +3,8 @@ export type StageType = 'Activity' | 'Operation' | 'Inspection' | 'Recording' | 
 export type RoutingMode = 'Automatic' | 'Conditional' | 'Approval Based';
 
 export interface ProcessRecord {
+  /** API record id (set once loaded from /api/process-masters) */
+  id?: string;
   code: string;
   name: string;
   category: string;
@@ -25,6 +27,8 @@ export interface ProcessRecord {
   tags: string[];
   totalTasks: number;
   approvalLevels: number;
+  /** Stage count from the API (falls back to the local stage list) */
+  stageCount?: number;
 }
 
 export interface StageRecord {

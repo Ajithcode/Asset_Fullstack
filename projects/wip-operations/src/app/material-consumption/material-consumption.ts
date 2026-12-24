@@ -29,56 +29,14 @@ import {
   Cpu,
   Package,
 } from 'lucide-angular';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { forkJoin, Observable } from 'rxjs';
+import { ALL_SITES, AuthService, DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { ConsumptionLine, ConsumptionRecord, ConsumptionStatus, IssueType } from './material.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
+import { ConsumptionOptions, ConsumptionSummary, MaterialConsumptionApiService } from './material-consumption-api.service';
 
 type DetailTab = 'details' | 'lines' | 'inventory' | 'cost' | 'attachments' | 'approvals';
 
-const MATERIALS: [string, string, string, number][] = [
-  ['MAT-1001', 'Conveyor Belt – 600 mm', 'm', 60], ['MAT-1002', 'Roller – Standard (Ø50)', 'pcs', 45], ['MAT-1003', 'Bearing – 6205', 'pcs', 25],
-  ['MAT-1004', 'Lubricant – Industrial Grade', 'L', 18], ['MAT-1005', 'Fastener Kit (Bolts & Nuts)', 'set', 50], ['MAT-1006', 'Gasket Sheet – 2 mm', 'm²', 32],
-  ['MAT-1007', 'Packing Carton – Large', 'pcs', 4], ['MAT-1008', 'Label Roll – 100 mm', 'roll', 12],
-];
-
-/** Builds `count` lines whose consumed cost adds up to `total`. */
-function gen(count: number, total: number, seed = 0): ConsumptionLine[] {
-  const share = Math.floor((total / count) * 100) / 100;
-  return Array.from({ length: count }, (_, i) => {
-    const [code, description, uom, unit] = MATERIALS[(i + seed) % MATERIALS.length];
-    const cost = i === count - 1 ? Math.round((total - share * (count - 1)) * 100) / 100 : share;
-    const qty = Math.round((cost / unit) * 100) / 100;
-    return { code, description, uom, plannedQty: qty, consumedQty: qty, unitCost: unit, batch: `BL-${7840 + i * 3 + seed}`, inventoryAfter: 40 + i * 20, remarks: '' };
-  });
-}
-
-const rec = (r: Partial<ConsumptionRecord> & Pick<ConsumptionRecord, 'ref' | 'jobCode' | 'jobName' | 'process' | 'stage' | 'consumedAt' | 'consumedBy' | 'status' | 'lines'>): ConsumptionRecord => ({
-  linkedAsset: '', location: 'Production Line A', issueType: 'Against Job', remarks: '', product: '', plannedQty: '1 Set', plannedCost: 0,
-  workflow: ['', '', '', ''], ...r,
-});
-
-/** Static demo data until the material API is wired up. */
-const RECORDS: ConsumptionRecord[] = mockOnly(() => [
-  rec({
-    ref: 'MC-000784', jobCode: 'JO-000784', jobName: 'Conveyor Changeover', process: 'Production', stage: 'Execute Work', consumedAt: rd('2026-11-10T10:35'), consumedBy: 'Aarav Mehta', status: 'Posted',
-    linkedAsset: 'CNC-00123', remarks: 'Materials consumed for conveyor changeover as per job plan.', product: 'Conveyor Assembly', plannedCost: 1300, workflow: [rd('2026-11-10T09:40'), rd('2026-11-10T10:10'), rd('2026-11-10T10:25'), rd('2026-11-10T10:35')],
-    lines: [
-      { code: 'MAT-1001', description: 'Conveyor Belt – 600 mm', uom: 'm', plannedQty: 10, consumedQty: 10, unitCost: 60, batch: 'BL-7842', inventoryAfter: 120, remarks: 'Belt replacement' },
-      { code: 'MAT-1002', description: 'Roller – Standard (Ø50)', uom: 'pcs', plannedQty: 8, consumedQty: 8, unitCost: 45, batch: 'BL-7845', inventoryAfter: 240, remarks: 'Refitted rollers' },
-      { code: 'MAT-1003', description: 'Bearing – 6205', uom: 'pcs', plannedQty: 4, consumedQty: 4, unitCost: 25, batch: 'BL-7848', inventoryAfter: 56, remarks: 'As per checklist' },
-      { code: 'MAT-1004', description: 'Lubricant – Industrial Grade', uom: 'L', plannedQty: 5, consumedQty: 5, unitCost: 18, batch: 'BL-7851', inventoryAfter: 75, remarks: 'Line lubrication' },
-      { code: 'MAT-1005', description: 'Fastener Kit (Bolts & Nuts)', uom: 'set', plannedQty: 2, consumedQty: 2, unitCost: 50, batch: 'BL-7853', inventoryAfter: 38, remarks: 'For assembly' },
-    ],
-  }),
-  rec({ ref: 'MC-000783', jobCode: 'JO-000783', jobName: 'Batch Processing B27', process: 'Production', stage: 'Assembly', consumedAt: rd('2026-11-10T09:20'), consumedBy: 'Kabir Shah', status: 'Posted', product: 'Batch B27', plannedCost: 3500, linkedAsset: 'ASM-00041', workflow: [rd('2026-11-10T08:30'), rd('2026-11-10T08:50'), rd('2026-11-10T09:05'), rd('2026-11-10T09:20')], lines: gen(8, 3482.5, 0) }),
-  rec({ ref: 'MC-000782', jobCode: 'JO-000782', jobName: 'Quality Inspection', process: 'Quality', stage: 'QC Check', consumedAt: rd('2026-11-09T16:40'), consumedBy: 'Rohan Desai', status: 'Pending', location: 'QC Lab', product: 'Inspection Kit', plannedCost: 450, workflow: [rd('2026-11-09T16:40'), '', '', ''], lines: gen(3, 480, 2) }),
-  rec({ ref: 'MC-000781', jobCode: 'JO-000781', jobName: 'Material Replenishment', process: 'Logistics', stage: 'Kitting', consumedAt: rd('2026-11-09T14:10'), consumedBy: 'Neha Kulkarni', status: 'Posted', location: 'Warehouse', product: 'Kit K-12', plannedCost: 990, workflow: [rd('2026-11-09T13:20'), rd('2026-11-09T13:40'), rd('2026-11-09T13:55'), rd('2026-11-09T14:10')], lines: gen(6, 965, 1) }),
-  rec({ ref: 'MC-000780', jobCode: 'JO-000780', jobName: 'Packaging Lot A15', process: 'Packaging', stage: 'Pack & Label', consumedAt: rd('2026-11-08T11:05'), consumedBy: 'Sanjay Patil', status: 'Rejected', location: 'Packing Hall', product: 'Lot A15', plannedCost: 600, workflow: [rd('2026-11-08T10:30'), '', '', ''], lines: gen(4, 620, 4) }),
-], []);
-
 const pad = (n: number) => String(n).padStart(2, '0');
-const stamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 @Component({
@@ -98,20 +56,50 @@ export class MaterialConsumption implements OnDestroy {
     { key: 'cost', label: 'Cost Summary' }, { key: 'attachments', label: 'Attachments' }, { key: 'approvals', label: 'Approvals & History' },
   ];
   readonly steps = ['Requested', 'Approved', 'Issued', 'Posted'];
-  readonly processes = ['Production', 'Quality', 'Logistics', 'Packaging'];
-  readonly locations = ['Production Line A', 'Warehouse', 'QC Lab', 'Packing Hall'];
+  processes = ['Production', 'Quality', 'Logistics', 'Packaging'];
   readonly statuses: ConsumptionStatus[] = ['Posted', 'Pending', 'Rejected'];
   readonly issueTypes: IssueType[] = ['Against Job', 'Against Work Order', 'Against Task', 'Production Order'];
-  readonly people = ['Aarav Mehta', 'Kabir Shah', 'Rohan Desai', 'Neha Kulkarni', 'Sanjay Patil'];
 
-  records: ConsumptionRecord[] = RECORDS;
+  private readonly api = inject(MaterialConsumptionApiService);
+  private readonly auth = inject(AuthService);
+
+  records: ConsumptionRecord[] = [];
+  options: ConsumptionOptions | null = null;
+  summary: ConsumptionSummary | null = null;
+  loading = false;
+  error = '';
+  /** A write is in flight; action buttons are disabled. */
+  busy = false;
+
+  constructor() { this.load(); }
+
+  load(openRef: string | null = this.openRef): void {
+    this.loading = true;
+    this.error = '';
+    forkJoin({ list: this.api.list(), summary: this.api.summary(), options: this.api.options() }).subscribe({
+      next: ({ list, summary, options }) => {
+        this.records = list;
+        this.summary = summary;
+        this.options = options;
+        if (options.processes.length) this.processes = [...new Set([...this.processes, ...options.processes])];
+        this.loading = false;
+        const o = openRef ? list.find((r) => r.ref === openRef) : undefined;
+        if (o) this.view_(o, this.readOnly, false);
+        else if (openRef) this.closeDetail();
+      },
+      error: (err) => {
+        this.loading = false;
+        this.error = this.auth.errorMessage(err, 'Could not load material consumption.');
+      },
+    });
+  }
 
   search = '';
   fJob = '';
   fProcess = '';
   fLocation = '';
-  fFrom = rd('2026-11-01');
-  fTo = rd('2026-11-17');
+  fFrom = '';
+  fTo = '';
   fStatus = '';
   view: 'list' | 'grid' = 'list';
   sortAsc = false;
@@ -147,10 +135,18 @@ export class MaterialConsumption implements OnDestroy {
     untracked(() => { if (this.openRef && !this.siteRecords.some((r) => r.ref === this.openRef)) this.closeDetail(); });
   });
 
-  get total(): number { return this.siteRecords.length; }
-  countOf(s: ConsumptionStatus): number { return this.siteRecords.filter((r) => r.status === s).length; }
+  /** All sites and no date range: the API's summary covers every record, not just the loaded page. */
+  private get unscoped(): boolean { return this.siteScope.selected() === ALL_SITES && this.siteRecords.length === this.records.length; }
+  get total(): number { return this.unscoped && this.summary ? this.summary.consumptions : this.siteRecords.length; }
+  countOf(s: ConsumptionStatus): number {
+    if (this.unscoped && this.summary) return s === 'Posted' ? this.summary.posted : s === 'Pending' ? this.summary.pending : this.summary.rejected;
+    return this.siteRecords.filter((r) => r.status === s).length;
+  }
   get open(): ConsumptionRecord | undefined { return this.records.find((r) => r.ref === this.openRef); }
-  get jobs(): string[] { return [...new Set(this.records.map((r) => r.jobCode))]; }
+  /** Job orders, locations and people from the API's filter options plus the loaded records. */
+  get jobs(): string[] { return [...new Set([...(this.options?.jobOrders ?? []).map((j) => j.jobOrderNo), ...this.records.map((r) => r.jobCode)].filter(Boolean))]; }
+  get locations(): string[] { return [...new Set([...(this.options?.locations ?? []), ...this.records.map((r) => r.location)].filter(Boolean))]; }
+  get people(): string[] { return [...new Set([...(this.options?.consumers ?? []), ...this.records.map((r) => r.consumedBy)].filter(Boolean))]; }
 
   totalCost(r: ConsumptionRecord): number { return r.lines.reduce((n, l) => n + l.consumedQty * l.unitCost, 0); }
   totalQty(r: ConsumptionRecord): number { return r.lines.reduce((n, l) => n + l.consumedQty, 0); }
@@ -171,7 +167,7 @@ export class MaterialConsumption implements OnDestroy {
     return [...rows].sort((a, b) => (this.sortAsc ? 1 : -1) * a.ref.localeCompare(b.ref));
   }
 
-  resetFilters(): void { this.search = this.fJob = this.fProcess = this.fLocation = this.fStatus = ''; this.fFrom = rd('2026-11-01'); this.fTo = rd('2026-11-17'); }
+  resetFilters(): void { this.search = this.fJob = this.fProcess = this.fLocation = this.fStatus = ''; this.fFrom = this.fTo = ''; }
 
   statusClass(s: ConsumptionStatus): string { return 'ms--' + s.toLowerCase(); }
 
@@ -200,12 +196,13 @@ export class MaterialConsumption implements OnDestroy {
   // ===== Detail =====
   private copyOf(r: ConsumptionRecord): ConsumptionRecord { return { ...r, lines: r.lines.map((l) => ({ ...l })), workflow: [...r.workflow] }; }
 
-  view_(r: ConsumptionRecord, readOnly = false): void {
+  view_(r: ConsumptionRecord, readOnly = false, scroll = true): void {
+    const same = this.openRef === r.ref;
     this.readOnly = readOnly;
     this.openRef = r.ref;
-    this.tab = 'details';
+    if (!same) this.tab = 'details';
     this.draft = this.copyOf(r);
-    setTimeout(() => document.getElementById('mc-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    if (scroll) setTimeout(() => document.getElementById('mc-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
   closeDetail(): void { this.openRef = null; this.draft = null; this.menuFor = ''; }
@@ -216,40 +213,73 @@ export class MaterialConsumption implements OnDestroy {
     if (this.readOnly) { this.readOnly = false; return; }
     const o = this.open;
     const d = this.draft;
-    if (!o || !d) return;
-    Object.assign(o, { issueType: d.issueType, remarks: d.remarks });
-    this.readOnly = true;
-    this.showToast(`${o.ref} saved.`);
+    if (!o || !d || this.busy) return;
+    this.run(this.api.updateHeader({ ...o, issueType: d.issueType, remarks: d.remarks }), 'Could not save the record.', (saved) => {
+      this.readOnly = true;
+      this.showToast(`${saved.ref} saved.`);
+      this.load(saved.ref);
+    });
   }
 
   copy(r: ConsumptionRecord): void {
-    const copy: ConsumptionRecord = { ...this.copyOf(r), ref: this.nextRef(), status: 'Pending', consumedAt: stamp(new Date()), workflow: [stamp(new Date()), '', '', ''] };
-    this.records = [copy, ...this.records];
-    this.view_(copy);
-    this.showToast(`Copied as ${copy.ref}.`);
+    if (this.busy) return;
+    this.run(this.api.duplicate(r), 'Could not copy the record.', (copy) => {
+      this.records = [copy, ...this.records];
+      this.view_(copy);
+      this.showToast(`Copied as ${copy.ref}.`);
+      this.load(copy.ref);
+    });
   }
 
+  /** Posted → /post; Rejected → /reject; Pending (from Rejected) → /reopen. A posted record is corrected with Reverse. */
   setStatus(r: ConsumptionRecord, s: ConsumptionStatus): void {
-    const now = stamp(new Date());
-    if (s === 'Posted') r.workflow = [r.workflow[0] || now, r.workflow[1] || now, r.workflow[2] || now, now];
-    if (s !== 'Posted' && r.status === 'Posted') r.workflow = [r.workflow[0], '', '', ''];
-    r.status = s;
     this.menuFor = '';
-    this.showToast(`${r.ref} marked ${s}.`);
+    if (this.busy) return;
+    let call: Observable<ConsumptionRecord>;
+    if (s === 'Posted') call = this.api.post(r);
+    else {
+      const reason = window.prompt(s === 'Rejected' ? `Reason for rejecting ${r.ref}:` : `Reason for reopening ${r.ref}:`)?.trim();
+      if (!reason) return;
+      call = s === 'Rejected' ? this.api.reject(r, reason) : this.api.reopen(r, reason);
+    }
+    this.run(call, `Could not mark ${r.ref} ${s}.`, (saved) => {
+      this.showToast(`${saved.ref} marked ${saved.status}.`);
+      this.load();
+    });
+  }
+
+  /** Reverse a posted record in full (returns the materials to stock). */
+  reverse(r: ConsumptionRecord): void {
+    if (this.busy) return;
+    if (r.status !== 'Posted') return this.showToast('Only posted records can be reversed.', true);
+    const reason = window.prompt(`Reason for reversing ${r.ref}:`)?.trim();
+    if (!reason) return;
+    this.run(this.api.reverse(r, reason), `Could not reverse ${r.ref}.`, () => {
+      this.showToast(`${r.ref} reversed.`);
+      this.load();
+    });
   }
 
   remove(r: ConsumptionRecord): void {
-    this.records = this.records.filter((x) => x.ref !== r.ref);
-    this.selected.delete(r.ref);
-    if (this.openRef === r.ref) this.closeDetail();
     this.menuFor = '';
-    this.showToast(`${r.ref} deleted.`);
+    if (this.busy || !window.confirm(`Delete ${r.ref}?`)) return;
+    this.run(this.api.remove(r), `Could not delete ${r.ref}.`, () => {
+      this.selected.delete(r.ref);
+      if (this.openRef === r.ref) this.closeDetail();
+      this.showToast(`${r.ref} deleted.`);
+      this.load(null);
+    });
   }
 
   print(): void { window.print(); }
 
-  private nextRef(): string {
-    return `MC-${String(Math.max(0, ...this.records.map((r) => Number(r.ref.slice(3)) || 0)) + 1).padStart(6, '0')}`;
+  /** Runs a write with the busy flag and the API's error message. */
+  private run<T>(call: Observable<T>, fallback: string, done: (v: T) => void): void {
+    this.busy = true;
+    call.subscribe({
+      next: (v) => { this.busy = false; done(v); },
+      error: (err) => { this.busy = false; this.showToast(this.auth.errorMessage(err, fallback), true); },
+    });
   }
 
   // ===== Record consumption =====
@@ -258,7 +288,7 @@ export class MaterialConsumption implements OnDestroy {
   form = this.blankForm();
 
   private blankForm() {
-    return { job: '', process: 'Production', stage: '', location: 'Production Line A', by: '', issueType: 'Against Job' as IssueType, material: '', uom: 'pcs', qty: 1, unitCost: 0, remarks: '' };
+    return { job: '', process: 'Production', stage: '', location: '', by: '', issueType: 'Against Job' as IssueType, material: '', uom: 'pcs', qty: 1, unitCost: 0, remarks: '' };
   }
 
   openCreate(): void { this.form = this.blankForm(); this.showErrors = false; this.createOpen = true; }
@@ -266,18 +296,16 @@ export class MaterialConsumption implements OnDestroy {
   createRecord(): void {
     const f = this.form;
     this.showErrors = true;
-    if (!f.job || !f.by || !f.material.trim() || !(Number(f.qty) > 0) || !(Number(f.unitCost) >= 0)) return;
-    const src = this.records.find((r) => r.jobCode === f.job);
-    const now = stamp(new Date());
-    const created: ConsumptionRecord = rec({
-      ref: this.nextRef(), jobCode: f.job, jobName: src?.jobName ?? f.job, process: f.process, stage: f.stage.trim() || '–', location: f.location, consumedAt: now, consumedBy: f.by,
-      issueType: f.issueType, remarks: f.remarks.trim(), status: 'Pending', workflow: [now, '', '', ''], linkedAsset: src?.linkedAsset ?? '', product: src?.product ?? '',
-      lines: [{ code: 'MAT-NEW', description: f.material.trim(), uom: f.uom, plannedQty: Number(f.qty), consumedQty: Number(f.qty), unitCost: Number(f.unitCost), batch: '–', inventoryAfter: 0, remarks: '' }],
+    if (!f.job || !f.by || !f.material.trim() || !(Number(f.qty) > 0) || !(Number(f.unitCost) >= 0) || this.busy) return;
+    const job = this.options?.jobOrders.find((j) => j.jobOrderNo === f.job);
+    if (!job) return this.showToast(`Job order ${f.job} was not found.`, true);
+    this.run(this.api.create({ ...f, jobOrderId: job.id }), 'Could not record the consumption.', (created) => {
+      this.records = [created, ...this.records];
+      this.createOpen = false;
+      this.view_(created);
+      this.showToast(`${created.ref} recorded and sent for approval.`);
+      this.load(created.ref);
     });
-    this.records = [created, ...this.records];
-    this.createOpen = false;
-    this.view_(created);
-    this.showToast(`${created.ref} recorded and sent for approval.`);
   }
 
   // ===== Export =====

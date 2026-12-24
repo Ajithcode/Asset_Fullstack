@@ -56,8 +56,8 @@
           <td><span class="status" [ngClass]="'status--' + t.status.toLowerCase()">{{ t.status }}</span></td>
           <td class="actions">
             <button type="button" class="icon-btn" (click)="openEdit(t)" aria-label="Edit" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
-            <button type="button" class="icon-btn" (click)="duplicate(t)" aria-label="Duplicate" title="Duplicate"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
-            <button type="button" class="icon-btn icon-btn--danger" (click)="remove(t)" aria-label="Delete" title="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" [disabled]="busy" (click)="duplicate(t)" aria-label="Duplicate" title="Duplicate"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn icon-btn--danger" [disabled]="busy" (click)="remove(t)" aria-label="Delete" title="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
             <span class="menu-wrap">
               <button type="button" class="icon-btn" (click)="toggleMenu(t.code, $event)" aria-label="More" aria-haspopup="menu" [attr.aria-expanded]="menuFor === t.code">&#8943;</button>
               <div *ngIf="menuFor === t.code" class="menu" role="menu" (click)="$event.stopPropagation()">
@@ -66,7 +66,7 @@
             </span>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">No templates match the filters.</td></tr>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty"><ng-container *ngIf="loading">Loading job templates…</ng-container><ng-container *ngIf="!loading && error">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></ng-container><ng-container *ngIf="!loading && !error">{{ templates.length ? 'No templates match the filters.' : 'No job templates yet.' }}</ng-container></td></tr>
       </tbody>
     </table>
   </div>
@@ -80,11 +80,11 @@
       <p class="muted">Est. {{ t.estHours }} h · SLA {{ t.slaHours }} h · {{ t.version }}</p>
       <div class="tpl-card-actions">
         <button type="button" class="icon-btn" (click)="openEdit(t)" aria-label="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
-        <button type="button" class="icon-btn" (click)="duplicate(t)" aria-label="Duplicate"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
-        <button type="button" class="icon-btn icon-btn--danger" (click)="remove(t)" aria-label="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+        <button type="button" class="icon-btn" [disabled]="busy" (click)="duplicate(t)" aria-label="Duplicate"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+        <button type="button" class="icon-btn icon-btn--danger" [disabled]="busy" (click)="remove(t)" aria-label="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
       </div>
     </article>
-    <p *ngIf="!filtered.length" class="empty">No templates match the filters.</p>
+    <p *ngIf="!filtered.length" class="empty">{{ loading ? 'Loading job templates…' : error || (templates.length ? 'No templates match the filters.' : 'No job templates yet.') }}</p>
   </div>
 
   <!-- ===== Create / edit panel ===== -->
@@ -164,9 +164,9 @@
     <div class="form-foot">
       <button type="button" class="btn btn-outline" (click)="closeForm()">Cancel</button>
       <span class="grow"></span>
-      <button type="button" class="btn btn-outline" (click)="save('Draft')"><lucide-icon [img]="icons.FilePen" [size]="17"></lucide-icon>Save as Draft</button>
-      <button type="button" class="btn btn-outline" (click)="save('Active')"><lucide-icon [img]="icons.CircleCheck" [size]="17"></lucide-icon>Save &amp; Activate</button>
-      <button type="button" class="btn btn-primary" (click)="save()"><lucide-icon [img]="icons.CircleCheck" [size]="17"></lucide-icon>{{ isEditing ? 'Update Template' : 'Create Template' }}</button>
+      <button type="button" class="btn btn-outline" [disabled]="busy" (click)="save('Draft')"><lucide-icon [img]="icons.FilePen" [size]="17"></lucide-icon>Save as Draft</button>
+      <button type="button" class="btn btn-outline" [disabled]="busy" (click)="save('Active')"><lucide-icon [img]="icons.CircleCheck" [size]="17"></lucide-icon>Save &amp; Activate</button>
+      <button type="button" class="btn btn-primary" [disabled]="busy" (click)="save()"><lucide-icon [img]="icons.CircleCheck" [size]="17"></lucide-icon>{{ isEditing ? 'Update Template' : 'Create Template' }}</button>
     </div>
   </section>
 

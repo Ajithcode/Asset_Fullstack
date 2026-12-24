@@ -1,8 +1,10 @@
-import { SiteScopeService } from 'shared-ui';
-import { wipJobSite, wipSiteOf } from '../shared/wip-site';
+import { AuthService, SiteScopeService } from 'shared-ui';
+import { wipJobSite } from '../shared/wip-site';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Subject, catchError, debounceTime, distinctUntilChanged, forkJoin, map, of, switchMap, timer } from 'rxjs';
 import {
   LucideAngularModule,
   Activity,
@@ -20,56 +22,31 @@ import {
   Truck,
   X,
 } from 'lucide-angular';
-import { CARRIERS, CarrierRef, WIP_ITEMS, WipItemRef, carrierRef, itemsOnCarrier, jobTitle, workCenterRef } from '../shared/wip-reference.data';
-import { mockOnly } from 'shared-ui';
+import { WipItemRef, WorkCenterRef, jobTitle } from '../shared/wip-reference.data';
+import { DeviceCommand, LiveCarrier, LiveWipSummary, RoutingException, StationLoad, WipApiService } from '../shared/wip-api.service';
 
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'grey';
-type CmdState = 'Sent' | 'Acknowledged' | 'No response';
-
-interface StationLoad {
-  station: string;
-  wip: number;
-  capacity: number;
-  avgDwell: number;
-  maxDwell: number;
-}
 
 interface Command {
-  state: CmdState;
+  state: string;
   at: string;
   note: string;
 }
 
-const WORK_CENTER = 'WC-ASM-01';
-
-/** Occupancy per station (zone counts from IoT & Tracking, capacity from the work center setup). */
-const LOAD: StationLoad[] = mockOnly(() => [
-  { station: 'ST-01 Receiving', wip: 6, capacity: 20, avgDwell: 5, maxDwell: 15 },
-  { station: 'ST-02 Kitting', wip: 14, capacity: 15, avgDwell: 9, maxDwell: 20 },
-  { station: 'ST-03 Assembly', wip: 22, capacity: 20, avgDwell: 26, maxDwell: 30 },
-  { station: 'ST-04 Testing', wip: 11, capacity: 12, avgDwell: 48, maxDwell: 30 },
-  { station: 'ST-05 QC', wip: 7, capacity: 10, avgDwell: 21, maxDwell: 20 },
-  { station: 'ST-06 Packing', wip: 4, capacity: 20, avgDwell: 7, maxDwell: 15 },
-], []);
-
-/** Floor-level figures for today (calculated by the WIP service from stage events). */
-const TODAY = { delayed: 9, completed: 38, avgCycleMin: 74, targetCycleMin: 65 };
-
-/** Items that moved off their planned route. */
-const ROUTING_EXCEPTIONS = [
-  { item: 'WIP-B27-0049', text: 'Sent from ST-05 QC back to ST-03 Assembly (rework route)', tone: 'amber' as Tone },
-  { item: 'WIP-B27-0066', text: 'Seen at ST-04 Testing before ST-03 Assembly was completed (station skipped)', tone: 'red' as Tone },
-];
-
-/** Last tracker heartbeat per carrier (IoT & Tracking). */
-const LAST_SEEN: Record<string, string> = { 'AST-0017': '08:41', 'AST-0018': '08:40', 'AST-0019': '08:39', 'TOT-0112': '08:33', 'PLT-0310': '08:20' };
+/** Seconds before asking the WIP service whether the tracker acknowledged a find command. */
+const ACK_CHECK_MS = 4000;
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const clock = () => {
-  const d = new Date();
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const clock = (iso?: string | null) => {
+  const d = iso ? new Date(iso) : new Date();
+  return Number.isNaN(d.getTime()) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
 
+/**
+ * Live WIP Tracking & Visibility. Everything comes from the WIP service (port 5440):
+ * /api/live-wip/summary (KPIs), /stations (occupancy), /items (active items), /carriers, /search,
+ * /carriers/{id}/blink | read + /commands/{id} (find item), /api/work-centers and /api/wip-alerts/feed (routing exceptions).
+ */
 @Component({
   selector: 'app-live-wip-tracking',
   standalone: true,
@@ -79,60 +56,150 @@ const clock = () => {
 })
 export class LiveWipTracking {
   readonly icons = { Activity, ArrowRight, Boxes, CircleCheck, Clock, GitBranch, Hourglass, MapPin, Radio, Search, Timer, TriangleAlert, Truck, X };
-  readonly workCenter = workCenterRef(WORK_CENTER);
   private readonly siteScope = inject(SiteScopeService);
-  /** Stations belong to the plant; other sites have no WIP stations. */
-  get load(): StationLoad[] { return LOAD.filter((l) => this.siteScope.matches(wipSiteOf(l.station))); }
-  readonly carriers = CARRIERS;
-  get exceptions() { return this.siteScope.matches('Riverside Plant') ? ROUTING_EXCEPTIONS : []; }
-  get activeItems() { return WIP_ITEMS.filter((i) => i.status !== 'Completed' && i.status !== 'Scrapped' && this.siteScope.matches(wipJobSite(i.jobCode))); }
+  private readonly api = inject(WipApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
 
-  get kpis() { const load = this.load; const none = !load.length; return {
-    activeWip: load.reduce((s, l) => s + l.wip, 0),
-    capacity: load.reduce((s, l) => s + l.capacity, 0),
-    trolleys: none ? 0 : CARRIERS.filter((c) => c.type === 'Trolley' && itemsOnCarrier(c.assetId).length > 0).length,
-    delayed: none ? 0 : TODAY.delayed,
-    completed: none ? 0 : TODAY.completed,
-    avgCycle: none ? 0 : TODAY.avgCycleMin,
-    targetCycle: TODAY.targetCycleMin,
-    routing: none ? 0 : ROUTING_EXCEPTIONS.length,
-  }; }
+  readonly workCenters = signal<WorkCenterRef[]>([]);
+  /** Selected work center code ('' = all work centers) */
+  readonly workCenterCode = signal('');
+  private readonly summary = signal<LiveWipSummary | null>(null);
+  private readonly stations = signal<StationLoad[]>([]);
+  private readonly items = signal<WipItemRef[]>([]);
+  private readonly carrierRows = signal<LiveCarrier[]>([]);
+  private readonly routing = signal<RoutingException[]>([]);
+  readonly loading = signal(true);
+  readonly error = signal('');
 
-  readonly query = signal('');
-  readonly commands = signal<Record<string, Command>>({});
-  private readonly timers: ReturnType<typeof setTimeout>[] = [];
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => this.timers.forEach((t) => clearTimeout(t)));
+  get workCenter(): WorkCenterRef | undefined {
+    const code = this.workCenterCode();
+    return code ? this.workCenters().find((w) => w.code === code) : undefined;
   }
 
-  readonly results = computed(() => {
-    const q = this.query().trim().toLowerCase();
-    if (q.length < 2) return [];
-    return WIP_ITEMS.filter((i) => {
-      if (!this.siteScope.matches(wipJobSite(i.jobCode))) return false;
-      const c = carrierRef(i.carrier);
-      const tracker = c ? c.trackerId : '';
-      return [i.id, i.serial, i.barcode, i.rfidEpc, i.jobCode, i.carrier, tracker, i.productCode, i.batch].some((v) => !!v && v.toLowerCase().includes(q));
+  get load(): StationLoad[] {
+    return this.stations();
+  }
+  get carriers(): LiveCarrier[] {
+    return this.carrierRows();
+  }
+  get exceptions(): (RoutingException & { tone: Tone })[] {
+    return this.routing().map((e) => ({ ...e, tone: 'red' as Tone }));
+  }
+  get activeItems(): WipItemRef[] {
+    const codes = this.workCenter?.stations;
+    return this.items().filter((i) => {
+      const site = wipJobSite(i.jobCode);
+      if (site && !this.siteScope.matches(site)) return false;
+      return !codes || codes.includes(i.station);
     });
-  });
+  }
+
+  get kpis() {
+    const s = this.summary();
+    return {
+      activeWip: s?.activeWip ?? 0,
+      capacity: this.stations().reduce((sum, l) => sum + l.capacity, 0),
+      trolleys: s?.activeCarriers ?? 0,
+      delayed: s?.delayedItems ?? 0,
+      completed: s?.completedToday ?? 0,
+      avgCycle: s?.averageCycleTimeMinutes ?? 0,
+      targetCycle: s?.targetCycleTimeMinutes ?? '—',
+      routing: s?.routingExceptionsToday ?? 0,
+    };
+  }
+
+  /* ---------- Search (GET /api/live-wip/search, from 2 characters) ---------- */
+
+  readonly query = signal('');
+  private readonly hits = signal<{ item: WipItemRef; previousStation: string }[]>([]);
+  readonly searching = signal(false);
+  readonly results = computed(() => this.hits().map((h) => h.item));
+  private readonly query$ = new Subject<string>();
+
+  readonly commands = signal<Record<string, Command>>({});
+
+  constructor() {
+    this.api
+      .workCenters()
+      .pipe(takeUntilDestroyed())
+      .subscribe({ next: (list) => this.workCenters.set(list), error: () => undefined });
+    this.refresh();
+
+    this.query$
+      .pipe(
+        map((q) => q.trim()),
+        debounceTime(300),
+        distinctUntilChanged(),
+        switchMap((q) => {
+          if (q.length < 2) return of([]);
+          this.searching.set(true);
+          return this.api.search(q).pipe(catchError(() => of([])));
+        }),
+        takeUntilDestroyed(),
+      )
+      .subscribe((hits) => {
+        this.hits.set(hits);
+        this.searching.set(false);
+      });
+  }
+
+  /** Loads the KPIs, stations, items, carriers and routing exceptions for the selected work center. */
+  refresh(): void {
+    const wc = this.workCenterCode() || undefined;
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({
+      summary: this.api.liveSummary(wc),
+      stations: this.api.stations(wc),
+      items: this.api.liveItems(),
+      carriers: this.api.carriers(wc),
+      routing: this.api.routingExceptions().pipe(catchError(() => of([] as RoutingException[]))),
+    })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.summary.set(r.summary);
+          this.stations.set(r.stations);
+          this.items.set(r.items);
+          this.carrierRows.set(r.carriers);
+          this.routing.set(r.routing);
+          this.loading.set(false);
+        },
+        error: (err) => {
+          this.error.set(this.auth.errorMessage(err, 'Could not load live WIP data. Check that the WIP service is running.'));
+          this.loading.set(false);
+        },
+      });
+  }
+
+  selectWorkCenter(code: string): void {
+    this.workCenterCode.set(code);
+    this.refresh();
+  }
 
   setQuery(q: string): void {
     this.query.set(q);
+    this.query$.next(q);
   }
 
   /* ---------- Occupancy ---------- */
 
   loadPct(l: StationLoad): number {
-    return Math.min(100, Math.round((l.wip / l.capacity) * 100));
+    return l.capacity ? Math.min(100, Math.round((l.wip / l.capacity) * 100)) : 0;
+  }
+
+  nearCapacity(l: StationLoad): boolean {
+    return !!l.capacity && l.wip / l.capacity >= 0.8;
   }
 
   loadTone(l: StationLoad): Tone {
-    if (l.wip >= l.capacity) return 'red';
-    return l.wip / l.capacity >= 0.8 ? 'amber' : 'green';
+    if (l.overCapacity) return 'red';
+    return this.nearCapacity(l) ? 'amber' : 'green';
   }
 
   dwellTone(avg: number, max: number): Tone {
+    if (!max) return 'green';
     if (avg > max) return 'red';
     return avg >= max * 0.8 ? 'amber' : 'green';
   }
@@ -141,18 +208,18 @@ export class LiveWipTracking {
     return this.activeItems.filter((i) => i.station === station);
   }
 
-  carriersAt(station: string): CarrierRef[] {
-    return CARRIERS.filter((c) => c.station === station);
+  carriersAt(station: string): LiveCarrier[] {
+    return this.carrierRows().filter((c) => c.station === station);
   }
 
   /* ---------- Carriers ---------- */
 
-  itemCount(c: CarrierRef): number {
-    return itemsOnCarrier(c.assetId).length;
+  itemCount(c: LiveCarrier): number {
+    return c.itemCount;
   }
 
-  lastSeen(c: CarrierRef): string {
-    return LAST_SEEN[c.assetId] ?? '—';
+  lastSeen(c: LiveCarrier): string {
+    return c.lastSeen || '—';
   }
 
   batteryTone(b: number | null): Tone {
@@ -162,15 +229,12 @@ export class LiveWipTracking {
 
   /* ---------- Search result helpers ---------- */
 
-  tracker(i: WipItemRef): CarrierRef | undefined {
-    return carrierRef(i.carrier);
+  tracker(i: WipItemRef): LiveCarrier | undefined {
+    return i.carrier ? this.carrierRows().find((c) => c.assetId === i.carrier) : undefined;
   }
 
   prevStation(i: WipItemRef): string {
-    const wc = this.workCenter;
-    if (!wc) return '—';
-    const idx = wc.stations.indexOf(i.station);
-    return idx > 0 ? (wc.stations[idx - 1] ?? '—') : '—';
+    return this.hits().find((h) => h.item.id === i.id)?.previousStation || '—';
   }
 
   jobTitle(code: string): string {
@@ -178,38 +242,49 @@ export class LiveWipTracking {
   }
 
   time(iso: string): string {
-    return iso.length >= 16 ? iso.slice(11, 16) : iso;
+    return iso && iso.length >= 16 ? iso.slice(11, 16) : iso || '—';
   }
 
-  /* ---------- Find item / blink tracker (IoT & Tracking device-command service) ---------- */
+  /* ---------- Find item / blink tracker (WIP service → IoT & Tracking device commands) ---------- */
 
-  command(trackerId: string): Command | undefined {
-    return this.commands()[trackerId];
+  command(carrierId: string): Command | undefined {
+    return this.commands()[carrierId];
   }
 
-  isRfid(c: CarrierRef): boolean {
+  isRfid(c: LiveCarrier): boolean {
     return c.trackerTech === 'RFID';
   }
 
-  /** Sends the command; the tracker acknowledges only if it is reachable (low-battery tags may not answer). */
-  find(c: CarrierRef): void {
-    const id = c.trackerId;
+  /** Sends blink (or an RFID read request), then checks once whether the tracker acknowledged it. */
+  find(c: LiveCarrier): void {
+    const id = c.assetId;
     const rfid = this.isRfid(c);
     this.setCmd(id, { state: 'Sent', at: clock(), note: rfid ? 'Read request sent to the nearest RFID portal' : 'Blink + buzzer command sent to tracker' });
-    const reachable = c.battery === null || c.battery >= 20;
-    this.timers.push(
-      setTimeout(() => {
-        if (!reachable) {
-          this.setCmd(id, { state: 'No response', at: clock(), note: `No acknowledgement from ${id} (battery ${c.battery}%, may be out of range). Retry or check the last known location.` });
-          return;
-        }
-        this.setCmd(id, { state: 'Acknowledged', at: clock(), note: rfid ? `Tag read at ${c.station}` : `Tracker blinking on ${c.assetId} at ${c.station}` });
-      }, reachable ? 1800 : 3500),
-    );
+    this.api
+      .findCarrier(id, rfid)
+      .pipe(
+        switchMap((sent: DeviceCommand) => {
+          this.setCmd(id, this.toCmd(sent));
+          return sent.id && sent.state === 'Sent'
+            ? timer(ACK_CHECK_MS).pipe(switchMap(() => this.api.command(sent.id!)))
+            : of(null);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (checked) => {
+          if (checked) this.setCmd(id, this.toCmd(checked));
+        },
+        error: (err) => this.setCmd(id, { state: 'Failed', at: clock(), note: this.auth.errorMessage(err, `Could not send the command to ${id}.`) }),
+      });
   }
 
-  cmdTone(s: CmdState): Tone {
+  cmdTone(s: string): Tone {
     return s === 'Acknowledged' ? 'green' : s === 'Sent' ? 'amber' : 'red';
+  }
+
+  private toCmd(c: DeviceCommand): Command {
+    return { state: c.state, at: clock(c.at), note: c.note };
   }
 
   private setCmd(id: string, cmd: Command): void {

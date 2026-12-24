@@ -50,16 +50,16 @@
           <td class="actions">
             <button type="button" class="icon-btn" (click)="view_(t)" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
             <button type="button" class="icon-btn" (click)="view_(t, 'lineage')" aria-label="View lineage" title="View lineage"><lucide-icon [img]="icons.Network" [size]="17"></lucide-icon></button>
-            <button type="button" class="icon-btn" (click)="clone(t)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" [disabled]="busy" (click)="clone(t)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
             <span class="menu-wrap">
               <button type="button" class="icon-btn" (click)="toggleMenu('r' + t.id, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
               <div *ngIf="menuFor === 'r' + t.id" class="menu" role="menu" (click)="$event.stopPropagation()">
-                <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="t.status === s" (click)="setStatus(t, s)">Mark as {{ s }}</button>
+                <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="busy || t.status === s" (click)="setStatus(t, s)">Mark as {{ s }}</button>
               </div>
             </span>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="10" class="empty">No traces match the filters.</td></tr>
+        <tr *ngIf="!filtered.length"><td colspan="10" class="empty"><ng-container *ngIf="loading">Loading trace records…</ng-container><ng-container *ngIf="!loading && error">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></ng-container><ng-container *ngIf="!loading && !error">{{ traces.length ? 'No traces match the filters.' : 'No trace records yet.' }}</ng-container></td></tr>
       </tbody>
     </table>
   </div>
@@ -73,7 +73,7 @@
       <p class="muted">{{ qty(t) }} · {{ fmt(t.createdOn) }}</p>
       <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(t)" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></div>
     </article>
-    <p *ngIf="!filtered.length" class="empty">No traces match the filters.</p>
+    <p *ngIf="!filtered.length" class="empty">{{ loading ? 'Loading trace records…' : error ? error : traces.length ? 'No traces match the filters.' : 'No trace records yet.' }}</p>
   </div>
 
   <!-- Detail -->
@@ -243,7 +243,7 @@
       <label class="row"><span class="lbl"><em>*</em> Job Order</span><input class="control" [(ngModel)]="form.job" name="nJob" placeholder="e.g. JO-000784" [class.is-invalid]="showErrors && !form.job.trim()" /></label>
       <label class="row"><span class="lbl">Process</span><select class="control" [(ngModel)]="form.process" name="nProc"><option *ngFor="let x of processes" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl"><em>*</em> Quantity</span><input type="number" min="1" class="control" [(ngModel)]="form.qty" name="nQty" [class.is-invalid]="showErrors && form.qty <= 0" /></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveTrace()">Create Trace</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveTrace()">Create Trace</button></div>
     </div>
   </div>
 

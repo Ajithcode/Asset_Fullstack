@@ -1,5 +1,7 @@
-import { Component, HostListener, OnDestroy, inject } from '@angular/core';
-import { DateScopeService, SiteScopeService } from 'shared-ui';
+import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable, catchError, forkJoin, of } from 'rxjs';
+import { AuthService, DateScopeService, SiteScopeService } from 'shared-ui';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -34,59 +36,16 @@ import {
   X,
 } from 'lucide-angular';
 import { Trace, TraceStatus, TraceType } from './trace.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
-import { wipJobSite, wipSiteOf } from '../shared/wip-site';
+import { wipJobSite } from '../shared/wip-site';
+import { TraceRow, TraceabilityApiService } from './traceability-api.service';
 
 type Tab = 'overview' | 'lineage' | 'history' | 'forward' | 'backward' | 'quality' | 'documents';
 
-const TYPES: TraceType[] = ['Batch Trace', 'Serial Trace', 'Material Trace'];
+/** Defaults until GET /api/trace-records/filter-options answers */
+const TYPES: TraceType[] = ['Batch Trace', 'Lot Trace', 'Serial Trace', 'Material Trace'];
 const PROCESSES = ['Assembly', 'Machining', 'Casting', 'Fabrication'];
 const STATUSES: TraceStatus[] = ['Complete', 'Partial', 'Exception'];
 
-function build(p: Pick<Trace, 'id' | 'batch' | 'product' | 'job' | 'process' | 'qty' | 'status' | 'createdOn'> & Partial<Trace>): Trace {
-  const day = p.createdOn.slice(0, 10);
-  const done = p.status === 'Complete';
-  return {
-    type: 'Batch Trace', unit: 'Units', productionDate: day, serial: '–', createdBy: 'Vikram Joshi',
-    flow: [
-      { label: 'Raw Material', sub: '(Intake)', done: true }, { label: 'Sub-Assembly', sub: '(Filter & Housing)', done: true },
-      { label: 'Assembly', sub: `(${p.product})`, done: p.status !== 'Exception' }, { label: 'Quality Inspection', sub: '', done: done },
-      { label: 'Final Output', sub: `(${p.batch})`, done: done },
-    ],
-    bom: [
-      { material: 'Filter Media', lot: 'FM-1126', qty: p.qty, uom: 'pcs' }, { material: 'Housing (Plastic)', lot: 'HP-5578', qty: p.qty, uom: 'pcs' },
-      { material: 'Seal (Rubber)', lot: 'SR-8891', qty: p.qty, uom: 'pcs' }, { material: 'Fastener Set', lot: 'FS-3320', qty: p.qty, uom: 'set' },
-    ],
-    events: [
-      { stage: 'Material Issue', at: `${day}T08:00`, by: 'AK' }, { stage: 'Sub-Assembly', at: `${day}T10:15`, by: 'VK' },
-      { stage: 'Final Assembly', at: `${day}T12:40`, by: 'VK' }, { stage: 'Quality Inspection', at: `${day}T13:30`, by: 'QA' }, { stage: 'Batch Release', at: `${day}T14:20`, by: 'QA' },
-    ],
-    docs: [{ name: `BOM – ${p.product}.pdf` }, { name: `Inspection Report – ${p.batch}.pdf` }, { name: `Process Sheet – ${p.process}.pdf` }, { name: `Release Note – ${p.batch}.pdf` }],
-    backward: [
-      { ref: 'FM-1126', name: 'Filter Media', detail: 'Supplier lot received 08-Nov-2026' }, { ref: 'HP-5578', name: 'Housing (Plastic)', detail: 'Molded in-house, Line 2' },
-      { ref: 'SR-8891', name: 'Seal (Rubber)', detail: 'Supplier lot received 05-Nov-2026' },
-    ],
-    forward: [
-      { ref: 'SHP-2201', name: 'Shipment to Distribution Hub', detail: 'Dispatched with 1,200 units' }, { ref: 'ASM-0417', name: 'Downstream Assembly', detail: 'Used in 3 assemblies' },
-    ],
-    quality: [
-      { name: 'Dimensional Check', result: done ? 'Pass' : 'Pending', at: `${day}T13:30`, by: 'QA' }, { name: 'Leak Test', result: p.status === 'Exception' ? 'Fail' : done ? 'Pass' : 'Pending', at: `${day}T13:50`, by: 'QA' },
-      { name: 'Visual Inspection', result: done ? 'Pass' : 'Pending', at: `${day}T14:05`, by: 'QA' },
-    ],
-    coverage: { materials: true, process: p.status !== 'Exception', quality: done, output: done, documents: p.status !== 'Exception' },
-    ...p,
-  };
-}
-
-/** Demo traces, kept in memory until the traceability API is wired up. */
-const TRACES: Trace[] = mockOnly(() => [
-  build({ id: 'TRC-2026-0058', batch: 'BATCH-0148', product: 'Air Filter Unit', job: 'JO-000783', process: 'Assembly', qty: 2340, status: 'Complete', createdOn: rd('2026-11-11T14:20'), serial: 'AFU-280001 – AFU-282340' }),
-  build({ id: 'TRC-2026-0057', batch: 'BATCH-0147', product: 'Conveyor Roller', job: 'JO-000782', process: 'Machining', qty: 1982, status: 'Complete', createdOn: rd('2026-11-10T17:10'), type: 'Serial Trace', serial: 'CRL-150001 – CRL-151982', createdBy: 'Meera Iyer' }),
-  build({ id: 'TRC-2026-0056', batch: 'BATCH-0146', product: 'Pump Housing', job: 'JO-000781', process: 'Casting', qty: 2610, status: 'Partial', createdOn: rd('2026-11-09T16:05'), serial: 'PMH-410001 – PMH-412610', createdBy: 'Ravi Menon' }),
-  build({ id: 'TRC-2026-0055', batch: 'BATCH-0145', product: 'Valve Body', job: 'JO-000780', process: 'Fabrication', qty: 1958, status: 'Complete', createdOn: rd('2026-11-08T12:30'), type: 'Material Trace', serial: 'VLB-330001 – VLB-331958', createdBy: 'Maya Das' }),
-  build({ id: 'TRC-2026-0054', batch: 'BATCH-0144', product: 'Bracket (Type-B)', job: 'JO-000779', process: 'Fabrication', qty: 2000, status: 'Exception', createdOn: rd('2026-11-07T11:15'), serial: 'BRK-220001 – BRK-222000', createdBy: 'Vikram Joshi' }),
-], []);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -106,9 +65,13 @@ export class Traceability implements OnDestroy {
     Package, Plus, Printer, RotateCcw, Search, ShieldCheck, Truck, User, X,
   };
 
-  readonly types = TYPES;
-  readonly processes = PROCESSES;
-  readonly statuses = STATUSES;
+  private readonly api = inject(TraceabilityApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  types = TYPES;
+  processes = PROCESSES;
+  statuses = STATUSES;
   readonly ranges = RANGES;
   readonly detailTabs: { key: Tab; label: string }[] = [
     { key: 'overview', label: 'Overview' }, { key: 'lineage', label: 'Lineage & BOM' }, { key: 'history', label: 'Production History' },
@@ -117,10 +80,16 @@ export class Traceability implements OnDestroy {
   ];
   readonly flowIcons = [Truck, Cog, ChartColumn, ShieldCheck, Package];
 
-  /** Plant-wide figures for the header (the list holds only recent traces). */
-  readonly summary = { batches: 2540, traceable: 2410, traceablePct: 94.9, exceptions: 86, lineage: 100 };
+  /** Header figures from GET /api/trace-records/summary */
+  summary = { batches: 0, traceable: 0, traceablePct: 0, exceptions: 0, lineage: 0 };
 
-  traces: Trace[] = TRACES;
+  /** Trace records from GET /api/trace-records */
+  traces: TraceRow[] = [];
+  /** Open trace with its forward / backward links (GET /{id}/lineage) */
+  private detail: TraceRow | null = null;
+  loading = true;
+  error = '';
+  busy = false;
 
   search = '';
   fType = '';
@@ -142,8 +111,79 @@ export class Traceability implements OnDestroy {
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
+  constructor() {
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => {
+        if (o.traceTypes?.length) this.types = o.traceTypes;
+        if (o.processes?.length) this.processes = o.processes;
+        if (o.statuses?.length) this.statuses = o.statuses;
+      },
+      error: () => undefined,
+    });
+    this.load();
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
+  }
+
+  /** Loads the trace records and the header figures. */
+  load(): void {
+    this.loading = true;
+    this.error = '';
+    forkJoin({ traces: this.api.list(), summary: this.api.summary() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ traces, summary }) => {
+          this.traces = traces;
+          this.summary = {
+            batches: summary.batches ?? 0, traceable: summary.traceable ?? 0, traceablePct: summary.traceablePercent ?? 0,
+            exceptions: summary.exceptions ?? 0, lineage: summary.lineageCapture ?? 0,
+          };
+          this.loading = false;
+          if (this.openId) this.loadDetail(this.openId);
+        },
+        error: (err) => {
+          this.error = this.auth.errorMessage(err, 'Could not load trace records. Check that the WIP service is running.');
+          this.loading = false;
+        },
+      });
+  }
+
+  private loadDetail(id: string): void {
+    const row = this.traces.find((t) => t.id === id);
+    if (!row) return;
+    this.api.lineage(row.uid).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => {
+        if (this.openId === id) this.detail = d;
+      },
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load the lineage of ${id}.`), true),
+    });
+  }
+
+  /** Runs a write, then reloads the list (and the open trace). */
+  private run(call: Observable<unknown>, message: string, after?: () => void): void {
+    if (this.busy) return;
+    this.busy = true;
+    call
+      .pipe(
+        catchError((err) => {
+          this.showToast(this.auth.errorMessage(err), true);
+          return of(undefined);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((res) => {
+        this.busy = false;
+        if (res === undefined) return;
+        after?.();
+        this.showToast(message);
+        this.load();
+      });
+  }
+
+  private uidOf(t: Trace): string {
+    return this.traces.find((x) => x.id === t.id)?.uid ?? '';
   }
 
   // ===== Filtering =====
@@ -159,7 +199,7 @@ export class Traceability implements OnDestroy {
     const cutoff = this.fRange ? Date.now() - this.fRange * 86_400_000 : 0;
     return this.traces.filter(
       (t) =>
-        this.dateScope.matches(t.createdOn) && this.siteScope.matches(wipJobSite(t.job)) &&
+        (!t.createdOn || this.dateScope.matches(t.createdOn)) && (!wipJobSite(t.job) || this.siteScope.matches(wipJobSite(t.job))) &&
         (!this.fType || t.type === this.fType) && (!this.fProduct || t.product === this.fProduct) && (!this.fBatch || t.batch === this.fBatch) &&
         (!cutoff || new Date(t.createdOn).getTime() >= cutoff) && (!q || `${t.id} ${t.batch} ${t.serial} ${t.product} ${t.job}`.toLowerCase().includes(q)),
     );
@@ -176,12 +216,17 @@ export class Traceability implements OnDestroy {
 
   // ===== Detail =====
 
-  get open(): Trace | null { return this.traces.find((t) => t.id === this.openId) ?? null; }
+  get open(): Trace | null {
+    const row = this.traces.find((t) => t.id === this.openId) ?? null;
+    return row && this.detail?.id === row.id ? this.detail : row;
+  }
 
   view_(t: Trace, tab: Tab = 'overview'): void {
+    if (this.openId !== t.id) this.detail = null;
     this.openId = t.id;
     this.tab = tab;
     this.menuFor = '';
+    this.loadDetail(t.id);
     setTimeout(() => document.getElementById('tr-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
@@ -204,7 +249,7 @@ export class Traceability implements OnDestroy {
 
   // ===== Display helpers =====
 
-  statusClass(s: TraceStatus): string { return 'ts--' + s.toLowerCase(); }
+  statusClass(s: TraceStatus): string { return 'ts--' + (s ?? '').toLowerCase(); }
   statusIcon(s: TraceStatus) { return s === 'Complete' ? CircleCheck : CircleAlert; }
   fmt(s: string): string {
     if (!s) return '–';
@@ -216,35 +261,23 @@ export class Traceability implements OnDestroy {
 
   // ===== Actions =====
 
+  /** PATCH /{id}/status (an Exception is logged with a reason). */
   setStatus(t: Trace, s: TraceStatus): void {
-    t.status = s;
     this.menuFor = '';
-    this.showToast(`${t.id} marked as ${s}.`);
+    this.run(this.api.setStatus(this.uidOf(t), s, s === 'Exception' ? 'Marked as Exception from the Traceability screen.' : undefined), `${t.id} marked as ${s}.`);
   }
 
+  /** POST /{id}/duplicate */
   clone(t: Trace): void {
-    const copy: Trace = { ...structuredClone(t), id: this.nextId(), status: 'Partial', createdOn: this.nowStamp() };
-    this.traces = [copy, ...this.traces];
-    this.showToast(`${copy.id} created as a copy of ${t.id}.`);
-    this.view_(copy);
+    this.run(this.api.duplicate(this.uidOf(t)), `Copy of ${t.id} created.`);
   }
 
   print(): void { window.print(); }
 
   toggleMenu(id: string, e: Event): void { e.stopPropagation(); this.menuFor = this.menuFor === id ? '' : id; }
 
-  private nowStamp(): string {
-    const d = new Date();
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  }
-
-  private nextId(): string {
-    const n = Math.max(0, ...this.traces.map((t) => Number(t.id.split('-')[2]) || 0)) + 1;
-    return `TRC-2026-${String(n).padStart(4, '0')}`;
-  }
-
   private blank() {
-    return { type: TYPES[0] as TraceType, batch: '', product: '', job: '', process: PROCESSES[0], qty: 0 };
+    return { type: (this.types?.[0] ?? TYPES[0]) as TraceType, batch: '', product: '', job: '', process: this.processes?.[0] ?? PROCESSES[0], qty: 0 };
   }
 
   openDialog(): void {
@@ -257,14 +290,8 @@ export class Traceability implements OnDestroy {
     const f = this.form;
     this.showErrors = true;
     if (!f.batch.trim() || !f.product.trim() || !f.job.trim() || f.qty <= 0) return;
-    const t = build({
-      id: this.nextId(), type: f.type, batch: f.batch.trim().toUpperCase(), product: f.product.trim(), job: f.job.trim().toUpperCase(), process: f.process,
-      qty: f.qty, status: 'Partial', createdOn: this.nowStamp(),
-    });
-    this.traces = [t, ...this.traces];
-    this.dialogOpen = false;
-    this.showToast(`${t.id} created.`);
-    this.view_(t);
+    const body = { traceType: f.type, batchNo: f.batch.trim().toUpperCase(), product: f.product.trim(), jobOrderNo: f.job.trim().toUpperCase(), process: f.process || undefined, quantity: f.qty };
+    this.run(this.api.create(body), `Trace for ${body.batchNo} created.`, () => (this.dialogOpen = false));
   }
 
   exportCsv(t?: Trace): void {

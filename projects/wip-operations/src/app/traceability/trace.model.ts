@@ -1,6 +1,6 @@
 /** End-to-end traceability of batches: lineage, production history and outputs. */
 export type TraceStatus = 'Complete' | 'Partial' | 'Exception';
-export type TraceType = 'Batch Trace' | 'Serial Trace' | 'Material Trace';
+export type TraceType = 'Batch Trace' | 'Lot Trace' | 'Serial Trace' | 'Material Trace';
 
 export interface FlowStep {
   label: string;

@@ -1,6 +1,7 @@
 /** One execution of a job template, listed on the Job Order (Instance) page. */
 
-export type OrderStatus = 'Not Started' | 'In Progress' | 'On Hold' | 'Completed' | 'Overdue';
+/** Lifecycle statuses from the API; Overdue is shown while an open order is past its due date. */
+export type OrderStatus = 'Not Started' | 'In Progress' | 'On Hold' | 'Completed' | 'Cancelled' | 'Overdue';
 export type Priority = 'Low' | 'Medium' | 'High' | 'Critical';
 
 export interface JobOrder {

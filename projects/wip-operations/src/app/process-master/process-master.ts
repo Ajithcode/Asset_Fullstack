@@ -1,4 +1,7 @@
-import { Component, HostListener, OnDestroy } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable, forkJoin } from 'rxjs';
+import { AuthService } from 'shared-ui';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -34,7 +37,8 @@ import {
   Waypoints,
 } from 'lucide-angular';
 import { ProcessRecord, ProcessStatus, StageType } from './process.model';
-import { PROCESSES, STAGES } from './process-data';
+import { STAGES } from './process-data';
+import { APPLICABILITY_KEYS, ProcessMasterApiService, ProcessSummary } from './process-master-api.service';
 
 type DetailTab = 'details' | 'stages' | 'tasks' | 'slas' | 'resources' | 'materials' | 'approvals' | 'versions';
 
@@ -57,15 +61,26 @@ export class ProcessMaster implements OnDestroy {
     { key: 'details', label: 'Process Details' }, { key: 'stages', label: 'Stages & Routing' }, { key: 'tasks', label: 'Tasks & Checklists' }, { key: 'slas', label: 'SLAs & Rules' },
     { key: 'resources', label: 'Resources' }, { key: 'materials', label: 'Materials' }, { key: 'approvals', label: 'Approvals' }, { key: 'versions', label: 'Versions & History' },
   ];
-  readonly categories = ['Infrastructure', 'Maintenance', 'Production', 'Quality', 'Lifecycle'];
-  readonly operationTypes = ['Setup', 'Maintenance', 'Operation', 'Inspection', 'Disposal'];
-  readonly assetTypes = ['Any Asset', 'Equipment', 'System', 'Device', 'Line'];
-  readonly priorities = ['Low', 'Medium', 'High', 'Critical'];
-  readonly recurrences = ['Non-Recurring', 'Daily', 'Weekly', 'Monthly', 'Yearly'];
-  readonly applicabilityKeys = ['Manufacturing', 'Assembly', 'Testing', 'Packaging', 'Other'];
-  readonly versions = ['v1.0', 'v1.2', 'v1.5', 'v2.1', 'v3.0'];
+  // Dropdown lists: these defaults, merged with GET /api/process-masters/filter-options
+  categories = ['Infrastructure', 'Maintenance', 'Production', 'Quality', 'Lifecycle'];
+  operationTypes = ['Setup', 'Maintenance', 'Operation', 'Inspection', 'Disposal'];
+  assetTypes = ['Any Asset', 'Equipment', 'System', 'Device', 'Line'];
+  priorities = ['Low', 'Medium', 'High', 'Critical'];
+  recurrences = ['Non-Recurring', 'Daily', 'Weekly', 'Monthly', 'Yearly'];
+  readonly applicabilityKeys = APPLICABILITY_KEYS;
+  readonly versions = ['v1.0'];
 
-  processes: ProcessRecord[] = PROCESSES;
+  private readonly api = inject(ProcessMasterApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  /** Processes from GET /api/process-masters */
+  processes: ProcessRecord[] = [];
+  /** KPI counts from GET /api/process-masters/summary */
+  private summary: ProcessSummary | null = null;
+  loading = true;
+  loadError = '';
+  busy = false;
 
   search = '';
   fCategory = '';
@@ -90,16 +105,54 @@ export class ProcessMaster implements OnDestroy {
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
-  constructor(private router: Router) {}
+  constructor(private router: Router) {
+    this.api.filterOptions().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => {
+        const merge = (base: string[], extra?: string[]) => [...new Set([...base, ...(extra ?? [])])];
+        this.categories = merge(this.categories, o.categories);
+        this.operationTypes = merge(this.operationTypes, o.operationTypes);
+        this.assetTypes = merge(this.assetTypes, o.linkedAssetTypes);
+        this.priorities = merge(this.priorities, o.priorities);
+        this.recurrences = merge(this.recurrences, o.recurrences);
+      },
+      error: () => undefined,
+    });
+    this.reload();
+  }
+
+  /** Loads the processes and the KPI counts. */
+  reload(): void {
+    this.loading = true;
+    this.loadError = '';
+    forkJoin({ list: this.api.list(), summary: this.api.summary() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ list, summary }) => {
+          this.processes = list;
+          this.summary = summary;
+          this.loading = false;
+        },
+        error: (err) => {
+          this.processes = [];
+          this.summary = null;
+          this.loadError = this.auth.errorMessage(err, 'Could not load processes. Check that the WIP service is running.');
+          this.loading = false;
+        },
+      });
+  }
 
   ngOnDestroy(): void { clearTimeout(this.toastTimer); }
 
   // ===== Lookups & counts =====
-  get total(): number { return this.processes.length; }
-  countStatus(s: ProcessStatus): number { return this.processes.filter((p) => p.status === s).length; }
+  get total(): number { return this.summary?.total ?? this.processes.length; }
+  countStatus(s: ProcessStatus): number {
+    const sum = this.summary;
+    if (sum) return s === 'Active' ? sum.active : s === 'Draft' ? sum.draft : sum.inactive;
+    return this.processes.filter((p) => p.status === s).length;
+  }
   get open(): ProcessRecord | undefined { return this.processes.find((p) => p.code === this.openCode); }
   stagesOf(code: string) { return STAGES.filter((s) => s.processCode === code).sort((a, b) => a.sequence - b.sequence); }
-  stageCount(code: string): number { return this.stagesOf(code).length; }
+  stageCount(code: string): number { return this.processes.find((p) => p.code === code)?.stageCount ?? this.stagesOf(code).length; }
   statusClass(s: ProcessStatus): string { return 'st--' + s.toLowerCase(); }
   hrs(n: number): string { return `${n} h`; }
   hhmm(n: number): string { const h = Math.floor(n); return `${String(h).padStart(2, '0')}:${String(Math.round((n - h) * 60)).padStart(2, '0')}`; }
@@ -130,6 +183,13 @@ export class ProcessMaster implements OnDestroy {
     this.tab = 'details';
     this.draft = { ...p, applicability: { ...p.applicability }, tags: [...p.tags] };
     setTimeout(() => document.getElementById('pm-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    // Total Tasks and Approval Levels come only with the single-record call.
+    if (p.id) {
+      this.api.get(p.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (full) => this.replace(full),
+        error: () => undefined,
+      });
+    }
   }
 
   closeDetail(): void { this.openCode = null; this.draft = null; }
@@ -146,38 +206,72 @@ export class ProcessMaster implements OnDestroy {
   save(): void {
     const o = this.open;
     const d = this.draft;
-    if (!o || !d) return;
+    if (!o?.id || !d || this.busy) return;
     if (!d.name.trim()) return this.showToast('Enter a process name.', true);
-    Object.assign(o, d, { name: d.name.trim() });
-    this.readOnly = true;
-    this.showToast(`${o.name} saved.`);
+    this.run(this.api.update(o.id, d), (saved) => {
+      this.replace(saved);
+      this.readOnly = true;
+      this.showToast(`${saved.name} saved.`);
+    }, `Could not save ${o.name}.`);
   }
 
   toggleActive(): void {
     const o = this.open;
-    if (!o) return;
-    o.status = o.status === 'Active' ? 'Inactive' : 'Active';
-    if (this.draft) this.draft.status = o.status;
-    this.showToast(`${o.name} is now ${o.status}.`);
+    if (!o?.id || this.busy) return;
+    const next: ProcessStatus = o.status === 'Active' ? 'Inactive' : 'Active';
+    this.run(this.api.setStatus(o.id, next), (saved) => {
+      this.replace(saved);
+      if (this.draft) this.draft.status = saved.status;
+      this.refreshSummary();
+      this.showToast(`${saved.name} is now ${saved.status}.`);
+    }, `Could not change the status of ${o.name}.`);
   }
 
   clone(p: ProcessRecord): void {
-    const copy: ProcessRecord = { ...p, code: this.nextCode(), name: `${p.name} (Copy)`, status: 'Draft', version: 'v1.0', applicability: { ...p.applicability }, tags: [...p.tags] };
-    this.processes = [...this.processes, copy];
-    this.view_(copy);
-    this.showToast(`Cloned as ${copy.code}.`);
+    if (!p.id || this.busy) return;
+    this.run(this.api.duplicate(p.id), (copy) => {
+      this.processes = [...this.processes, copy];
+      this.refreshSummary();
+      this.view_(copy);
+      this.showToast(`Cloned as ${copy.code}.`);
+    }, `Could not clone ${p.name}.`);
   }
 
   remove(p: ProcessRecord): void {
-    this.processes = this.processes.filter((x) => x.code !== p.code);
-    this.selected.delete(p.code);
-    if (this.openCode === p.code) this.closeDetail();
-    this.showToast(`${p.name} deleted.`);
+    if (!p.id || this.busy) return;
+    if (!confirm(`Delete ${p.code} – ${p.name}?`)) return;
+    this.run(this.api.delete(p.id), () => {
+      this.processes = this.processes.filter((x) => x.code !== p.code);
+      this.selected.delete(p.code);
+      if (this.openCode === p.code) this.closeDetail();
+      this.refreshSummary();
+      this.showToast(`${p.name} deleted.`);
+    }, `Could not delete ${p.name}.`);
   }
 
-  private nextCode(): string {
-    const n = Math.max(0, ...this.processes.map((p) => Number(p.code.replace('PRC-', '')) || 0)) + 1;
-    return `PRC-${String(n).padStart(3, '0')}`;
+  /** Puts a saved record in place of the one with the same id. */
+  private replace(saved: ProcessRecord): void {
+    this.processes = this.processes.map((x) => (x.id === saved.id ? saved : x));
+    if (this.openCode === saved.code && this.draft && this.readOnly) this.draft = { ...saved, applicability: { ...saved.applicability }, tags: [...saved.tags] };
+  }
+
+  private refreshSummary(): void {
+    this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (s) => (this.summary = s), error: () => undefined });
+  }
+
+  /** Runs one API call with the busy flag and an error toast. */
+  private run<T>(call: Observable<T>, done: (value: T) => void, failure: string): void {
+    this.busy = true;
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (value) => {
+        this.busy = false;
+        done(value);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, failure), true);
+      },
+    });
   }
 
   openRouting(code: string): void { this.router.navigate(['/wip-operations/process-master/routing'], { queryParams: { process: code } }); }
@@ -188,12 +282,14 @@ export class ProcessMaster implements OnDestroy {
   createProcess(): void {
     const d = this.addDraft;
     this.showErrors = true;
-    if (!d.name.trim()) return;
-    const created: ProcessRecord = { ...d, name: d.name.trim(), code: this.nextCode() };
-    this.processes = [...this.processes, created];
-    this.createOpen = false;
-    this.view_(created);
-    this.showToast(`${created.name} added as ${created.code}.`);
+    if (!d.name.trim() || this.busy) return;
+    this.run(this.api.create(d), (created) => {
+      this.processes = [...this.processes, created];
+      this.createOpen = false;
+      this.refreshSummary();
+      this.view_(created);
+      this.showToast(`${created.name} added as ${created.code}.`);
+    }, 'Could not add the process.');
   }
 
   // ===== Export =====

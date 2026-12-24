@@ -73,7 +73,7 @@
         <span class="grow"></span>
         <button type="button" class="btn btn-outline" [class.is-on]="showFilter" (click)="showFilter = !showFilter"><lucide-icon [img]="icons.Funnel" [size]="16"></lucide-icon>Filter</button>
         <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Export</button>
-        <button type="button" class="btn btn-primary" (click)="openRule()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>Create Alert Rule</button>
+        <button type="button" class="btn btn-primary" (click)="openRule()" [disabled]="busy"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>Create Alert Rule</button>
       </div>
 
       <div *ngIf="showFilter" class="al-filters">
@@ -103,16 +103,19 @@
               <td><span class="status" [ngClass]="statusClass(a.status)">{{ a.status }}</span></td>
               <td class="actions">
                 <button type="button" class="icon-btn" (click)="viewing = a" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
-                <button type="button" class="icon-btn" (click)="advance(a)" [disabled]="a.status === 'Resolved'" [attr.aria-label]="advanceLabel(a)" [title]="advanceLabel(a)"><lucide-icon [img]="icons.Check" [size]="17"></lucide-icon></button>
+                <button type="button" class="icon-btn" (click)="advance(a)" [disabled]="busy || !canSet(a, a.status === 'Open' ? 'Acknowledged' : 'Resolved')" [attr.aria-label]="advanceLabel(a)" [title]="advanceLabel(a)"><lucide-icon [img]="icons.Check" [size]="17"></lucide-icon></button>
                 <span class="menu-wrap">
                   <button type="button" class="icon-btn" (click)="toggleMenu(a.id, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
                   <div *ngIf="menuFor === a.id" class="menu" role="menu" (click)="$event.stopPropagation()">
-                    <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="a.status === s" (click)="setStatus(a, s)">Mark as {{ s }}</button>
+                    <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="busy || !canSet(a, s)" (click)="setStatus(a, s)">Mark as {{ s }}</button>
+                    <button type="button" role="menuitem" [disabled]="busy" (click)="remove(a)">Delete</button>
                   </div>
                 </span>
               </td>
             </tr>
-            <tr *ngIf="!rows.length"><td colspan="10" class="empty">No alerts in this view.</td></tr>
+            <tr *ngIf="loading"><td colspan="10" class="empty">Loading alerts…</td></tr>
+            <tr *ngIf="!loading && error"><td colspan="10" class="empty">{{ error }} <button type="button" class="link-btn" (click)="load()">Retry</button></td></tr>
+            <tr *ngIf="!loading && !error && !rows.length"><td colspan="10" class="empty">{{ alerts.length ? 'No alerts in this view.' : 'No alerts raised yet.' }}</td></tr>
           </tbody>
         </table>
       </div>
@@ -121,20 +124,21 @@
     <!-- Rules + channels -->
     <aside class="al-side">
       <div class="panel">
-        <h3><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Alert Rules ({{ summary.rulesTotal - 5 + rules.length }})</h3>
+        <h3><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Alert Rules ({{ rules.length }})</h3>
         <ul class="rules">
           <li *ngFor="let r of rules">
             <lucide-icon [img]="icons.ChevronRight" [size]="14"></lucide-icon>
             <span class="rule-name">{{ r.name }} <small>( {{ r.condition }} )</small></span>
-            <label class="switch"><input type="checkbox" [checked]="r.enabled" (change)="toggleRule(r)" [attr.aria-label]="'Toggle ' + r.name" /><span class="slider"></span></label>
+            <label class="switch"><input type="checkbox" [checked]="r.enabled" [disabled]="busy" (change)="toggleRule(r)" [attr.aria-label]="'Toggle ' + r.name" /><span class="slider"></span></label>
           </li>
+          <li *ngIf="!rules.length" class="muted">No alert rules yet.</li>
         </ul>
       </div>
       <div class="panel">
         <h3><lucide-icon [img]="icons.Bell" [size]="16"></lucide-icon>Notification Channels</h3>
         <ul class="channels">
           <li *ngFor="let c of channels">
-            <label><input type="checkbox" [checked]="c.enabled" (change)="toggleChannel(c)" /><lucide-icon [img]="channelIcon(c.key)" [size]="20"></lucide-icon>{{ c.label }}</label>
+            <label><input type="checkbox" [checked]="c.enabled" [disabled]="busy" (change)="toggleChannel(c)" /><lucide-icon [img]="channelIcon(c.key)" [size]="20"></lucide-icon>{{ c.label }}</label>
           </li>
         </ul>
       </div>
@@ -154,7 +158,7 @@
         <dt>Time</dt><dd>{{ fmt(a.at) }}</dd>
         <dt>Status</dt><dd><span class="status" [ngClass]="statusClass(a.status)">{{ a.status }}</span></dd>
       </dl>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="viewing = null">Close</button><button type="button" class="btn btn-primary" [disabled]="a.status === 'Resolved'" (click)="advance(a)">{{ advanceLabel(a) }}</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="viewing = null">Close</button><button type="button" class="btn btn-primary" [disabled]="busy || !canSet(a, a.status === 'Open' ? 'Acknowledged' : 'Resolved')" (click)="advance(a)">{{ advanceLabel(a) }}</button></div>
     </div>
   </div>
 
@@ -166,7 +170,7 @@
       <label class="row"><span class="lbl"><em>*</em> Condition</span><input class="control" [(ngModel)]="ruleForm.condition" name="rCond" placeholder="e.g. > 70°C" [class.is-invalid]="showErrors && !ruleForm.condition.trim()" /></label>
       <label class="row"><span class="lbl">Category</span><select class="control" [(ngModel)]="ruleForm.category" name="rCat"><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
       <label class="row"><span class="lbl">Severity</span><select class="control" [(ngModel)]="ruleForm.severity" name="rSev"><option *ngFor="let s of severities" [value]="s">{{ s }}</option></select></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="ruleDialog = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveRule()">Create Rule</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="ruleDialog = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveRule()" [disabled]="busy">Create Rule</button></div>
     </div>
   </div>
 

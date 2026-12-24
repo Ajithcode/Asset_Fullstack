@@ -53,17 +53,19 @@
           <td class="actions">
             <button type="button" class="icon-btn" (click)="view_(r, true)" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
             <button type="button" class="icon-btn" (click)="view_(r, false)" aria-label="Edit" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
-            <button type="button" class="icon-btn" (click)="copy(r)" aria-label="Copy" title="Copy"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" [disabled]="busy" (click)="copy(r)" aria-label="Copy" title="Copy"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
             <span class="menu-wrap">
               <button type="button" class="icon-btn" (click)="menuFor = menuFor === 'r' + r.ref ? '' : 'r' + r.ref; $event.stopPropagation()" aria-label="More" aria-haspopup="menu">&#8943;</button>
               <div *ngIf="menuFor === 'r' + r.ref" class="menu" role="menu" (click)="$event.stopPropagation()">
-                <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="r.status === s" (click)="setStatus(r, s)">Mark as {{ s }}</button>
-                <button type="button" role="menuitem" (click)="remove(r)">Delete</button>
+                <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="busy || r.status === s" (click)="setStatus(r, s)">Mark as {{ s }}</button>
+                <button type="button" role="menuitem" [disabled]="busy" (click)="remove(r)">Delete</button>
               </div>
             </span>
           </td>
         </tr>
-        <tr *ngIf="!filtered.length"><td colspan="10" class="empty">No consumption records match the filters.</td></tr>
+        <tr *ngIf="loading"><td colspan="10" class="empty">Loading consumption records…</td></tr>
+        <tr *ngIf="!loading && error"><td colspan="10" class="empty">{{ error }} <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button></td></tr>
+        <tr *ngIf="!loading && !error && !filtered.length"><td colspan="10" class="empty">{{ records.length ? 'No consumption records match the filters.' : 'No consumption recorded yet.' }}</td></tr>
       </tbody>
     </table>
   </div>
@@ -78,7 +80,9 @@
       <p class="muted">{{ r.consumedBy }} · {{ fmtStamp(r.consumedAt) }}</p>
       <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(r, true)" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></div>
     </article>
-    <p *ngIf="!filtered.length" class="empty">No consumption records match the filters.</p>
+    <p *ngIf="loading" class="empty">Loading consumption records…</p>
+    <p *ngIf="!loading && error" class="empty">{{ error }} <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button></p>
+    <p *ngIf="!loading && !error && !filtered.length" class="empty">{{ records.length ? 'No consumption records match the filters.' : 'No consumption recorded yet.' }}</p>
   </div>
 
   <!-- Detail -->
@@ -90,14 +94,14 @@
         <span class="ms" [ngClass]="statusClass(o.status)">{{ o.status }}</span>
         <span class="grow"></span>
         <button type="button" class="btn btn-outline btn-sm" (click)="print()"><lucide-icon [img]="icons.Printer" [size]="16"></lucide-icon>Print</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="stub('Reverse / Adjust')"><lucide-icon [img]="icons.ArrowLeftRight" [size]="16"></lucide-icon>Reverse / Adjust</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="toggleEdit()"><lucide-icon [img]="readOnly ? icons.Pencil : icons.Check" [size]="16"></lucide-icon>{{ readOnly ? 'Edit' : 'Save' }}</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="copy(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Copy</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy || o.status !== 'Posted'" (click)="reverse(o)"><lucide-icon [img]="icons.ArrowLeftRight" [size]="16"></lucide-icon>Reverse / Adjust</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="toggleEdit()"><lucide-icon [img]="readOnly ? icons.Pencil : icons.Check" [size]="16"></lucide-icon>{{ readOnly ? 'Edit' : 'Save' }}</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="copy(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Copy</button>
         <span class="menu-wrap">
           <button type="button" class="btn btn-outline btn-sm" (click)="menuFor = menuFor === 'd' ? '' : 'd'; $event.stopPropagation()" aria-haspopup="menu">More<lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon></button>
           <div *ngIf="menuFor === 'd'" class="menu" role="menu" (click)="$event.stopPropagation()">
-            <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="o.status === s" (click)="setStatus(o, s)">Mark as {{ s }}</button>
-            <button type="button" role="menuitem" (click)="remove(o)">Delete</button>
+            <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="busy || o.status === s" (click)="setStatus(o, s)">Mark as {{ s }}</button>
+            <button type="button" role="menuitem" [disabled]="busy" (click)="remove(o)">Delete</button>
           </div>
         </span>
         <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
@@ -190,7 +194,7 @@
       <label class="row"><span class="lbl"><em>*</em> Quantity</span><input type="number" min="0" class="control" [(ngModel)]="form.qty" name="fQty" [class.is-invalid]="showErrors && !(form.qty > 0)" /></label>
       <label class="row"><span class="lbl">Unit Cost (INR)</span><input type="number" min="0" class="control" [(ngModel)]="form.unitCost" name="fCost" /></label>
       <label class="row row--top"><span class="lbl">Remarks</span><textarea class="control" rows="2" [(ngModel)]="form.remarks" name="fRem"></textarea></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="createRecord()">Record</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="createRecord()">Record</button></div>
     </div>
   </div>
 

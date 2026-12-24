@@ -33,37 +33,19 @@ import {
   Flag,
   Waypoints,
 } from 'lucide-angular';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { ALL_SITES, AuthService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { forkJoin } from 'rxjs';
+import { LocationManagementApiService, LocationSummary } from './location-management-api.service';
 import { Criticality, LocationLevel, LocationRecord } from './location.model';
-import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'details' | 'hierarchy' | 'geofence' | 'assets' | 'sla' | 'capacity' | 'documents' | 'activity';
 
 const rec = (r: Partial<LocationRecord> & Pick<LocationRecord, 'code' | 'name' | 'level' | 'parent' | 'type' | 'totalAssets' | 'openJobs'>): LocationRecord => ({
-  site: 'Riverside Plant', department: 'Production', status: 'Active', description: '', area: 0, capacity: 0, layout: 'Production Line', environment: 'Indoor',
+  site: '', department: 'Production', status: 'Active', description: '', area: 0, capacity: 0, layout: 'Production Line', environment: 'Indoor',
   criticality: 'Medium', operationHours: '24 x 7', allowJobExecution: true, trackMaterial: true, applicableInspection: true, restricted: false,
   activeJobs: 0, resources: 0, utilization: 0, ...r,
 });
 
-/** Static demo data until the location API is wired up. */
-const LOCATIONS: LocationRecord[] = mockOnly(() => [
-  rec({ code: 'LOC-S01', name: 'Riverside Plant', level: 'Site', parent: '', type: 'Plant / Facility', totalAssets: 38, openJobs: 86, area: 48000, capacity: 640, activeJobs: 86, resources: 212, utilization: 74, description: 'Primary manufacturing site.' }),
-  rec({ code: 'B01', name: 'Production Block A', level: 'Building', parent: 'LOC-S01', type: 'Production', totalAssets: 24, openJobs: 42, area: 12400, capacity: 240, activeJobs: 42, resources: 96, utilization: 71, description: 'Main production building.' }),
-  rec({ code: 'F01', name: 'Floor 1', level: 'Floor', parent: 'B01', type: 'Production Floor', totalAssets: 14, openJobs: 18, area: 6200, capacity: 120, activeJobs: 18, resources: 48, utilization: 69, description: 'Ground floor production area.' }),
-  rec({
-    code: 'Z-ASM-01', name: 'Assembly Zone – Line 1', level: 'Zone', parent: 'F01', type: 'Work Zone', totalAssets: 9, openJobs: 6, area: 1250, capacity: 60, activeJobs: 6, resources: 14, utilization: 78,
-    description: 'Primary assembly line area for product assembly and sub-assembly operations.',
-  }),
-  rec({
-    code: 'Z-QC-01', name: 'QC & Inspection Area', level: 'Zone', parent: 'F01', type: 'QC / Inspection', department: 'Quality', totalAssets: 4, openJobs: 4, area: 480, capacity: 18, activeJobs: 4, resources: 8, utilization: 62,
-    layout: 'Open Floor', criticality: 'High', operationHours: '16 x 6', description: 'Final inspection and quality checks.',
-  }),
-  rec({ code: 'Z-MS-01', name: 'Material Store', level: 'Zone', parent: 'F01', type: 'Storage', department: 'Logistics', totalAssets: 6, openJobs: 3, area: 640, capacity: 12, activeJobs: 3, resources: 6, utilization: 55, layout: 'Racking', allowJobExecution: false, description: 'Raw material storage.' }),
-  rec({ code: 'LOC-S02', name: 'Central Warehouse', level: 'Site', parent: '', type: 'Plant / Facility', totalAssets: 22, openJobs: 12, area: 8200, capacity: 80, description: 'Distribution warehouse.' }),
-  rec({ code: 'B02', name: 'Warehouse B', level: 'Building', parent: 'LOC-S02', type: 'Warehouse', department: 'Logistics', totalAssets: 18, openJobs: 12, status: 'Inactive', area: 8200, capacity: 80, description: 'Under refurbishment.' }),
-], []);
-
-const LEVEL_PREFIX: Record<LocationLevel, string> = { Site: 'LOC-S', Building: 'B', Floor: 'F', Zone: 'Z-NEW-' };
 const PARENT_LEVEL: Record<LocationLevel, LocationLevel | null> = { Site: null, Building: 'Site', Floor: 'Building', Zone: 'Floor' };
 
 function blankDraft(): LocationRecord {
@@ -94,7 +76,15 @@ export class LocationManagement implements OnDestroy {
   readonly environments = ['Indoor', 'Outdoor', 'Cleanroom'];
   readonly criticalities: Criticality[] = ['Low', 'Medium', 'High'];
 
-  locations: LocationRecord[] = LOCATIONS;
+  /** Locations from GET /api/location-masters */
+  locations: LocationRecord[] = [];
+  /** Cards from GET /api/location-masters/summary (null until loaded) */
+  summary: LocationSummary | null = null;
+  loading = true;
+  error = '';
+  busy = false;
+  private readonly api = inject(LocationManagementApiService);
+  private readonly auth = inject(AuthService);
 
   search = '';
   fLevel = '';
@@ -118,7 +108,26 @@ export class LocationManagement implements OnDestroy {
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
-    this.syncDraft();
+    this.load();
+  }
+
+  /** Loads the locations and the cards; keeps the open location open. */
+  load(openCode: string | null = this.openCode): void {
+    this.loading = true;
+    this.error = '';
+    forkJoin({ list: this.api.list(), summary: this.api.summary() }).subscribe({
+      next: ({ list, summary }) => {
+        this.locations = list;
+        this.summary = summary;
+        this.loading = false;
+        this.openCode = openCode && list.some((l) => l.code === openCode) ? openCode : null;
+        this.syncDraft();
+      },
+      error: (err) => {
+        this.loading = false;
+        this.error = this.auth.errorMessage(err, 'Could not load locations. Check that the WIP service is running.');
+      },
+    });
   }
 
   ngOnDestroy(): void {
@@ -138,7 +147,11 @@ export class LocationManagement implements OnDestroy {
   });
 
   get sites(): string[] { return [...new Set(this.locations.map((l) => l.site))]; }
-  countLevel(level: LocationLevel): number { return this.siteLocations.filter((l) => l.level === level).length; }
+  countLevel(level: LocationLevel): number {
+    const s = this.summary;
+    if (s && this.siteScope.selected() === ALL_SITES) return { Site: s.sites, Building: s.buildings, Floor: s.floors, Zone: s.zones }[level];
+    return this.siteLocations.filter((l) => l.level === level).length;
+  }
   get activeCount(): number { return this.siteLocations.filter((l) => l.status === 'Active').length; }
   get open(): LocationRecord | undefined { return this.locations.find((l) => l.code === this.openCode); }
   parentName(l: LocationRecord): string { return this.locations.find((x) => x.code === l.parent)?.name ?? '—'; }
@@ -182,32 +195,60 @@ export class LocationManagement implements OnDestroy {
   save(): void {
     const o = this.open;
     const d = this.draft;
-    if (!o || !d) return;
+    if (!o || !d || this.busy) return;
     if (!d.name.trim()) return this.showToast('Enter a location name.', true);
-    Object.assign(o, d, { name: d.name.trim() });
-    this.readOnly = true;
-    this.showToast(`${o.name} saved.`);
+    this.busy = true;
+    this.api.update(d, this.parentId(d.parent)).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.readOnly = true;
+        this.showToast(`${saved.name} saved.`);
+        this.load(saved.code);
+      },
+      error: (err) => this.fail(err, `Could not save ${d.name}.`),
+    });
   }
 
   clone(l: LocationRecord): void {
-    const copy: LocationRecord = { ...l, code: this.nextCode(l.level), name: `${l.name} (Copy)`, totalAssets: 0, openJobs: 0, activeJobs: 0, utilization: 0 };
-    this.locations = [...this.locations, copy];
-    this.view_(copy);
-    this.showToast(`Cloned as ${copy.code}.`);
+    if (this.busy) return;
+    this.busy = true;
+    this.api.duplicate(l).subscribe({
+      next: (copy) => {
+        this.busy = false;
+        this.showToast(`Cloned as ${copy.code}.`);
+        this.load(copy.code);
+        this.readOnly = false;
+        this.tab = 'details';
+      },
+      error: (err) => this.fail(err, `Could not clone ${l.name}.`),
+    });
   }
 
   remove(l: LocationRecord): void {
+    if (this.busy) return;
     if (this.locations.some((x) => x.parent === l.code)) return this.showToast(`Remove the locations under ${l.name} first.`, true);
-    this.locations = this.locations.filter((x) => x.code !== l.code);
-    this.selected.delete(l.code);
-    if (this.openCode === l.code) this.closeDetail();
-    this.showToast(`${l.name} deleted.`);
+    if (!confirm(`Delete ${l.code} – ${l.name}?`)) return;
+    this.busy = true;
+    this.api.remove(l).subscribe({
+      next: () => {
+        this.busy = false;
+        this.selected.delete(l.code);
+        if (this.openCode === l.code) this.closeDetail();
+        this.showToast(`${l.name} deleted.`);
+        this.load();
+      },
+      error: (err) => this.fail(err, `Could not delete ${l.name}.`),
+    });
   }
 
-  private nextCode(level: LocationLevel): string {
-    const prefix = LEVEL_PREFIX[level];
-    const n = Math.max(0, ...this.locations.filter((l) => l.code.startsWith(prefix)).map((l) => Number(l.code.slice(prefix.length)) || 0)) + 1;
-    return `${prefix}${String(n).padStart(2, '0')}`;
+  /** API id of a parent, from its location code. */
+  private parentId(code: string): string | null {
+    return code ? (this.locations.find((l) => l.code === code)?.id ?? null) : null;
+  }
+
+  private fail(err: unknown, fallback: string): void {
+    this.busy = false;
+    this.showToast(this.auth.errorMessage(err, fallback), true);
   }
 
   // ===== Add location =====
@@ -226,13 +267,17 @@ export class LocationManagement implements OnDestroy {
   createLocation(): void {
     const d = this.addDraft;
     this.showErrors = true;
-    if (!d.name.trim() || (PARENT_LEVEL[d.level] && !d.parent)) return;
-    const parent = this.locations.find((l) => l.code === d.parent);
-    const created: LocationRecord = { ...d, name: d.name.trim(), code: this.nextCode(d.level), site: parent?.site ?? (d.name.trim()) };
-    this.locations = [...this.locations, created];
-    this.createOpen = false;
-    this.view_(created);
-    this.showToast(`${created.name} added as ${created.code}.`);
+    if (this.busy || !d.name.trim() || (PARENT_LEVEL[d.level] && !d.parent)) return;
+    this.busy = true;
+    this.api.create(d, this.parentId(d.parent)).subscribe({
+      next: (created) => {
+        this.busy = false;
+        this.createOpen = false;
+        this.showToast(`${created.name} added as ${created.code}.`);
+        this.load(created.code);
+      },
+      error: (err) => this.fail(err, `Could not add ${d.name.trim()}.`),
+    });
   }
 
   // ===== Export =====

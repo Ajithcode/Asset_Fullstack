@@ -29,6 +29,15 @@
         </button>
       }
     </div>
+    @if (loading) {
+      <p class="muted">Loading…</p>
+    } @else if (error) {
+      <p class="muted">{{ error }} <button type="button" class="link-btn" (click)="stations.length ? loadStation() : loadStations()">Retry</button></p>
+    } @else if (!stations.length) {
+      <p class="muted">No stations configured – add stations to a work center first.</p>
+    } @else if (!current().jobId) {
+      <p class="muted">No open job at this station.</p>
+    }
   </div>
 
   <div class="oc-grid">
@@ -108,18 +117,18 @@
     <div class="oc-col">
       <div class="oc-actions">
         @if (current().status === 'Not Started') {
-          <button type="button" class="oc-act oc-act--primary" (click)="startJob()"><lucide-icon [img]="icons.Play" [size]="30"></lucide-icon>Start Job</button>
+          <button type="button" class="oc-act oc-act--primary" (click)="startJob()" [disabled]="busy || !current().jobId"><lucide-icon [img]="icons.Play" [size]="30"></lucide-icon>Start Job</button>
         }
-        <button type="button" class="oc-act" (click)="scan()"><lucide-icon [img]="icons.ScanBarcode" [size]="30"></lucide-icon>Scan Item</button>
+        <button type="button" class="oc-act" [disabled]="busy" (click)="scan()"><lucide-icon [img]="icons.ScanBarcode" [size]="30"></lucide-icon>Scan Item</button>
         <button type="button" class="oc-act" [class.is-on]="sheet() === 'output'" [disabled]="!running()" (click)="openSheet('output')"><lucide-icon [img]="icons.ClipboardList" [size]="30"></lucide-icon>Record Output</button>
         <button type="button" class="oc-act" [class.is-on]="sheet() === 'material'" [disabled]="!running()" (click)="openSheet('material')"><lucide-icon [img]="icons.Package" [size]="30"></lucide-icon>Consume Material</button>
         <button type="button" class="oc-act oc-act--amber" [class.is-on]="sheet() === 'issue'" (click)="openSheet('issue')"><lucide-icon [img]="icons.Flag" [size]="30"></lucide-icon>Report Issue</button>
         @if (onHold()) {
-          <button type="button" class="oc-act oc-act--primary" (click)="resumeJob()"><lucide-icon [img]="icons.Play" [size]="30"></lucide-icon>Resume Job</button>
+          <button type="button" class="oc-act oc-act--primary" (click)="resumeJob()" [disabled]="busy"><lucide-icon [img]="icons.Play" [size]="30"></lucide-icon>Resume Job</button>
         } @else {
           <button type="button" class="oc-act oc-act--amber" [class.is-on]="sheet() === 'hold'" [disabled]="!running()" (click)="openSheet('hold')"><lucide-icon [img]="icons.Pause" [size]="30"></lucide-icon>Hold Job</button>
         }
-        <button type="button" class="oc-act oc-act--green" [disabled]="!running()" (click)="completeStage()"><lucide-icon [img]="icons.CircleCheck" [size]="30"></lucide-icon>Complete Stage</button>
+        <button type="button" class="oc-act oc-act--green" [disabled]="busy || !running()" (click)="completeStage()"><lucide-icon [img]="icons.CircleCheck" [size]="30"></lucide-icon>Complete Stage</button>
       </div>
 
       <!-- Scan -->
@@ -182,7 +191,7 @@
             }
             <div class="oc-foot">
               <button type="button" class="btn btn-outline oc-big" [disabled]="!draftTotal()" (click)="resetDraft()">Clear</button>
-              <button type="button" class="btn btn-primary oc-big" [disabled]="!running() || !draftTotal()" (click)="recordOutput()">Save Output ({{ draftTotal() }})</button>
+              <button type="button" class="btn btn-primary oc-big" [disabled]="busy || !running() || !draftTotal()" (click)="recordOutput()">Save Output ({{ draftTotal() }})</button>
             </div>
           </div>
         }
@@ -207,7 +216,7 @@
               <lucide-icon [img]="icons.TriangleAlert" [size]="16"></lucide-icon>
               <span>Stock already issued to this job by Inventory is <b>not deducted again</b> – consumption is recorded against the issued quantity. Only line-side stock that was not pre-issued posts a stock movement to Inventory.</span>
             </p>
-            <button type="button" class="btn btn-primary oc-big" [disabled]="!running()" (click)="consume()">Record Consumption</button>
+            <button type="button" class="btn btn-primary oc-big" [disabled]="busy || !running()" (click)="consume()">Record Consumption</button>
           </div>
         }
         @case ('issue') {
@@ -217,7 +226,7 @@
               @for (t of issueTypes; track t) { <button type="button" class="oc-opt" [class.is-on]="issueType() === t" (click)="issueType.set(t)">{{ t }}</button> }
             </div>
             <label class="field"><span class="lbl">What happened?</span><textarea class="control" rows="3" [ngModel]="issueText()" (ngModelChange)="issueText.set($event)" name="issueText" placeholder="Short description for the supervisor"></textarea></label>
-            <button type="button" class="btn btn-primary oc-big" (click)="saveIssue()">Send Issue</button>
+            <button type="button" class="btn btn-primary oc-big" [disabled]="busy" (click)="saveIssue()">Send Issue</button>
           </div>
         }
         @case ('hold') {
@@ -227,7 +236,7 @@
             <div class="oc-opts">
               @for (h of holdReasons; track h) { <button type="button" class="oc-opt" [class.is-on]="holdReason() === h" (click)="holdReason.set(h)">{{ h }}</button> }
             </div>
-            <button type="button" class="btn btn-primary oc-big" [disabled]="!running()" (click)="holdJob()">Put Job on Hold</button>
+            <button type="button" class="btn btn-primary oc-big" [disabled]="busy || !running()" (click)="holdJob()">Put Job on Hold</button>
           </div>
         }
       }

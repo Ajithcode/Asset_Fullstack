@@ -30,6 +30,8 @@ export interface LinkHistoryEntry {
 }
 
 export interface AssetLinkRecord {
+  /** API record id (`id` is the link no., e.g. LNK-00001) */
+  uid?: string;
   id: string;
   primary: RegisterAsset;
   linked: LinkedAsset[];

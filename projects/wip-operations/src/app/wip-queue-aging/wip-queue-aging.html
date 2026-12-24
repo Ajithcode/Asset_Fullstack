@@ -16,7 +16,7 @@
 
   <!-- Filters -->
   <div class="card filters">
-    <label class="filter"><span>Work Center</span><select [ngModel]="wc()" (ngModelChange)="pickWc($event)" name="wc">@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+    <label class="filter"><span>Work Center</span><select [ngModel]="wc()" (ngModelChange)="pickWc($event)" name="wc"><option value="">All work centers</option>@for (w of workCenters(); track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
     <label class="filter"><span>Station</span><select [ngModel]="station()" (ngModelChange)="station.set($event)" name="st"><option value="">All Stations</option>@for (s of stations(); track s) {<option [value]="s">{{ s }}</option>}</select></label>
     <label class="filter"><span>Priority</span><select [ngModel]="fPriority()" (ngModelChange)="fPriority.set($event)" name="pr"><option value="">All Priorities</option>@for (p of priorities; track p) {<option [value]="p">{{ p }}</option>}</select></label>
     <label class="search"><input class="control" [ngModel]="search()" (ngModelChange)="search.set($event)" name="q" placeholder="Search item / job / carrier..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
@@ -24,14 +24,15 @@
     <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
     <span class="grow"></span>
     <span class="qa-live"><lucide-icon [img]="icons.RadioTower" [size]="16"></lucide-icon>IoT &amp; Tracking <span class="src src--fd">FD</span> · as of {{ nowLabel() }}</span>
-    <button type="button" class="btn btn-outline btn-sm" (click)="tick()" title="Advance the sample clock to see items age">+5 min</button>
+    <button type="button" class="btn btn-outline btn-sm" (click)="tick()" title="Preview how the queue ages in 5 minutes">+5 min</button>
+    <button type="button" class="link-btn" (click)="load()" [disabled]="loading()"><lucide-icon [img]="icons.RotateCcw" [size]="14"></lucide-icon>Refresh</button>
     @if (offset()) {<button type="button" class="link-btn" (click)="resetClock()">Live</button>}
   </div>
 
   <!-- Station queues -->
   <div class="card qa-card">
     <div class="qa-head">
-      <h3><lucide-icon [img]="icons.MapPin" [size]="18"></lucide-icon>Station Queues – {{ wc() }}</h3>
+      <h3><lucide-icon [img]="icons.MapPin" [size]="18"></lucide-icon>Station Queues – {{ wc() || 'All work centers' }}</h3>
       <span class="src src--fd" title="Arrival and location from IoT &amp; Tracking">FD</span>
       <span class="src src--be" title="Wait / bottleneck calculated by WIP">BE</span>
       <span class="grow"></span>
@@ -57,7 +58,7 @@
           </span>
         </button>
       } @empty {
-        <p class="empty">This work center has no stations configured.</p>
+        <p class="empty">@if (loading()) { Loading queues… } @else if (error()) { {{ error() }} <button type="button" class="link-btn" (click)="load()">Retry</button> } @else if (wc()) { This work center has no stations configured. } @else { No WIP items are waiting in any station queue. }</p>
       }
     </div>
   </div>
@@ -92,10 +93,10 @@
         <span class="muted-inline">Source: Shared SLA engine</span><span class="src src--cm">CM</span>
       </div>
       <ul class="sla-rules">
-        @for (s of slas; track s.code) {
+        @for (s of slas(); track s.code) {
           <li>
             <div><strong>{{ s.rule }}</strong><small>{{ s.code }} · {{ s.name }}</small></div>
-            <span class="rs" [class.rs--bad]="(s.limitMin === 15 ? kpi().overSla : kpi().buffer) > 0">{{ s.limitMin === 15 ? kpi().overSla : kpi().buffer }} breach(es)</span>
+            <span class="rs" [class.rs--bad]="(s.code === 'SLA-Q-START' ? kpi().overSla : kpi().buffer) > 0">{{ s.code === 'SLA-Q-START' ? kpi().overSla : kpi().buffer }} breach(es)</span>
           </li>
         }
         <li>
@@ -150,14 +151,14 @@
               <td><span class="prio" [ngClass]="'prio--' + r.e.priority.toLowerCase()">{{ r.e.priority }}</span></td>
               <td><span class="sla" [ngClass]="slaClass(r.sla)">{{ r.sla }}</span>@if (r.e.issue) {<small class="block issue-ref"><lucide-icon [img]="icons.Flag" [size]="11"></lucide-icon>{{ r.e.issue }}</small>}</td>
               <td class="actions">
-                <button type="button" class="icon-btn" (click)="move(r, -1)" [disabled]="r.pos === 1" aria-label="Move up" title="Move up"><lucide-icon [img]="icons.ArrowUp" [size]="16"></lucide-icon></button>
-                <button type="button" class="icon-btn" (click)="move(r, 1)" [disabled]="r.pos === r.count" aria-label="Move down" title="Move down"><lucide-icon [img]="icons.ArrowDown" [size]="16"></lucide-icon></button>
-                <button type="button" class="icon-btn icon-btn--amber" (click)="expedite(r)" [disabled]="r.pos === 1 && r.e.expedited" aria-label="Expedite" title="Expedite (move to front)"><lucide-icon [img]="icons.Zap" [size]="16"></lucide-icon></button>
-                <button type="button" class="icon-btn icon-btn--danger" (click)="raiseIssue(r)" [disabled]="!!r.e.issue" aria-label="Raise issue" title="Raise issue in Issues &amp; Delays"><lucide-icon [img]="icons.Flag" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn" (click)="move(r, -1)" [disabled]="busy() || r.pos === 1" aria-label="Move up" title="Move up"><lucide-icon [img]="icons.ArrowUp" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn" (click)="move(r, 1)" [disabled]="busy() || r.pos === r.count" aria-label="Move down" title="Move down"><lucide-icon [img]="icons.ArrowDown" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn icon-btn--amber" (click)="expedite(r)" [disabled]="busy() || (r.pos === 1 && r.e.expedited)" aria-label="Expedite" title="Expedite (move to front)"><lucide-icon [img]="icons.Zap" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn icon-btn--danger" (click)="raiseIssue(r)" [disabled]="busy() || !!r.e.issue" aria-label="Raise issue" title="Raise issue in Issues &amp; Delays"><lucide-icon [img]="icons.Flag" [size]="16"></lucide-icon></button>
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="10" class="empty">No items waiting match the filters.</td></tr>
+            <tr><td colspan="10" class="empty">{{ loading() ? 'Loading…' : entries().length ? 'No items waiting match the filters.' : 'No WIP items are waiting in a queue.' }}</td></tr>
           }
         </tbody>
       </table>
