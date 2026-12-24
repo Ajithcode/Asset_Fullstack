@@ -177,20 +177,20 @@ export const templateLevels = (t: ApiTemplate): EscalationLevel[] =>
   t.levels.map((l, i) => ({ role: l.name ?? `Level ${i + 1}`, upTo: i === t.levels.length - 1 ? null : l.toHours }));
 
 export function ruleFromApi(r: ApiRule, templates: ApiTemplate[], calendars: ApiOptions['calendars']): SlaPolicy {
-  const template = r.levels.length ? undefined : templates.find((t) => t.code === r.escalationTemplateCode);
+  const template = r.levels?.length ? undefined : templates.find((t) => t.code === r.escalationTemplateCode);
   return {
     id: r.id, name: r.name, icon: (r.icon ?? 'file') as PolicyIcon, status: r.status === 'Active' ? 'Active' : 'Inactive', module: r.module, workflow: r.workflowName,
     workflowCode: r.workflowCode, targetHrs: r.slaHours, startEvent: 'Task assigned', stopEvent: 'Task completed', warnAtPct: r.warnAtPercent ?? 80, calendarCode: r.calendarCode ?? '',
     businessHours: r.calendarCode ? calendars.find((c) => c.code === r.calendarCode)?.name ?? r.calendarCode : ALL_HOURS,
     exclude: r.calendarCode ? 'Non-working hours and holidays of the calendar' : 'Nothing', autoEscalation: r.autoEscalation, notifyOnBreach: r.notifyOnBreach,
-    channels: (r.channels.length ? r.channels : ['InApp']).map((c) => CHANNEL_NAMES[c] ?? c), recipients: ['Assignee', ...r.recipients].join(', '),
-    levels: template ? templateLevels(template) : r.levels.map((l) => ({ role: l.role, upTo: l.upToHours }))
+    channels: (r.channels?.length ? r.channels : ['InApp']).map((c) => CHANNEL_NAMES[c] ?? c), recipients: ['Assignee', ...(r.recipients ?? [])].join(', '),
+    levels: template ? templateLevels(template) : (r.levels ?? []).map((l) => ({ role: l.role, upTo: l.upToHours }))
   };
 }
 
 /** `saved` and its levels as shown: levels that came from a template and weren't changed stay the template's */
 export function ruleToApi(p: SlaPolicy, saved?: ApiRule, shown?: SlaPolicy): object {
-  const fromTemplate = !!saved?.escalationTemplateCode && !saved.levels.length && JSON.stringify(p.levels) === JSON.stringify(shown?.levels);
+  const fromTemplate = !!saved?.escalationTemplateCode && !saved.levels?.length && JSON.stringify(p.levels) === JSON.stringify(shown?.levels);
   return {
     name: p.name.trim(), module: p.module, workflow: p.workflowCode, slaHours: p.targetHrs, calendarCode: p.calendarCode || null, description: saved?.description ?? null, status: p.status,
     warnAtPercent: p.warnAtPct, autoEscalation: p.autoEscalation, notifyOnBreach: p.notifyOnBreach, channels: p.channels.map(channelKey),

@@ -37,7 +37,7 @@ const NO_POLICY: SlaPolicy = {
 };
 
 function clone(p: SlaPolicy): SlaPolicy {
-  return { ...p, channels: [...p.channels], levels: p.levels.map((l) => ({ ...l })) };
+  return { ...p, channels: [...(p.channels ?? [])], levels: (p.levels ?? []).map((l) => ({ ...l })) };
 }
 
 @Component({
@@ -86,7 +86,8 @@ export class SlaEscalationPage {
   protected readonly selectedId = signal(this.api ? '' : 'SLA-001');
   protected readonly detailTab = signal<DetailTab>('general');
   protected readonly editing = signal(false);
-  protected draft: SlaPolicy = clone(seedPolicies()[0]);
+  /** Api mode never reads the sample policies (the a360demo build empties them) */
+  protected draft: SlaPolicy = clone(this.api ? NO_POLICY : seedPolicies()[0] ?? NO_POLICY);
   protected draftTried = false;
 
   protected readonly drawer = signal<DrawerKind | null>(null);
