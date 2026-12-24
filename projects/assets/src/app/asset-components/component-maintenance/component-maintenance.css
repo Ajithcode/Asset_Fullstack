@@ -409,3 +409,12 @@
     width: 100%;
   }
 }
+
+/* ============ KPI tiles: keep every value inside its card ============ */
+/* The app-wide KPI style makes values ~28px; dates such as "25 Dec 2026" then ran past the card edge.
+   Here values use the usual 22px, may wrap, and the tiles move to a new row when the screen is narrow. */
+.kpis { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.kpi > div { flex: 1 1 auto; }
+.kpis .kpi-value:not(#\9) { font-size: 1.375rem !important; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
+/* The small line under the value shows up to two lines instead of being cut off with an ellipsis */
+.kpi-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
