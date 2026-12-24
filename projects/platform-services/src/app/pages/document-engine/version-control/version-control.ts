@@ -212,7 +212,7 @@ export class VersionControlPage {
   protected readonly form = signal<VersionForm>({ ...BLANK_VERSION });
   protected readonly file = signal<{ name: string; size: number } | null>(null);
   protected readonly tried = signal(false);
-  protected readonly latest = computed(() => this.doc().versions[this.doc().versions.length - 1].v);
+  protected readonly latest = computed(() => this.doc().versions[this.doc().versions.length - 1]?.v ?? '');
   protected readonly nextVersion = computed(() => bumpVersion(this.latest(), this.form().bump));
   protected readonly fileSize = fileSize;
 
