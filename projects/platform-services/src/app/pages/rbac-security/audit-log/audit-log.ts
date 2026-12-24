@@ -13,8 +13,20 @@ import {
   AUDIT_KPIS, LOG_AS_OF, LOG_INSIGHTS, LOG_PAGE_SIZE, RETENTION, RETENTION_DAYS, RetentionPolicy, SECURITY_EVENTS, SecurityEventKey, TIME_RANGES,
   TOP_ACTIVITIES
 } from './audit-log.data';
+import { ApiAuditRow, ApiPage, RbacStore, toEntry, when, words } from '../rbac-store';
+import { rangeParams } from '../../iot-engine/iot-store';
 
 type SortKey = 'at' | 'user' | 'action' | 'ip' | 'result';
+
+/* What the server answers (api mode) */
+interface ApiTiles { totalLogEntries: number; successfulEvents: number; successfulPercent: number; failedOrDenied: number; failedOrDeniedPercent: number; uniqueUsers: number; adminActions: number; securityEvents: number }
+interface ApiInsights {
+  total: number; success: number; failed: number; successPercent: number | null; changePercent: number | null;
+  topActivities: { action: string; count: number; percent: number }[]; securityEvents: { key: SecurityEventKey; count: number }[];
+}
+interface ApiRetention { enabled: boolean; retentionDays: number; minimumDays: number; archiveEnabled: boolean; archiveAfterDays: number; lastAppliedAt: string | null; archived: number }
+const SORTS: Record<SortKey, string> = { at: 'at', user: 'actor', action: 'action', ip: 'ip_address', result: 'outcome' };
+const same = (list: string[]) => list.map((v) => ({ value: v, name: v }));
 
 @Component({
   selector: 'sps-rbac-security-audit-log',
@@ -26,6 +38,8 @@ type SortKey = 'at' | 'user' | 'action' | 'ip' | 'result';
 })
 export class AuditLogPage {
   private readonly toast = inject(Toast);
+  protected readonly store = inject(RbacStore);
+  protected readonly api = this.store.api;
   /** Date range chosen in the header (by log time); intersects the page's own time range */
   private readonly dateScope = inject(DateScopeService);
   protected readonly I = {
@@ -45,7 +59,19 @@ export class AuditLogPage {
     return isInPageTab(t) ? t : null;
   });
 
-  protected readonly kpis: Kpi[] = [
+  private readonly tiles = signal<ApiTiles | null>(null);
+  private readonly found = signal<ApiInsights | null>(null);
+  private readonly options = signal<{ actions: string[]; areas: string[]; archived: number }>({ actions: [], areas: [], archived: 0 });
+  protected readonly kpis = computed<Kpi[]>(() => {
+    if (!this.api) return this.sampleKpis;
+    const t = this.tiles();
+    const values = [t?.totalLogEntries, t?.successfulEvents, t?.failedOrDenied, t?.uniqueUsers, t?.adminActions, t?.securityEvents];
+    const shares = [undefined, t?.successfulPercent, t?.failedOrDeniedPercent];
+    return this.sampleKpis.map(({ suffix: _, ...k }, i) => ({
+      ...k, value: values[i] === undefined ? '—' : num(values[i]), ...(t?.totalLogEntries && shares[i] !== undefined ? { suffix: `(${shares[i]}%)` } : {})
+    }));
+  });
+  private readonly sampleKpis: Kpi[] = [
     { label: 'Total Log Entries', value: num(AUDIT_KPIS.total), icon: ClipboardList, tone: 'purple' },
     { label: 'Successful Events', value: num(AUDIT_KPIS.success), suffix: `(${AUDIT_KPIS.successPct})`, icon: CircleCheck, tone: 'green' },
     { label: 'Failed / Denied Events', value: num(AUDIT_KPIS.failed), suffix: `(${AUDIT_KPIS.failedPct})`, icon: CircleAlert, tone: 'red' },
@@ -54,22 +80,34 @@ export class AuditLogPage {
     { label: 'Security Events', value: num(AUDIT_KPIS.securityEvents), icon: ShieldCheck, tone: 'purple' }
   ];
 
-  protected readonly insights = LOG_INSIGHTS;
-  protected readonly insightSlices: ChartSlice[] = [
-    { name: 'Success', value: LOG_INSIGHTS.success, color: '#15803d' },
-    { name: 'Failed', value: LOG_INSIGHTS.failed, color: RA_COLORS.red }
-  ];
-  protected readonly topActivities = TOP_ACTIVITIES;
-  protected readonly topMax = Math.max(...TOP_ACTIVITIES.map((a) => a.pct));
-  protected readonly securityEvents = SECURITY_EVENTS;
+  protected readonly insights = computed(() => {
+    if (!this.api) return LOG_INSIGHTS;
+    const i = this.found();
+    const c = i?.changePercent;
+    return {
+      total: i?.total ?? 0, success: i?.success ?? 0, failed: i?.failed ?? 0, successPct: i?.successPercent == null ? '—' : `${i.successPercent}%`, change: c == null ? '' : `${c > 0 ? '+' : ''}${c}%`
+    };
+  });
+  protected readonly insightSlices = computed<ChartSlice[]>(() => [
+    { name: 'Success', value: this.insights().success, color: '#15803d' },
+    { name: 'Failed', value: this.insights().failed, color: RA_COLORS.red }
+  ]);
+  protected readonly topActivities = computed(() => (this.api ? (this.found()?.topActivities ?? []).map((a) => ({ label: words(a.action), pct: a.percent })) : TOP_ACTIVITIES));
+  protected readonly topMax = computed(() => Math.max(1, ...this.topActivities().map((a) => a.pct)));
+  protected readonly securityEvents = computed(() => (this.api
+    ? SECURITY_EVENTS.map((e) => ({ ...e, label: e.key === 'failed' ? 'People with 3 or more failed logins' : e.label, count: this.found()?.securityEvents.find((x) => x.key === e.key)?.count ?? 0 })) : SECURITY_EVENTS));
   protected readonly ranges = TIME_RANGES;
-  protected readonly retentionDays = RETENTION_DAYS;
+  protected retentionDays = RETENTION_DAYS;
   protected readonly auditTime = auditTime;
   protected readonly num = num;
 
-  protected readonly logs = signal<AuditEntry[]>(AUDIT_LOGS.map((l) => ({ ...l })));
-  protected readonly moduleOptions = [...new Set(AUDIT_LOGS.map((l) => l.module))].sort();
-  protected readonly actionOptions = [...new Set(AUDIT_LOGS.map((l) => l.action))].sort();
+  protected readonly logs = signal<AuditEntry[]>(this.api ? [] : AUDIT_LOGS.map((l) => ({ ...l })));
+  private readonly total = signal(0);
+  protected readonly moduleOptions = computed(() => same(this.api ? this.options().areas : [...new Set(AUDIT_LOGS.map((l) => l.module))].sort()));
+  protected readonly actionOptions = computed(() => (this.api
+    ? this.options().actions.map((a) => ({ value: a, name: words(a) })).sort((a, b) => a.name.localeCompare(b.name)) : same([...new Set(AUDIT_LOGS.map((l) => l.action))].sort())));
+  /** Entries moved to the archive (api mode) */
+  protected readonly archivedCount = computed(() => this.options().archived);
   protected readonly resultOptions: AuditResult[] = ['Success', 'Denied', 'Failed'];
 
   /* ----- Filters, sorting, paging ----- */
@@ -78,6 +116,10 @@ export class AuditLogPage {
   protected readonly moduleFilter = signal('');
   protected readonly actionFilter = signal('');
   protected readonly resultFilter = signal('');
+  /** api mode: a kind of security event, and whether the archive is read */
+  protected readonly eventFilter = signal<SecurityEventKey | ''>('');
+  protected readonly eventLabel = computed(() => SECURITY_EVENTS.find((e) => e.key === this.eventFilter())?.label ?? '');
+  protected readonly archived = signal(false);
   protected readonly sortKey = signal<SortKey>('at');
   protected readonly sortDir = signal<1 | -1>(-1);
   protected readonly page = signal(1);
@@ -88,9 +130,42 @@ export class AuditLogPage {
       this.dateScope.value();
       untracked(() => this.page.set(1));
     });
+    if (!this.api) return;
+    this.store.read<ApiInsights>('insights', 'audit-log/insights', (i) => this.found.set(i));
+    this.store.read<{ actions: string[]; areas: string[]; archived: number }>('audit-options', 'audit-log/options', (o) => this.options.set(o));
+    effect(() => {
+      this.dateScope.value();
+      untracked(() => {
+        const range = rangeParams(this.dateScope);
+        this.store.read<{ tiles: ApiTiles }>('audit-tiles', 'audit-log/summary', (s) => this.tiles.set(s.tiles), Object.keys(range).length ? range : { range: 'all' });
+      });
+    });
+    effect(() => {
+      const params = { ...this.query(), page: this.page(), pageSize: LOG_PAGE_SIZE };
+      untracked(() => this.store.read<ApiPage<ApiAuditRow>>('logs', 'audit-log', (p) => {
+        this.total.set(p.total);
+        this.logs.set(p.items.map(toEntry));
+        if (!p.items.length && p.total && this.page() > 1) this.page.set(this.pageCount());
+      }, params));
+    });
+  }
+
+  /** api mode: the filters and the order. The time range and the header's dates: the later start counts. */
+  private query(): Record<string, string | boolean> {
+    this.dateScope.value();
+    const header = rangeParams(this.dateScope);
+    const days = TIME_RANGES.find((r) => r.value === this.range())?.days ?? 0;
+    const start = this.range() === 'today' ? new Date().setHours(0, 0, 0, 0) : days ? Date.now() - days * 86_400_000 : 0;
+    const from = start ? new Date(Math.max(start, header['from'] ? Date.parse(header['from']) : 0)).toISOString() : header['from'];
+    const all = { ...header, from, search: this.search().trim(), area: this.moduleFilter(), action: this.actionFilter(), outcome: this.resultFilter(), event: this.eventFilter() };
+    return {
+      ...Object.fromEntries(Object.entries(all).filter(([, v]) => v)) as Record<string, string>, ...(this.archived() ? { archived: true } : {}),
+      sort: SORTS[this.sortKey()], descending: this.sortDir() === -1
+    };
   }
 
   protected readonly filtered = computed(() => {
+    if (this.api) return this.logs();
     const q = this.search().trim().toLowerCase();
     const days = TIME_RANGES.find((r) => r.value === this.range())?.days ?? 0;
     const from = days ? new Date(LOG_AS_OF).getTime() - days * 86_400_000 : 0;
@@ -102,19 +177,21 @@ export class AuditLogPage {
         (!q || `${l.user} ${l.action} ${l.module} ${l.details} ${l.ip}`.toLowerCase().includes(q)))
       .sort((a, b) => a[key].localeCompare(b[key], 'en', { numeric: true }) * dir);
   });
-  protected readonly pageCount = computed(() => Math.max(1, Math.ceil(this.filtered().length / LOG_PAGE_SIZE)));
+  protected readonly count = computed(() => (this.api ? this.total() : this.filtered().length));
+  protected readonly pageCount = computed(() => Math.max(1, Math.ceil(this.count() / LOG_PAGE_SIZE)));
   protected readonly pageRows = computed(() => {
+    if (this.api) return this.logs();
     const p = Math.min(this.page(), this.pageCount());
     return this.filtered().slice((p - 1) * LOG_PAGE_SIZE, p * LOG_PAGE_SIZE);
   });
   protected readonly pages = computed(() => pageList(Math.min(this.page(), this.pageCount()), this.pageCount()));
   protected readonly showing = computed(() => {
-    const n = this.filtered().length;
+    const n = this.count();
     if (!n) return 'No log entries found';
     const p = Math.min(this.page(), this.pageCount());
     return `Showing ${(p - 1) * LOG_PAGE_SIZE + 1} – ${Math.min(p * LOG_PAGE_SIZE, n)} of ${num(n)}`;
   });
-  protected readonly hasFilters = computed(() => !!(this.search() || this.range() !== 'all' || this.moduleFilter() || this.actionFilter() || this.resultFilter()));
+  protected readonly hasFilters = computed(() => !!(this.eventFilter() || this.archived() || this.search() || this.range() !== 'all' || this.moduleFilter() || this.actionFilter() || this.resultFilter()));
 
   protected setFilter(which: 'search' | 'range' | 'module' | 'action' | 'result', value: string): void {
     ({ search: this.search, range: this.range, module: this.moduleFilter, action: this.actionFilter, result: this.resultFilter })[which].set(value);
@@ -127,6 +204,13 @@ export class AuditLogPage {
     this.moduleFilter.set('');
     this.actionFilter.set('');
     this.resultFilter.set('');
+    this.eventFilter.set('');
+    this.archived.set(false);
+    this.page.set(1);
+  }
+
+  protected setArchived(on: boolean): void {
+    this.archived.set(on);
     this.page.set(1);
   }
 
@@ -142,6 +226,12 @@ export class AuditLogPage {
   /** Security Events list: each item narrows the table to the matching entries */
   protected showEvent(key: SecurityEventKey): void {
     this.clearFilters();
+    if (this.api) {
+      this.eventFilter.set(key);
+      this.range.set('7d');
+      this.toast.show('Audit log filtered to matching entries');
+      return;
+    }
     if (key === 'failed') this.resultFilter.set('Failed');
     if (key === 'denied') this.resultFilter.set('Denied');
     if (key === 'privilege') this.moduleFilter.set('Roles & Permissions');
@@ -185,6 +275,11 @@ export class AuditLogPage {
 
   protected exportCsv(all: boolean): void {
     this.closeMenus();
+    if (this.api) {
+      const { sort: _s, descending: _d, ...filters } = this.query();
+      this.store.file('audit-log/export', all ? 'audit-logs-all.csv' : 'audit-logs-filtered.csv', all ? {} : filters);
+      return;
+    }
     const rows = all ? this.logs() : this.filtered();
     downloadCsv(all ? 'audit-logs-all' : 'audit-logs-filtered', ['Timestamp', 'User', 'Action', 'Module / Area', 'Details', 'IP Address', 'Result'],
       rows.map((l) => [auditTime(l.at), l.user, l.action, l.module, l.details, l.ip, l.result]));
@@ -200,7 +295,33 @@ export class AuditLogPage {
   protected readonly retentionOpen = signal(false);
   protected retentionTried = false;
 
+  /** api mode: the policy in force */
+  protected readonly inForce = signal<ApiRetention | null>(null);
+  protected readonly when = when;
+
+  private showRetention(r: ApiRetention): void {
+    this.inForce.set(r);
+    const days = r.enabled ? String(r.retentionDays) : '0';
+    this.retentionDays = [...new Set([...RETENTION_DAYS, ...(r.enabled ? [days] : [])])].sort((a, b) => Number(a) - Number(b));
+    this.savedRetention = { days, archive: r.archiveEnabled, archiveAfter: r.archiveAfterDays };
+    this.retention = { ...this.savedRetention };
+    this.retentionTried = false;
+    this.retentionOpen.set(true);
+  }
+
+  private sendRetention(): void {
+    const r = this.retention;
+    const enabled = Number(r.days) > 0;
+    this.store.save(this.store.put('audit-log/retention', {
+      enabled, ...(enabled ? { retentionDays: Number(r.days) } : {}), archiveEnabled: r.archive, ...(r.archive ? { archiveAfterDays: r.archiveAfter } : {})
+    }), () => {
+      this.retentionOpen.set(false);
+      this.toast.show(enabled ? `Retention policy saved: keep logs ${r.days} days` : 'Retention policy saved: keep all logs');
+    });
+  }
+
   protected openRetention(): void {
+    if (this.api) { this.store.read<ApiRetention>('retention', 'audit-log/retention', (r) => this.showRetention(r)); return; }
     this.retention = { ...this.savedRetention };
     this.retentionTried = false;
     this.retentionOpen.set(true);
@@ -209,6 +330,11 @@ export class AuditLogPage {
   protected retentionError(): string {
     const r = this.retention;
     if (!r.days) return 'Select a retention period';
+    if (this.api) {
+      const least = this.inForce()?.minimumDays ?? 30;
+      const most = Number(r.days) > 0 ? Number(r.days) - 1 : 3650;
+      return r.archive && !(Number.isInteger(r.archiveAfter) && r.archiveAfter >= least && r.archiveAfter <= most) ? `Archive after ${least} – ${most} days` : '';
+    }
     if (r.archive && !(r.archiveAfter >= 30 && r.archiveAfter < Number(r.days))) return `Archive after 30 – ${Number(r.days) - 1} days`;
     return '';
   }
@@ -216,6 +342,7 @@ export class AuditLogPage {
   protected saveRetention(): void {
     this.retentionTried = true;
     if (this.retentionError()) return;
+    if (this.api) { this.sendRetention(); return; }
     this.savedRetention = { ...this.retention };
     this.retentionOpen.set(false);
     this.toast.show(`Retention policy saved: keep logs ${this.retention.days} days`);

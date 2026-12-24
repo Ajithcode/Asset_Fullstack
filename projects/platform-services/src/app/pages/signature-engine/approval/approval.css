@@ -5,7 +5,8 @@
 .pg { padding: 4px 10px; border: 1px solid var(--mp-border); border-radius: 6px; font-size: 13px; }
 .doc-card.fs { position: fixed; inset: 20px; z-index: 3001; overflow: auto; }
 .doc-stamp { position: absolute; right: 24px; bottom: 90px; }
-.doc-stamp.ghost { opacity: 0.45; }
+.stamp-below { margin-top: 10px; text-align: center; }
+.stamp-below.ghost, .doc-stamp.ghost { opacity: 0.45; }
 
 /* Workflow stepper */
 .wf { display: grid; grid-template-columns: repeat(var(--steps, 4), minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -6,12 +6,15 @@ import {
   Pencil, Plus, Search, Trash2, Upload, Zap
 } from 'lucide-angular';
 import { Kpi, MkKpis, MkPageHead, MkToast, Toast, dateTimeLabel, downloadCsv, nextId, num, pct } from '../../../kit';
+import { batchText } from '../../../shared/platform-api';
 import { CHANNELS, Channel, MODULES } from '../common/notification-common.data';
 import {
   ENGINE_TABS, NeChannels, NePager, NeTabs, matches, modulePill, neCrumbs, pageSlice, parseChannels, parseCsv, priorityPill, readFileInput, statusPill
 } from '../common/notification-common';
 import { NeDeliveryLogs } from '../common/delivery-logs';
 import { NeSchedules } from '../common/schedule-rules';
+import { conditionsFromText, eventRuleToApi, names } from '../notification-api';
+import { NotificationStore } from '../notification-store';
 import {
   CONDITION_FIELDS, Condition, EVENTS_BY_MODULE, EVENT_RULES, EVENT_TYPES, EventRule, EventRuleStatus, HEADLINE, OPERATORS, Priority, RECIPIENTS,
   THROTTLES, VALUE_SUGGESTIONS
@@ -62,19 +65,20 @@ export function activeChannels(r: EventRule): Channel[] {
 })
 export class EventBasedPage {
   private readonly toast = inject(Toast);
+  protected readonly store = inject(NotificationStore);
+  protected readonly api = this.store.api;
 
   protected readonly crumbs = neCrumbs('Event-Based');
   protected readonly tabs = ENGINE_TABS;
   protected readonly icons = { Bell, Zap, Search, List, LayoutGrid, Pencil, EllipsisVertical, Plus, Download, Upload, Funnel, Trash2, CircleCheck };
   protected readonly channelList = CHANNELS;
-  protected readonly modules = Object.keys(EVENTS_BY_MODULE);
-  protected readonly eventTypes = EVENT_TYPES;
+  protected readonly modules = computed(() => (this.api ? this.store.modules() : Object.keys(EVENTS_BY_MODULE)));
+  protected readonly eventTypes = computed(() => (this.api ? (this.store.options()?.eventCategories ?? []) : EVENT_TYPES));
   protected readonly operators = OPERATORS;
-  protected readonly fields = CONDITION_FIELDS;
+  protected readonly fields = computed(() => (this.api ? (this.store.options()?.conditionFields.map((f) => f.label) ?? []) : CONDITION_FIELDS));
   protected readonly valueSuggestions = VALUE_SUGGESTIONS;
   protected readonly throttles = THROTTLES;
-  protected readonly recipients = RECIPIENTS;
-  protected readonly priorities: Priority[] = ['High', 'Medium', 'Low'];
+  protected readonly priorities: Priority[] = this.api ? ['Critical', 'High', 'Medium', 'Low'] : ['High', 'Medium', 'Low'];
   protected readonly detailTabs: DetailTab[] = ['General', 'Conditions', 'Actions', 'Execution', 'History'];
   protected readonly statusPill = statusPill;
   protected readonly priorityPill = priorityPill;
@@ -83,7 +87,8 @@ export class EventBasedPage {
   protected readonly channelsOf = activeChannels;
 
   protected readonly tab = signal<PageTab>('event-based');
-  protected readonly rules = signal<EventRule[]>(EVENT_RULES.map(cloneRule));
+  private readonly mine = signal<EventRule[]>(EVENT_RULES.map(cloneRule));
+  protected readonly rules = computed(() => (this.api ? this.store.eventRules() : this.mine()));
   protected readonly query = signal('');
   protected readonly module = signal('All');
   protected readonly eventType = signal('All');
@@ -91,14 +96,18 @@ export class EventBasedPage {
   protected readonly view = signal<'list' | 'grid'>('list');
   protected readonly page = signal(1);
   protected readonly size = signal(10);
-  protected readonly selectedId = signal<string | null>(EVENT_RULES[0]!.id);
+  protected readonly selectedId = signal<string | null>(EVENT_RULES[0]?.id ?? null);
   protected readonly checked = signal<Set<string>>(new Set());
   protected readonly menuId = signal<string | null>(null);
   protected readonly confirmId = signal<string | null>(null);
   protected readonly detailTab = signal<DetailTab>('General');
 
   /** Editable copy of the selected rule (or a new rule when selectedId is null) */
-  protected draft: EventRule = cloneRule(EVENT_RULES[0]!);
+  protected draft: EventRule = EVENT_RULES[0] ? cloneRule(EVENT_RULES[0]) : blankRule('new');
+  /** The draft as it was filled in, to tell whether it was edited */
+  private filled = JSON.stringify(this.draft);
+  /** The user asked for a new rule (api mode; before that the first rule is shown as soon as it is read) */
+  private creating = false;
   protected readonly submitted = signal(false);
 
   protected readonly filtered = computed(() =>
@@ -118,6 +127,18 @@ export class EventBasedPage {
     const list = this.rules();
     const active = list.filter((r) => r.status === 'Active').length;
     const paused = list.filter((r) => r.status === 'Paused').length;
+    if (this.api) {
+      const s = this.store.eventSummary();
+      const show = (v: number | undefined) => (v === undefined ? '–' : num(v));
+      return [
+        { label: 'Total Event Rules', value: show(s?.totalRules), icon: Zap, tone: 'purple' },
+        { label: 'Active Rules', value: show(s?.activeRules), icon: CircleCheck, tone: 'green' },
+        { label: 'Paused Rules', value: show(s?.pausedRules), icon: CirclePause, tone: 'blue' },
+        { label: 'Failed Executions', value: show(s?.failedExecutions), suffix: '(7 days)', icon: CircleX, tone: 'red' },
+        { label: 'Events (Last 7 Days)', value: show(s?.eventsLast7Days), icon: CalendarDays, tone: 'purple' },
+        { label: 'Notifications Sent', value: show(s?.notificationsSent), suffix: '(7 days)', icon: ChartColumn, tone: 'purple' }
+      ];
+    }
     // Design figures cover all 124 rules; shift them by the changes made on this page
     return [
       { label: 'Total Event Rules', value: num(HEADLINE.total - EVENT_RULES.length + list.length), icon: Zap, tone: 'purple' },
@@ -128,6 +149,53 @@ export class EventBasedPage {
       { label: 'Notifications Sent', value: num(HEADLINE.sent), icon: ChartColumn, tone: 'purple' }
     ];
   });
+
+  constructor() {
+    if (!this.api) return;
+    this.store.open('event-rules');
+    // The panel follows the selected rule; what is being edited stays
+    effect(() => {
+      const list = this.rules();
+      const s = this.selected();
+      untracked(() => {
+        const edited = JSON.stringify(this.draft) !== this.filled;
+        if (s) {
+          if (this.draft.id !== s.id || !edited) this.fill(s);
+        } else if (this.selectedId() !== null || (!this.creating && !edited && list.length)) {
+          if (list[0]) this.select(list[0]);
+          else this.blank();
+        }
+      });
+    });
+    effect(() => {
+      const s = this.selected();
+      if (s && this.detailTab() === 'History') untracked(() => this.store.loadHistory(s.id));
+    });
+  }
+
+  private fill(r: EventRule): void {
+    this.draft = cloneRule(r);
+    this.filled = JSON.stringify(this.draft);
+  }
+
+  private blank(): void {
+    this.selectedId.set(null);
+    this.fill(blankRule('new'));
+  }
+
+  protected historyRows(): EventRule['history'] {
+    if (!this.api) return this.draft.history;
+    const h = this.store.history();
+    return h && h.id === this.selectedId() ? h.entries : [];
+  }
+
+  protected recipientOptions(ch: Channel): { value: string; label: string }[] {
+    return this.api ? this.store.everyone() : RECIPIENTS[ch].map((r) => ({ value: r, label: r }));
+  }
+
+  private eventsOf(module: string): string[] {
+    return this.api ? (this.store.options()?.events.filter((e) => e.module === module).map((e) => e.label) ?? []) : (EVENTS_BY_MODULE[module] ?? []);
+  }
 
   protected selectTab(key: string): void {
     this.tab.set(key as PageTab);
@@ -140,26 +208,29 @@ export class EventBasedPage {
 
   /** Events offered for the draft's module (keeps the current one even if custom) */
   protected eventOptions(): string[] {
-    const list = EVENTS_BY_MODULE[this.draft.module] ?? [];
+    const list = this.eventsOf(this.draft.module);
     return this.draft.event && !list.includes(this.draft.event) ? [this.draft.event, ...list] : list;
   }
 
   protected allModules(): string[] {
-    return this.draft.module && !this.modules.includes(this.draft.module) ? [this.draft.module, ...this.modules] : this.modules;
+    const list = this.modules();
+    return this.draft.module && !list.includes(this.draft.module) ? [this.draft.module, ...list] : list;
   }
 
   // ----- selection -----
   protected select(r: EventRule, tab?: DetailTab): void {
+    this.creating = false;
     this.selectedId.set(r.id);
-    this.draft = cloneRule(r);
+    this.fill(r);
     this.submitted.set(false);
     this.menuId.set(null);
     if (tab) this.detailTab.set(tab);
   }
 
   protected startCreate(): void {
+    this.creating = true;
     this.selectedId.set(null);
-    this.draft = blankRule(nextId(this.rules().map((r) => r.id), 'ER-', 3));
+    this.fill(blankRule(this.api ? 'new' : nextId(this.rules().map((r) => r.id), 'ER-', 3)));
     this.submitted.set(false);
     this.detailTab.set('General');
     this.tab.set('event-based');
@@ -194,14 +265,41 @@ export class EventBasedPage {
 
   protected bulk(action: 'Active' | 'Paused' | 'delete'): void {
     const ids = this.checked();
-    if (action === 'delete') this.rules.update((list) => list.filter((r) => !ids.has(r.id)));
-    else this.rules.update((list) => list.map((r) => (ids.has(r.id) ? { ...r, status: action } : r)));
+    if (this.api) {
+      const rows = this.rules().filter((r) => ids.has(r.id));
+      const done = (refused: string[]) => {
+        this.toast.show(batchText(rows.length, refused, `rule(s) ${action === 'delete' ? 'deleted' : action === 'Active' ? 'activated' : 'paused'}`));
+        this.clearChecked();
+        if (action !== 'delete') this.takeStatus();
+      };
+      if (action === 'delete') this.store.remove('event-rules', rows, done);
+      else this.store.setStatus('event-rules', rows, action, done);
+      return;
+    }
+    if (action === 'delete') this.mine.update((list) => list.filter((r) => !ids.has(r.id)));
+    else this.mine.update((list) => list.map((r) => (ids.has(r.id) ? { ...r, status: action } : r)));
     this.toast.show(`${ids.size} rule(s) ${action === 'delete' ? 'deleted' : action === 'Active' ? 'activated' : 'paused'}`);
     this.clearChecked();
     this.afterListChange();
   }
 
+  /** A status changed from the list also holds for the rule being edited */
+  private takeStatus(): void {
+    const s = this.selected();
+    if (!s) return;
+    if (JSON.stringify(this.draft) === this.filled) this.fill(s);
+    else this.draft.status = s.status;
+  }
+
   protected setStatus(r: EventRule, status: EventRuleStatus): void {
+    if (this.api) {
+      this.menuId.set(null);
+      this.store.setStatus('event-rules', [r], status, () => {
+        this.takeStatus();
+        this.toast.show(`${r.name} ${status === 'Active' ? 'resumed' : 'paused'}`);
+      });
+      return;
+    }
     this.patch(r.id, { status, history: [{ time: this.now(), text: `Rule ${status === 'Active' ? 'resumed' : 'paused'} by ${USER}`, ok: true }, ...r.history] });
     this.menuId.set(null);
     this.afterListChange();
@@ -209,18 +307,37 @@ export class EventBasedPage {
   }
 
   protected duplicate(r: EventRule): void {
+    if (this.api) {
+      this.menuId.set(null);
+      this.store.save('event-rules', null, eventRuleToApi({ ...r, name: `${r.name} (Copy)`, status: 'Paused' }, this.store.options()), (saved) => {
+        this.show(saved.id);
+        this.toast.show(`${r.name} duplicated (paused)`);
+      });
+      return;
+    }
     const copy = { ...cloneRule(r), id: nextId(this.rules().map((x) => x.id), 'ER-', 3), name: `${r.name} (Copy)`, status: 'Paused' as const, history: [], executions7d: 0, failures7d: 0, lastTriggered: '–' };
-    this.rules.update((list) => [copy, ...list]);
+    this.mine.update((list) => [copy, ...list]);
     this.select(copy);
     this.toast.show(`${r.name} duplicated (paused)`);
   }
 
   protected remove(id: string): void {
     const r = this.rules().find((x) => x.id === id);
-    this.rules.update((list) => list.filter((x) => x.id !== id));
+    if (this.api) {
+      this.confirmId.set(null);
+      if (r) this.store.remove('event-rules', [r], () => this.toast.show(`${r.name} deleted`));
+      return;
+    }
+    this.mine.update((list) => list.filter((x) => x.id !== id));
     this.confirmId.set(null);
     this.afterListChange();
     if (r) this.toast.show(`${r.name} deleted`);
+  }
+
+  /** Shows a rule the server has just saved */
+  private show(id: string): void {
+    const r = this.rules().find((x) => x.id === id);
+    if (r) this.select(r);
   }
 
   /** Keeps the detail panel in step with the list after bulk / status changes */
@@ -235,7 +352,7 @@ export class EventBasedPage {
   }
 
   private patch(id: string, changes: Partial<EventRule>): void {
-    this.rules.update((list) => list.map((x) => (x.id === id ? { ...x, ...changes } : x)));
+    this.mine.update((list) => list.map((x) => (x.id === id ? { ...x, ...changes } : x)));
   }
 
   private now(): string {
@@ -245,7 +362,7 @@ export class EventBasedPage {
   // ----- draft editing -----
   protected onModuleChange(module: string): void {
     this.draft.module = module;
-    if (!(EVENTS_BY_MODULE[module] ?? []).includes(this.draft.event)) this.draft.event = '';
+    if (!this.eventsOf(module).includes(this.draft.event)) this.draft.event = '';
   }
 
   protected addCondition(): void {
@@ -263,7 +380,9 @@ export class EventBasedPage {
       name: d.name.trim() ? '' : 'Rule name is required',
       module: d.module ? '' : 'Choose a module',
       event: d.event ? '' : 'Choose the triggering event',
-      conditions: !d.conditions.length ? 'Add at least one condition' : d.conditions.some((c) => !c.field || !c.value.trim()) ? 'Every condition needs a field and a value' : '',
+      // The server takes a rule without conditions (it fires for every such event) and leaves blank rows out
+      conditions: this.api ? (d.conditions.some((c) => (c.field || c.value.trim()) && (!c.field || (!c.value.trim() && !/exists/.test(c.op)))) ? 'Every condition needs a field and a value' : '')
+        : !d.conditions.length ? 'Add at least one condition' : d.conditions.some((c) => !c.field || !c.value.trim()) ? 'Every condition needs a field and a value' : '',
       actions: !onActions.length ? 'Enable at least one channel' : onActions.some((c) => !d.actions[c].to.trim()) ? 'Enter a recipient for each enabled channel' : ''
     };
   }
@@ -285,9 +404,18 @@ export class EventBasedPage {
     d.name = d.name.trim();
     d.conditions = d.conditions.map((c) => ({ ...c, value: c.value.trim(), window: c.window.trim() }));
     const isNew = this.selectedId() === null;
+    if (this.api) {
+      const event = this.store.options()?.events.find((x) => x.label === d.event);
+      if (event && d.event !== this.selected()?.event) d.eventType = event.category;
+      this.store.save('event-rules', this.selectedId(), eventRuleToApi(d, this.store.options()), (saved) => {
+        this.show(saved.id);
+        this.toast.show(`${d.name} ${isNew ? 'created' : 'saved'}`);
+      });
+      return;
+    }
     d.history = [{ time: this.now(), text: `Rule ${isNew ? 'created' : 'updated'} by ${USER}`, ok: true }, ...d.history];
-    if (isNew) this.rules.update((list) => [d, ...list]);
-    else this.rules.update((list) => list.map((r) => (r.id === d.id ? d : r)));
+    if (isNew) this.mine.update((list) => [d, ...list]);
+    else this.mine.update((list) => list.map((r) => (r.id === d.id ? d : r)));
     this.select(d);
     this.toast.show(`${d.name} ${isNew ? 'created' : 'saved'}`);
   }
@@ -304,6 +432,10 @@ export class EventBasedPage {
   protected runTest(): void {
     const s = this.selected();
     if (!s) return;
+    if (this.api) {
+      this.store.test('event-rules', s.id);
+      return;
+    }
     const ch = activeChannels(s);
     this.patch(s.id, { history: [{ time: this.now(), text: `Test run – ${ch.length} notification(s) sent (${ch.join(', ')})`, ok: true }, ...s.history] });
     this.draft.history = this.selected()!.history.map((h) => ({ ...h }));
@@ -318,8 +450,11 @@ export class EventBasedPage {
   protected exportCsv(): void {
     downloadCsv(
       'event-notification-rules',
-      ['Rule ID', 'Rule Name', 'Event (Trigger)', 'Event Type', 'Module', 'Channels', 'Condition Summary', 'Status', 'Priority'],
-      this.filtered().map((r) => [r.id, r.name, r.event, r.eventType, r.module, activeChannels(r).join(' | '), conditionSummary(r.conditions), r.status, r.priority])
+      ['Rule ID', 'Rule Name', 'Event (Trigger)', 'Event Type', 'Module', 'Channels', 'Condition Summary', 'Status', 'Priority', ...(this.api ? CHANNELS.map((c) => `${c} Recipients`) : [])],
+      this.filtered().map((r) => [
+        r.no ?? r.id, r.name, r.event, r.eventType, r.module, activeChannels(r).join(' | '), conditionSummary(r.conditions), r.status, r.priority,
+        ...(this.api ? CHANNELS.map((c) => names(r.actions[c].to).join(' | ')) : [])
+      ])
     );
   }
 
@@ -332,7 +467,7 @@ export class EventBasedPage {
         if (!name || !ev) continue;
         const r = blankRule(nextId([...this.rules(), ...added].map((x) => x.id), 'ER-', 3));
         const channels = parseChannels(row['channels'] ?? 'Email');
-        CHANNELS.forEach((c) => (r.actions[c] = { on: channels.includes(c), to: channels.includes(c) ? RECIPIENTS[c][0]! : '' }));
+        CHANNELS.forEach((c) => (r.actions[c] = { on: channels.includes(c), to: !channels.includes(c) ? '' : this.api ? names(row[`${c.toLowerCase()} recipients`] ?? '').join(', ') : RECIPIENTS[c][0]! }));
         r.name = name;
         r.event = ev;
         r.module = row['module'] || MODULES[0]!;
@@ -340,10 +475,16 @@ export class EventBasedPage {
         r.priority = (['High', 'Medium', 'Low'] as Priority[]).find((p) => p === row['priority']) ?? 'Medium';
         r.status = 'Paused';
         r.conditions = row['condition summary'] ? [{ field: row['condition summary'], op: 'is', value: 'met', window: '' }] : [];
+        if (this.api) r.conditions = conditionsFromText(row['condition summary'] ?? '') ?? r.conditions;
         r.description = 'Imported from CSV.';
         added.push(r);
       }
-      this.rules.update((list) => [...added, ...list]);
+      if (this.api && added.length) {
+        this.store.create('event-rules', added.map((r) => ({ name: r.name, body: eventRuleToApi(r, this.store.options()) })), (refused) =>
+          this.toast.show(batchText(added.length, refused, 'rule(s) imported as paused')));
+        return;
+      }
+      this.mine.update((list) => [...added, ...list]);
       this.toast.show(added.length ? `${added.length} rule(s) imported as paused` : 'No valid rows found (needs "Rule Name" and "Event (Trigger)" columns)');
     });
   }

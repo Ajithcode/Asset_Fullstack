@@ -1,3 +1,4 @@
+import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -5,23 +6,46 @@ import {
   Folder, FolderOpen, Layers, LayoutGrid, List, LucideAngularModule, Plus, Search, ShieldCheck, Trash2, X
 } from 'lucide-angular';
 import { MkPageHead, MkToast, Toast, num, toneOf } from '../../../kit';
+import { batch, batchText } from '../../../shared/platform-api';
+import { ApiDocument, ApiDocumentDetails, ApiFailed, failedText, stampOf, withFailed } from '../document-engine-api';
+import { DocMetaInputs, DocPreview, MetaValues, fieldsFor, missingField } from '../document-engine-parts';
 import {
-  CURRENT_USER, DOC_CRUMBS, DocEngineStore, DocEngineTabs, DocExtraView, DocView, docTitle, fileBadge, fileExt, fileKind, fileSize, parseDateTime, parseSize, stamp
+  CURRENT_USER, DOC_API, DOC_CRUMBS, DocEngineStore, DocEngineTabs, DocExtraView, DocView, docTitle, fileBadge, fileExt, fileKind, fileSize, parseDateTime, parseSize, stamp
 } from '../document-engine-common';
 import { DocEngineExtras } from '../document-engine-extras';
 import { DocStatus, FOLDERS, FolderNode, KPI_SEED, ROWS_PER_PAGE, SEED_DOCS, StoredDoc } from './document-storage.data';
 
 type SortKey = 'name' | 'size' | 'uploadedOn' | 'status';
 
+interface ApiFolder { id: string; name: string; status: string; totalDocuments: number; children: ApiFolder[] }
+
+interface ApiFigures {
+  totalDocuments: number; totalVersions: number; activePolicies: number; storageUsed: string; storageQuota: string; storageUsedPercent: number; fileTypes: number;
+}
+
+/** Most documents the server lists at once */
+const MOST = 1000;
+
+const folderFromApi = (f: ApiFolder): FolderNode => ({ id: f.id, name: f.name, count: f.totalDocuments, inactive: f.status !== 'Active', children: f.children.map(folderFromApi) });
+
+const docFromApi = (d: ApiDocument): StoredDoc => ({
+  id: d.id, code: d.code, name: d.fileName, size: fileSize(d.size), bytes: d.size, version: d.currentVersionLabel, tags: d.tags, uploadedBy: d.createdBy ?? d.owner,
+  uploadedOn: stampOf(d.createdAt), at: d.createdAt, status: d.status as DocStatus, folder: d.folderId ?? '', folderPath: d.folderPath ?? undefined, docType: d.documentType ?? undefined,
+  links: d.linkCount
+});
+
 interface PickedFile {
   name: string;
   size: number;
+  /** The file itself (api mode sends it) */
+  file?: File;
 }
 
 interface UploadForm {
   folder: string;
   tags: string;
   status: DocStatus;
+  docType: string;
 }
 
 interface TreeRow {
@@ -31,7 +55,7 @@ interface TreeRow {
   count: number | null;
 }
 
-const BLANK_UPLOAD: UploadForm = { folder: '', tags: '', status: 'Active' };
+const BLANK_UPLOAD: UploadForm = { folder: '', tags: '', status: 'Active', docType: '' };
 
 /** Ids of a folder and all of its sub folders */
 function subtreeIds(node: FolderNode): string[] {
@@ -50,13 +74,15 @@ function findFolder(nodes: FolderNode[], id: string, trail: string[] = []): { no
 @Component({
   selector: 'sps-document-document-storage',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast, DocEngineTabs, DocEngineExtras],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast, DocEngineTabs, DocEngineExtras, DocPreview, DocMetaInputs],
   templateUrl: './document-storage.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../document-engine-common.css', './document-storage.css']
 })
 export class DocumentStoragePage {
   private readonly toast = inject(Toast);
-  private readonly store = inject(DocEngineStore);
+  private readonly http = inject(HttpClient);
+  protected readonly store = inject(DocEngineStore);
+  protected readonly api = this.store.api;
 
   protected readonly crumbs = DOC_CRUMBS('Document Storage');
   protected readonly i = {
@@ -72,32 +98,47 @@ export class DocumentStoragePage {
   protected readonly rowsOptions = ROWS_PER_PAGE;
   protected readonly statuses: DocStatus[] = ['Active', 'Draft', 'Archived'];
   /** Folders a document can be uploaded into (leaves) */
-  protected readonly leafFolders = FOLDERS.flatMap((f) => (f.children?.length ? f.children.map((c) => ({ id: c.id, label: `${f.name} / ${c.name}` })) : [{ id: f.id, label: f.name }]));
+  protected readonly leafFolders = computed(() => {
+    if (!this.api) {
+      return FOLDERS.flatMap((f) => (f.children?.length ? f.children.map((c) => ({ id: c.id, label: `${f.name} / ${c.name}` })) : [{ id: f.id, label: f.name }]));
+    }
+    const list = (nodes: FolderNode[], above: string): { id: string; label: string }[] =>
+      nodes.filter((n) => !n.inactive).flatMap((n) => [{ id: n.id, label: above + n.name }, ...list(n.children ?? [], `${above}${n.name} / `)]);
+    return list(this.folders()[0]?.children ?? [], '');
+  });
+  /** Api mode: everything under "All Documents" (id ''), read from the server */
+  private readonly folders = signal<FolderNode[]>(this.api ? [{ id: '', name: 'All Documents', children: [] }] : FOLDERS);
+  private readonly figures = signal<ApiFigures | null>(null);
 
   protected readonly view = signal<DocView>('main');
   protected readonly extraView = computed<DocExtraView | null>(() => {
     const v = this.view();
     return v === 'main' ? null : v;
   });
-  protected readonly docs = signal<StoredDoc[]>(SEED_DOCS.map((d) => ({ ...d, tags: [...d.tags] })));
+  protected readonly docs = signal<StoredDoc[]>(this.api ? [] : SEED_DOCS.map((d) => ({ ...d, tags: [...d.tags] })));
 
   /* ----- KPIs ----- */
   private readonly addedDocs = computed(() => this.docs().filter((d) => !SEED_DOCS.some((s) => s.id === d.id)));
-  protected readonly totalDocs = computed(() => KPI_SEED.totalDocs + this.docs().length - SEED_DOCS.length);
+  protected readonly totalDocs = computed(() => (this.api ? this.figures()?.totalDocuments ?? 0 : KPI_SEED.totalDocs + this.docs().length - SEED_DOCS.length));
   protected readonly storageUsed = computed(() => KPI_SEED.storageUsedGb + this.addedDocs().reduce((s, d) => s + parseSize(d.size), 0) / 1024 ** 3);
-  protected readonly storagePct = computed(() => Math.round((this.storageUsed() / KPI_SEED.storageTotalGb) * 100));
-  protected readonly totalVersions = computed(() => KPI_SEED.totalVersions + this.addedDocs().length);
-  protected readonly activePolicies = computed(() => this.store.retention().filter((p) => p.status === 'Active').length);
+  protected readonly storagePct = computed(() => (this.api ? this.figures()?.storageUsedPercent ?? 0 : Math.round((this.storageUsed() / KPI_SEED.storageTotalGb) * 100)));
+  protected readonly storageLabel = computed(() => {
+    const f = this.figures();
+    return this.api ? (f ? `${f.storageUsed} / ${f.storageQuota}` : '–') : `${num(this.storageUsed())} GB / 2 TB`;
+  });
+  protected readonly totalVersions = computed(() => (this.api ? this.figures()?.totalVersions ?? 0 : KPI_SEED.totalVersions + this.addedDocs().length));
+  protected readonly activePolicies = computed(() => this.api ? this.figures()?.activePolicies ?? 0 : this.store.retention().filter((p) => p.status === 'Active').length);
   protected readonly fileTypeCount = computed(() => {
+    if (this.api) return this.figures()?.fileTypes ?? 0;
     const extra = new Set(this.addedDocs().map((d) => fileExt(d.name)));
     const known = new Set(SEED_DOCS.map((d) => fileExt(d.name)));
     return KPI_SEED.fileTypes + [...extra].filter((e) => !known.has(e)).length;
   });
 
   /* ----- Folder tree ----- */
-  protected readonly expanded = signal(new Set(['org', 'a360', 'p360']));
+  protected readonly expanded = signal(new Set(this.api ? [''] : ['org', 'a360', 'p360']));
   protected readonly folderQuery = signal('');
-  protected readonly selectedFolder = signal('org');
+  protected readonly selectedFolder = signal(this.api ? '' : 'org');
 
   protected readonly treeRows = computed<TreeRow[]>(() => {
     const q = this.folderQuery().trim().toLowerCase();
@@ -109,11 +150,11 @@ export class DocumentStoragePage {
         if (q && !matches(n)) continue;
         // While searching, folders with matching children are opened
         const isOpen = q ? (n.children ?? []).some(matches) : open.has(n.id);
-        rows.push({ node: n, depth, open: isOpen, count: n.count === undefined ? null : n.count + this.addedIn(n.id) });
+        rows.push({ node: n, depth, open: isOpen, count: n.count === undefined ? null : n.count + (this.api ? 0 : this.addedIn(n.id)) });
         if (n.children?.length && isOpen) walk(n.children, depth + 1);
       }
     };
-    walk(FOLDERS, 0);
+    walk(this.folders(), 0);
     return rows;
   });
 
@@ -121,7 +162,7 @@ export class DocumentStoragePage {
     return this.addedDocs().filter((d) => d.folder === folderId).length;
   }
 
-  protected readonly folderPath = computed(() => findFolder(FOLDERS, this.selectedFolder())?.path.join(' / ') ?? '');
+  protected readonly folderPath = computed(() => findFolder(this.folders(), this.selectedFolder())?.path.join(' / ') ?? '');
 
   protected toggleFolder(id: string, event?: Event): void {
     event?.stopPropagation();
@@ -137,7 +178,44 @@ export class DocumentStoragePage {
     this.selectedFolder.set(id);
     this.page.set(1);
     this.selected.set(new Set());
+    this.confirmDelete.set(null);
+    this.readDocs();
   }
+
+  constructor() {
+    this.reload();
+    this.store.readFields();
+    this.store.readSettings();
+    this.store.read('docOptions', this.http.get<{ documentTypes: string[] }>(`${DOC_API}/documents/options`), (o) => this.docTypes.set(o.documentTypes));
+  }
+
+  protected readonly docTypes = signal<string[]>([]);
+
+  /** Api mode: the documents of the folder that is open, the tree with its counts and the figures */
+  private reload(): void {
+    this.readDocs();
+    this.store.read('folders', this.http.get<{ folders: ApiFolder[] }>(`${DOC_API}/folders`), (t) => {
+      const children = t.folders.map(folderFromApi);
+      if (!findFolder(this.folders(), '')?.node.children?.length) this.expanded.set(new Set(['', ...children.map((c) => c.id)]));
+      this.folders.set([{ id: '', name: 'All Documents', children }]);
+    });
+    this.store.read('figures', this.http.get<ApiFigures>(`${DOC_API}/documents/summary`), (f) => this.figures.set(f));
+  }
+
+  private readDocs(): void {
+    const folder = this.selectedFolder();
+    this.store.read('docs', this.http.get<ApiDocument[]>(`${DOC_API}/documents`, { params: { status: 'All', limit: MOST, ...(folder ? { folderId: folder } : {}) } }), (rows) => {
+      this.docs.set(rows.map(docFromApi));
+      this.limited.set(rows.length >= MOST);
+      const here = new Set(rows.map((r) => r.id));
+      this.selected.update((s) => new Set([...s].filter((id) => here.has(id))));
+      const open = this.viewing();
+      if (open) this.viewing.set(this.docs().find((d) => d.id === open.id) ?? null);
+    });
+  }
+
+  /** There are more documents than the ones listed */
+  protected readonly limited = signal(false);
 
   /* ----- Documents table ----- */
   protected readonly query = signal('');
@@ -156,18 +234,18 @@ export class DocumentStoragePage {
   protected readonly tagOptions = computed(() => [...new Set(this.docs().flatMap((d) => d.tags))].sort());
 
   protected readonly filtered = computed(() => {
-    const found = findFolder(FOLDERS, this.selectedFolder());
+    const found = findFolder(this.folders(), this.selectedFolder());
     const folders = new Set(found ? subtreeIds(found.node) : []);
     const q = this.query().trim().toLowerCase();
     const { key, dir } = this.sort();
     const value = (d: StoredDoc): number | string =>
-      key === 'size' ? parseSize(d.size) : key === 'uploadedOn' ? parseDateTime(d.uploadedOn) : key === 'status' ? d.status : d.name.toLowerCase();
+      key === 'size' ? d.bytes ?? parseSize(d.size) : key === 'uploadedOn' ? (d.at ? Date.parse(d.at) : parseDateTime(d.uploadedOn)) : key === 'status' ? d.status : d.name.toLowerCase();
     return this.docs()
-      .filter((d) => folders.has(d.folder))
+      .filter((d) => (this.api && !this.selectedFolder()) || folders.has(d.folder))
       .filter((d) => this.typeFilter() === 'All' || fileExt(d.name) === this.typeFilter())
       .filter((d) => this.tagFilter() === 'All' || d.tags.includes(this.tagFilter()))
       .filter((d) => this.statusFilter() === 'All' || d.status === this.statusFilter())
-      .filter((d) => !q || `${d.name} ${d.tags.join(' ')} ${d.uploadedBy}`.toLowerCase().includes(q))
+      .filter((d) => !q || `${d.name} ${d.tags.join(' ')} ${d.uploadedBy} ${d.code ?? ''}`.toLowerCase().includes(q))
       .sort((a, b) => (value(a) > value(b) ? dir : value(a) < value(b) ? -dir : 0));
   });
 
@@ -230,12 +308,21 @@ export class DocumentStoragePage {
 
   protected download(docs: StoredDoc[]): void {
     this.menuFor.set(null);
+    if (this.api) { this.store.download(docs.map((d) => ({ id: d.id, name: d.name })), (text) => this.toast.show(text)); return; }
     docs.forEach((d) => this.store.log('Downloaded', d.name, 'Document Storage'));
     this.toast.show(docs.length === 1 ? `Downloading ${docs[0].name}` : `Downloading ${docs.length} documents as ZIP`);
   }
 
   protected setStatus(ids: string[], status: DocStatus): void {
     this.menuFor.set(null);
+    if (this.api) {
+      const rows = this.docs().filter((d) => ids.includes(d.id) && d.status !== status);
+      if (!rows.length) { this.toast.show(`Already ${status.toLowerCase()}`); return; }
+      const did = status === 'Archived' ? 'archived' : rows.every((d) => d.status === 'Draft') ? 'published' : 'restored';
+      this.store.save(batch(rows, (d) => d.name, (d) => this.http.post(`${DOC_API}/documents/${d.id}/${status === 'Archived' ? 'archive' : 'reactivate'}`, {})),
+        (refused) => this.toast.show(rows.length === 1 && !refused.length ? `${rows[0].name} ${did}` : batchText(rows.length, refused, did)), () => this.reload());
+      return;
+    }
     this.docs.update((rows) => rows.map((d) => (ids.includes(d.id) ? { ...d, status } : d)));
     const names = this.docs().filter((d) => ids.includes(d.id)).map((d) => d.name);
     names.forEach((n) => this.store.log(status === 'Archived' ? 'Archived' : 'Restored', n, 'Document Storage'));
@@ -248,8 +335,19 @@ export class DocumentStoragePage {
     this.confirmDelete.set(ids);
   }
 
+  /** Api mode: how many of the documents to delete are on records (they are unlinked first) */
+  protected readonly deleteLinked = computed(() => this.docs().filter((d) => this.confirmDelete()?.includes(d.id) && d.links).length);
+
   protected doDelete(): void {
     const ids = this.confirmDelete() ?? [];
+    if (this.api) {
+      const rows = this.docs().filter((d) => ids.includes(d.id));
+      this.store.save(batch(rows, (d) => d.name, (d) => this.http.delete(`${DOC_API}/documents/${d.id}`, { params: d.links ? { unlink: true } : {} })), (refused) => {
+        this.confirmDelete.set(null);
+        this.toast.show(rows.length === 1 && !refused.length ? `${rows[0].name} deleted` : batchText(rows.length, refused, 'deleted'));
+      }, () => this.reload());
+      return;
+    }
     const names = this.docs().filter((d) => ids.includes(d.id)).map((d) => d.name);
     this.docs.update((rows) => rows.filter((d) => !ids.includes(d.id)));
     this.selected.update((s) => new Set([...s].filter((id) => !ids.includes(id))));
@@ -274,14 +372,19 @@ export class DocumentStoragePage {
   /* ----- Detail drawer ----- */
   protected readonly viewing = signal<StoredDoc | null>(null);
 
+  /** Api mode: description and metadata of the open document */
+  protected readonly detail = signal<ApiDocumentDetails | null>(null);
+
   protected openDoc(d: StoredDoc): void {
     this.menuFor.set(null);
     this.viewing.set(d);
+    this.detail.set(null);
+    this.store.read('detail', this.http.get<ApiDocumentDetails>(`${DOC_API}/documents/${d.id}`), (x) => this.detail.set(x));
     this.store.log('Viewed', d.name, 'Document Storage');
   }
 
   protected folderLabel(id: string): string {
-    return findFolder(FOLDERS, id)?.path.join(' / ') ?? id;
+    return this.api ? this.leafFolders().find((f) => f.id === id)?.label ?? '–' : findFolder(FOLDERS, id)?.path.join(' / ') ?? id;
   }
 
   /* ----- Upload drawer (real file input + drop zone) ----- */
@@ -295,12 +398,53 @@ export class DocumentStoragePage {
   protected readonly fileSize = fileSize;
 
   protected openUpload(): void {
-    const folder = findFolder(FOLDERS, this.selectedFolder())?.node;
+    const folder = findFolder(this.folders(), this.selectedFolder())?.node;
     // Preselect the folder that is open in the tree when it can hold documents
-    this.form.set({ ...BLANK_UPLOAD, folder: folder && !folder.children?.length ? folder.id : '' });
+    this.form.set({ ...BLANK_UPLOAD, folder: folder && (this.api ? !folder.inactive : !folder.children?.length) ? folder.id : '' });
+    this.meta.set({});
     this.picked.set([]);
     this.tried.set(false);
     this.uploadOpen.set(true);
+  }
+
+  /** Values of the client's metadata fields (api mode) */
+  protected readonly meta = signal<MetaValues>({});
+  protected readonly uploadPath = computed(() => this.leafFolders().find((f) => f.id === this.form().folder)?.label ?? '');
+  /** What is wrong with the files as a whole (api mode) */
+  protected readonly filesError = computed(() => {
+    const limits = this.store.limits();
+    if (!limits) return '';
+    if (this.picked().length > limits.maxFilesPerUpload) return `At most ${limits.maxFilesPerUpload} files at a time`;
+    const other = this.picked().find((f) => !limits.fileTypes.includes(fileExt(f.name)));
+    return other ? `${other.name}: this file type isn't accepted` : '';
+  });
+
+  private sendUpload(f: UploadForm): void {
+    const fields = fieldsFor(this.store.metaFields(), this.uploadPath(), f.docType);
+    if (this.filesError() || missingField(fields, this.meta())) return;
+    const body = new FormData();
+    this.picked().forEach((p) => body.append('Files', p.file!, p.name));
+    body.append('FolderId', f.folder);
+    body.append('Tags', f.tags);
+    body.append('Status', f.status);
+    body.append('DocumentType', f.docType);
+    fields.forEach((x) => body.append(`Metadata.${x.name}`, this.meta()[x.name] ?? ''));
+    this.store.save(withFailed(this.http.post<{ uploaded: ApiDocument[]; failed: ApiFailed[] }>(`${DOC_API}/documents/upload`, body)), (r) => {
+      const done = r.uploaded.length;
+      this.toast.show([done ? `${done} document${done === 1 ? '' : 's'} uploaded to ${this.uploadPath()}` : '', failedText(r.failed)].filter(Boolean).join('; '));
+      // Refused files stay in the drawer, to be changed or taken out
+      this.picked.update((files) => files.filter((p) => r.failed.some((x) => x.fileName === p.name)));
+      if (done) this.showFolder(f.folder);
+      if (!r.failed.length) this.uploadOpen.set(false);
+    }, () => this.reload());
+  }
+
+  private showFolder(id: string): void {
+    const above = (nodes: FolderNode[]): string[] => nodes.filter((n) => subtreeIds(n).includes(id)).flatMap((n) => [n.id, ...above(n.children ?? [])]);
+    this.expanded.update((s) => new Set([...s, ...above(this.folders())]));
+    this.selectedFolder.set(id);
+    this.sort.set({ key: 'uploadedOn', dir: -1 });
+    this.page.set(1);
   }
 
   protected patchForm(patch: Partial<UploadForm>): void {
@@ -309,7 +453,7 @@ export class DocumentStoragePage {
 
   protected addFiles(list: FileList | null): void {
     if (!list?.length) return;
-    const incoming = Array.from(list).map((f) => ({ name: f.name, size: f.size }));
+    const incoming = Array.from(list).map((f) => ({ name: f.name, size: f.size, file: f }));
     this.picked.update((cur) => [...cur, ...incoming.filter((f) => !cur.some((c) => c.name === f.name))]);
   }
 
@@ -333,6 +477,7 @@ export class DocumentStoragePage {
     this.tried.set(true);
     const f = this.form();
     if (!this.picked().length || !f.folder || this.oversize().length) return;
+    if (this.api) { this.sendUpload(f); return; }
     const tags = f.tags.split(',').map((t) => t.trim()).filter(Boolean);
     const max = this.docs().reduce((m, d) => Math.max(m, Number(d.id.replace(/\D/g, ''))), 0);
     const added: StoredDoc[] = this.picked().map((p, idx) => ({

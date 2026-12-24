@@ -5,7 +5,7 @@
   @if (inPageTab(); as t) {
     <sps-rbac-extra [kind]="t" />
   } @else {
-    <mk-kpis [items]="kpis" />
+    <mk-kpis [items]="kpis()" />
 
     <div class="row" style="grid-template-columns: minmax(0, 2.6fr) minmax(280px, 1fr)">
       <!-- Configuration matrix -->
@@ -15,17 +15,18 @@
           <div class="inline">
             <label class="role-pick"><span>Role</span>
               <select [ngModel]="roleId()" (ngModelChange)="setRole($event)" aria-label="Role">
-                @for (r of roles; track r.id) { <option [value]="r.id">{{ r.name }}</option> }
+                @for (r of roles(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
               </select>
             </label>
-            <button type="button" class="btn btn-primary" [disabled]="!dirty()" (click)="save()"><lucide-icon [img]="I.Save" [size]="17" />Save Changes</button>
+            <button type="button" class="btn btn-primary" [disabled]="!dirty() || store.saving()" (click)="save()"><lucide-icon [img]="I.Save" [size]="17" />Save Changes</button>
             <button type="button" class="btn btn-accent-outline" [disabled]="!dirty()" (click)="reset()"><lucide-icon [img]="I.RotateCcw" [size]="17" />Reset</button>
           </div>
         </div>
 
-        @if (checked().size || dirty()) {
+        @if (fullAccess()) { <p class="muted">{{ role().name }} has full access to everything; only its access scope can change.</p> }
+        @if ((checked().size && !fullAccess()) || dirty()) {
           <div class="bulk">
-            @if (checked().size) {
+            @if (checked().size && !fullAccess()) {
               <strong>{{ checked().size }} module(s) selected</strong>
               <button type="button" class="btn btn-outline btn-sm" (click)="bulk(true)">Grant All Actions</button>
               <button type="button" class="btn btn-outline btn-sm" (click)="bulk(false)">Revoke All Actions</button>
@@ -46,7 +47,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (m of modules; track m.name; let i = $index) {
+              @for (m of modules(); track m.name; let i = $index) {
                 @let e = current().entries[i];
                 <tr class="mod-row" [class.selected]="checked().has(i)">
                   <td class="w-check"><input type="checkbox" [checked]="checked().has(i)" (change)="toggleRow(i)" [attr.aria-label]="'Select ' + m.name" /></td>
@@ -55,23 +56,24 @@
                       <lucide-icon class="chev" [img]="expanded().has(i) ? I.ChevronDown : I.ChevronRight" [size]="16" />
                       <lucide-icon class="mod-ic" [img]="I.Box" [size]="18" />{{ m.name }}
                     </button>
+                    @if (m.off) { <span class="cell-sub">Switched off</span> }
                   </td>
                   @for (a of actions; track a; let c = $index) {
-                    <td class="center"><input type="checkbox" class="perm-box" [checked]="e.row[c]" (change)="toggleModuleCell(i, c)" [attr.aria-label]="a + ' – ' + m.name" /></td>
+                    <td class="center">@if (available(i, c)) { <input type="checkbox" class="perm-box" [checked]="e?.row?.[c]" [disabled]="fullAccess()" (change)="toggleModuleCell(i, c)" [attr.aria-label]="a + ' – ' + m.name" /> } @else { <span class="muted">–</span> }</td>
                   }
                 </tr>
                 @if (expanded().has(i)) {
-                  @for (s of m.subs ?? []; track s; let si = $index) {
+                  @for (s of m.subs; track s; let si = $index) {
                     <tr class="sub-row">
                       <td></td>
                       <td><span class="sub-name">{{ s }}</span></td>
                       @for (a of actions; track a; let c = $index) {
-                        <td class="center"><input type="checkbox" class="perm-box" [checked]="e.subs[si][c]" (change)="toggleSubCell(i, si, c)" [attr.aria-label]="a + ' – ' + s" /></td>
+                        <td class="center">@if (available(i, c, si)) { <input type="checkbox" class="perm-box" [checked]="e?.subs?.[si]?.[c]" [disabled]="fullAccess()" (change)="toggleSubCell(i, si, c)" [attr.aria-label]="a + ' – ' + s" /> } @else { <span class="muted">–</span> }</td>
                       }
                     </tr>
                   }
                 }
-              }
+              } @empty { <tr><td colspan="8" class="empty">{{ store.emptyText('access', 'No modules.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -82,29 +84,31 @@
         <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.Target" [size]="26" />Access Scope</h2></div>
         <div class="radios" role="radiogroup" aria-label="Access scope">
           <label class="radio"><input type="radio" name="scope" [checked]="current().mode === 'all'" (change)="setMode('all')" /><span><strong class="t-accent">All Organizations</strong> (Tenant)</span></label>
+          @if (api) { <label class="radio"><input type="radio" name="scope" [checked]="current().mode === 'assigned'" (change)="setMode('assigned')" /><span>Each user's own sites</span></label> }
           <label class="radio"><input type="radio" name="scope" [checked]="current().mode === 'specific'" (change)="setMode('specific')" /><span>Specific Organizations / Sites</span></label>
         </div>
-        <ul class="tree" [class.disabled]="current().mode === 'all'">
+        <ul class="tree" [class.disabled]="current().mode !== 'specific'">
           @for (g of current().tree; track g.name; let gi = $index) {
             <li>
               <div class="tree-row">
                 <button type="button" class="icon-btn tree-chev" (click)="toggleGroupOpen(gi)" [attr.aria-label]="(g.open ? 'Collapse ' : 'Expand ') + g.name">
                   <lucide-icon [img]="g.open ? I.ChevronDown : I.ChevronRight" [size]="16" />
                 </button>
-                <label class="check"><input type="checkbox" [checked]="groupState(g) === 'all'" [indeterminate]="groupState(g) === 'some'" [disabled]="current().mode === 'all'" (change)="toggleGroup(gi)" />
+                <label class="check"><input type="checkbox" [checked]="groupState(g) === 'all'" [indeterminate]="groupState(g) === 'some'" [disabled]="current().mode !== 'specific'" (change)="toggleGroup(gi)" />
                   <lucide-icon class="t-accent" [img]="I.Folder" [size]="16" />{{ g.name }}</label>
               </div>
               @if (g.open) {
                 <ul>
-                  @for (s of g.sites; track s.name; let si = $index) {
-                    <li><label class="check"><input type="checkbox" [checked]="s.checked" [disabled]="current().mode === 'all'" (change)="toggleSite(gi, si)" />{{ s.name }}</label></li>
+                  @for (s of g.sites; track s.id ?? s.name; let si = $index) {
+                    <li><label class="check"><input type="checkbox" [checked]="s.checked" [disabled]="current().mode !== 'specific'" (change)="toggleSite(gi, si)" />{{ s.name }}</label></li>
                   }
                 </ul>
               }
             </li>
-          }
+          } @empty { <li class="muted">{{ store.emptyText('sites', 'No sites in Master Data yet.') }}</li> }
         </ul>
         @if (current().mode === 'all') { <p class="muted">All current and future sites of the tenant are included.</p> }
+        @else if (current().mode === 'assigned') { <p class="muted">Each user acts on the sites set on the Users page.</p> }
         @else { <p class="muted">{{ siteCount() }} site(s) selected.</p> }
       </section>
     </div>
@@ -113,8 +117,8 @@
       <section class="card">
         <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.ShieldCheck" [size]="24" />Effective Permissions ({{ role().name }})</h2></div>
         <div class="eff">
-          <div class="eff-box"><lucide-icon [img]="I.LayoutGrid" [size]="30" /><span>Modules</span><strong>{{ effective().modules }} / {{ totals.modules }}</strong></div>
-          <div class="eff-box"><lucide-icon [img]="I.Layers" [size]="30" /><span>Sub-modules</span><strong>{{ effective().subs }} / {{ totals.subs }}</strong></div>
+          <div class="eff-box"><lucide-icon [img]="I.LayoutGrid" [size]="30" /><span>Modules</span><strong>{{ effective().modules }} / {{ totals().modules }}</strong></div>
+          <div class="eff-box"><lucide-icon [img]="I.Layers" [size]="30" /><span>Sub-modules</span><strong>{{ effective().subs }} / {{ totals().subs }}</strong></div>
           <div class="eff-box"><lucide-icon [img]="I.KeyRound" [size]="30" /><span>Permissions</span><strong>{{ effective().perms }}</strong></div>
           <div class="eff-box"><lucide-icon class="t-good" [img]="I.CircleCheck" [size]="30" /><span>Access Scope</span><strong>{{ effective().scope }}</strong></div>
         </div>
@@ -125,7 +129,7 @@
           <h2 class="rb-title"><lucide-icon [img]="I.Users" [size]="24" />Role Assignment (Users)</h2>
           <div class="inline">
             @if (checkedUsers().size) {
-              <button type="button" class="btn btn-outline btn-sm" (click)="unassignChecked()">Remove {{ checkedUsers().size }}</button>
+              <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="unassignChecked()">Remove {{ checkedUsers().size }}</button>
             }
             <button type="button" class="btn btn-accent-outline btn-sm" (click)="openAssign()"><lucide-icon [img]="I.Plus" [size]="16" />Assign Users</button>
           </div>
@@ -151,7 +155,7 @@
                     }
                   </td>
                 </tr>
-              } @empty { <tr><td colspan="6" class="empty">No users assigned to this role yet.</td></tr> }
+              } @empty { <tr><td colspan="6" class="empty">{{ store.emptyText('holders', 'No users assigned to this role yet.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -173,13 +177,13 @@
         @for (u of candidates(); track u.username) {
           <li><label class="check"><input type="checkbox" [checked]="pick().has(u.username)" (change)="togglePick(u.username)" />
             <span><strong>{{ u.username }}</strong> · {{ u.fullName }}<span class="cell-sub">{{ u.department }} · currently {{ u.role }}</span></span></label></li>
-        } @empty { <li class="muted">No more users to assign.</li> }
+        } @empty { <li class="muted">{{ store.emptyText('candidates', 'No more users to assign.') }}</li> }
       </ul>
       @if (pickTried && !pick().size) { <span class="field-error">Select at least one user</span> }
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="assignOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="assign()">Assign {{ pick().size || '' }} User(s)</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="assign()">Assign {{ pick().size || '' }} User(s)</button>
     </div>
   </aside>
 }

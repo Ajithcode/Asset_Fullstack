@@ -1,5 +1,5 @@
 import { sampleDay } from 'shared-ui';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   CalendarCheck, CalendarDays, CalendarX, ChevronLeft, ChevronRight, CircleCheck, Copy, EllipsisVertical, Funnel, LucideAngularModule,
@@ -7,8 +7,8 @@ import {
 } from 'lucide-angular';
 import { Kpi, MkKpis, MkPageHead, MkToast, Toast, nextId } from '../../../kit';
 import {
-  COUNTRIES, CRUMB_ENGINE, CRUMB_ROOT, CalTabs, CalendarStore, DAY_SHORT, EngineView, HOLIDAY_TYPES, Holiday, HolidayStatus, HolidayType,
-  MONTH_NAMES, YEARS, calendarTabs, dayLabel, monthGrid, nowStamp, parseYmd, stampLabel
+  CRUMB_ENGINE, CRUMB_ROOT, CalTabs, CalendarStore, DAY_SHORT, EngineView, HOLIDAY_TYPES, Holiday, HolidayStatus, HolidayType,
+  MONTH_NAMES, calendarTabs, dayLabel, monthGrid, nowStamp, parseYmd, stampLabel, today
 } from '../calendar-common';
 import { CalEngineViews } from '../calendar-views';
 import { APPLICABLE_SCOPES, BOTTOM_TABS, BottomTab, PAGE_SUBTITLE, PAGE_TITLE, START_HOLIDAY, TYPE_PILL } from './holiday-calendar.data';
@@ -31,8 +31,8 @@ export class HolidayCalendarPage {
   protected readonly title = PAGE_TITLE;
   protected readonly subtitle = PAGE_SUBTITLE;
   protected readonly tabs = calendarTabs('holiday');
-  protected readonly years = YEARS;
-  protected readonly countries = COUNTRIES;
+  protected readonly years = this.store.years;
+  protected readonly countries = this.store.countries;
   protected readonly types = HOLIDAY_TYPES;
   protected readonly bottomTabs = BOTTOM_TABS;
   protected readonly weekdays = DAY_SHORT;
@@ -44,10 +44,10 @@ export class HolidayCalendarPage {
   readonly view = signal<EngineView>('holiday');
   readonly holidays = this.store.holidays;
   readonly calendars = this.store.calendars;
-  readonly year = signal(2026);
+  readonly year = signal(this.store.api ? new Date().getFullYear() : 2026);
   readonly country = signal('India');
   readonly countryAll = computed(() => `All (${this.country()})`);
-  readonly applicableOptions = computed(() => [this.countryAll(), ...APPLICABLE_SCOPES]);
+  readonly applicableOptions = computed(() => [...new Set([this.countryAll(), ...APPLICABLE_SCOPES, ...this.form().applicableTo])]);
 
   // ---- list ----
   readonly search = signal('');
@@ -62,7 +62,7 @@ export class HolidayCalendarPage {
 
   /** Holidays of the chosen year and country (KPIs, mini calendar) */
   readonly yearHolidays = computed(() => this.holidays()
-    .filter((h) => h.country === this.country() && h.date.startsWith(String(this.year())))
+    .filter((h) => this.inCountry(h) && h.date.startsWith(String(this.year())))
     .sort((a, b) => a.date.localeCompare(b.date)));
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -99,7 +99,7 @@ export class HolidayCalendarPage {
   });
 
   // ---- details ----
-  readonly selectedId = signal(START_HOLIDAY);
+  readonly selectedId = signal(this.store.api ? '' : START_HOLIDAY);
   readonly selected = computed(() => this.holidays().find((h) => h.id === this.selectedId()) ?? null);
   readonly mode = signal<Mode>('view');
   readonly form = signal<HolidayForm>(this.formOf(this.selected()));
@@ -111,7 +111,7 @@ export class HolidayCalendarPage {
     const e: Record<string, string> = {};
     if (!f.name.trim()) e['name'] = 'Holiday name is required';
     if (!f.date) e['date'] = 'Holiday date is required';
-    else if (this.holidays().some((h) => h.date === f.date && h.country === this.country() && h.name.toLowerCase() === f.name.trim().toLowerCase() && (this.mode() === 'new' || h.id !== this.selectedId()))) e['name'] = 'This holiday already exists on that date';
+    else if (this.holidays().some((h) => h.date === f.date && this.inCountry(h) && h.name.toLowerCase() === f.name.trim().toLowerCase() && (this.mode() === 'new' || h.id !== this.selectedId()))) e['name'] = 'This holiday already exists on that date';
     if (!f.type) e['type'] = 'Select a type';
     if (!f.applicableTo.length) e['applicableTo'] = 'Select at least one';
     return e;
@@ -124,7 +124,7 @@ export class HolidayCalendarPage {
   });
 
   // ---- mini calendar ----
-  readonly mini = signal(this.monthOf(this.selected()?.date ?? sampleDay(-222)));
+  readonly mini = signal(this.monthOf(this.selected()?.date ?? (this.store.api ? today() : sampleDay(-222))));
   readonly miniLabel = computed(() => `${MONTH_NAMES[this.mini().month0]!.slice(0, 3)} ${this.mini().year}`);
   readonly miniCells = computed(() => {
     const byDate = new Map(this.yearHolidays().filter((h) => h.status === 'Active').map((h) => [h.date, h]));
@@ -135,6 +135,19 @@ export class HolidayCalendarPage {
       return { ...c, holiday: h ?? null, strong: c.key === sel?.date || checkedDates.has(c.key) };
     });
   });
+
+  constructor() {
+    this.store.load();
+    if (!this.store.api) return;
+    this.store.loadYear(this.year(), () => { if (this.mode() === 'view') this.selectFirst(); });
+    effect(() => {
+      const list = this.countries();
+      untracked(() => { if (!list.includes(this.country())) this.setCountry(list[0] ?? 'India'); });
+    });
+  }
+
+  /** Holidays of a holiday calendar for no particular region count everywhere */
+  private inCountry(h: Holiday): boolean { return !h.country || h.country.toLowerCase() === this.country().toLowerCase(); }
 
   private formOf(h: Holiday | null): HolidayForm {
     return h ? { name: h.name, date: h.date, type: h.type, applicableTo: [...h.applicableTo], description: h.description } : { name: '', date: '', type: '', applicableTo: [], description: '' };
@@ -149,7 +162,8 @@ export class HolidayCalendarPage {
     this.year.set(y);
     this.page.set(1);
     this.mini.set({ year: y, month0: this.mini().month0 });
-    this.selectFirst();
+    if (this.store.api) this.store.loadYear(y, () => { if (this.year() === y) this.selectFirst(); });
+    else this.selectFirst();
   }
 
   setCountry(c: string): void {
@@ -175,6 +189,7 @@ export class HolidayCalendarPage {
     this.confirmDelete.set(false);
     this.menuFor.set(null);
     this.mini.set(this.monthOf(h.date));
+    if (this.store.api) this.store.loadAudit(h);
   }
 
   toggleCheck(id: string): void {
@@ -205,6 +220,12 @@ export class HolidayCalendarPage {
 
   toggleApplicable(o: string): void {
     const cur = this.form().applicableTo;
+    if (this.store.api && !cur.includes(o)) {
+      // "All" already covers the rest: the server takes one or the other
+      const all = this.countryAll();
+      this.patch({ applicableTo: o === all ? [all] : [...cur.filter((x) => x !== all), o] });
+      return;
+    }
     this.patch({ applicableTo: cur.includes(o) ? cur.filter((x) => x !== o) : [...cur, o] });
   }
 
@@ -232,6 +253,14 @@ export class HolidayCalendarPage {
     this.tried.set(true);
     if (Object.keys(this.errors()).length) return;
     const f = this.form();
+    if (this.store.api) {
+      const isNew = this.mode() === 'new';
+      this.store.saveHoliday(isNew ? null : this.selected(), f, this.country(), (id) => {
+        this.showSaved(id);
+        this.toast.show(isNew ? `Holiday "${f.name.trim()}" added` : 'Holiday saved');
+      });
+      return;
+    }
     const type = f.type as HolidayType;
     const at = nowStamp();
     let saved: Holiday;
@@ -258,7 +287,33 @@ export class HolidayCalendarPage {
     this.select(saved);
   }
 
+  /** Selects a holiday the server just saved, on its page of the list */
+  private showSaved(id: string): void {
+    const saved = this.holidays().find((h) => h.id === id);
+    if (!saved) return;
+    this.year.set(parseYmd(saved.date).getFullYear());
+    const idx = this.filtered().findIndex((h) => h.id === id);
+    if (idx >= 0) this.page.set(Math.floor(idx / this.pageSize()) + 1);
+    this.select(saved);
+  }
+
+  /** Shows the selected holiday again after the list was reloaded */
+  private reselect(): void {
+    const cur = this.selected();
+    if (cur) this.store.loadAudit(cur); else this.selectFirst();
+    this.goPage(this.page());
+  }
+
   duplicate(h: Holiday): void {
+    if (this.store.api) {
+      this.menuFor.set(null);
+      this.store.saveHoliday(null, { ...this.formOf(h), name: `${h.name} (Copy)` }, h.country || this.country(), (id) => {
+        this.showSaved(id);
+        this.mode.set('edit');
+        this.toast.show('Holiday duplicated – adjust the date and save');
+      }, h);
+      return;
+    }
     const copy: Holiday = {
       ...h, id: nextId(this.holidays().map((x) => x.id), 'HOL-', 4), name: `${h.name} (Copy)`, applicableTo: [...h.applicableTo], calendars: [...h.calendars],
       audit: [{ at: nowStamp(), by: 'Demo Admin', text: `Duplicated from ${h.name}` }]
@@ -270,6 +325,11 @@ export class HolidayCalendarPage {
   }
 
   setStatusOf(h: Holiday, status: HolidayStatus): void {
+    if (this.store.api) {
+      this.menuFor.set(null);
+      this.store.setHolidayStatus([h], status, () => { this.reselect(); this.toast.show(`${h.name} ${status === 'Cancelled' ? 'cancelled' : 'reinstated'}`); });
+      return;
+    }
     this.holidays.set(this.holidays().map((x) => (x.id === h.id ? { ...x, status, audit: [{ at: nowStamp(), by: 'Demo Admin', text: status === 'Cancelled' ? 'Holiday cancelled' : 'Holiday reinstated' }, ...x.audit] } : x)));
     this.menuFor.set(null);
     this.toast.show(`${h.name} ${status === 'Cancelled' ? 'cancelled' : 'reinstated'}`);
@@ -277,6 +337,17 @@ export class HolidayCalendarPage {
 
   remove(id: string): void {
     const h = this.holidays().find((x) => x.id === id);
+    if (this.store.api) {
+      if (!h) return;
+      this.confirmDelete.set(false);
+      this.menuFor.set(null);
+      this.store.deleteHolidays([h], () => {
+        const left = new Set(this.checked()); left.delete(id); this.checked.set(left);
+        this.reselect();
+        this.toast.show(`Holiday "${h.name}" deleted`);
+      });
+      return;
+    }
     this.holidays.set(this.holidays().filter((x) => x.id !== id));
     const next = new Set(this.checked()); next.delete(id); this.checked.set(next);
     this.confirmDelete.set(false);
@@ -288,6 +359,16 @@ export class HolidayCalendarPage {
 
   bulk(action: 'cancel' | 'delete'): void {
     const ids = this.checked();
+    if (this.store.api) {
+      const picked = this.holidays().filter((h) => ids.has(h.id));
+      const done = () => {
+        this.toast.show(`${picked.length} holiday(s) ${action === 'delete' ? 'deleted' : 'cancelled'}`);
+        this.checked.set(new Set());
+        this.reselect();
+      };
+      if (action === 'delete') this.store.deleteHolidays(picked, done); else this.store.setHolidayStatus(picked, 'Cancelled', done);
+      return;
+    }
     if (action === 'delete') this.holidays.set(this.holidays().filter((h) => !ids.has(h.id)));
     else this.holidays.set(this.holidays().map((h) => (ids.has(h.id) ? { ...h, status: 'Cancelled' } : h)));
     this.toast.show(`${ids.size} holiday(s) ${action === 'delete' ? 'deleted' : 'cancelled'}`);
@@ -300,11 +381,16 @@ export class HolidayCalendarPage {
 
   isLinked(code: string): boolean { return !!this.selected()?.calendars.includes(code); }
 
-  toggleLink(code: string): void {
+  toggleLink(code: string, e: Event): void {
     const h = this.selected();
     if (!h) return;
     const on = h.calendars.includes(code);
     const name = this.store.calendarName(code);
+    if (this.store.api) {
+      (e.target as HTMLInputElement).checked = on;  // follows once the server has saved it
+      this.store.linkHoliday(h, code, !on, () => this.toast.show(`${h.name} ${on ? 'removed from' : 'applied to'} ${name}`));
+      return;
+    }
     this.holidays.set(this.holidays().map((x) => (x.id === h.id
       ? { ...x, calendars: on ? x.calendars.filter((c) => c !== code) : [...x.calendars, code], audit: [{ at: nowStamp(), by: 'Demo Admin', text: `${on ? 'Unlinked from' : 'Linked to'} ${name}` }, ...x.audit] }
       : x)));

@@ -14,7 +14,7 @@
       <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.FolderOpen" [size]="28" /></span>
         <div class="kpi-text"><span class="kpi-label">Total Documents</span><span class="kpi-value">{{ num(totalDocs()) }}</span></div></div>
       <div class="kpi kpi--white kpi--green-icon"><span class="kpi-icon"><lucide-icon [img]="i.Database" [size]="28" /></span>
-        <div class="kpi-text grow"><span class="kpi-label">Storage Used</span><span class="kpi-value kpi-value--sm">{{ num(storageUsed()) }} GB / 2 TB</span>
+        <div class="kpi-text grow"><span class="kpi-label">Storage Used</span><span class="kpi-value kpi-value--sm">{{ storageLabel() }}</span>
           <span class="kpi-meter"><span class="bar"><span [style.width.%]="storagePct()"></span></span>{{ storagePct() }}%</span></div></div>
       <div class="kpi kpi--white kpi--blue-icon"><span class="kpi-icon"><lucide-icon [img]="i.FilePlus" [size]="28" /></span>
         <div class="kpi-text"><span class="kpi-label">File Types</span><span class="kpi-value">{{ fileTypeCount() }}</span></div></div>
@@ -46,7 +46,7 @@
               @if (r.count !== null) { <span class="tree-count">{{ num(r.count) }}</span> }
             </li>
           } @empty {
-            <li class="empty">No folders match</li>
+            <li class="empty">{{ store.emptyText('folders', 'No folders match') }}</li>
           }
         </ul>
       </section>
@@ -91,7 +91,8 @@
         @if (confirmDelete(); as ids) {
           <div class="confirm" style="margin-bottom:10px">
             Delete {{ ids.length === 1 ? 'this document' : ids.length + ' documents' }}? This cannot be undone.
-            <button type="button" class="btn btn-danger btn-sm" (click)="doDelete()">Delete</button>
+            @if (deleteLinked()) { {{ ids.length === 1 ? 'It is' : deleteLinked() + ' of them are' }} linked to business records and will be unlinked. }
+            <button type="button" class="btn btn-danger btn-sm" [disabled]="store.saving()" (click)="doDelete()">Delete</button>
             <button type="button" class="btn btn-outline btn-sm" (click)="confirmDelete.set(null)">Cancel</button>
           </div>
         }
@@ -134,6 +135,7 @@
                             <button type="button" (click)="download([d])">Download</button>
                             @if (d.status === 'Archived') { <button type="button" (click)="setStatus([d.id], 'Active')">Restore</button> }
                             @else { <button type="button" (click)="setStatus([d.id], 'Archived')">Archive</button> }
+                            @if (api && d.status === 'Draft') { <button type="button" (click)="setStatus([d.id], 'Active')">Publish</button> }
                             <button type="button" class="c-bad" (click)="askDelete([d.id])">Delete</button>
                           </div>
                         }
@@ -141,7 +143,7 @@
                     </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="10" class="empty">No documents in this folder match the filters</td></tr>
+                  <tr><td colspan="10" class="empty">{{ store.emptyText('docs', 'No documents in this folder match the filters') }}</td></tr>
                 }
               </tbody>
             </table>
@@ -160,11 +162,12 @@
                 <span>@for (t of d.tags; track t) { <span class="tag">{{ t }}</span> }</span>
               </article>
             } @empty {
-              <p class="empty">No documents in this folder match the filters</p>
+              <p class="empty">{{ store.emptyText('docs', 'No documents in this folder match the filters') }}</p>
             }
           </div>
         }
 
+        @if (limited()) { <p class="muted">Only the first 1,000 documents are listed. Open a folder to see all of its documents.</p> }
         <div class="pager">
           <span>{{ rangeLabel() }}</span>
           <div class="pages">
@@ -214,16 +217,27 @@
             }
           </ul>
         }
+        @if (filesError()) { <span class="field-error">{{ filesError() }}</span> }
         @if (oversize().length) { <span class="field-error">Too large: {{ oversize()[0].name }}@if (oversize().length > 1) { and {{ oversize().length - 1 }} more }</span> }
       </div>
       <label class="field">
         <span class="field-label">Folder <span class="req">*</span></span>
         <select class="control" [class.invalid]="tried() && !form().folder" [ngModel]="form().folder" (ngModelChange)="patchForm({ folder: $event })">
           <option value="">Select folder</option>
-          @for (f of leafFolders; track f.id) { <option [value]="f.id">{{ f.label }}</option> }
+          @for (f of leafFolders(); track f.id) { <option [value]="f.id">{{ f.label }}</option> }
         </select>
         @if (tried() && !form().folder) { <span class="field-error">Folder is required</span> }
       </label>
+      @if (api) {
+        <label class="field">
+          <span class="field-label">Document Type</span>
+          <select class="control" [ngModel]="form().docType" (ngModelChange)="patchForm({ docType: $event })">
+            <option value="">–</option>
+            @for (t of docTypes(); track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+        </label>
+        <sps-doc-meta [folderPath]="uploadPath()" [docType]="form().docType" [tried]="tried()" [(values)]="meta" />
+      }
       <label class="field">
         <span class="field-label">Tags</span>
         <input class="control" placeholder="Comma separated, e.g. HR, Policy" [ngModel]="form().tags" (ngModelChange)="patchForm({ tags: $event })" />
@@ -238,7 +252,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="uploadOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveUpload()"><lucide-icon [img]="i.CloudUpload" [size]="16" />Upload</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveUpload()"><lucide-icon [img]="i.CloudUpload" [size]="16" />Upload</button>
     </div>
   </aside>
 }
@@ -253,24 +267,34 @@
       <button type="button" class="icon-btn" (click)="viewing.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
     </div>
     <div class="drawer-body">
-      <div class="paper">
-        <h3>{{ docTitle(d.name) }}</h3>
-        <span class="paper-meta">{{ d.id }} · {{ d.version }} · {{ d.uploadedOn }}</span>
-        <i></i><i class="mid"></i><i></i><i class="short"></i><i></i><i class="mid"></i>
-      </div>
+      @if (api) { <sps-doc-preview [doc]="d.id" [name]="d.name" [bytes]="d.bytes ?? 0" /> }
+      @else {
+        <div class="paper">
+          <h3>{{ docTitle(d.name) }}</h3>
+          <span class="paper-meta">{{ d.id }} · {{ d.version }} · {{ d.uploadedOn }}</span>
+          <i></i><i class="mid"></i><i></i><i class="short"></i><i></i><i class="mid"></i>
+        </div>
+      }
       <dl class="kvs kvs--muted">
-        <dt>Document ID</dt><dd>{{ d.id }}</dd>
-        <dt>Folder</dt><dd>{{ folderLabel(d.folder) }}</dd>
+        <dt>Document ID</dt><dd>{{ d.code ?? d.id }}</dd>
+        <dt>Folder</dt><dd>{{ d.folderPath ?? folderLabel(d.folder) }}</dd>
+        @if (api) { <dt>Document Type</dt><dd>{{ d.docType ?? '–' }}</dd> }
         <dt>File Type</dt><dd>{{ fileExt(d.name) }} · {{ d.size }}</dd>
         <dt>Version</dt><dd>{{ d.version }}</dd>
         <dt>Uploaded</dt><dd>{{ d.uploadedBy }}, {{ d.uploadedOn }}</dd>
         <dt>Status</dt><dd><span class="status" [class]="'status status--' + toneOf(d.status)">{{ d.status }}</span></dd>
         <dt>Tags</dt><dd>@for (t of d.tags; track t) { <span class="tag">{{ t }}</span> } @empty { – }</dd>
+        @if (detail(); as x) {
+          <dt>Linked Records</dt><dd>{{ d.links ?? 0 }}</dd>
+          @if (x.description) { <dt>Description</dt><dd>{{ x.description }}</dd> }
+          @for (m of x.metadata; track m.fieldId) { <dt>{{ m.name }}</dt><dd>{{ m.value }}</dd> }
+        }
       </dl>
     </div>
     <div class="drawer-foot">
       @if (d.status === 'Archived') { <button type="button" class="btn btn-outline" (click)="setStatus([d.id], 'Active')"><lucide-icon [img]="i.ArchiveRestore" [size]="16" />Restore</button> }
       @else { <button type="button" class="btn btn-outline" (click)="setStatus([d.id], 'Archived')"><lucide-icon [img]="i.Archive" [size]="16" />Archive</button> }
+      @if (api && d.status === 'Draft') { <button type="button" class="btn btn-outline" (click)="setStatus([d.id], 'Active')"><lucide-icon [img]="i.ShieldCheck" [size]="16" />Publish</button> }
       <button type="button" class="btn btn-primary" (click)="download([d])"><lucide-icon [img]="i.Download" [size]="16" />Download</button>
     </div>
   </aside>

@@ -16,7 +16,7 @@
             <div class="inline">
               <select class="select-sm" aria-label="Site" [ngModel]="siteFilter()" (ngModelChange)="setSite($event)">
                 <option value="">All Sites</option>
-                @for (s of sites; track s) { <option [value]="s">{{ s }}</option> }
+                @for (s of sites(); track s.value) { <option [value]="s.value">{{ s.name }}</option> }
               </select>
               <select class="select-sm" aria-label="Event type" [ngModel]="typeFilter()" (ngModelChange)="setType($event)">
                 <option value="">All Event Types</option>
@@ -31,7 +31,7 @@
               <thead><tr><th>Time</th><th>Event</th><th>Asset / Device</th><th>Location</th><th>Severity</th><th>Status</th><th class="center">Actions</th></tr></thead>
               <tbody>
                 @for (e of pageRows(); track e.id) {
-                  <tr class="clickable" [class.selected]="selectedId() === e.id" (click)="selectedId.set(e.id)">
+                  <tr class="clickable" [class.selected]="selectedId() === e.id" (click)="select(e.id)">
                     <td class="nowrap">{{ e.time }}</td>
                     <td><span class="ev-name"><lucide-icon [img]="eventIcons[e.icon]" [size]="17" [class]="'ev-ico ev-ico--' + e.severity" />{{ e.type }}</span></td>
                     <td class="nowrap">{{ e.device }}</td>
@@ -42,22 +42,22 @@
                       <button type="button" class="icon-btn" aria-label="Event actions" (click)="menuFor.set(menuFor() === e.id ? null : e.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
                       @if (menuFor() === e.id) {
                         <div class="menu">
-                          <button type="button" [disabled]="e.status !== 'Active' && e.status !== 'Escalated'" (click)="setStatus(e, 'Acknowledged')">Acknowledge</button>
-                          <button type="button" [disabled]="e.status === 'In Progress' || e.status === 'Resolved'" (click)="setStatus(e, 'In Progress')">Start Work</button>
-                          <button type="button" [disabled]="e.status === 'Resolved'" (click)="setStatus(e, 'Resolved')">Resolve</button>
-                          <button type="button" [disabled]="e.status === 'Resolved' || e.status === 'Escalated'" (click)="setStatus(e, 'Escalated')">Escalate</button>
+                          <button type="button" [disabled]="e.row?.canAct === false || (e.status !== 'Active' && e.status !== 'Escalated')" (click)="setStatus(e, 'Acknowledged')">Acknowledge</button>
+                          <button type="button" [disabled]="e.row?.canAct === false || e.status === 'In Progress' || e.status === 'Resolved'" (click)="setStatus(e, 'In Progress')">Start Work</button>
+                          <button type="button" [disabled]="e.row?.canAct === false || e.status === 'Resolved'" (click)="setStatus(e, 'Resolved')">Resolve</button>
+                          <button type="button" [disabled]="e.row?.canAct === false || e.status === 'Resolved' || e.status === 'Escalated'" (click)="setStatus(e, 'Escalated')">Escalate</button>
                         </div>
                       }
                     </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="7" class="empty">No events match the filters.</td></tr>
+                  <tr><td colspan="7" class="empty">{{ none('events', 'No events match the filters.') }}</td></tr>
                 }
               </tbody>
             </table>
           </div>
           <div class="pager">
-            <span>Showing {{ showingFrom() }} – {{ showingTo() }} of {{ filtered().length }}</span>
+            <span>Showing {{ showingFrom() }} – {{ showingTo() }} of {{ num(matching()) }}</span>
             <div class="pages">
               <button type="button" aria-label="Previous page" [disabled]="page() === 1" (click)="goPage(page() - 1)"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
               @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
@@ -93,11 +93,42 @@
               <dt>Location</dt><dd>{{ s.location }}</dd>
               <dt>Detected At</dt><dd>{{ s.time }}</dd>
               <dt>Current Status</dt><dd><span [class]="'st st--dot st--' + s.status.replace(' ', '')"><i></i>{{ s.status }}</span></dd>
+              @if (s.row; as r) {
+                @if (r.condition) { <dt>Condition</dt><dd>{{ r.condition }}@if (r.lastValue) { <span class="cell-sub">Last value {{ r.lastValue }}</span> }</dd> }
+                @if (r.ruleName) { <dt>Rule</dt><dd>{{ r.ruleName }}</dd> }
+                @if (r.occurrences > 1) { <dt>Occurrences</dt><dd>{{ num(r.occurrences) }}@if (r.relatedDevices?.length) { <span class="cell-sub">Also {{ r.relatedDevices!.join(', ') }}</span> }</dd> }
+                @if (r.acknowledgedBy) { <dt>Taken On By</dt><dd>{{ r.acknowledgedBy }}</dd> }
+                @if (r.resolution) { <dt>Resolution</dt><dd>{{ r.resolution }}<span class="cell-sub">{{ r.resolvedBy }}</span></dd> }
+                @if (r.followUp; as f) {
+                  <dt>{{ f.action === 'Raise Incident' ? 'Incident' : 'Work Order' }}</dt><dd>{{ f.reference ?? f.status }}@if (f.note) { <span class="cell-sub">{{ f.note }}</span> }</dd>
+                }
+              }
             </dl>
+            @if (s.row?.canAct && s.row?.followUp; as f) {
+              @if (f.action === 'Create Work Order' && f.status === 'Requested') {
+                <div class="field top-gap">
+                  <label class="field-label" for="ev-ref">Work order number</label>
+                  <span class="inline"><input id="ev-ref" class="control" [(ngModel)]="reference" /><button type="button" class="btn btn-accent-outline btn-sm" [disabled]="store.saving()" (click)="saveReference(s)">Record</button></span>
+                  <span class="cell-sub">Make the work order in Maintenance, then record its number here.</span>
+                </div>
+              }
+            }
+            @if (resolving() === s.id) {
+              <div class="field top-gap">
+                <label class="field-label" for="ev-res">What was done? <span class="req">*</span></label>
+                <textarea id="ev-res" class="control" rows="3" [class.invalid]="resolveSubmitted() && !resolution.trim()" [(ngModel)]="resolution"></textarea>
+                @if (resolveSubmitted() && !resolution.trim()) { <span class="field-error">Say how it was resolved</span> }
+              </div>
+              <div class="ev-actions">
+                <button type="button" class="btn btn-outline btn-sm" (click)="resolving.set(null)">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveResolution(s)">Resolve</button>
+              </div>
+            } @else if (s.row?.canAct !== false) {
             <div class="ev-actions">
               @if (s.status === 'Active' || s.status === 'Escalated') { <button type="button" class="btn btn-accent-outline btn-sm" (click)="setStatus(s, 'Acknowledged')">Acknowledge</button> }
               @if (s.status !== 'Resolved') { <button type="button" class="btn btn-primary btn-sm" (click)="setStatus(s, 'Resolved')">Resolve</button> }
             </div>
+            }
           } @else {
             <p class="empty">Select an event to see its details.</p>
           }
@@ -164,13 +195,29 @@
             </div>
             <div class="field">
               <label class="field-label" for="er-th">Threshold / Condition <span class="req">*</span></label>
-              <input id="er-th" class="control" placeholder="e.g. Humidity > 70%" [class.invalid]="ruleSubmitted() && !ruleForm.threshold.trim()" [(ngModel)]="ruleForm.threshold" />
+              <input id="er-th" class="control" placeholder="e.g. Humidity > 70%" [class.invalid]="ruleSubmitted() && !ruleForm.threshold.trim()" [(ngModel)]="ruleForm.threshold" (blur)="checkCondition()" />
+              @if (conditionNote(); as c) {
+                @if (c.error) { <span class="field-error">{{ c.error }}</span> } @else if (c.warning) { <span class="cell-sub">{{ c.warning }}. The rule works once one does.</span> }
+              }
               @if (ruleSubmitted() && !ruleForm.threshold.trim()) { <span class="field-error">Condition is required</span> }
             </div>
             <div class="field">
               <label class="field-label" for="er-cor">Correlation</label>
-              <input id="er-cor" class="control" [(ngModel)]="ruleForm.correlation" />
+              @if (api) {
+                <select id="er-cor" class="control" [(ngModel)]="ruleForm.correlateBy">
+                  <option value="">None</option>
+                  @for (c of correlations; track c) { <option [value]="c">{{ c }}</option> }
+                </select>
+              } @else {
+                <input id="er-cor" class="control" [(ngModel)]="ruleForm.correlation" />
+              }
             </div>
+            @if (api && ruleForm.correlateBy) {
+              <div class="field">
+                <label class="field-label" for="er-min">Within (minutes) <span class="req">*</span></label>
+                <input id="er-min" type="number" min="1" class="control" [class.invalid]="ruleSubmitted() && !(ruleForm.correlateMinutes && ruleForm.correlateMinutes > 0)" [(ngModel)]="ruleForm.correlateMinutes" />
+              </div>
+            }
             <div class="inline form-actions">
               <button type="button" class="btn btn-outline btn-sm" (click)="cancelRule()">Cancel</button>
               <button type="button" class="btn btn-primary btn-sm" (click)="saveRule()">Save</button>
@@ -181,24 +228,33 @@
           <table class="tbl">
             <thead><tr><th>Rule</th><th>Event Type</th><th>Threshold / Condition</th><th>Correlation</th><th>Enabled</th><th></th></tr></thead>
             <tbody>
-              @for (r of rules(); track r.name) {
+              @for (r of rules(); track r.id ?? r.name) {
                 <tr>
                   <td class="strong">{{ r.name }}</td><td>{{ r.type }}</td><td>{{ r.threshold }}</td><td>{{ r.correlation }}</td>
-                  <td><label class="switch"><input type="checkbox" [checked]="r.enabled" (change)="toggleRule(r)" [attr.aria-label]="'Enable ' + r.name" /><span class="track"></span></label></td>
-                  <td><button type="button" class="icon-btn" title="Delete" (click)="removeRule(r)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
+                  <td><label class="switch"><input type="checkbox" [checked]="r.enabled" [disabled]="r.canChange === false" (change)="toggleRule(r)" [attr.aria-label]="'Enable ' + r.name" /><span class="track"></span></label></td>
+                  <td><button type="button" class="icon-btn" title="Delete" [disabled]="r.canChange === false" (click)="removeRule(r)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
                 </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">{{ none('rules', 'No rules defined.') }}</td></tr>
               }
             </tbody>
           </table>
         </div>
+        @if (confirming(); as c) { @if (c.kind === 'rule') {
+          <div class="confirm" role="alert">
+            <span class="grow">Delete the rule {{ c.name }}?</span>
+            <button type="button" class="btn btn-outline btn-sm" (click)="confirming.set(null)">Keep</button>
+            <button type="button" class="btn btn-primary btn-sm" (click)="confirmRemove()">Delete</button>
+          </div>
+        } }
       </section>
     }
 
     @case ('stream') {
       <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr)">
         <section class="card">
-          <h2 class="card-title"><lucide-icon [img]="icons.ChartSpline" [size]="20" />Events by Type (current feed)</h2>
-          <ra-donut-chart [slices]="byType()" centerLabel="Events" [size]="180" />
+          <h2 class="card-title"><lucide-icon [img]="icons.ChartSpline" [size]="20" />{{ api ? 'Events by Type' : 'Events by Type (current feed)' }}</h2>
+          @if (!api || byType().length) { <ra-donut-chart [slices]="byType()" centerLabel="Events" [size]="180" /> } @else { <p class="empty">{{ none('overview', 'No events yet.') }}</p> }
         </section>
         <section class="card">
           <h2 class="card-title"><lucide-icon [img]="icons.MapPin" [size]="20" />Events by Site</h2>
@@ -206,7 +262,9 @@
             <thead><tr><th>Site</th><th class="num">Events</th><th class="num">Open</th><th class="num">Critical</th></tr></thead>
             <tbody>
               @for (s of bySite(); track s.site) {
-                <tr class="clickable" (click)="setSite(s.site); tab.set('events')" title="Show this site's events"><td class="strong">{{ s.site }}</td><td class="num">{{ s.total }}</td><td class="num">{{ s.open }}</td><td class="num">{{ s.critical }}</td></tr>
+                <tr class="clickable" (click)="setSite(api ? s.key ?? '' : s.site, s.site); tab.set('events')" title="Show this site's events"><td class="strong">{{ s.site }}</td><td class="num">{{ s.total }}</td><td class="num">{{ s.open }}</td><td class="num">{{ s.critical }}</td></tr>
+              } @empty {
+                <tr><td colspan="4" class="empty">{{ none('overview', 'No events yet.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -220,14 +278,14 @@
         <div class="form-grid">
           <div class="field">
             <label class="field-label" for="ds-hot">Keep events online for</label>
-            <select id="ds-hot" class="control" [(ngModel)]="retention.hot"><option>7 days</option><option>30 days</option><option>90 days</option></select>
+            <select id="ds-hot" class="control" [(ngModel)]="retention.hot">@for (d of onlineChoices(); track d) { <option [value]="d">{{ d }}</option> }</select>
           </div>
           <div class="field">
             <label class="field-label" for="ds-arc">Archive retention</label>
-            <select id="ds-arc" class="control" [(ngModel)]="retention.archive"><option>1 year</option><option>3 years</option><option>7 years</option></select>
+            <select id="ds-arc" class="control" [(ngModel)]="retention.archive">@for (d of archiveChoices(); track d) { <option [value]="d">{{ d }}</option> }</select>
           </div>
         </div>
-        <div class="note top-gap"><lucide-icon [img]="icons.Archive" [size]="18" />{{ events().length }} events in the live store · {{ archived() }} archived this session.</div>
+        <div class="note top-gap"><lucide-icon [img]="icons.Archive" [size]="18" />{{ num(stored().live) }} events in the live store · {{ num(stored().archived) }} {{ api ? 'in the archive. Resolved events are archived by themselves, and deleted when the archive retention is over.' : 'archived this session.' }}</div>
         <div class="inline form-actions top-gap">
           <button type="button" class="btn btn-accent-outline" (click)="archiveResolved()"><lucide-icon [img]="icons.Archive" [size]="16" />Archive Resolved Now</button>
           <span class="grow"></span>
@@ -247,9 +305,9 @@
             @if (settingsSubmitted() && !(settings.liveSeconds && settings.liveSeconds >= 2)) { <span class="field-error">Minimum 2 seconds</span> }
           </div>
           <div class="field">
-            <label class="field-label" for="es-dd">De-duplicate within (minutes) <span class="req">*</span></label>
-            <input id="es-dd" type="number" min="1" class="control" [class.invalid]="settingsSubmitted() && !(settings.dedupeMin && settings.dedupeMin > 0)" [(ngModel)]="settings.dedupeMin" />
-            @if (settingsSubmitted() && !(settings.dedupeMin && settings.dedupeMin > 0)) { <span class="field-error">Enter a positive number</span> }
+            <label class="field-label" for="es-dd">{{ api ? 'Reopen instead of repeating within (minutes, 0: off)' : 'De-duplicate within (minutes)' }} <span class="req">*</span></label>
+            <input id="es-dd" type="number" [min]="api ? 0 : 1" class="control" [class.invalid]="settingsSubmitted() && dedupeInvalid" [(ngModel)]="settings.dedupeMin" />
+            @if (settingsSubmitted() && dedupeInvalid) { <span class="field-error">Enter a positive number</span> }
           </div>
           <label class="switch span-2"><input type="checkbox" [(ngModel)]="settings.autoAck" /><span class="track"></span>Auto-acknowledge low severity events</label>
           <label class="switch span-2"><input type="checkbox" [(ngModel)]="settings.autoClose" /><span class="track"></span>Auto-close events when the condition clears</label>
@@ -282,6 +340,13 @@
               }
             </tbody>
           </table>
+          @if (confirming(); as c) { @if (c.kind === 'type') {
+            <div class="confirm" role="alert">
+              <span class="grow">Delete the event type {{ c.name }}?</span>
+              <button type="button" class="btn btn-outline btn-sm" (click)="confirming.set(null)">Keep</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="confirmRemove()">Delete</button>
+            </div>
+          } }
           <div class="add-type">
             <div class="field">
               <label class="field-label" for="nt-name">New Event Type <span class="req">*</span></label>
@@ -298,42 +363,57 @@
           </div>
         }
         @case ('rules') {
-          @for (r of rules(); track r.name) {
+          @for (r of rules(); track r.id ?? r.name) {
             <div class="cfg-row">
               <span class="grow"><b>{{ r.name }}</b><span class="cell-sub">{{ r.type }} · {{ r.threshold }} · {{ r.correlation }}</span></span>
-              <label class="switch"><input type="checkbox" [checked]="r.enabled" (change)="toggleRule(r)" [attr.aria-label]="'Enable ' + r.name" /><span class="track"></span></label>
+              <label class="switch"><input type="checkbox" [checked]="r.enabled" [disabled]="r.canChange === false" (change)="toggleRule(r)" [attr.aria-label]="'Enable ' + r.name" /><span class="track"></span></label>
             </div>
-          }
+          } @empty { <p class="empty">{{ none('rules', 'No rules defined.') }}</p> }
         }
         @case ('notifications') {
           @for (c of channels; track c.name) {
-            <label class="switch"><input type="checkbox" [(ngModel)]="c.enabled" /><span class="track"></span>{{ c.name }}</label>
+            <label class="switch"><input type="checkbox" [disabled]="c.available === false" [(ngModel)]="c.enabled" /><span class="track"></span>{{ c.name }}</label>
+            @if (c.note) { <span class="cell-sub">{{ c.note }}</span> }
           }
           <div class="field">
             <label class="field-label" for="nf-rec">Default recipients</label>
-            <input id="nf-rec" class="control" [(ngModel)]="recipients" />
+            <input id="nf-rec" class="control" [attr.list]="api ? 'nf-people' : null" [(ngModel)]="recipients" />
+            @if (api) {
+              <span class="cell-sub">Roles, people or email addresses, separated by commas. Told about events whose rule names nobody.</span>
+              <datalist id="nf-people">
+                @for (r of store.people().roles; track r) { <option [value]="r">Role</option> }
+                @for (u of store.people().users; track u.key) { <option [value]="u.key">{{ u.name }}</option> }
+              </datalist>
+            }
           </div>
         }
         @case ('escalation') {
           <table class="tbl tbl-compact">
-            <thead><tr><th>Level</th><th>Escalate after (min)</th><th>Notify</th></tr></thead>
+            <thead><tr><th>Level</th><th>Escalate after (min)</th><th>Notify</th>@if (api) { <th></th> }</tr></thead>
             <tbody>
-              @for (l of escalation; track l.level) {
+              @for (l of escalation; track l.level; let i = $index) {
                 <tr>
                   <td class="strong">{{ l.level }}</td>
                   <td><input type="number" min="1" class="control" [attr.aria-label]="l.level + ' minutes'" [class.invalid]="escalationSubmitted() && !(l.afterMin && l.afterMin > 0)" [(ngModel)]="l.afterMin" /></td>
                   <td><input class="control" [attr.aria-label]="l.level + ' notify'" [class.invalid]="escalationSubmitted() && !l.notify.trim()" [(ngModel)]="l.notify" /></td>
+                  @if (api) { <td><button type="button" class="icon-btn" [attr.aria-label]="'Remove ' + l.level" (click)="removeLevel(i)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button></td> }
                 </tr>
+              } @empty {
+                <tr><td colspan="4" class="empty">{{ none('settings', 'Events are not escalated.') }}</td></tr>
               }
             </tbody>
           </table>
+          @if (api) {
+            <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="escalation.length >= 5" (click)="addLevel()"><lucide-icon [img]="icons.Plus" [size]="15" />Add Level</button>
+            <span class="cell-sub">Minutes since the event was raised. Notify: roles, people or email addresses, separated by commas.</span>
+          }
           @if (escalationSubmitted()) { <span class="field-error">Every level needs minutes &gt; 0 and a recipient</span> }
         }
       }
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="cancelConfig()">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveConfig()">Save</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveConfig()">{{ api && (key === 'types' || key === 'rules') ? 'Done' : 'Save' }}</button>
     </div>
   </aside>
 }

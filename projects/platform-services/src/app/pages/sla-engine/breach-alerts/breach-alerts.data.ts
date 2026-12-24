@@ -7,6 +7,8 @@ export const ALERT_PRIORITIES: SlaPriority[] = ['High', 'Medium', 'Low'];
 
 export interface BreachAlert {
   id: string;
+  /** Alert ID as shown */
+  no: string;
   service: string;
   title: string;
   record: string;
@@ -51,7 +53,9 @@ export const DETAIL_TABS: { key: DetailTab; label: string }[] = [
   { key: 'related', label: 'Related Records' }
 ];
 
-const DESIGN_ALERTS: BreachAlert[] = [
+type SeedAlert = Omit<BreachAlert, 'no'>;
+
+const DESIGN_ALERTS: SeedAlert[] = [
   { id: 'BA-100478', service: 'Incident Management', title: 'SLA breached – Incident not resolved', record: 'INC-100478', overBy: 200, priority: 'High', status: 'Open', since: `${sampleDMY(0)} 11:40`, target: 'Resolution within 4 hrs', targetMin: 240, assignedTo: 'Demo Admin', description: 'Compressor stopped unexpectedly. Incident not resolved within the defined SLA.', escalationLevel: 2 },
   { id: 'BA-100476', service: 'Maintenance', title: 'SLA breached – Preventive maintenance overdue', record: 'MAINT-100276', overBy: 135, priority: 'High', status: 'Open', since: `${sampleDMY(0)} 10:12`, target: 'Resolution within 3 days', targetMin: 4320, assignedTo: 'Rohan Desai', description: 'Air filter replacement on AHU-0021 has passed its preventive maintenance window.', escalationLevel: 2 },
   { id: 'BA-100472', service: 'Service Request', title: 'SLA breached – Service request pending', record: 'SR-100281', overBy: 100, priority: 'Medium', status: 'In Progress', since: `${sampleDMY(0)} 09:20`, target: 'Resolution within 1 day', targetMin: 1440, assignedTo: 'Neha Kulkarni', description: 'Meeting room AV support request still pending vendor visit.', escalationLevel: 2 },
@@ -67,6 +71,7 @@ const TITLES: Record<string, string[]> = {
 };
 const PREFIX: Record<string, string> = { 'Incident Management': 'INC', 'Service Request': 'SR', Maintenance: 'MAINT', 'Defect Management': 'DEF' };
 const TARGETS: Record<SlaPriority, [string, number]> = {
+  Critical: ['Resolution within 2 hrs', 120],
   High: ['Resolution within 4 hrs', 240],
   Medium: ['Resolution within 8 hrs', 480],
   Normal: ['Resolution within 1 day', 1440],
@@ -85,9 +90,9 @@ export function buildAlerts(): BreachAlert[] {
   let id = 100461;
   let rec = 100250;
   const statuses: AlertStatus[] = ['Open', 'Open', 'In Progress', 'Acknowledged', 'Resolved', 'Resolved'];
-  return [
+  const rows: SeedAlert[] = [
     ...DESIGN_ALERTS,
-    ...pool.map((priority, i): BreachAlert => {
+    ...pool.map((priority, i): SeedAlert => {
       const service = pick(rand, BUSINESS_SERVICES);
       const overBy = Math.round(15 + rand() * 480);
       const day = Math.floor(i / 7);
@@ -110,4 +115,5 @@ export function buildAlerts(): BreachAlert[] {
       };
     })
   ];
+  return rows.map((a) => ({ ...a, no: a.id }));
 }

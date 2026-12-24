@@ -1,0 +1,21 @@
+:host { display: block; min-width: 0; }
+.widget { display: flex; flex-direction: column; gap: 10px; height: 100%; box-sizing: border-box; }
+.w-title { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; font-weight: 800; color: #2a1fa8; }
+.w-title lucide-icon { color: var(--mp-accent); }
+.w-scroll { max-height: 280px; overflow-y: auto; }
+.figure { display: flex; flex-direction: column; gap: 4px; margin: auto 0; font-size: 38px; font-weight: 800; color: var(--mp-ink); }
+.figure small { font-size: 13.5px; font-weight: 600; color: var(--mp-muted); }
+
+.groups { display: flex; flex-direction: column; gap: 2px; max-height: 230px; overflow-y: auto; }
+.group { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 6px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; color: var(--mp-ink); text-align: left; cursor: pointer; }
+.groups--bars .group { grid-template-columns: 120px minmax(0, 1fr) auto; }
+.group:disabled { cursor: default; }
+.group:hover:not(:disabled), .group.on { background: var(--mp-accent-soft); }
+.group-name { display: flex; align-items: center; gap: 7px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.group-name i { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 3px; }
+.track { height: 16px; }
+.track span { display: block; height: 100%; border-radius: 2px; }
+
+.drill { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 8px; background: var(--mp-bg-soft); max-height: 240px; overflow-y: auto; font-size: 13px; }
+.drill p { margin: 0; }
+.drill-row { padding: 6px 0; border-top: 1px solid var(--mp-border); overflow-wrap: anywhere; }

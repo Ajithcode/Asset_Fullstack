@@ -23,7 +23,7 @@
                 <span class="status" [class]="'status status--' + (t.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="t.status === 'Active' ? CircleCheck : CircleX" [size]="13" />{{ t.status }}</span>
               </button>
             </li>
-          } @empty { <li class="empty">No formats match your search</li> }
+          } @empty { <li class="empty">{{ store.emptyText('No formats match your search') }}</li> }
         </ul>
       </section>
 
@@ -58,7 +58,7 @@
             <label class="field"><span class="field-label">Module / Entity <span class="req">*</span></span>
               <select class="control" [class.invalid]="tried() && !draft().module" [ngModel]="draft().module" (ngModelChange)="setField('module', $event)">
                 <option value="">Select module</option>
-                @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+                @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
               </select>
               @if (tried() && !draft().module) { <span class="field-error">Module is required</span> }
             </label>
@@ -186,7 +186,7 @@
       <label class="field"><span class="field-label">Module / Entity <span class="req">*</span></span>
         <select class="control" [class.invalid]="formTried() && !form().module" [ngModel]="form().module" (ngModelChange)="setForm('module', $event)">
           <option value="">Select module</option>
-          @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+          @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
         </select>
         @if (formTried() && !form().module) { <span class="field-error">Module is required</span> }
       </label>

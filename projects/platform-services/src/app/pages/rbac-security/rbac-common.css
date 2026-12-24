@@ -41,3 +41,12 @@
 .method-list { margin-top: 10px; gap: 18px; }
 .ip-input { max-width: 240px; }
 .stack-sm { gap: 12px; }
+
+/* api mode: fields of a rule's type, site lists, a reason asked for */
+.rule-more { flex: 1 1 100%; display: flex; flex-direction: column; gap: 10px; }
+.rule-more .field { max-width: 420px; }
+.site-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 8px; }
+.site-group strong { flex: 1 1 100%; font-size: 13px; }
+.confirm .control { flex: 1 1 200px; width: auto; }
+.role-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.sub-name { padding-left: 26px; }

@@ -18,7 +18,7 @@
               <label class="field-label" for="ex-report">Select Report <span class="req">*</span></label>
               <select id="ex-report" class="control" [class.invalid]="submitted() && !form.report" [(ngModel)]="form.report">
                 <option value="">Select report</option>
-                @for (r of reports; track r) { <option [value]="r">{{ r }}</option> }
+                @for (r of reports(); track r.value) { <option [value]="r.value">{{ r.label }}</option> }
               </select>
               @if (submitted() && !form.report) { <span class="field-error">Report is required</span> }
             </div>
@@ -26,10 +26,11 @@
               <label class="field-label" for="ex-range">Date Range</label>
               <div class="input-icon">
                 <lucide-icon [img]="icons.CalendarDays" [size]="16" />
-                <select id="ex-range" class="control" [(ngModel)]="form.range">
-                  @for (r of ranges; track r) { <option [value]="r">{{ r }}</option> }
+                <select id="ex-range" class="control" [(ngModel)]="form.range" [disabled]="!hasDates()">
+                  @for (r of ranges(); track r) { <option [value]="r">{{ r }}</option> }
                 </select>
               </div>
+              @if (!hasDates()) { <span class="field-hint">This report has no date to filter by</span> }
             </div>
           </div>
 
@@ -50,8 +51,8 @@
             <label class="check"><input type="checkbox" [(ngModel)]="form.charts" />Include Charts &amp; Visuals</label>
             <label class="check"><input type="checkbox" [(ngModel)]="form.summary" />Include Summary</label>
             <label class="check"><input type="checkbox" [(ngModel)]="form.detailed" />Export All Data (Detailed)</label>
-            <label class="check"><input type="checkbox" [(ngModel)]="form.protect" />Password Protect File</label>
-            @if (form.protect) {
+            <label class="check"><input type="checkbox" [disabled]="!canProtect()" [(ngModel)]="form.protect" />Password Protect File @if (!canProtect()) { <span class="muted">(PDF only)</span> }</label>
+            @if (form.protect && canProtect()) {
               <div class="field pw">
                 <input type="password" class="control" placeholder="File password (min. 6 characters)" aria-label="File password" [class.invalid]="submitted() && form.password.length < 6" [(ngModel)]="form.password" />
                 @if (submitted() && form.password.length < 6) { <span class="field-error">Password must be at least 6 characters</span> }
@@ -61,13 +62,15 @@
 
           <div class="export-actions">
             <button type="button" class="btn btn-outline" (click)="resetExport()"><lucide-icon [img]="icons.RotateCcw" [size]="16" />Reset</button>
-            <button type="button" class="btn btn-primary" (click)="exportNow()"><lucide-icon [img]="icons.Download" [size]="16" />Export Now</button>
+            <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="exportNow()"><lucide-icon [img]="icons.Download" [size]="16" />Export Now</button>
           </div>
 
           <div class="recent">
             <div class="between"><h3 class="sub-title">Recent Exports</h3><button type="button" class="link" (click)="exportHistory()">Download history</button></div>
             @for (h of scopedHistory().slice(0, 3); track h.id) {
-              <div class="recent-row"><span><b>{{ h.report }}</b><span class="cell-sub">{{ h.id }} · {{ h.at }} · {{ h.by }}</span></span><span class="pill pill--purple">{{ h.format }}</span></div>
+              <div class="recent-row"><span><b>{{ h.report }}</b><span class="cell-sub">{{ h.id }} · {{ h.at }} · {{ h.by }}</span></span><span class="inline">@if (h.uid) { <button type="button" class="icon-btn" title="Download again" (click)="downloadAgain(h)"><lucide-icon [img]="icons.Download" [size]="15" /></button> }<span class="pill pill--purple">{{ h.format }}</span></span></div>
+            } @empty {
+              <p class="muted">{{ none('history', 'No exports yet.') }}</p>
             }
           </div>
         </section>
@@ -96,7 +99,7 @@
                     <table class="tbl tbl-compact">
                       <thead><tr><th>Endpoint</th><th>Method</th><th>Description</th></tr></thead>
                       <tbody>
-                        @for (e of keyEndpoints; track e.path + e.method) {
+                        @for (e of keyEndpoints(); track e.path + e.method) {
                           <tr class="clickable" [class.selected]="selectedEndpoint() === e" (click)="selectedEndpoint.set(e)">
                             <td class="mono">{{ e.path }}</td>
                             <td><span class="method" [class]="'method method--' + e.method">{{ e.method }}</span></td>
@@ -110,7 +113,7 @@
                 <div>
                   <h3 class="sub-title accent"><lucide-icon [img]="icons.Info" [size]="18" />Integration Details</h3>
                   <dl class="kvs details">
-                    @for (d of details; track d[0]) { <dt>{{ d[0] }}</dt><dd>{{ d[1] }}</dd> }
+                    @for (d of details(); track d[0]) { <dt>{{ d[0] }}</dt><dd>{{ d[1] }}</dd> }
                   </dl>
                 </div>
               </div>
@@ -146,8 +149,26 @@
           <div class="sample">
             <div class="between">
               <h3 class="sub-title accent"><lucide-icon [img]="icons.CodeXml" [size]="18" />Sample Request</h3>
-              <span class="muted">{{ selectedEndpoint().method }} {{ selectedEndpoint().path }}</span>
+              <span class="inline"><span class="muted">{{ selectedEndpoint().method }} {{ selectedEndpoint().path }}</span>
+                @if (api) { <button type="button" class="btn btn-accent-outline btn-sm" (click)="tryEndpoint(selectedEndpoint())">Try it</button> }</span>
             </div>
+            @if (tryOpen()) {
+              <div class="inline-form">
+                <div class="field">
+                  <label class="field-label" for="try-key">API Key <span class="req">*</span></label>
+                  <input id="try-key" type="password" class="control" autocomplete="off" placeholder="a360r_…" [(ngModel)]="tryKey" />
+                  <span class="field-hint">Used for this call only, not stored</span>
+                </div>
+                <div class="inline form-actions">
+                  <button type="button" class="btn btn-outline btn-sm" (click)="closeTry()">Close</button>
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="trying() || !tryKey.trim()" (click)="runTry()">{{ trying() ? 'Calling…' : 'Send Request' }}</button>
+                </div>
+              </div>
+              @if (tryResult(); as t) {
+                <p><span class="status" [class.status--green]="t.status < 400" [class.status--red]="t.status >= 400">{{ t.status }}</span> <span class="muted">in {{ t.ms }} ms</span></p>
+                <pre class="code try-out">{{ t.text }}</pre>
+              }
+            }
             <div class="code-wrap">
               <button type="button" class="btn btn-outline btn-sm copy" (click)="copySample()"><lucide-icon [img]="icons.Copy" [size]="14" />Copy</button>
               <pre class="code">{{ sample() }}</pre>
@@ -164,7 +185,7 @@
           <table class="tbl">
             <thead><tr><th>Report</th><th>Format</th><th>Frequency</th><th>Next Run</th><th>Active</th><th></th></tr></thead>
             <tbody>
-              @for (s of scheduled(); track s.report) {
+              @for (s of scheduled(); track s.id ?? s.report) {
                 <tr>
                   <td class="strong">{{ s.report }}</td>
                   <td><span class="pill pill--purple">{{ s.format }}</span></td>
@@ -173,6 +194,8 @@
                   <td><label class="switch"><input type="checkbox" [checked]="s.active" (change)="toggleScheduled(s)" [attr.aria-label]="'Active ' + s.report" /><span class="track"></span></label></td>
                   <td class="right"><button type="button" class="btn btn-accent-outline btn-sm" (click)="runScheduled(s)">Run Now</button></td>
                 </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">{{ none('scheduled', 'No scheduled exports. Add one on Standard & Custom › Scheduled Reports.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -193,6 +216,16 @@
               <input id="fd-name" class="control" [class.invalid]="feedSubmitted() && !feedForm.name.trim()" [(ngModel)]="feedForm.name" />
               @if (feedSubmitted() && !feedForm.name.trim()) { <span class="field-error">Name is required</span> }
             </div>
+            @if (api) {
+              <div class="field">
+                <label class="field-label" for="fd-report">Report <span class="req">*</span></label>
+                <select id="fd-report" class="control" [class.invalid]="feedSubmitted() && !feedForm.report" [(ngModel)]="feedForm.report">
+                  <option value="">Select report</option>
+                  @for (r of reports(); track r.value) { <option [value]="r.value">{{ r.label }}</option> }
+                </select>
+                @if (feedSubmitted() && !feedForm.report) { <span class="field-error">Report is required</span> }
+              </div>
+            }
             <div class="field">
               <label class="field-label" for="fd-fmt">Format</label>
               <select id="fd-fmt" class="control" [(ngModel)]="feedForm.format">
@@ -201,13 +234,19 @@
             </div>
             <div class="field">
               <label class="field-label" for="fd-dest">Destination <span class="req">*</span></label>
-              <input id="fd-dest" class="control" placeholder="e.g. Azure Data Lake" [class.invalid]="feedSubmitted() && !feedForm.destination.trim()" [(ngModel)]="feedForm.destination" />
+              <input id="fd-dest" class="control" [placeholder]="api ? 'https://data.example.com/feeds/assets' : 'e.g. Azure Data Lake'" [class.invalid]="feedSubmitted() && !feedForm.destination.trim()" [(ngModel)]="feedForm.destination" />
               @if (feedSubmitted() && !feedForm.destination.trim()) { <span class="field-error">Destination is required</span> }
             </div>
+            @if (api) {
+              <div class="field">
+                <label class="field-label" for="fd-token">Access Token</label>
+                <input id="fd-token" type="password" class="control" autocomplete="off" placeholder="Optional" [(ngModel)]="feedForm.token" />
+              </div>
+            }
             <div class="field">
               <label class="field-label" for="fd-freq">Frequency</label>
               <select id="fd-freq" class="control" [(ngModel)]="feedForm.frequency">
-                <option>Real-time</option><option>Hourly</option><option>Daily 02:00</option><option>Weekly</option>
+                @for (f of feedFrequencies; track f) { <option [value]="f">{{ f }}</option> }
               </select>
             </div>
             <div class="inline form-actions">
@@ -216,19 +255,33 @@
             </div>
           </div>
         }
+        @if (api) { <p class="card-sub">The report's rows are posted to the destination's web address, with your permissions as they are when you save the feed.</p> }
         <div class="table-scroll">
           <table class="tbl">
-            <thead><tr><th>Feed</th><th>Format</th><th>Destination</th><th>Frequency</th><th>Status</th><th>Active</th></tr></thead>
+            <thead><tr><th>Feed</th><th>Format</th><th>Destination</th><th>Frequency</th><th>Status</th><th>Active</th>@if (api) { <th></th> }</tr></thead>
             <tbody>
-              @for (f of feeds(); track f.name) {
+              @for (f of feeds(); track f.id ?? f.name) {
                 <tr>
-                  <td class="strong">{{ f.name }}</td>
+                  <td class="strong">{{ f.name }}@if (api) { <span class="cell-sub">{{ f.report }}</span> }</td>
                   <td><span class="pill pill--blue">{{ f.format }}</span></td>
                   <td>{{ f.destination }}</td>
                   <td>{{ f.frequency }}</td>
-                  <td><span class="status" [class.status--green]="f.active" [class.status--grey]="!f.active">{{ f.active ? 'Active' : 'Paused' }}</span></td>
-                  <td><label class="switch"><input type="checkbox" [checked]="f.active" (change)="toggleFeed(f)" [attr.aria-label]="'Active ' + f.name" /><span class="track"></span></label></td>
+                  <td><span class="status" [class.status--green]="f.active" [class.status--grey]="!f.active">{{ f.active ? 'Active' : 'Paused' }}</span>@if (api) { <span class="cell-sub" [class.c-bad]="f.failed">{{ f.last }}</span> }</td>
+                  <td><label class="switch"><input type="checkbox" [checked]="f.active" [disabled]="f.canEdit === false" (change)="toggleFeed(f)" [attr.aria-label]="'Active ' + f.name" /><span class="track"></span></label></td>
+                  @if (api) {
+                    <td class="right nowrap">
+                      @if (confirmFeed() === f.id) {
+                        <button type="button" class="btn btn-outline btn-sm" (click)="confirmFeed.set(null)">Keep</button>
+                        <button type="button" class="btn btn-primary btn-sm" (click)="removeFeed(f)">Delete Feed</button>
+                      } @else {
+                        @if (f.canEdit) { <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="store.saving()" (click)="sendFeed(f)">Send Now</button> }
+                        @if (f.canDelete) { <button type="button" class="icon-btn" title="Delete" (click)="removeFeed(f)"><lucide-icon [img]="icons.X" [size]="16" /></button> }
+                      }
+                    </td>
+                  }
                 </tr>
+              } @empty {
+                <tr><td [attr.colspan]="api ? 7 : 6" class="empty">{{ none('feeds', 'No data feeds yet.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -266,7 +319,7 @@
           <div class="field">
             <label class="field-label" for="st-ret">Export File Retention</label>
             <select id="st-ret" class="control" [(ngModel)]="settings.retention">
-              <option>30 days</option><option>90 days</option><option>1 year</option>
+              @for (r of retentions(); track r) { <option [value]="r">{{ r }}</option> }
             </select>
           </div>
           <div class="field">
@@ -282,7 +335,7 @@
         </div>
         <div class="inline form-actions top-gap">
           <button type="button" class="btn btn-outline" (click)="cancelSettings()">Cancel</button>
-          <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+          <button type="button" class="btn btn-primary" [disabled]="!canEditSettings()" (click)="saveSettings()">Save</button>
         </div>
       </section>
     }
@@ -301,9 +354,18 @@
             <td>{{ k.scope }}</td>
             <td>{{ k.lastUsed }}</td>
             <td>{{ k.expires }}</td>
-            <td><span class="status" [class.status--green]="k.active" [class.status--red]="!k.active">{{ k.active ? 'Active' : 'Revoked' }}</span></td>
-            <td class="right"><button type="button" class="btn btn-sm" [class.btn-outline]="k.active" [class.btn-accent-outline]="!k.active" (click)="toggleKey(k)">{{ k.active ? 'Revoke' : 'Activate' }}</button></td>
+            <td><span class="status" [class.status--green]="k.active" [class.status--red]="!k.active">{{ k.status ?? (k.active ? 'Active' : 'Revoked') }}</span></td>
+            <td class="right nowrap">
+              @if (confirmKey() === k.id) {
+                <button type="button" class="btn btn-outline btn-sm" (click)="confirmKey.set(null)">Keep</button>
+                <button type="button" class="btn btn-primary btn-sm" (click)="toggleKey(k)">Revoke for Good</button>
+              } @else if (k.active || !api) {
+                <button type="button" class="btn btn-sm" [class.btn-outline]="k.active" [class.btn-accent-outline]="!k.active" (click)="toggleKey(k)">{{ k.active ? 'Revoke' : 'Activate' }}</button>
+              }
+            </td>
           </tr>
+        } @empty {
+          <tr><td colspan="7" class="empty">{{ none('keys', 'No API keys yet.') }}</td></tr>
         }
       </tbody>
     </table>
@@ -315,7 +377,7 @@
     <select class="select-sm" aria-label="Status" [ngModel]="logStatus()" (ngModelChange)="logStatus.set($event)">
       <option value="">All Statuses</option><option value="ok">Success (2xx)</option><option value="error">Errors (4xx/5xx)</option>
     </select>
-    <span class="muted grow">{{ filteredLogs().length }} requests</span>
+    <span class="muted grow">{{ filteredLogs().length }} requests@if (logTotal() > logs().length) { <span> (of the latest {{ logs().length }}; {{ logTotal() }} kept)</span> }</span>
     <button type="button" class="btn btn-outline btn-sm" (click)="exportLogs()"><lucide-icon [img]="icons.Download" [size]="14" />Export</button>
   </div>
   <div class="table-scroll logs">
@@ -331,6 +393,8 @@
             <td class="num">{{ l.latency }} ms</td>
             <td>{{ l.client }}</td>
           </tr>
+        } @empty {
+          <tr><td colspan="6" class="empty">{{ none('logs', 'No API calls yet.') }}</td></tr>
         }
       </tbody>
     </table>
@@ -359,13 +423,13 @@
           <div class="field">
             <label class="field-label" for="key-scope">Scope</label>
             <select id="key-scope" class="control" [(ngModel)]="keyForm.scope">
-              @for (s of scopes; track s) { <option [value]="s">{{ s }}</option> }
+              @for (s of scopes(); track s) { <option [value]="s">{{ s }}</option> }
             </select>
           </div>
           <div class="field">
             <label class="field-label" for="key-exp">Expires In</label>
             <select id="key-exp" class="control" [(ngModel)]="keyForm.expiry">
-              @for (e of expiries; track e) { <option [value]="e">{{ e }}</option> }
+              @for (e of expiries(); track e) { <option [value]="e">{{ e }}</option> }
             </select>
           </div>
         </div>
@@ -376,7 +440,7 @@
         <button type="button" class="btn btn-primary" (click)="closeKeyDrawer()">Done</button>
       } @else {
         <button type="button" class="btn btn-outline" (click)="closeKeyDrawer()">Cancel</button>
-        <button type="button" class="btn btn-primary" (click)="createKey()">Create Key</button>
+        <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="createKey()">Create Key</button>
       }
     </div>
   </aside>

@@ -25,7 +25,7 @@
                   <td><div class="erp-cell"><span class="erp-logo"><ie-logo [vendor]="c.vendor" /></span><span>{{ c.name }}</span></div></td>
                   <td><span class="pill pill--purple">{{ c.connectionType }}</span></td>
                   <td>
-                    <span class="status" [class]="'status status--' + (c.connected ? 'green' : 'red')"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ c.connected ? 'Connected' : 'Disconnected' }}</span>
+                    <span class="status" [class]="'status status--' + statusOf(c).tone" [title]="c.row?.lastTestMessage ?? ''"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ statusOf(c).text }}</span>
                   </td>
                   <td class="nowrap">{{ c.lastSync }}</td>
                   <td class="menu-cell">
@@ -35,12 +35,12 @@
                         <button type="button" (click)="syncNow(c); menuFor.set(null)">Sync now</button>
                         <button type="button" (click)="testConnection(c); menuFor.set(null)">Test connection</button>
                         <button type="button" (click)="toggleConnected(c); menuFor.set(null)">{{ c.connected ? 'Disconnect' : 'Connect' }}</button>
-                        <button type="button" class="danger" (click)="removeErp(c); menuFor.set(null)">Remove</button>
+                        <button type="button" class="danger" (click)="removeErp(c)">{{ confirmRemove() === c.id ? 'Click again to remove' : 'Remove' }}</button>
                       </div>
                     }
                   </td>
                 </tr>
-              } @empty { <tr><td colspan="5" class="empty">No ERP systems connected.</td></tr> }
+              } @empty { <tr><td colspan="5" class="empty">{{ live.emptyText('erp-connections', 'No ERP systems connected.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -112,13 +112,14 @@
                   <td>{{ f.dataObject }}</td>
                   <td><ie-logo [vendor]="f.vendor" /></td>
                   <td>
-                    <button type="button" class="status status-btn" [class]="'status status-btn status--' + (f.active ? 'green' : 'amber')" (click)="$event.stopPropagation(); toggleFlow(f)"
+                    <button type="button" class="status status-btn" [class]="'status status-btn status--' + (flowStatus(f) === 'Active' ? 'green' : 'amber')" (click)="$event.stopPropagation(); toggleFlow(f)"
                       [title]="f.active ? 'Click to pause' : 'Click to activate'">
-                      <lucide-icon [img]="i.CircleCheck" [size]="13" />{{ f.active ? 'Active' : 'Paused' }}
+                      <lucide-icon [img]="i.CircleCheck" [size]="13" />{{ flowStatus(f) }}
                     </button>
+                    @if (f.row?.missing?.length) { <button type="button" class="link" (click)="$event.stopPropagation(); setupFor.set(f.id)">Set up ›</button> }
                   </td>
                 </tr>
-              }
+              } @empty { <tr><td colspan="6" class="empty">{{ live.emptyText('erp-flows', 'No flows yet.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -135,7 +136,12 @@
               <button type="button" class="btn btn-primary btn-sm" (click)="saveMapping()">Save</button>
             </div>
           } @else {
-            <button type="button" class="btn btn-accent-outline btn-sm" (click)="editMapping()"><lucide-icon [img]="i.Pencil" [size]="14" />Edit Mapping</button>
+            <div class="inline">
+            @if (api) {
+              <select class="select-sm" [ngModel]="mapFlow()" (ngModelChange)="mapFlow.set($event)" aria-label="Flow">@for (f of flows(); track f.id) { <option [value]="f.id">{{ f.name }}</option> }</select>
+            }
+            <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="api && !mapFlow()" (click)="editMapping()"><lucide-icon [img]="i.Pencil" [size]="14" />Edit Mapping</button>
+            </div>
           }
         </div>
         <div class="table-scroll">
@@ -160,7 +166,7 @@
                     <td class="mono">{{ m.erpField }}</td>
                     <td>{{ m.transformation }}</td>
                   </tr>
-                }
+                } @empty { <tr><td colspan="4" class="empty">{{ live.emptyText('erp-mapping', 'No fields are mapped yet.') }}</td></tr> }
               }
             </tbody>
           </table>
@@ -192,9 +198,9 @@
                   <td class="nowrap">{{ j.start }}</td>
                   <td>{{ hms(j.seconds) }}</td>
                   <td class="num">{{ num(j.records) }}</td>
-                  <td><span class="status" [class]="'status status--' + (j.success ? 'green' : 'red')"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ j.success ? 'Success' : 'Failed' }}</span></td>
+                  <td><span class="status" [class]="'status status--' + (j.status ? runTone(j.status) : j.success ? 'green' : 'red')" [title]="j.message ?? ''"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ j.status ?? (j.success ? 'Success' : 'Failed') }}</span></td>
                 </tr>
-              }
+              } @empty { <tr><td colspan="6" class="empty">{{ live.emptyText('erp-runs', 'No sync jobs in this period.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -204,12 +210,13 @@
       <section class="card">
         <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Activity" [size]="20" />Integration Health</h2></div>
         <div class="health">
-          <ra-donut-chart [slices]="healthSlices" centerValue="99.78%" centerLabel="Sync Success" legend="none" [showPercent]="false" [size]="160" [thickness]="22" />
+          <ra-donut-chart [slices]="healthSlices()" [centerValue]="healthText()" centerLabel="Sync Success" legend="none" [showPercent]="false" [size]="160" [thickness]="22" />
           <ul class="health-list">
-            <li><lucide-icon class="tick" [style.color]="connectedCount() < connections().length ? '#d97706' : null" [img]="i.CircleCheck" [size]="18" /><span>Connectivity</span><b>{{ connectivity() }}</b></li>
+            <li><lucide-icon class="tick" [style.color]="unhealthy() ? '#d97706' : null" [img]="i.CircleCheck" [size]="18" /><span>Connectivity</span><b>{{ connectivity() }}</b></li>
             <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="18" /><span>Last Sync</span><b>{{ lastSync() }}</b></li>
-            <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="18" /><span>Next Scheduled Sync</span><b>{{ nextSync }}</b></li>
-            <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="18" /><span>Open Issues</span><b>{{ openIssues }}</b></li>
+            <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="18" /><span>Next Scheduled Sync</span><b>{{ nextSync() }}</b></li>
+            <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="18" /><span>Open Issues</span><b>{{ openIssues() }}</b></li>
+            @for (issue of overview()?.issues ?? []; track issue) { <li class="t-bad">{{ issue }}</li> }
           </ul>
         </div>
       </section>
@@ -228,18 +235,19 @@
       @if (d === 'erp') {
         <div class="form-grid">
           <label class="field"><span class="field-label">ERP Vendor <span class="req">*</span></span>
-            <select class="control" [ngModel]="erpForm.vendor" (ngModelChange)="onVendorChange($event)">@for (v of vendors; track v.key) { <option [value]="v.key">{{ v.label }}</option> }</select>
+            <select class="control" [ngModel]="erpForm.vendor" (ngModelChange)="onVendorChange($event)">@if (api) { @for (v of erpOptions().vendors; track v) { <option [value]="v">{{ v }}</option> } } @else { @for (v of vendors; track v.key) { <option [value]="v.key">{{ v.label }}</option> } }</select>
           </label>
           <label class="field"><span class="field-label">System Name <span class="req">*</span></span>
             <input class="control" [class.invalid]="errors()['name']" [(ngModel)]="erpForm.name" placeholder="e.g. SAP ECC (Legacy)" />
             @if (errors()['name']) { <span class="field-error">{{ errors()['name'] }}</span> }
           </label>
           <label class="field span-2"><span class="field-label">Connection Type</span>
-            <select class="control" [(ngModel)]="erpForm.connectionType">@for (t of connectionTypes; track t) { <option [value]="t">{{ t }}</option> }</select>
+            <select class="control" [(ngModel)]="erpForm.connectionType">@for (t of erpOptions().connectionTypes; track t) { <option [value]="t">{{ t }}</option> }</select>
           </label>
           <label class="field span-2"><span class="field-label">Endpoint URL <span class="req">*</span></span>
             <input class="control" [class.invalid]="errors()['endpoint']" [(ngModel)]="erpForm.endpoint" />
             @if (errors()['endpoint']) { <span class="field-error">{{ errors()['endpoint'] }}</span> }
+            @else if (api) { <span class="field-hint">{{ pushOnly() ? 'An agent at the ERP pushes its records in with an API key; the address (sftp://… or jdbc:…, without a password) is only noted.' : 'The sign-in is set on the Connectors tab.' }}</span> }
           </label>
         </div>
       } @else {
@@ -252,19 +260,31 @@
             <select class="control" [(ngModel)]="flowForm.direction">@for (d2 of directions; track d2) { <option [value]="d2">{{ d2 }}</option> }</select>
           </label>
           <label class="field"><span class="field-label">Data Object</span>
-            <select class="control" [(ngModel)]="flowForm.dataObject">@for (o of dataObjects; track o) { <option [value]="o">{{ o }}</option> }</select>
+            <select class="control" [(ngModel)]="flowForm.dataObject">@for (o of flowOptions().dataObjects; track o) { <option [value]="o">{{ o }}</option> }</select>
           </label>
           <label class="field span-2"><span class="field-label">ERP</span>
-            <select class="control" [(ngModel)]="flowForm.vendor">@for (v of vendors; track v.key) { <option [value]="v.key">{{ v.label }}</option> }</select>
+            @if (api) {
+              <select class="control" [class.invalid]="errors()['erp']" [(ngModel)]="flowForm.vendor">@for (e of flowOptions().erps; track e.id) { <option [value]="e.id">{{ e.name }}</option> }</select>
+              @if (errors()['erp']) { <span class="field-error">{{ errors()['erp'] }}</span> }
+            } @else {
+              <select class="control" [(ngModel)]="flowForm.vendor">@for (v of vendors; track v.key) { <option [value]="v.key">{{ v.label }}</option> }</select>
+            }
           </label>
+          @if (api) {
+            <label class="field span-2"><span class="field-label">Schedule</span>
+              <select class="control" [(ngModel)]="flowForm.schedule">@for (s of flowOptions().schedules; track s) { <option [value]="s">{{ s }}</option> }</select>
+            </label>
+          }
         </div>
       }
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawer.set(null)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveDrawer()">{{ d === 'erp' ? 'Add ERP' : 'Create Flow' }}</button>
+      <button type="button" class="btn btn-primary" [disabled]="live.saving()" (click)="saveDrawer()">{{ d === 'erp' ? 'Add ERP' : 'Create Flow' }}</button>
     </div>
   </aside>
 }
+
+@if (setupFor(); as id) { <ie-job-setup [jobId]="id" (closed)="setupFor.set(null)" (saved)="refresh()" /> }
 
 <mk-toast />

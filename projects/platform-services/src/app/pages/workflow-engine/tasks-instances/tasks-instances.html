@@ -11,7 +11,7 @@
         <label class="fsel">Module:
           <select [ngModel]="module()" (ngModelChange)="setFilter('module', $event)" aria-label="Module">
             <option value="All">All Modules</option>
-            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+            @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
           </select>
         </label>
         <label class="fsel">Workflow:
@@ -35,7 +35,7 @@
         <label class="fsel">Assigned To:
           <select [ngModel]="assignee()" (ngModelChange)="setFilter('assignee', $event)" aria-label="Assigned to">
             <option value="All">All</option>
-            @for (a of assignees; track a) { <option [value]="a">{{ a }}</option> }
+            @for (a of assignees(); track a) { <option [value]="a">{{ a }}</option> }
           </select>
         </label>
         <div class="search">
@@ -52,7 +52,7 @@
           @if (checkedOpen().length) {
             <div class="bulk-bar" style="margin-bottom:10px">
               {{ checkedOpen().length }} open instance(s) selected
-              <button type="button" class="btn btn-sm btn-primary" (click)="completeChecked()">Mark Completed</button>
+              <button type="button" class="btn btn-sm btn-primary" (click)="completeChecked()" [disabled]="store.saving()">Mark Completed</button>
               <button type="button" class="link" (click)="clearChecked()">Clear</button>
             </div>
           }
@@ -67,9 +67,9 @@
                 </thead>
                 <tbody>
                   @for (r of pageRows(); track r.id) {
-                    <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
-                      <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id)" [attr.aria-label]="'Select ' + r.id" /></td>
-                      <td><span class="id-link">{{ r.id }}</span></td>
+                    <tr class="clickable" [class.selected]="r.id === selected()?.id" (click)="select(r)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id)" [attr.aria-label]="'Select ' + r.no" /></td>
+                      <td><span class="id-link">{{ r.no }}</span></td>
                       <td class="wt">{{ r.workflow }} /<br />{{ r.task }}</td>
                       <td>
                         <span class="rel">
@@ -80,27 +80,26 @@
                       <td><span class="who"><span class="mini-av">{{ initials(r.assignee) }}</span>{{ r.assignee }}</span></td>
                       <td><span class="status" [class]="'status status--' + statusTone(r.status)"><lucide-icon [img]="statusIcon(r.status)" [size]="14" />{{ r.status }}</span></td>
                       <td><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></td>
-                      <td class="center nowrap" [class.t-bad]="isLate(r)" [class.strong]="isLate(r)">{{ dueDate(r.due) }}<br />{{ dueTime(r.due) }}</td>
+                      <td class="center nowrap" [class.t-bad]="isLate(r)" [class.strong]="isLate(r)">{{ dueDate(r.due) }}<br />{{ r.due ? dueTime(r.due) : '' }}</td>
                       <td class="nowrap" (click)="$event.stopPropagation()">
-                        <button type="button" class="icon-btn t-accent" (click)="select(r, 'details')" [attr.aria-label]="'View ' + r.id"><lucide-icon [img]="icons.Eye" [size]="18" /></button>
+                        <button type="button" class="icon-btn t-accent" (click)="select(r, 'details')" [attr.aria-label]="'View ' + r.no"><lucide-icon [img]="icons.Eye" [size]="18" /></button>
                         <span class="menu-wrap">
-                          <button type="button" class="icon-btn" (click)="menuId.set(menuId() === r.id ? null : r.id)" [attr.aria-label]="'Actions for ' + r.id"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                          <button type="button" class="icon-btn" (click)="menuId.set(menuId() === r.id ? null : r.id)" [attr.aria-label]="'Actions for ' + r.no"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
                           @if (menuId() === r.id) {
                             <div class="menu">
-                              @if (r.status !== 'Completed') {
-                                <button type="button" (click)="advance(r)">Advance to next stage</button>
-                                <button type="button" (click)="complete(r)">Mark completed</button>
-                                <button type="button" (click)="startReassign(r)">Reassign</button>
-                              }
+                              @if (can(r).advance) { <button type="button" (click)="advance(r)">Advance to next stage</button> }
+                              @if (can(r).complete) { <button type="button" (click)="complete(r)">Mark completed</button> }
+                              @if (can(r).decide) { <button type="button" [routerLink]="approvalsRoute">Decide in Approvals</button> }
+                              @if (can(r).reassign) { <button type="button" (click)="startReassign(r)">Reassign</button> }
                               <button type="button" (click)="select(r, 'comments')">Add comment</button>
-                              <button type="button" class="c-bad" (click)="remove(r)">Cancel instance</button>
+                              @if (can(r).cancel) { <button type="button" class="c-bad" (click)="remove(r)">Cancel instance</button> }
                             </div>
                           }
                         </span>
                       </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="9" class="empty">No instances match the filters.</td></tr>
+                    <tr><td colspan="9" class="empty">{{ store.emptyText('No instances match the filters.') }}</td></tr>
                   }
                 </tbody>
               </table>
@@ -108,22 +107,22 @@
           } @else {
             <div class="grid-cards">
               @for (r of pageRows(); track r.id) {
-                <button type="button" class="gcard" [class.selected]="r.id === selectedId()" (click)="select(r)">
-                  <span class="between"><span class="id-link">{{ r.id }}</span><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></span>
+                <button type="button" class="gcard" [class.selected]="r.id === selected()?.id" (click)="select(r)">
+                  <span class="between"><span class="id-link">{{ r.no }}</span><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></span>
                   <strong>{{ r.workflow }} / {{ r.task }}</strong>
                   <span class="muted">{{ r.relatedCode }} · {{ r.relatedName }}</span>
                   <span class="between">
                     <span class="status" [class]="'status status--' + statusTone(r.status)"><lucide-icon [img]="statusIcon(r.status)" [size]="14" />{{ r.status }}</span>
-                    <span class="muted" [class.t-bad]="isLate(r)">{{ stamp(r.due) }}</span>
+                    <span class="muted" [class.t-bad]="isLate(r)">{{ r.due ? stamp(r.due) : '—' }}</span>
                   </span>
                 </button>
               } @empty {
-                <p class="empty">No instances match the filters.</p>
+                <p class="empty">{{ store.emptyText('No instances match the filters.') }}</p>
               }
             </div>
           }
           <div class="pager">
-            <span>{{ rangeLabel() }}</span>
+            <span>{{ rangeLabel() }}@if (cut()) { (only the newest 1,000 runs and tasks are listed) }</span>
             <div class="pages">
               <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page">‹</button>
               @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goTo(p)">{{ p }}</button> }
@@ -143,7 +142,7 @@
             @if (selected(); as r) {
               <div class="between">
                 <h2 class="card-title"><lucide-icon [img]="icons.ClipboardList" [size]="20" />Task Details</h2>
-                <span class="id-chip">{{ r.id }}</span>
+                <span class="id-chip">{{ r.no }}</span>
               </div>
               <div class="between" style="margin-top:10px">
                 <h3 class="detail-h">{{ r.workflow }}</h3>
@@ -170,27 +169,31 @@
                       @if (reassigning()) {
                         <span class="inline">
                           <select class="select-sm" [(ngModel)]="reassignTo" aria-label="Reassign to">
-                            @for (a of assignees; track a) { <option [value]="a">{{ a }}</option> }
+                            @if (api) { <option value="">Select person</option> }
+                            @for (a of people(); track a.key) { <option [value]="a.key">{{ a.name }}</option> }
                           </select>
-                          <button type="button" class="btn btn-sm btn-primary" (click)="saveReassign()">Save</button>
+                          <button type="button" class="btn btn-sm btn-primary" (click)="saveReassign()" [disabled]="store.saving()">Save</button>
                           <button type="button" class="link" (click)="reassigning.set(false)">Cancel</button>
                         </span>
                       } @else {
-                        {{ r.assignee }} ({{ r.assigneeRole }})
-                        @if (r.status !== 'Completed') { <button type="button" class="link" style="margin-left:6px" (click)="startReassign(r)">Change</button> }
+                        {{ r.assignee }}@if (r.assigneeRole) { ({{ r.assigneeRole }}) }
+                        @if (can(r).reassign) { <button type="button" class="link" style="margin-left:6px" (click)="startReassign(r)">Change</button> }
                       }
                     </dd>
                     <dt>Priority</dt><dd><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></dd>
                     <dt>SLA Due</dt>
-                    <dd class="sla-due" [class.t-bad]="isLate(r)"><lucide-icon [img]="icons.Calendar" [size]="14" />{{ stamp(r.due) }} ({{ slaText(r) }})</dd>
-                    <dt>Current Stage</dt><dd>{{ r.stages[r.stageIndex] }} ({{ r.stageIndex }} of {{ r.stages.length - 1 }})</dd>
+                    <dd class="sla-due" [class.t-bad]="isLate(r)"><lucide-icon [img]="icons.Calendar" [size]="14" />{{ r.due ? stamp(r.due) : '—' }} ({{ slaText(r) }})</dd>
+                    <dt>Current Stage</dt><dd>{{ r.stages[r.stageIndex] || '—' }} ({{ r.stageIndex }} of {{ r.stages.length - 1 }})</dd>
                     <dt>Description</dt><dd></dd>
                   </dl>
                   <div class="desc-box" style="margin-top:6px">{{ r.description }}</div>
-                  @if (r.status !== 'Completed') {
+                  @let c = can(r);
+                  @if (c.advance || c.complete || c.decide || (r.outcomes ?? []).length > 1) {
                     <div class="inline" style="margin-top:12px; justify-content:flex-end">
-                      <button type="button" class="btn btn-sm btn-outline" (click)="advance(r)">Advance Stage</button>
-                      <button type="button" class="btn btn-sm btn-primary" (click)="complete(r)">Mark Completed</button>
+                      @if (c.advance) { <button type="button" class="btn btn-sm btn-outline" (click)="advance(r)" [disabled]="store.saving()">Advance Stage</button> }
+                      @if (c.complete) { <button type="button" class="btn btn-sm btn-primary" (click)="complete(r)" [disabled]="store.saving()">Mark Completed</button> }
+                      @else { @for (o of r.outcomes ?? []; track o) { <button type="button" class="btn btn-sm btn-outline" (click)="complete(r, o)" [disabled]="store.saving()">{{ o }}</button> } }
+                      @if (c.decide) { <a class="btn btn-sm btn-primary" [routerLink]="approvalsRoute">Decide in Approvals</a> }
                     </div>
                   }
                 }
@@ -199,16 +202,16 @@
                   <p class="muted" style="margin-top:14px">Stage {{ r.stageIndex }} of {{ r.stages.length - 1 }} · {{ slaText(r) }}</p>
                 }
                 @case ('files') {
-                  @for (a of r.attachments; track a) {
+                  @for (a of r.attachments; track a.id) {
                     <div class="file-row">
                       <lucide-icon [img]="icons.Paperclip" [size]="16" class="t-accent" />
-                      <span class="grow">{{ a }}</span>
-                      <button type="button" class="icon-btn" (click)="download(a)" [attr.aria-label]="'Download ' + a"><lucide-icon [img]="icons.Download" [size]="16" /></button>
-                      <button type="button" class="icon-btn" (click)="removeAttachment(a)" [attr.aria-label]="'Remove ' + a"><lucide-icon [img]="icons.X" [size]="16" /></button>
+                      <span class="grow">{{ a.name }}</span>
+                      <button type="button" class="icon-btn" (click)="download(a)" [attr.aria-label]="'Download ' + a.name"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                      <button type="button" class="icon-btn" (click)="removeAttachment(a)" [attr.aria-label]="'Remove ' + a.name"><lucide-icon [img]="icons.X" [size]="16" /></button>
                     </div>
                   } @empty { <p class="empty">No attachments.</p> }
                   <input #fileIn type="file" multiple hidden (change)="onAttach(fileIn)" />
-                  <button type="button" class="btn btn-sm btn-accent-outline" style="margin-top:10px" (click)="fileIn.click()"><lucide-icon [img]="icons.Upload" [size]="16" />Add Attachment</button>
+                  <button type="button" class="btn btn-sm btn-accent-outline" style="margin-top:10px" (click)="fileIn.click()" [disabled]="store.saving()"><lucide-icon [img]="icons.Upload" [size]="16" />Add Attachment</button>
                 }
                 @case ('comments') {
                   @for (c of r.comments; track $index) {
@@ -223,8 +226,8 @@
                     @if (commentError && !comment.trim()) { <span class="field-error">Write a comment first.</span> }
                   </label>
                   <div class="inline" style="justify-content:flex-end; margin-top:8px">
-                    <button type="button" class="btn btn-sm btn-outline" (click)="comment = ''; commentError = false">Cancel</button>
-                    <button type="button" class="btn btn-sm btn-primary" (click)="addComment()">Post Comment</button>
+                    <button type="button" class="btn btn-sm btn-outline" (click)="clearComment()">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" (click)="addComment()" [disabled]="store.saving()">Post Comment</button>
                   </div>
                 }
               }
@@ -259,27 +262,31 @@
       <section class="card">
         <div class="card-head">
           <h2 class="card-title">Open Tasks</h2>
-          <label class="fsel">Assigned To:
-            <select [ngModel]="me()" (ngModelChange)="me.set($event)" aria-label="Assignee">
-              @for (a of assignees; track a) { <option [value]="a">{{ a }}</option> }
-            </select>
-          </label>
+          @if (!api) {
+            <label class="fsel">Assigned To:
+              <select [ngModel]="me()" (ngModelChange)="me.set($event)" aria-label="Assignee">
+                @for (a of assignees(); track a) { <option [value]="a">{{ a }}</option> }
+              </select>
+            </label>
+          }
         </div>
         @for (r of myTasks(); track r.id) {
           <div class="task-card">
             <lucide-icon [img]="kindIcon(r.relatedKind)" [size]="24" class="t-accent" />
             <div class="grow">
-              <button type="button" class="id-link" (click)="open(r)">{{ r.id }}</button>
+              <button type="button" class="id-link" (click)="open(r)">{{ r.no }}</button>
               <strong> {{ r.workflow }} / {{ r.task }}</strong>
-              <span class="cell-sub">{{ r.relatedCode }} {{ r.relatedName }} · Due {{ stamp(r.due) }} ({{ slaText(r) }})</span>
+              <span class="cell-sub">{{ r.relatedCode }} {{ r.relatedName }} · Due {{ r.due ? stamp(r.due) : '—' }} ({{ slaText(r) }})</span>
             </div>
             <span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span>
             <span class="status" [class]="'status status--' + statusTone(r.status)">{{ r.status }}</span>
-            <button type="button" class="btn btn-sm btn-outline" (click)="advance(r)">Advance</button>
-            <button type="button" class="btn btn-sm btn-primary" (click)="complete(r)">Complete</button>
+            @if (can(r).advance) { <button type="button" class="btn btn-sm btn-outline" (click)="advance(r)" [disabled]="store.saving()">Advance</button> }
+            @if (can(r).complete) { <button type="button" class="btn btn-sm btn-primary" (click)="complete(r)" [disabled]="store.saving()">Complete</button> }
+            @else if (can(r).decide) { <a class="btn btn-sm btn-primary" [routerLink]="approvalsRoute">Decide</a> }
+            @else if (api) { <button type="button" class="btn btn-sm btn-primary" (click)="open(r)">Open</button> }
           </div>
         } @empty {
-          <p class="empty">No open tasks for {{ me() }}.</p>
+          <p class="empty">{{ store.emptyText(api ? 'No open tasks for you.' : 'No open tasks for ' + me() + '.') }}</p>
         }
       </section>
     }
@@ -301,14 +308,14 @@
             <tbody>
               @for (r of listRows(); track r.id) {
                 <tr class="clickable" (click)="open(r)">
-                  <td><span class="id-link">{{ r.id }}</span></td>
+                  <td><span class="id-link">{{ r.no }}</span></td>
                   <td class="strong">{{ r.task }}</td><td>{{ r.workflow }}</td>
                   <td>{{ r.stageIndex }} / {{ r.stages.length - 1 }}</td>
                   <td>{{ r.assignee }}</td>
-                  <td class="nowrap" [class.t-bad]="isLate(r)">{{ stamp(r.due) }}</td>
+                  <td class="nowrap" [class.t-bad]="isLate(r)">{{ r.due ? stamp(r.due) : '—' }}</td>
                   <td><span class="status" [class]="'status status--' + statusTone(r.status)">{{ r.status }}</span></td>
                 </tr>
-              } @empty { <tr><td colspan="7" class="empty">No tasks found.</td></tr> }
+              } @empty { <tr><td colspan="7" class="empty">{{ store.emptyText('No tasks found.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -322,14 +329,14 @@
           <ra-donut-chart [slices]="slaSlices()" centerLabel="Open" legend="bottom" [size]="180" />
         </section>
         <section class="card">
-          <div class="card-head"><h2 class="card-title">Time to SLA Due</h2><span class="muted">Measured at {{ stamp('2026-11-27T11:00') }}</span></div>
+          <div class="card-head"><h2 class="card-title">Time to SLA Due</h2><span class="muted">Measured at {{ api ? stampNow() : stamp('2026-11-27T11:00') }}</span></div>
           @for (s of slaRows(); track s.r.id) {
             <div class="hbar-row">
-              <span><button type="button" class="id-link" (click)="open(s.r)">{{ s.r.id }}</button><span class="cell-sub">{{ s.r.task }}</span></span>
+              <span><button type="button" class="id-link" (click)="open(s.r)">{{ s.r.no }}</button><span class="cell-sub">{{ s.r.task }}</span></span>
               <div class="bar" [class.bar--green]="s.state === 'On Track'"><span [style.width.%]="s.used" [class.bar-red]="s.state === 'Overdue'" [class.bar-amber]="s.state === 'At Risk'"></span></div>
               <span class="strong nowrap" [class.t-bad]="s.state === 'Overdue'" [class.t-warn]="s.state === 'At Risk'">{{ slaText(s.r) }}</span>
             </div>
-          } @empty { <p class="empty">No open instances.</p> }
+          } @empty { <p class="empty">{{ store.emptyText('No open instances.') }}</p> }
         </section>
       </div>
     }
@@ -347,7 +354,7 @@
                     <td class="strong">{{ g.name }}</td><td class="num">{{ g.total }}</td><td class="num">{{ g.inProgress }}</td><td class="num">{{ g.pending }}</td>
                     <td class="num" [class.t-bad]="g.overdue > 0">{{ g.overdue }}</td><td class="num">{{ g.completed }}</td>
                   </tr>
-                }
+                } @empty { <tr><td colspan="6" class="empty">{{ store.emptyText('No instances found.') }}</td></tr> }
               </tbody>
             </table>
           </div>
@@ -371,7 +378,7 @@
                   <td><span class="rel"><lucide-icon [img]="kindIcon(a.kind)" [size]="20" /><span><span class="id-link">{{ a.code }}</span><span class="cell-sub">{{ a.name }}</span></span></span></td>
                   <td>{{ a.workflows }}</td><td class="num">{{ a.total }}</td><td class="num strong">{{ a.open }}</td><td class="nowrap">{{ stamp(a.last) }}</td>
                 </tr>
-              }
+              } @empty { <tr><td colspan="5" class="empty">{{ store.emptyText('No instances found.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -382,7 +389,7 @@
       <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr)">
         <section class="card">
           <div class="card-head"><h2 class="card-title">Instances Created vs Completed (weekly)</h2></div>
-          <ra-cartesian-chart [labels]="weekly.labels" [series]="weeklySeries" [height]="300" yTitle="Instances" />
+          <ra-cartesian-chart [labels]="weekly().labels" [series]="weeklySeries()" [height]="300" yTitle="Instances" />
         </section>
         <section class="card">
           <div class="card-head"><h2 class="card-title">Status Distribution</h2></div>
@@ -405,7 +412,7 @@
         <label class="field">
           <span class="field-label">Workflow <span class="req">*</span></span>
           <input class="control" list="wf-names" [(ngModel)]="form.workflow" [class.invalid]="formTried && !form.workflow.trim()" placeholder="Select or type" />
-          <datalist id="wf-names">@for (w of workflows(); track w) { <option [value]="w"></option> }</datalist>
+          <datalist id="wf-names">@for (w of workflowNames(); track w) { <option [value]="w"></option> }</datalist>
           @if (formTried && !form.workflow.trim()) { <span class="field-error">Workflow is required.</span> }
         </label>
         <label class="field">
@@ -415,7 +422,7 @@
         </label>
         <label class="field">
           <span class="field-label">Module</span>
-          <select class="control" [(ngModel)]="form.module">@for (m of modules; track m) { <option [value]="m">{{ m }}</option> }</select>
+          <select class="control" [(ngModel)]="form.module">@for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }</select>
         </label>
         <label class="field">
           <span class="field-label">Priority</span>
@@ -433,7 +440,7 @@
           <span class="field-label">Assignee <span class="req">*</span></span>
           <select class="control" [(ngModel)]="form.assignee" [class.invalid]="formTried && !form.assignee">
             <option value="">Select assignee</option>
-            @for (a of assignees; track a) { <option [value]="a">{{ a }}</option> }
+            @for (a of people(); track a.key) { <option [value]="a.key">{{ a.name }}</option> }
           </select>
           @if (formTried && !form.assignee) { <span class="field-error">Assignee is required.</span> }
         </label>
@@ -450,7 +457,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="createTask()">Create Task</button>
+      <button type="button" class="btn btn-primary" (click)="createTask()" [disabled]="store.saving()">Create Task</button>
     </div>
   </aside>
 }

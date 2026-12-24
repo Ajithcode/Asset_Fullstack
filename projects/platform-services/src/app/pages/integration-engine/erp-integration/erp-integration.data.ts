@@ -3,7 +3,7 @@ import { mockOnly, sampleDMY } from 'shared-ui';
 
 export type ErpVendor = 'SAP' | 'Oracle' | 'Dynamics';
 export type Direction = 'Outbound' | 'Inbound' | 'Bi-directional';
-export type JobType = 'Scheduled' | 'Event-based' | 'Manual';
+export type JobType = 'Scheduled' | 'Event-based' | 'Manual' | 'Retry';
 
 export interface ErpConnection {
   id: string;
@@ -13,6 +13,16 @@ export interface ErpConnection {
   endpoint: string;
   connected: boolean;
   lastSync: string;
+  /** The server's row (api mode) */
+  row?: ApiErpRow;
+}
+
+export interface ApiErpRow {
+  id: string; code: string; vendor: string; systemName: string; connectionType: string; endpointUrl: string | null; status: string; lastSyncAt: string | null; lastTestedAt: string | null;
+  lastTestMessage: string | null; flows: number;
+}
+export interface ApiFlowRow {
+  id: string; code: string; flowName: string; direction: Direction; dataObject: string; erpName: string; erpVendor: string; status: string; ready: boolean; missing: string[]; schedule: string;
 }
 
 export interface ErpFlow {
@@ -22,6 +32,7 @@ export interface ErpFlow {
   dataObject: string;
   vendor: ErpVendor;
   active: boolean;
+  row?: ApiFlowRow;
 }
 
 export interface ErpMapping {
@@ -37,6 +48,9 @@ export interface ErpJob {
   seconds: number;
   records: number;
   success: boolean;
+  /** Success, Partial, Failed or Running (api mode) */
+  status?: string;
+  message?: string | null;
 }
 
 export const VENDORS: { key: ErpVendor; label: string; system: string }[] = [

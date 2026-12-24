@@ -13,9 +13,9 @@
       <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Layers" [size]="28" /></span>
         <div class="kpi-text"><span class="kpi-label">Business Records Linked</span><span class="kpi-value">{{ num(recordsLinked()) }}</span></div></div>
       <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.ClipboardCheck" [size]="28" /></span>
-        <div class="kpi-text"><span class="kpi-label">Modules Covered</span><span class="kpi-value">{{ kpi.modules }}</span></div></div>
+        <div class="kpi-text"><span class="kpi-label">Modules Covered</span><span class="kpi-value">{{ kpi().modules }}</span></div></div>
       <div class="kpi kpi--white kpi--green-icon"><span class="kpi-icon"><lucide-icon [img]="i.ShieldCheck" [size]="28" /></span>
-        <div class="kpi-text"><span class="kpi-label">Link Compliance</span><span class="kpi-value">{{ kpi.compliance }}%</span></div></div>
+        <div class="kpi-text"><span class="kpi-label">Link Compliance</span><span class="kpi-value">{{ kpi().compliance }}{{ kpi().compliance === '–' ? '' : '%' }}</span></div></div>
     </section>
 
     <div class="row" style="grid-template-columns: minmax(300px, 1fr) minmax(0, 2.6fr)">
@@ -26,13 +26,15 @@
           <label class="field">
             <span class="field-label">Module <span class="req">*</span></span>
             <select class="control" [ngModel]="form().module" (ngModelChange)="setModule($event)">
-              @for (m of modules; track m.name) { <option [value]="m.name">{{ m.name }}</option> }
+              @for (m of modules(); track m.name) { <option [value]="m.name">{{ m.name }}</option> }
             </select>
           </label>
           <label class="field">
             <span class="field-label">Select Record <span class="req">*</span></span>
+            @if (api) { <input class="control" type="search" placeholder="Search by number or name" [ngModel]="recordQuery()" (change)="searchRecords($any($event.target).value)" aria-label="Search records" /> }
             <select class="control" [class.invalid]="tried() && !form().record" [ngModel]="form().record" (ngModelChange)="setRecord($event)">
-              @for (r of moduleRecords(); track r.id) { <option [value]="r.id">{{ r.id }} – {{ r.name }}</option> }
+              @if (api && !form().record) { <option value="">{{ store.emptyText('records', moduleRecords().length ? 'Select record' : 'No records found') }}</option> }
+              @for (r of moduleRecords(); track r.id) { <option [value]="r.id">{{ r.no ?? r.id }} – {{ r.name }}</option> }
             </select>
             @if (tried() && !form().record) { <span class="field-error">Choose a record</span> }
           </label>
@@ -60,9 +62,11 @@
           </div>
           <label class="field">
             <span class="field-label">Document Type <span class="req">*</span></span>
-            <select class="control" [ngModel]="form().docType" (ngModelChange)="patchForm({ docType: $event })">
-              @for (t of docTypes; track t.label) { <option [value]="t.label">{{ t.label }}</option> }
+            <select class="control" [class.invalid]="tried() && !form().docType" [ngModel]="form().docType" (ngModelChange)="patchForm({ docType: $event })">
+              @if (api) { <option value="">Select type</option> }
+              @for (t of docTypes(); track t.label) { <option [value]="t.label">{{ t.label }}</option> }
             </select>
+            @if (tried() && !form().docType) { <span class="field-error">Choose the document type</span> }
           </label>
           <div class="field">
             <span class="field-label">Tags</span>
@@ -74,7 +78,7 @@
             </div>
           </div>
           <div class="link-actions">
-            <button type="button" class="btn btn-primary" (click)="linkDocuments()"><lucide-icon [img]="i.Link" [size]="18" />Link Document</button>
+            <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="linkDocuments()"><lucide-icon [img]="i.Link" [size]="18" />Link Document</button>
             <button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button>
           </div>
         </div>
@@ -83,7 +87,7 @@
       <!-- Linked Documents -->
       <section class="card">
         <div class="card-head">
-          <h2 class="card-title"><lucide-icon [img]="i.FolderOpen" [size]="20" />Linked Documents – {{ form().record }} ({{ record()?.name }})</h2>
+          <h2 class="card-title"><lucide-icon [img]="i.FolderOpen" [size]="20" />Linked Documents @if (record(); as r) { – {{ r.no ?? r.id }} ({{ r.name }}) }</h2>
           <div class="head-btns">
             <button type="button" class="btn btn-outline btn-sm" (click)="refresh()"><lucide-icon [img]="i.RefreshCw" [size]="16" />Refresh</button>
             <button type="button" class="btn btn-primary btn-sm" (click)="fileInput.click()"><lucide-icon [img]="i.Plus" [size]="16" />Add Document</button>
@@ -93,7 +97,7 @@
         @if (record(); as r) {
           <div class="rec">
             <span class="thumb thumb--md thumb--amber"><lucide-icon [img]="recordIcon()" [size]="36" /></span>
-            <div class="rec-fact"><span>{{ moduleDef().noLabel }}</span><strong>{{ r.id }}</strong></div>
+            <div class="rec-fact"><span>{{ moduleDef().noLabel }}</span><strong>{{ r.no ?? r.id }}</strong></div>
             <div class="rec-fact"><span>{{ moduleDef().nameLabel }}</span><strong>{{ r.name }}</strong></div>
             <div class="rec-fact"><span>Category</span><strong>{{ r.category }}</strong></div>
             <div class="rec-fact"><span>Site / Location</span><strong>{{ r.location }}</strong></div>
@@ -143,7 +147,7 @@
                           <button type="button" class="icon-btn" (click)="openMenu(d.id, $event)" [attr.aria-label]="'More actions for ' + d.name"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
                           @if (menuFor() === d.id) {
                             <div class="menu" role="menu">
-                              @if (d.status === 'Active') { <button type="button" (click)="setStatus(d.id, 'Inactive')">Mark inactive</button> }
+                              @if (api ? !d.off : d.status === 'Active') { <button type="button" (click)="setStatus(d.id, 'Inactive')">Mark inactive</button> }
                               @else { <button type="button" (click)="setStatus(d.id, 'Active')">Mark active</button> }
                               <button type="button" class="c-bad" (click)="unlink([d.id])">Unlink from record</button>
                             </div>
@@ -152,11 +156,12 @@
                       </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="9" class="empty">No documents linked to this record yet. Use the form to link some.</td></tr>
+                    <tr><td colspan="9" class="empty">{{ store.emptyText('record', 'No documents linked to this record yet. Use the form to link some.') }}</td></tr>
                   }
                 </tbody>
               </table>
             </div>
+            @if (hidden()) { <p class="muted">{{ hidden() }} more {{ hidden() === 1 ? 'document is' : 'documents are' }} linked that you may not see.</p> }
             <div class="pager">
               <span>{{ rangeLabel() }}</span>
               <div class="pages">
@@ -182,7 +187,7 @@
                   </div>
                 </li>
               } @empty {
-                <li class="empty">No link history for this record</li>
+                <li class="empty">{{ store.emptyText('record', 'No link history for this record') }}</li>
               }
             </ul>
           }
@@ -193,14 +198,14 @@
                 <tbody>
                   @for (r of related(); track r.id) {
                     <tr class="clickable" (click)="openRelated(r.id)">
-                      <td><button type="button" class="link">{{ r.id }}</button></td>
+                      <td><button type="button" class="link">{{ r.no ?? r.id }}</button></td>
                       <td>{{ r.title }}</td>
                       <td>{{ r.module }}</td>
                       <td>{{ r.relation }}</td>
                       <td><span class="status" [class]="'status status--' + toneOf(r.status)">{{ r.status }}</span></td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="5" class="empty">No related records</td></tr>
+                    <tr><td colspan="5" class="empty">{{ store.emptyText('record', 'No related records') }}</td></tr>
                   }
                 </tbody>
               </table>
@@ -222,13 +227,16 @@
       <button type="button" class="icon-btn" (click)="preview.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
     </div>
     <div class="drawer-body">
-      <div class="paper">
-        <h3>{{ docTitle(d.name) }}</h3>
-        <span class="paper-meta">{{ d.record }} · {{ d.version }} · {{ d.size }}</span>
-        <i></i><i class="mid"></i><i></i><i class="short"></i><i></i><i class="mid"></i>
-      </div>
+      @if (api) { <sps-doc-preview [doc]="d.doc!" [name]="d.name" [bytes]="d.bytes ?? 0" /> }
+      @else {
+        <div class="paper">
+          <h3>{{ docTitle(d.name) }}</h3>
+          <span class="paper-meta">{{ d.record }} · {{ d.version }} · {{ d.size }}</span>
+          <i></i><i class="mid"></i><i></i><i class="short"></i><i></i><i class="mid"></i>
+        </div>
+      }
       <dl class="kvs kvs--muted">
-        <dt>Linked Record</dt><dd>{{ d.record }}</dd>
+        <dt>Linked Record</dt><dd>{{ record()?.no ?? d.record }}</dd>
         <dt>Type</dt><dd>{{ d.type }}</dd>
         <dt>Version</dt><dd>{{ d.version }}</dd>
         <dt>Linked From</dt><dd>{{ d.from }}</dd>
@@ -237,7 +245,7 @@
       </dl>
     </div>
     <div class="drawer-foot">
-      <button type="button" class="btn btn-outline c-bad" (click)="unlink([d.id])">Unlink</button>
+      <button type="button" class="btn btn-outline c-bad" [disabled]="store.saving()" (click)="unlink([d.id])">Unlink</button>
       <button type="button" class="btn btn-primary" (click)="download([d])"><lucide-icon [img]="i.Download" [size]="16" />Download</button>
     </div>
   </aside>

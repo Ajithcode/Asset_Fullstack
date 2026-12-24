@@ -1,5 +1,6 @@
 import { mockOnly, sampleDMY } from 'shared-ui';
 import { REPORT_MODULES, ReportModule } from '../reporting-common';
+import type { ApiFilter } from '../reporting-store';
 
 export type ReportType = 'Standard' | 'Custom';
 export type ReportKind = 'Tabular' | 'Summary' | 'Analytical';
@@ -9,43 +10,59 @@ export type GroupBy = 'Location' | 'Category' | 'Department' | 'Status';
 export interface ReportRow {
   id: string;
   name: string;
-  module: ReportModule;
+  module: string;
   type: ReportType;
   owner: string;
   updated: string;
   runs: number;
+  code?: string;
+  canRun?: boolean;
+  canEdit?: boolean;
 }
 
 export interface Schedule {
   id: string;
   report: string;
-  frequency: 'Daily' | 'Weekly' | 'Monthly';
+  frequency: string;
   nextRun: string;
   format: string;
   recipients: number;
   active: boolean;
+  code?: string;
+  last?: string;
+  failed?: boolean;
 }
 
 export interface Distribution {
   name: string;
-  channel: 'Email' | 'Microsoft Teams' | 'SFTP' | 'Webhook';
+  channel: 'Email' | 'Microsoft Teams' | 'SFTP' | 'Webhook' | 'Asset360';
   recipients: number;
   reports: number;
   lastSent: string;
+  id?: string;
+  /** "User:key" / "Role:name" */
+  members?: string[];
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 
 export interface ReportTemplate {
   name: string;
-  module: ReportModule;
+  module: string;
   kind: ReportKind;
   fields: number;
   createdBy: string;
+  id?: string;
+  canUse?: boolean;
+  canEdit?: boolean;
 }
 
 export interface FilterRule {
   field: string;
   operator: string;
   value: string;
+  /** The filter as the server has it, sent back when unchanged */
+  raw?: ApiFilter;
 }
 
 const OWNERS = ['Demo Admin', 'Isha Verma', 'Meera Iyer', 'Isha Verma', 'Kabir Shah'];

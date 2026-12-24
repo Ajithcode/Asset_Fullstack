@@ -15,9 +15,9 @@
       <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.KeyRound" [size]="28" /></span>
         <div class="kpi-text"><span class="kpi-label">Permission Policies</span><span class="kpi-value">{{ policyCount() }}</span></div></div>
       <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Layers" [size]="28" /></span>
-        <div class="kpi-text"><span class="kpi-label">Controlled Folders</span><span class="kpi-value">{{ controlledFolders }}</span></div></div>
+        <div class="kpi-text"><span class="kpi-label">Controlled Folders</span><span class="kpi-value">{{ controlledFolders() }}</span></div></div>
       <div class="kpi kpi--white kpi--green-icon"><span class="kpi-icon"><lucide-icon [img]="i.ShieldCheck" [size]="28" /></span>
-        <div class="kpi-text"><span class="kpi-label">Compliant Access</span><span class="kpi-value">{{ compliantAccess }}%</span></div></div>
+        <div class="kpi-text"><span class="kpi-label">Compliant Access</span><span class="kpi-value">{{ compliantAccess() }}</span></div></div>
     </section>
 
     <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr)">
@@ -51,7 +51,7 @@
                   <td><span class="status" [class]="'status status--' + (g.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="i.CircleCheck" [size]="14" />{{ g.status }}</span></td>
                 </tr>
               } @empty {
-                <tr><td colspan="4" class="empty">No groups match</td></tr>
+                <tr><td colspan="4" class="empty">{{ store.emptyText('groups', 'No groups match') }}</td></tr>
               }
             </tbody>
           </table>
@@ -71,8 +71,9 @@
         <div class="card-head">
           <h2 class="card-title"><lucide-icon [img]="i.Users" [size]="20" />Group Permissions – {{ selectedGroup().name }}</h2>
           <div class="head-btns">
+            @if (api && !editing()) { <button type="button" class="btn btn-outline btn-sm" [disabled]="!ready()" (click)="editGroup()"><lucide-icon [img]="i.UsersRound" [size]="16" />Edit Group</button> }
             <span class="acts">
-              <button type="button" class="btn btn-outline btn-sm" (click)="$event.stopPropagation(); copyMenu.set(!copyMenu())"><lucide-icon [img]="i.Copy" [size]="16" />Copy from Group</button>
+              <button type="button" class="btn btn-outline btn-sm" [disabled]="!ready()" (click)="$event.stopPropagation(); copyMenu.set(!copyMenu())"><lucide-icon [img]="i.Copy" [size]="16" />Copy from Group</button>
               @if (copyMenu()) {
                 <div class="menu copy-menu" role="menu" (click)="$event.stopPropagation()">
                   @for (g of otherGroups(); track g.id) { <button type="button" (click)="copyFrom(g.id)">{{ g.name }}</button> }
@@ -81,21 +82,21 @@
             </span>
             @if (editing()) {
               <button type="button" class="btn btn-outline btn-sm" (click)="cancelEdit()">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" (click)="savePermissions()"><lucide-icon [img]="i.Save" [size]="16" />Save Permissions</button>
+              <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="savePermissions()"><lucide-icon [img]="i.Save" [size]="16" />Save Permissions</button>
             } @else {
-              <button type="button" class="btn btn-primary btn-sm" (click)="startEdit()"><lucide-icon [img]="i.Pencil" [size]="16" />Edit Permissions</button>
+              <button type="button" class="btn btn-primary btn-sm" [disabled]="!ready()" (click)="startEdit()"><lucide-icon [img]="i.Pencil" [size]="16" />Edit Permissions</button>
             }
           </div>
         </div>
         @if (editing()) { <div class="note" style="margin-bottom:10px">Editing — tick or untick permissions, then save.</div> }
         <div class="table-scroll">
           <table class="tbl matrix" [class.editing]="editing()">
-            <thead><tr><th>Permission</th>@for (s of scopes; track s) { <th class="center">{{ s }}</th> }</tr></thead>
+            <thead><tr><th>Permission</th>@for (s of scopes(); track $index) { <th class="center" [title]="scopePaths()[$index]">{{ s }}</th> }</tr></thead>
             <tbody>
-              @for (p of permissions; track p; let pi = $index) {
+              @for (p of permissions(); track p; let pi = $index) {
                 <tr>
                   <td><span class="perm"><lucide-icon [img]="permIcons[pi]" [size]="20" />{{ p }}</span></td>
-                  @for (s of scopes; track s; let si = $index) {
+                  @for (s of scopes(); track $index; let si = $index) {
                     <td class="center">
                       <button type="button" class="cb" [class.on]="matrix()[pi][si]" [disabled]="!editing()" (click)="toggleCell(pi, si)"
                         role="checkbox" [attr.aria-checked]="matrix()[pi][si]" [attr.aria-label]="p + ' – ' + s">
@@ -104,6 +105,8 @@
                     </td>
                   }
                 </tr>
+              } @empty {
+                <tr><td class="empty">{{ store.emptyText('options', 'Nothing to show') }}</td></tr>
               }
             </tbody>
           </table>
@@ -114,7 +117,14 @@
     <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
       <!-- Access Policy -->
       <section class="card">
-        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Shield" [size]="20" />Access Policy</h2></div>
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Shield" [size]="20" />Access Policy</h2>
+          @if (api) {
+            <select class="select-sm" [ngModel]="policyId()" (ngModelChange)="openPolicy($event)" aria-label="Policy">
+              <option value="">New policy</option>
+              @for (p of policies(); track p.id) { <option [value]="p.id">{{ p.name }}</option> }
+            </select>
+          }
+        </div>
         <div class="form-grid">
           <label class="field">
             <span class="field-label">Policy Name <span class="req">*</span></span>
@@ -129,7 +139,7 @@
             <span class="field-label">Applies To <span class="req">*</span></span>
             <select class="control" [class.invalid]="policyTried() && !policy().appliesTo" [ngModel]="policy().appliesTo" (ngModelChange)="patchPolicy({ appliesTo: $event })">
               <option value="">Select group</option>
-              @for (g of groups(); track g.id) { <option [value]="g.name">{{ g.name }}</option> }
+              @for (g of groups(); track g.id) { <option [value]="api ? g.id : g.name">{{ g.name }}</option> }
             </select>
             @if (policyTried() && !policy().appliesTo) { <span class="field-error">Choose a group</span> }
           </label>
@@ -140,9 +150,26 @@
               <option value="Inactive">Inactive</option>
             </select>
           </label>
+          @if (api) {
+            <div class="field span-2">
+              <span class="field-label">Permissions <span class="req">*</span></span>
+              <div class="inline">
+                @for (k of permKeys(); track k.key) { <label class="check"><input type="checkbox" [checked]="policyPerms().includes(k.key)" (change)="togglePolicyPerm(k.key)" />{{ k.label }}</label> }
+              </div>
+              @if (policyTried() && !policyPerms().length) { <span class="field-error">Choose at least one permission</span> }
+            </div>
+          }
+          @if (confirmPolicy()) {
+            <div class="confirm span-2">
+              Delete this policy? The access it gives ends at once.
+              <button type="button" class="btn btn-danger btn-sm" [disabled]="store.saving()" (click)="deletePolicy()">Delete</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="confirmPolicy.set(false)">Keep</button>
+            </div>
+          }
           <div class="span-2 inline" style="justify-content:flex-end">
+            @if (api && policyId() && !confirmPolicy()) { <button type="button" class="btn btn-outline c-bad" (click)="deletePolicy()">Delete</button> }
             <button type="button" class="btn btn-outline" (click)="resetPolicy()">Cancel</button>
-            <button type="button" class="btn btn-primary" (click)="savePolicy()"><lucide-icon [img]="i.Save" [size]="16" />Save Policy</button>
+            <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="savePolicy()"><lucide-icon [img]="i.Save" [size]="16" />Save Policy</button>
           </div>
         </div>
       </section>
@@ -160,8 +187,8 @@
             <h3>Selected Scope</h3>
             <ul class="file-list">
               @for (s of policy().scopes; track s) {
-                <li><lucide-icon class="c-accent" [img]="i.Folder" [size]="18" /><span class="grow">{{ s }}</span>
-                  <button type="button" class="icon-btn" (click)="removeScope(s)" [attr.aria-label]="'Remove ' + s"><lucide-icon [img]="i.X" [size]="15" /></button></li>
+                <li><lucide-icon class="c-accent" [img]="i.Folder" [size]="18" /><span class="grow">{{ scopeLabel(s) }}</span>
+                  <button type="button" class="icon-btn" (click)="removeScope(s)" [attr.aria-label]="'Remove ' + scopeLabel(s)"><lucide-icon [img]="i.X" [size]="15" /></button></li>
               } @empty {
                 <li class="muted">Nothing selected yet</li>
               }
@@ -171,7 +198,7 @@
               <div class="inline" style="margin-top:8px">
                 <select class="select-sm grow" [ngModel]="scopeChoice()" (ngModelChange)="scopeChoice.set($event)" aria-label="Scope to add">
                   <option value="">Select...</option>
-                  @for (o of scopeOptions(); track o) { <option [value]="o">{{ o }}</option> }
+                  @for (o of scopeOptions(); track o.value) { <option [value]="o.value">{{ o.label }}</option> }
                 </select>
                 <button type="button" class="btn btn-primary btn-sm" [disabled]="!scopeChoice()" (click)="addScope()">Add</button>
                 <button type="button" class="icon-btn" (click)="addingScope.set(false)" aria-label="Close"><lucide-icon [img]="i.X" [size]="15" /></button>
@@ -189,10 +216,10 @@
 <!-- Create group drawer -->
 @if (groupDrawer()) {
   <div class="backdrop" (click)="groupDrawer.set(false)"></div>
-  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Create Group">
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="groupId() ? 'Edit Group' : 'Create Group'">
     <div class="drawer-head">
       <lucide-icon class="c-accent" [img]="i.UsersRound" [size]="22" />
-      <h2 class="grow">Create Group</h2>
+      <h2 class="grow">{{ groupId() ? 'Edit Group' : 'Create Group' }}</h2>
       <button type="button" class="icon-btn" (click)="groupDrawer.set(false)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
     </div>
     <div class="drawer-body">
@@ -203,11 +230,13 @@
         @if (groupTried() && nameTaken()) { <span class="field-error">A group with this name already exists</span> }
       </label>
       <div class="form-grid">
-        <label class="field">
-          <span class="field-label">Users <span class="req">*</span></span>
-          <input class="control" type="number" min="0" [class.invalid]="groupTried() && usersInvalid()" [ngModel]="groupForm().users" (ngModelChange)="patchGroup({ users: $event })" />
-          @if (groupTried() && usersInvalid()) { <span class="field-error">Enter a whole number</span> }
-        </label>
+        @if (!api) {
+          <label class="field">
+            <span class="field-label">Users <span class="req">*</span></span>
+            <input class="control" type="number" min="0" [class.invalid]="groupTried() && usersInvalid()" [ngModel]="groupForm().users" (ngModelChange)="patchGroup({ users: $event })" />
+            @if (groupTried() && usersInvalid()) { <span class="field-error">Enter a whole number</span> }
+          </label>
+        }
         <label class="field">
           <span class="field-label">Status</span>
           <select class="control" [ngModel]="groupForm().status" (ngModelChange)="patchGroup({ status: $event })">
@@ -216,15 +245,39 @@
           </select>
         </label>
       </div>
+      @if (api) {
+        <div class="field">
+          <span class="field-label">Members ({{ members().length }})</span>
+          <ul class="file-list">
+            @for (m of members(); track m.type + m.principal) {
+              <li><lucide-icon class="c-accent" [img]="m.type === 'Role' ? i.UsersRound : i.Users" [size]="17" /><span class="grow">{{ m.name ?? m.principal }}@if (m.type === 'Role') { <span class="muted"> (everyone with this role)</span> }</span>
+                <button type="button" class="icon-btn" (click)="removeMember(m)" [attr.aria-label]="'Remove ' + (m.name ?? m.principal)"><lucide-icon [img]="i.X" [size]="15" /></button></li>
+            } @empty { <li class="muted">No members yet</li> }
+          </ul>
+          <select #pickMember class="control" (change)="addMember(pickMember.value); pickMember.value = ''" aria-label="Add member">
+            <option value="">Add a person or role…</option>
+            <optgroup label="Roles">@for (r of memberChoices().roles; track r) { <option [value]="'Role:' + r">{{ r }}</option> }</optgroup>
+            <optgroup label="People">@for (u of memberChoices().users; track u.key) { <option [value]="'User:' + u.key">{{ u.name }}</option> }</optgroup>
+          </select>
+        </div>
+      }
       <label class="field">
         <span class="field-label">Description</span>
         <textarea class="control" [ngModel]="groupForm().description" (ngModelChange)="patchGroup({ description: $event })"></textarea>
       </label>
-      <div class="note">New groups start with view-only access. Use Edit Permissions or Copy from Group afterwards.</div>
+      @if (!groupId()) { <div class="note">New groups start with view-only access. Use Edit Permissions or Copy from Group afterwards.</div> }
+      @if (confirmGroup()) {
+        <div class="confirm">
+          Delete this group? Its members lose the access it gives.
+          <button type="button" class="btn btn-danger btn-sm" [disabled]="store.saving()" (click)="deleteGroup()">Delete</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="confirmGroup.set(false)">Keep</button>
+        </div>
+      }
     </div>
     <div class="drawer-foot">
+      @if (groupId() && !confirmGroup()) { <button type="button" class="btn btn-outline c-bad" (click)="deleteGroup()">Delete</button> }
       <button type="button" class="btn btn-outline" (click)="groupDrawer.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveGroup()">Create Group</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveGroup()">{{ groupId() ? 'Save Group' : 'Create Group' }}</button>
     </div>
   </aside>
 }

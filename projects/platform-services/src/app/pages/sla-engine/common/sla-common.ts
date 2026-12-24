@@ -4,7 +4,8 @@ import { RouterLink } from '@angular/router';
 import {
   Bell, Calendar, CalendarDays, ChartLine, ChartPie, ChevronDown, Download, Layers, LucideAngularModule, LucideIconData, Network, Target, Workflow
 } from 'lucide-angular';
-import { DATE_RANGES } from './sla-common.data';
+import { percentMin } from './sla-common.data';
+import { SlaStore } from './sla-store';
 
 /** Pages of the SLA Engine that have their own route */
 export type SlaPage = 'definition' | 'monitoring' | 'breach' | 'reporting';
@@ -79,7 +80,7 @@ export class SlaTabs {
 })
 export class SlaRange {
   readonly range = model('7d');
-  protected readonly ranges = DATE_RANGES;
+  protected readonly ranges = inject(SlaStore).ranges;
   protected readonly Calendar = Calendar;
   protected readonly ChevronDown = ChevronDown;
 }
@@ -129,21 +130,23 @@ export class SlaExport {
   }
 }
 
-/** Column bars for "SLA Compliance / Performance by Priority" on a 90–100% scale */
+/** Column bars for "SLA Compliance / Performance by Priority" on a 90–100% scale (0–100% when a value is lower) */
 @Component({
   selector: 'sla-priority-bars',
   standalone: true,
   styleUrls: ['../../../shared/mnt-base.css', './sla-common.css'],
   template: `
     <div class="pbars" [style.height.px]="height">
-      <div class="pbars-axis">@for (t of ticks; track t) { <span>{{ t }}%</span> }</div>
-      <div class="pbars-plot">
+      <div class="pbars-axis">@for (t of ticks(); track t) { <span>{{ t }}%</span> }</div>
+      <div class="pbars-plot" [style.grid-template-columns]="'repeat(' + (items.length || 1) + ', minmax(0, 1fr))'">
         @for (b of items; track b.priority; let i = $index) {
           <div class="pbar">
             <b>{{ b.value }}%</b>
-            <span class="pbar-fill" [style.height.%]="((b.value - 90) / 10) * 100" [style.background]="colors[i]"></span>
+            <span class="pbar-fill" [style.height.%]="((b.value - min()) / (100 - min())) * 100" [style.background]="colors[i % colors.length]"></span>
             <small>{{ b.priority }}</small>
           </div>
+        } @empty {
+          <p class="empty">No records in this period</p>
         }
       </div>
     </div>
@@ -152,6 +155,14 @@ export class SlaExport {
 export class SlaPriorityBars {
   @Input({ required: true }) items: { priority: string; value: number }[] = [];
   @Input() height = 170;
-  protected readonly ticks = [100, 98, 96, 94, 92, 90];
   protected readonly colors = ['#22b53a', '#b89cf2', '#c7b2f5', '#ddd0fa'];
+
+  protected min(): number {
+    return percentMin(this.items.map((i) => i.value));
+  }
+
+  protected ticks(): number[] {
+    const min = this.min();
+    return [5, 4, 3, 2, 1, 0].map((k) => min + ((100 - min) / 5) * k);
+  }
 }

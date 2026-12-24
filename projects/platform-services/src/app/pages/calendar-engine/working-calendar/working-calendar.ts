@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Ban, CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Clock, Copy, EllipsisVertical, LucideAngularModule, Pencil, Plus,
@@ -6,17 +6,13 @@ import {
 } from 'lucide-angular';
 import { Kpi, MkKpis, MkPageHead, MkToast, Toast, nextId } from '../../../kit';
 import {
-  APPLICABILITY_OPTIONS, CRUMB_ENGINE, CRUMB_ROOT, CalBreak, CalTabs, CalendarStore, DAY_SHORT, EngineView, MONTH_NAMES,
-  SCOPES, TIMEZONES, WorkCalendar, calendarTabs, dayInfo, dayLabel, fmtHours, monthGrid, nowStamp, shiftMinutes, stampLabel, timeRange, weekdayIdx
+  APPLICABILITY_OPTIONS, BLANK_CALENDAR, CRUMB_ENGINE, CRUMB_ROOT, CalBreak, CalTabs, CalendarStore, DAY_SHORT, EngineView, MONTH_NAMES,
+  WorkCalendar, calendarTabs, dayInfo, dayLabel, fmtHours, hoursLabel, hoursMinutes, monthGrid, nowStamp, serverDayInfo, shiftMinutes, stampLabel,
+  timeRange, today, weekdayIdx
 } from '../calendar-common';
+import { targetLabel } from '../calendar-api';
 import { CalEngineViews } from '../calendar-views';
 import { BREAK_DAYS, INNER_TABS, InnerTab, LEGEND, PAGE_SUBTITLE, PAGE_TITLE, START_DAY, START_MONTH } from './working-calendar.data';
-
-/** Shown while there are no calendars (api mode, nothing created yet). */
-const NO_CALENDAR: WorkCalendar = {
-  code: '', name: '', isDefault: false, status: 'Active', scope: '', timezone: '',
-  schedule: [], breaks: [], exceptions: [], applicability: [], audit: []
-};
 
 interface HeaderForm { name: string; scope: string; timezone: string; }
 interface CreateForm { code: string; name: string; scope: string; timezone: string; copyFrom: string; }
@@ -29,7 +25,7 @@ interface CreateForm { code: string; name: string; scope: string; timezone: stri
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../calendar-common.css', './working-calendar.css']
 })
 export class WorkingCalendarPage {
-  private readonly store = inject(CalendarStore);
+  protected readonly store = inject(CalendarStore);
   private readonly toast = inject(Toast);
 
   protected readonly crumbs = [CRUMB_ROOT, CRUMB_ENGINE, { label: 'Working Calendar' }];
@@ -39,14 +35,18 @@ export class WorkingCalendarPage {
   protected readonly innerTabs = INNER_TABS;
   protected readonly legend = LEGEND;
   protected readonly weekdays = DAY_SHORT;
-  protected readonly scopes = SCOPES;
-  protected readonly timezones = TIMEZONES;
-  protected readonly applicabilityOptions = APPLICABILITY_OPTIONS;
+  protected readonly scopes = this.store.scopes;
+  protected readonly timezones = this.store.timezones;
+  protected readonly applicabilityOptions = computed(() => this.store.api
+    ? [...new Set([...this.cal().applicability, ...this.store.targets().map(targetLabel)])]
+    : APPLICABILITY_OPTIONS);
   protected readonly breakDays = BREAK_DAYS;
   protected readonly I = { CalendarDays, Plus, Search, CircleCheck, Pencil, Copy, Ban, EllipsisVertical, Clock, ChevronLeft, ChevronRight, Check, X, Trash2 };
   protected readonly fmtHours = fmtHours;
   protected readonly shiftMinutes = shiftMinutes;
   protected readonly timeRange = timeRange;
+  protected readonly hoursLabel = hoursLabel;
+  protected readonly hoursMinutes = hoursMinutes;
   protected readonly dayLabel = dayLabel;
   protected readonly stampLabel = stampLabel;
 
@@ -59,8 +59,8 @@ export class WorkingCalendarPage {
     const q = this.calSearch().trim().toLowerCase();
     return this.calendars().filter((c) => !q || `${c.code} ${c.name} ${c.scope}`.toLowerCase().includes(q));
   });
-  readonly selectedCode = signal('CAL-001');
-  readonly cal = computed(() => this.calendars().find((c) => c.code === this.selectedCode()) ?? this.calendars()[0] ?? NO_CALENDAR);
+  readonly selectedCode = signal(this.store.api ? '' : 'CAL-001');
+  readonly cal = computed(() => this.calendars().find((c) => c.code === this.selectedCode()) ?? this.calendars()[0] ?? BLANK_CALENDAR);
   readonly innerTab = signal<InnerTab>('Working Days & Hours');
   readonly menuOpen = signal(false);
 
@@ -72,18 +72,16 @@ export class WorkingCalendarPage {
   // ---- weekly schedule ----
   readonly editDay = signal<number | null>(null);
   readonly dayDraft = signal({ start: '', end: '' });
-  readonly weekTotal = computed(() => this.cal().schedule.reduce((s, d) => s + (d.working ? shiftMinutes(d.start, d.end) : 0), 0));
+  readonly weekTotal = computed(() => this.cal().schedule.reduce((s, d) => s + hoursMinutes(d), 0));
 
   // ---- month grid ----
-  readonly month = signal({ ...START_MONTH });
-  readonly selectedDay = signal(START_DAY);
+  readonly month = signal(this.store.api ? { year: new Date().getFullYear(), month0: new Date().getMonth() } : { ...START_MONTH });
+  readonly selectedDay = signal(this.store.api ? today() : START_DAY);
   readonly monthLabel = computed(() => `${MONTH_NAMES[this.month().month0]} ${this.month().year}`);
   readonly cells = computed(() => {
-    const cal = this.cal();
-    const holidays = this.store.holidays();
-    return monthGrid(this.month().year, this.month().month0).map((c) => ({ ...c, ...dayInfo(cal, c.key, holidays) }));
+    return monthGrid(this.month().year, this.month().month0).map((c) => ({ ...c, ...this.infoOf(c.key) }));
   });
-  readonly selectedInfo = computed(() => dayInfo(this.cal(), this.selectedDay(), this.store.holidays()));
+  readonly selectedInfo = computed(() => this.infoOf(this.selectedDay()));
   readonly selectedException = computed(() => this.cal().exceptions.find((e) => e.date === this.selectedDay()) ?? null);
 
   readonly kpis = computed<Kpi[]>(() => {
@@ -111,20 +109,47 @@ export class WorkingCalendarPage {
   readonly createForm = signal<CreateForm>(this.blankCreate());
   readonly createTried = signal(false);
 
+  constructor() {
+    this.store.load();
+    if (!this.store.api) return;
+    // The month's days as the server counts them, again after every change to calendars or holidays
+    effect(() => {
+      const id = this.cal().id;
+      const { year, month0 } = this.month();
+      this.store.version();
+      if (!id) return;
+      const grid = monthGrid(year, month0);
+      untracked(() => this.store.loadDays(id, grid[0]!.key, grid[grid.length - 1]!.key));
+    });
+    const code = computed(() => this.cal().code);
+    effect(() => { code(); untracked(() => this.applicability.set([...this.cal().applicability])); });
+  }
+
+  private infoOf(date: string) {
+    const cal = this.cal();
+    const day = this.store.days()[`${cal.id}|${date}`];
+    return day ? serverDayInfo(day) : dayInfo(cal, date, this.store.holidays());
+  }
+
   private headerOf(c: WorkCalendar): HeaderForm { return { name: c.name, scope: c.scope, timezone: c.timezone }; }
 
   private blankCreate(): CreateForm {
+    if (this.store.api) {
+      return { code: '', name: '', scope: 'Organization', timezone: this.store.settings().timezone, copyFrom: this.calendars().find((c) => c.isDefault)?.code ?? '' };
+    }
     return { code: nextId(this.store.calendars().map((c) => c.code), 'CAL-', 3), name: '', scope: 'Organization', timezone: '(UTC+05:30) Pune, Mumbai', copyFrom: 'CAL-001' };
   }
 
-  /** Applies a change to the selected calendar and records it in its audit history */
-  private updateCal(fn: (c: WorkCalendar) => WorkCalendar, auditText?: string): void {
+  /** Applies a change to the selected calendar and records it in its audit history; `done` runs once it is saved */
+  private updateCal(fn: (c: WorkCalendar) => WorkCalendar, auditText?: string, done?: () => void): void {
+    if (this.store.api) { this.store.saveCalendar(fn(this.cal()), done); return; }
     const code = this.cal().code;
     this.calendars.set(this.calendars().map((c) => {
       if (c.code !== code) return c;
       const next = fn(c);
       return auditText ? { ...next, audit: [{ at: nowStamp(), by: 'Demo Admin', text: auditText }, ...next.audit] } : next;
     }));
+    done?.();
   }
 
   selectCal(c: WorkCalendar): void {
@@ -144,13 +169,18 @@ export class WorkingCalendarPage {
     this.headerTried.set(true);
     const h = this.header();
     if (!h.name.trim() || !h.scope || !h.timezone) return;
-    this.updateCal((c) => ({ ...c, name: h.name.trim(), scope: h.scope, timezone: h.timezone }), 'Calendar details updated');
-    this.editing.set(false);
-    this.toast.show('Calendar saved');
+    this.updateCal((c) => ({ ...c, name: h.name.trim(), scope: h.scope, timezone: h.timezone }), 'Calendar details updated', () => {
+      this.editing.set(false);
+      this.toast.show('Calendar saved');
+    });
   }
 
   duplicate(): void {
     const src = this.cal();
+    if (this.store.api) {
+      this.store.duplicateCalendar(src, (c) => { this.selectCal(c); this.toast.show(`Calendar duplicated as ${c.code}`); });
+      return;
+    }
     const code = nextId(this.calendars().map((c) => c.code), 'CAL-', 3);
     const copy: WorkCalendar = {
       ...src, code, name: `${src.name} (Copy)`, isDefault: false, status: 'Active',
@@ -166,11 +196,17 @@ export class WorkingCalendarPage {
     const c = this.cal();
     if (c.isDefault && c.status === 'Active') { this.toast.show('The default calendar cannot be deactivated'); return; }
     const status = c.status === 'Active' ? 'Inactive' : 'Active';
-    this.updateCal((x) => ({ ...x, status }), status === 'Active' ? 'Calendar activated' : 'Calendar deactivated');
-    this.toast.show(`${c.name} ${status === 'Active' ? 'activated' : 'deactivated'}`);
+    this.updateCal((x) => ({ ...x, status }), status === 'Active' ? 'Calendar activated' : 'Calendar deactivated',
+      () => this.toast.show(`${c.name} ${status === 'Active' ? 'activated' : 'deactivated'}`));
   }
 
   setDefault(): void {
+    if (this.store.api) {
+      const cal = this.cal();
+      this.menuOpen.set(false);
+      this.store.makeDefault(cal, () => this.toast.show(`${cal.name} is now the default calendar`));
+      return;
+    }
     const code = this.cal().code;
     this.calendars.set(this.calendars().map((c) => ({ ...c, isDefault: c.code === code, status: c.code === code ? 'Active' : c.status })));
     this.updateCal((c) => c, 'Calendar set as default');
@@ -182,14 +218,19 @@ export class WorkingCalendarPage {
     const c = this.cal();
     this.menuOpen.set(false);
     if (c.isDefault) { this.toast.show('The default calendar cannot be deleted'); return; }
+    if (this.store.api) {
+      this.store.deleteCalendar(c, () => { this.selectCal(this.cal()); this.toast.show(`${c.name} deleted`); });
+      return;
+    }
     this.calendars.set(this.calendars().filter((x) => x.code !== c.code));
     const first = this.calendars()[0]; if (first) { this.selectCal(first); }
     this.toast.show(`${c.name} deleted`);
   }
 
   // weekly schedule
-  toggleWorking(i: number): void {
+  toggleWorking(i: number, e: Event): void {
     const d = this.cal().schedule[i]!;
+    if (this.store.api) (e.target as HTMLInputElement).checked = d.working;  // follows once the server has saved it
     this.updateCal((c) => ({ ...c, schedule: c.schedule.map((s, idx) => (idx === i ? { ...s, working: !s.working } : s)) }), `${d.day} set to ${d.working ? 'non-working' : 'working'}`);
     if (this.editDay() === i) this.editDay.set(null);
   }
@@ -204,9 +245,10 @@ export class WorkingCalendarPage {
     const { start, end } = this.dayDraft();
     if (!start || !end) { this.toast.show('Enter both start and end times'); return; }
     const d = this.cal().schedule[i]!;
-    this.updateCal((c) => ({ ...c, schedule: c.schedule.map((s, idx) => (idx === i ? { ...s, start, end } : s)) }), `${d.day} hours changed to ${timeRange(start, end)}`);
-    this.editDay.set(null);
-    this.toast.show(`${d.day}: ${timeRange(start, end)} (${fmtHours(shiftMinutes(start, end))})`);
+    this.updateCal((c) => ({ ...c, schedule: c.schedule.map((s, idx) => (idx === i ? { ...s, start, end } : s)) }), `${d.day} hours changed to ${timeRange(start, end)}`, () => {
+      this.editDay.set(null);
+      this.toast.show(`${d.day}: ${timeRange(start, end)} (${fmtHours(shiftMinutes(start, end))})`);
+    });
   }
 
   patchDraft(p: Partial<{ start: string; end: string }>): void { this.dayDraft.set({ ...this.dayDraft(), ...p }); }
@@ -227,18 +269,18 @@ export class WorkingCalendarPage {
   toggleException(): void {
     const date = this.selectedDay();
     if (this.selectedException()) {
-      this.updateCal((c) => ({ ...c, exceptions: c.exceptions.filter((e) => e.date !== date) }), `Exception removed for ${dayLabel(date)}`);
-      this.toast.show('Exception day removed');
+      this.updateCal((c) => ({ ...c, exceptions: c.exceptions.filter((e) => e.date !== date) }), `Exception removed for ${dayLabel(date)}`,
+        () => this.toast.show('Exception day removed'));
     } else {
       const s = this.cal().schedule[weekdayIdx(date)]!;
-      this.updateCal((c) => ({ ...c, exceptions: [...c.exceptions, { date, name: 'Special Day', working: false, start: s.start, end: s.end }] }), `Exception added for ${dayLabel(date)}`);
-      this.toast.show(`${dayLabel(date)} marked as an exception day`);
+      this.updateCal((c) => ({ ...c, exceptions: [...c.exceptions, { date, name: 'Special Day', working: false, start: s.start, end: s.end }] }), `Exception added for ${dayLabel(date)}`,
+        () => this.toast.show(`${dayLabel(date)} marked as an exception day`));
     }
   }
 
   removeException(date: string): void {
-    this.updateCal((c) => ({ ...c, exceptions: c.exceptions.filter((e) => e.date !== date) }), `Exception removed for ${dayLabel(date)}`);
-    this.toast.show('Exception day removed');
+    this.updateCal((c) => ({ ...c, exceptions: c.exceptions.filter((e) => e.date !== date) }), `Exception removed for ${dayLabel(date)}`,
+      () => this.toast.show('Exception day removed'));
   }
 
   // breaks
@@ -247,10 +289,11 @@ export class WorkingCalendarPage {
     this.breakTried.set(true);
     const b = this.breakForm();
     if (!b.name.trim() || !b.start || !b.end) return;
-    this.updateCal((c) => ({ ...c, breaks: [...c.breaks, { ...b, name: b.name.trim() }] }), `Break "${b.name.trim()}" added`);
-    this.breakForm.set({ name: '', start: '12:30', end: '13:00', days: 'Mon – Fri', paid: true });
-    this.breakTried.set(false);
-    this.toast.show('Break added');
+    this.updateCal((c) => ({ ...c, breaks: [...c.breaks, { ...b, name: b.name.trim() }] }), `Break "${b.name.trim()}" added`, () => {
+      this.breakForm.set({ name: '', start: '12:30', end: '13:00', days: 'Mon – Fri', paid: true });
+      this.breakTried.set(false);
+      this.toast.show('Break added');
+    });
   }
   removeBreak(i: number): void {
     const b = this.cal().breaks[i]!;
@@ -264,13 +307,15 @@ export class WorkingCalendarPage {
   }
   saveApplicability(): void {
     if (!this.applicability().length) { this.toast.show('Select at least one site or department'); return; }
-    this.updateCal((c) => ({ ...c, applicability: [...this.applicability()] }), 'Applicability updated');
-    this.toast.show('Applicability saved');
+    this.updateCal((c) => ({ ...c, applicability: [...this.applicability()] }), 'Applicability updated',
+      () => this.toast.show('Applicability saved'));
   }
 
   // create drawer
-  openCreate(): void { this.createForm.set(this.blankCreate()); this.createTried.set(false); this.drawer.set(true); }
-  resetCreate(): void { this.createForm.set(this.blankCreate()); this.createTried.set(false); }
+  openCreate(): void { this.createForm.set(this.blankCreate()); this.createTried.set(false); this.drawer.set(true); this.previewCode(); }
+  resetCreate(): void { const { code } = this.createForm(); this.createForm.set({ ...this.blankCreate(), code }); this.createTried.set(false); }
+  /** The code the server will give the calendar */
+  private previewCode(): void { if (this.store.api) this.store.nextCode((code) => this.patchCreate({ code })); }
   patchCreate(p: Partial<CreateForm>): void { this.createForm.set({ ...this.createForm(), ...p }); }
   createErrors(): Record<string, string> {
     const f = this.createForm();
@@ -285,6 +330,14 @@ export class WorkingCalendarPage {
     this.createTried.set(true);
     if (Object.keys(this.createErrors()).length) return;
     const f = this.createForm();
+    if (this.store.api) {
+      this.store.createCalendar({ ...f, name: f.name.trim() }, (c) => {
+        this.selectCal(c);
+        this.drawer.set(false);
+        this.toast.show(`Working calendar ${c.code} created`);
+      });
+      return;
+    }
     const src = this.calendars().find((c) => c.code === f.copyFrom) ?? this.calendars()[0]!;
     const cal: WorkCalendar = {
       code: f.code, name: f.name.trim(), isDefault: false, status: 'Active', scope: f.scope, timezone: f.timezone,

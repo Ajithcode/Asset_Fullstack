@@ -11,6 +11,11 @@
 .photo { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .photo .thumb { width: 110px; height: 120px; }
 
+/* Connection test and new key (api mode) */
+.checks { list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--mp-border); display: grid; gap: 8px; font-size: 13px; }
+.checks .status { margin-right: 8px; }
+.key { display: block; margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; user-select: all; }
+
 /* Architecture diagram */
 .arch-title { margin-bottom: 14px; }
 .arch { display: flex; align-items: stretch; gap: 8px; }

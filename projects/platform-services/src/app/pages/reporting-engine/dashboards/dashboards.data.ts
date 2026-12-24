@@ -6,7 +6,8 @@ export type Visibility = 'Private' | 'Team' | 'Public';
 export type Permission = 'None' | 'View' | 'Edit';
 
 export interface WidgetDef {
-  key: WidgetKey;
+  /** WidgetKey in the sample data, the library code with a server */
+  key: string;
   title: string;
   type: string;
   module: string;
@@ -17,10 +18,12 @@ export interface Dashboard {
   id: string;
   name: string;
   module: string;
-  widgets: WidgetKey[];
+  widgets: string[];
   owner: string;
   visibility: Visibility;
   updated: string;
+  code?: string;
+  canEdit?: boolean;
 }
 
 export interface KpiDef {

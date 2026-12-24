@@ -14,16 +14,25 @@
                   <td class="strong">{{ f.name }}</td>
                   <td>{{ f.type }}</td>
                   <td>{{ f.modules }}</td>
-                  <td class="center"><input type="checkbox" [checked]="f.required" (change)="toggleField(f.name, 'required')" [attr.aria-label]="f.name + ' required'" /></td>
+                  <td class="center"><input type="checkbox" [checked]="f.required" (change)="toggleField(f.name, 'required', $event)" [attr.aria-label]="f.name + ' required'" /></td>
                   <td class="center">
-                    <label class="switch"><input type="checkbox" [checked]="f.indexed" (change)="toggleField(f.name, 'indexed')" [attr.aria-label]="f.name + ' indexed'" /><span class="track"></span></label>
+                    <label class="switch"><input type="checkbox" [checked]="f.indexed" (change)="toggleField(f.name, 'indexed', $event)" [attr.aria-label]="f.name + ' indexed'" /><span class="track"></span></label>
                   </td>
                   <td class="center"><button type="button" class="icon-btn" (click)="removeField(f.name)" [attr.aria-label]="'Remove ' + f.name"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
                 </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">{{ store.emptyText('fields', 'No metadata fields yet. Add the first one below.') }}</td></tr>
               }
             </tbody>
           </table>
         </div>
+        @if (confirmField(); as name) {
+          <div class="confirm" style="margin-top:10px">
+            Remove "{{ name }}"? Its values are no longer shown on the documents.
+            <button type="button" class="btn btn-danger btn-sm" [disabled]="store.saving()" (click)="removeField(name)">Remove</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="confirmField.set(null)">Cancel</button>
+          </div>
+        }
         <form class="form-grid add-form" (ngSubmit)="addField()">
           <div class="form-section">Add Metadata Field</div>
           <label class="field">
@@ -40,13 +49,14 @@
           <label class="field">
             <span class="field-label">Used In</span>
             <input class="control" name="fmods" [ngModel]="newField().modules" (ngModelChange)="patchField({ modules: $event })" />
+            @if (store.api) { <span class="muted">All, or folder and document type names separated by commas</span> }
           </label>
           <div class="field">
             <span class="field-label">Options</span>
             <div class="inline" style="min-height:40px">
               <label class="check"><input type="checkbox" name="freq" [ngModel]="newField().required" (ngModelChange)="patchField({ required: $event })" />Required</label>
               <label class="check"><input type="checkbox" name="fidx" [ngModel]="newField().indexed" (ngModelChange)="patchField({ indexed: $event })" />Indexed</label>
-              <button type="submit" class="btn btn-primary btn-sm"><lucide-icon [img]="icons.Plus" [size]="16" />Add Field</button>
+              <button type="submit" class="btn btn-primary btn-sm" [disabled]="store.saving()"><lucide-icon [img]="icons.Plus" [size]="16" />Add Field</button>
             </div>
           </div>
         </form>
@@ -57,14 +67,14 @@
           <div>
             <div class="between"><span class="strong">Indexed documents</span><span class="strong">{{ indexPct() }}</span></div>
             <div class="bar" style="margin-top:6px"><span [style.width]="indexPct()"></span></div>
-            <p class="muted">{{ num(store.indexed().done) }} of 12,680 documents</p>
+            <p class="muted">{{ num(store.indexed().done) }} of {{ num(store.indexed().total) }} documents</p>
           </div>
           <dl class="kvs kvs--muted">
-            <dt>Last full re-index</dt><dd>{{ store.indexed().at }}</dd>
-            <dt>Full-text (OCR)</dt><dd>{{ store.settings().ocr ? 'Enabled' : 'Disabled' }}</dd>
+            <dt>{{ store.api ? 'Last indexed' : 'Last full re-index' }}</dt><dd>{{ store.indexed().at }}</dd>
+            <dt>Full-text (OCR)</dt><dd>{{ store.api ? 'Not available' : store.settings().ocr ? 'Enabled' : 'Disabled' }}</dd>
             <dt>Indexed fields</dt><dd>{{ indexedFields() }}</dd>
           </dl>
-          <button type="button" class="btn btn-accent-outline" (click)="reindex()"><lucide-icon [img]="icons.RefreshCw" [size]="16" />Re-index Now</button>
+          <button type="button" class="btn btn-accent-outline" [disabled]="store.saving()" (click)="reindex()"><lucide-icon [img]="icons.RefreshCw" [size]="16" />Re-index Now</button>
         </div>
       </section>
     </div>
@@ -78,7 +88,7 @@
         </div>
         <div class="table-scroll">
           <table class="tbl">
-            <thead><tr><th>Policy</th><th>Document Type</th><th class="num">Retention</th><th>After Expiry</th><th class="center">Legal Hold</th><th>Status</th></tr></thead>
+            <thead><tr><th>Policy</th><th>Document Type</th><th class="num">Retention</th><th>After Expiry</th><th class="center">Legal Hold</th><th>Status</th>@if (store.api) { <th></th> }</tr></thead>
             <tbody>
               @for (p of store.retention(); track p.name) {
                 <tr>
@@ -86,9 +96,19 @@
                   <td>{{ p.docType }}</td>
                   <td class="num">{{ p.years }} {{ p.years === 1 ? 'year' : 'years' }}</td>
                   <td><span class="pill" [class]="'pill pill--' + (p.after === 'Delete' ? 'red' : p.after === 'Review' ? 'amber' : 'blue')">{{ p.after }}</span></td>
-                  <td class="center"><label class="switch"><input type="checkbox" [checked]="p.legalHold" (change)="toggleHold(p.name)" [attr.aria-label]="p.name + ' legal hold'" /><span class="track"></span></label></td>
+                  <td class="center"><label class="switch"><input type="checkbox" [checked]="p.legalHold" (change)="toggleHold(p.name, $event)" [attr.aria-label]="p.name + ' legal hold'" /><span class="track"></span></label></td>
                   <td><span class="status" [class]="'status status--' + toneOf(p.status)">{{ p.status }}</span></td>
+                  @if (store.api) { <td class="center"><button type="button" class="icon-btn" (click)="removePolicy(p)" [attr.aria-label]="'Remove ' + p.name"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td> }
                 </tr>
+                @if (store.api && confirmPolicy() === p.name) {
+                  <tr><td colspan="7"><div class="confirm">
+                    Remove this policy? Its documents then follow the default retention.
+                    <button type="button" class="btn btn-danger btn-sm" [disabled]="store.saving()" (click)="removePolicy(p)">Remove</button>
+                    <button type="button" class="btn btn-outline btn-sm" (click)="confirmPolicy.set(null)">Cancel</button>
+                  </div></td></tr>
+                }
+              } @empty {
+                <tr><td [attr.colspan]="store.api ? 7 : 6" class="empty">{{ store.emptyText('retention', 'No retention policies yet. Add the first one below.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -102,7 +122,7 @@
           </label>
           <label class="field">
             <span class="field-label">Document Type <span class="req">*</span></span>
-            <input class="control" name="ptype" [class.invalid]="policyTried() && !newPolicy().docType.trim()" [ngModel]="newPolicy().docType" (ngModelChange)="patchPolicy({ docType: $event })" placeholder="e.g. Contract" />
+            <input class="control" name="ptype" [class.invalid]="policyTried() && !newPolicy().docType.trim()" [ngModel]="newPolicy().docType" (ngModelChange)="patchPolicy({ docType: $event })" [placeholder]="store.api ? 'e.g. Contract, or Any' : 'e.g. Contract'" />
             @if (policyTried() && !newPolicy().docType.trim()) { <span class="field-error">Document type is required</span> }
           </label>
           <label class="field">
@@ -118,7 +138,7 @@
           </label>
           <div class="span-2 between">
             <label class="check"><input type="checkbox" name="phold" [ngModel]="newPolicy().legalHold" (ngModelChange)="patchPolicy({ legalHold: $event })" />Legal hold</label>
-            <button type="submit" class="btn btn-primary btn-sm"><lucide-icon [img]="icons.Plus" [size]="16" />Add Policy</button>
+            <button type="submit" class="btn btn-primary btn-sm" [disabled]="store.saving()"><lucide-icon [img]="icons.Plus" [size]="16" />Add Policy</button>
           </div>
         </form>
       </section>
@@ -126,14 +146,21 @@
         <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Archive" [size]="20" />Archive Summary</h2></div>
         <div class="stack">
           <dl class="kvs kvs--muted">
-            <dt>Archived documents</dt><dd>112</dd>
-            <dt>Due for archival (30 days)</dt><dd>46</dd>
+            <dt>Archived documents</dt><dd>{{ store.api ? num(store.retentionFigures()?.archived ?? 0) : 112 }}</dd>
+            <dt>Due for archival (30 days)</dt><dd>{{ store.api ? num(store.retentionFigures()?.archiveWithin30Days ?? 0) : 46 }}</dd>
             <dt>Policies archiving</dt><dd>{{ archiveCount() }}</dd>
             <dt>Under legal hold</dt><dd>{{ holdCount() }} policies</dd>
             <dt>Default retention</dt><dd>{{ store.settings().defaultRetention }}</dd>
           </dl>
           <div class="note note--warn"><lucide-icon [img]="icons.Archive" [size]="16" />Documents under legal hold are never deleted, whatever the policy says.</div>
-          <button type="button" class="btn btn-accent-outline" (click)="runArchival()"><lucide-icon [img]="icons.Archive" [size]="16" />Run Archival Now</button>
+          @if (confirmRun()) {
+            <div class="confirm">
+              {{ dueText() }}
+              <button type="button" class="btn btn-danger btn-sm" [disabled]="store.saving()" (click)="runArchival()">Run</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="confirmRun.set(false)">Cancel</button>
+            </div>
+          }
+          <button type="button" class="btn btn-accent-outline" [disabled]="confirmRun() || store.saving()" (click)="runArchival()"><lucide-icon [img]="icons.Archive" [size]="16" />Run Archival Now</button>
         </div>
       </section>
     </div>
@@ -167,11 +194,12 @@
                 <td class="muted">{{ a.details }}</td>
               </tr>
             } @empty {
-              <tr><td colspan="5" class="empty">No audit events match the filters</td></tr>
+              <tr><td colspan="5" class="empty">{{ store.emptyText('audit', 'No audit events match the filters') }}</td></tr>
             }
           </tbody>
         </table>
       </div>
+      @if (store.auditLimited()) { <p class="muted">Showing the newest events only.</p> }
     </section>
   }
 
@@ -183,18 +211,18 @@
         <label class="field">
           <span class="field-label">Storage Provider</span>
           <select class="control" name="prov" [ngModel]="draft().provider" (ngModelChange)="patchSettings({ provider: $event })">
-            @for (p of providers; track p) { <option [value]="p">{{ p }}</option> }
+            @for (p of providers(); track p) { <option [value]="p">{{ p }}</option> }
           </select>
         </label>
         <label class="field">
           <span class="field-label">Max File Size (MB) <span class="req">*</span></span>
           <input class="control" type="number" name="maxsize" [class.invalid]="settingsTried() && sizeInvalid()" [ngModel]="draft().maxSizeMb" (ngModelChange)="patchSettings({ maxSizeMb: $event })" />
-          @if (settingsTried() && sizeInvalid()) { <span class="field-error">Enter a size between 1 and 2048 MB</span> }
+          @if (settingsTried() && sizeInvalid()) { <span class="field-error">Enter a size between 1 and {{ maxLimit() }} MB</span> }
         </label>
         <div class="field span-2">
           <span class="field-label">Allowed File Types <span class="req">*</span></span>
           <div class="chips">
-            @for (t of fileTypes; track t) {
+            @for (t of fileTypes(); track t) {
               <label class="check type-chip" [class.on]="draft().fileTypes.includes(t)">
                 <input type="checkbox" [checked]="draft().fileTypes.includes(t)" (change)="toggleType(t)" />{{ t }}
               </label>
@@ -205,17 +233,17 @@
         <div class="form-section">Versioning, security &amp; retention</div>
         <label class="switch"><input type="checkbox" name="ver" [ngModel]="draft().versioning" (ngModelChange)="patchSettings({ versioning: $event })" /><span class="track"></span>Keep version history</label>
         <label class="switch"><input type="checkbox" name="appr" [ngModel]="draft().approvalForVersions" (ngModelChange)="patchSettings({ approvalForVersions: $event })" /><span class="track"></span>Approval required for new versions</label>
-        <label class="switch"><input type="checkbox" name="scan" [ngModel]="draft().virusScan" (ngModelChange)="patchSettings({ virusScan: $event })" /><span class="track"></span>Virus scan on upload</label>
-        <label class="switch"><input type="checkbox" name="ocr" [ngModel]="draft().ocr" (ngModelChange)="patchSettings({ ocr: $event })" /><span class="track"></span>OCR full-text indexing</label>
+        <label class="switch"><input type="checkbox" name="scan" [disabled]="store.api" [ngModel]="draft().virusScan" (ngModelChange)="patchSettings({ virusScan: $event })" /><span class="track"></span>Virus scan on upload @if (store.api) { <span class="muted">(not available on this server)</span> }</label>
+        <label class="switch"><input type="checkbox" name="ocr" [disabled]="store.api" [ngModel]="draft().ocr" (ngModelChange)="patchSettings({ ocr: $event })" /><span class="track"></span>OCR full-text indexing @if (store.api) { <span class="muted">(not available on this server)</span> }</label>
         <label class="field">
           <span class="field-label">Default Retention</span>
           <select class="control" name="ret" [ngModel]="draft().defaultRetention" (ngModelChange)="patchSettings({ defaultRetention: $event })">
-            @for (r of retentionOptions; track r) { <option [value]="r">{{ r }}</option> }
+            @for (r of retentionOptions(); track r) { <option [value]="r">{{ r }}</option> }
           </select>
         </label>
         <div class="span-2 inline" style="justify-content:flex-end">
           <button type="button" class="btn btn-outline" (click)="resetSettings()">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Settings</button>
+          <button type="submit" class="btn btn-primary" [disabled]="store.saving() || (store.api && !store.limits()?.canEdit)">Save Settings</button>
         </div>
       </form>
     </section>

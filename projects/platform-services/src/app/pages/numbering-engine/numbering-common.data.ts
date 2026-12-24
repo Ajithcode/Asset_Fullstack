@@ -40,6 +40,13 @@ export interface NumberingRule {
   scope: SequenceScope;
   status: RuleStatus;
   site: string;
+  description?: string;
+  /** Leading zeros; left out means yes */
+  zeros?: boolean;
+  manual?: boolean;
+  lock?: boolean;
+  /** Api mode: how many numbers its sequence has given, in which steps, the next one, and the codes used when a module passes none */
+  server?: { issued: number; step: number; next: string | null; codes: Record<string, string> };
 }
 
 const rule = (id: number, name: string, module: string, format: string, current: number, padding: number, status: RuleStatus = 'Active', reset: ResetPolicy = 'Yearly', site = 'S03', scope: SequenceScope = 'By Site'): NumberingRule => ({
@@ -103,6 +110,10 @@ export interface SequenceRow {
   current: number;
   lastGenerated: string;
   locked: boolean;
+  /** Api mode */
+  ruleId?: string;
+  counter?: string;
+  start?: number;
 }
 
 export const SEQUENCES: SequenceRow[] = [
@@ -115,6 +126,7 @@ export const SEQUENCES: SequenceRow[] = [
 ];
 
 export interface PrefixRow {
+  id?: string;
   module: string;
   prefix: string;
   suffix: string;
@@ -131,6 +143,19 @@ export const PREFIXES: PrefixRow[] = [
   { module: 'Visitor Management', prefix: 'VIS', suffix: '', separator: '-' },
   { module: 'Access Control', prefix: 'CARD', suffix: '', separator: '-' }
 ];
+
+export interface NumberingSettings {
+  padding: number;
+  reset: ResetPolicy;
+  scope: SequenceScope;
+  threshold: number;
+  manual: boolean;
+  lock: boolean;
+  gapFree: boolean;
+  notify: boolean;
+}
+
+export const NUMBERING_SETTINGS: NumberingSettings = { padding: 6, reset: 'Yearly', scope: 'By Site', threshold: 90, manual: false, lock: true, gapFree: true, notify: true };
 
 export interface AuditRow {
   when: string;

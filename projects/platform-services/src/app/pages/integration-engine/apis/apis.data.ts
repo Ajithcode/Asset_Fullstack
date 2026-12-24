@@ -2,8 +2,8 @@ import { mockOnly, sampleDMY, sampleDay } from 'shared-ui';
 /** Seed data for Integration Engine – APIs (design: "Asset360 Integration Engine API Dashboard"). */
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-export type ApiStatus = 'Active' | 'Deprecated' | 'Draft';
-export type ApiAuth = 'OAuth2' | 'API Key' | 'Basic';
+export type ApiStatus = 'Active' | 'Deprecated' | 'Draft' | 'Retired';
+export type ApiAuth = 'OAuth2' | 'API Key' | 'Basic' | 'Bearer (JWT)' | 'None';
 export type CodeLang = 'cURL' | 'JavaScript' | 'Python' | 'C#';
 
 export interface ApiDef {
@@ -24,14 +24,25 @@ export interface ApiDef {
   body?: Record<string, unknown>;
   /** Example response body */
   response?: Record<string, unknown>;
+  /** Api mode: how the server words the sign-in, and the media type */
+  authText?: string;
+  dataFormat?: string;
+}
+
+/** A catalogue row, and the whole entry (api mode) */
+export interface ApiCatalogueRow { id: string; code: string; name: string; module: string; method: HttpMethod; path: string; status: ApiStatus; auth: ApiAuth; version: string; updatedAt: string | null }
+export interface ApiCatalogueEntry extends ApiCatalogueRow {
+  description: string | null; authDetail: string | null; rateLimitPerMinute: number | null; dataFormat: string; tags: string[]; sampleRequest: string | null; sampleResponse: string | null;
+  sampleValues: Record<string, string> | null; documentationUrl: string | null; replacedBy: string | null;
 }
 
 export interface TestCall {
   time: string;
   api: string;
   method: HttpMethod;
-  status: number;
+  status: number | string;
   ms: number;
+  failed?: boolean;
 }
 
 export const API_BASE_URL = 'https://api.asset360.com';
@@ -61,7 +72,7 @@ export const RESPONSE_DELTA = '-32%';
 export const SUCCESS_RATE = '99.72%';
 
 const DESC_AUTH = 'OAuth2 (Client Credentials / Authorization Code)';
-export const AUTH_LABEL: Record<ApiAuth, string> = { OAuth2: DESC_AUTH, 'API Key': 'API Key (x-api-key header)', Basic: 'HTTP Basic (service accounts only)' };
+export const AUTH_LABEL: Record<ApiAuth, string> = { OAuth2: DESC_AUTH, 'API Key': 'API Key (x-api-key header)', Basic: 'HTTP Basic (service accounts only)', 'Bearer (JWT)': 'Bearer (JWT)', None: 'None' };
 
 export const APIS: ApiDef[] = [
   {
@@ -141,6 +152,8 @@ export const USAGE_VALUES = [230_000, 330_000, 300_000, 400_000, 380_000, 480_00
 export interface ApiResource {
   label: string;
   kind: 'docs' | 'postman' | 'sdk' | 'guide';
+  /** Api mode: a link, or a file the server makes */
+  url?: string;
 }
 export const RESOURCES: ApiResource[] = [
   { label: 'API Documentation (OpenAPI / Swagger)', kind: 'docs' },

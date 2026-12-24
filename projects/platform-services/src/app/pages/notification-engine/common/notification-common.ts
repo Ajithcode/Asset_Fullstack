@@ -207,6 +207,11 @@ export function channelIcon(c: Channel): LucideIconData {
   return c === 'Email' ? Mail : c === 'SMS' ? MessageSquareText : Bell;
 }
 
+/** Text of simple HTML, on one line */
+export function stripTags(html: string): string {
+  return html.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 /** Minimal CSV parser (quoted fields, "" escapes). Returns data rows as header → value maps. */
 export function parseCsv(text: string): Record<string, string>[] {
   const rows: string[][] = [];

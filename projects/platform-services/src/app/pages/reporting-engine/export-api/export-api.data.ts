@@ -4,11 +4,11 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 export interface FormatOption { key: ExportFormat; label: string; ext: string; }
 export interface Endpoint { path: string; method: HttpMethod; description: string; key: boolean; }
-export interface ApiKey { id: string; name: string; prefix: string; scope: string; created: string; lastUsed: string; expires: string; active: boolean; }
+export interface ApiKey { id: string; name: string; prefix: string; scope: string; created: string; lastUsed: string; expires: string; active: boolean; status?: string; }
 export interface ApiLog { time: string; method: HttpMethod; endpoint: string; status: number; latency: number; client: string; }
-export interface ExportRecord { id: string; report: string; format: string; range: string; by: string; at: string; size: string; }
-export interface DataFeed { name: string; format: 'JSON' | 'CSV' | 'Parquet'; destination: string; frequency: string; active: boolean; }
-export interface ScheduledExport { report: string; format: string; frequency: string; nextRun: string; active: boolean; }
+export interface ExportRecord { id: string; report: string; format: string; range: string; by: string; at: string; size: string; uid?: string; file?: string; }
+export interface DataFeed { name: string; format: 'JSON' | 'CSV' | 'Parquet'; destination: string; frequency: string; active: boolean; id?: string; report?: string; last?: string; failed?: boolean; canEdit?: boolean; canDelete?: boolean; }
+export interface ScheduledExport { report: string; format: string; frequency: string; nextRun: string; active: boolean; id?: string; }
 
 export const HEADLINE = {
   exportsBase: 842,

@@ -3,7 +3,7 @@ import { mockOnly, sampleDMY } from 'shared-ui';
 
 export type SystemKind = 'VMS' | 'ACS' | 'BMS' | 'NMS' | 'GIS' | 'HRIS' | 'ITSM' | 'CMMS' | 'Other';
 export type TpStatus = 'Active' | 'In Progress' | 'Failed' | 'Inactive';
-export type JobKind = 'Incremental' | 'Scheduled' | 'Full' | 'Manual';
+export type JobKind = 'Incremental' | 'Scheduled' | 'Full' | 'Manual' | 'Event-based' | 'Retry';
 
 export interface ThirdPartyIntegration {
   id: string;
@@ -17,7 +17,20 @@ export interface ThirdPartyIntegration {
   lastSync: string;
   direction: string;
   data: string;
+  /** The server's row (api mode) */
+  row?: ApiThirdPartyRow;
 }
+
+export interface ApiThirdPartyRow {
+  id: string; code: string; name: string; category: string; systemType: string | null; integrationType: string | null; direction: string | null; dataExchanged: string | null; status: string;
+  statusReason: string | null; lastSyncAt: string | null; records30Days: number; baseUrl: string | null; reachable: boolean | null;
+}
+
+/** What the server calls the kinds of system; any other type counts as Other */
+export const KIND_TYPES: Record<Exclude<SystemKind, 'Other'>, string> = {
+  VMS: 'Video Management (VMS)', ACS: 'Access Control (ACS)', BMS: 'Building Management (BMS)', NMS: 'Network Management (NMS)', GIS: 'GIS / Mapping', HRIS: 'HR / Payroll (HRIS)',
+  ITSM: 'ITSM / Service Desk', CMMS: 'CMMS / Maintenance'
+};
 
 export interface TpJob {
   name: string;
@@ -26,6 +39,8 @@ export interface TpJob {
   records: number;
   success: boolean;
   time: string;
+  status?: string;
+  message?: string | null;
 }
 
 export interface SystemTile {

@@ -3,10 +3,10 @@ export type RuleAction = 'Create Alert' | 'Notify Team' | 'Raise Incident' | 'Cr
 export type OutputIcon = 'storage' | 'modules' | 'api' | 'external';
 
 export interface Stage { key: StageKey; title: string; detail: string; throughput: string; latency: string; description: string; }
-export interface ProcessingRule { name: string; condition: string; action: RuleAction; enabled: boolean; hits24h: number; }
-export interface Transformation { name: string; detail: string; enabled: boolean; }
-export interface Output { icon: OutputIcon; name: string; detail: string; active: boolean; subscribers: number; }
-export interface StorageTier { tier: string; store: string; retention: string; size: string; records: string; }
+export interface ProcessingRule { name: string; condition: string; action: RuleAction; enabled: boolean; hits24h: number; id?: string; canChange?: boolean; to?: string; }
+export interface Transformation { name: string; detail: string; enabled: boolean; key?: string; required?: boolean; }
+export interface Output { icon: OutputIcon; name: string; detail: string; active: boolean; subscribers: number; key?: string; available?: boolean; }
+export interface StorageTier { tier: string; store: string; retention: string; size: string; records: string; key?: string; choices?: string[]; }
 
 export const HEADLINE = {
   ingestion: 32450,

@@ -2,8 +2,10 @@ import { sampleDay } from 'shared-ui';
 /** Seed data shared by the Checklist Engine pages (templates, categories, item types). */
 
 export type TemplateStatus = 'Active' | 'Draft' | 'Inactive';
-export type ApplicableTo = 'Asset' | 'Location' | 'Project';
-export type ItemType = 'Numeric' | 'Single Select' | 'Yes / No' | 'Text' | 'Attachment' | 'Signature';
+/** Asset, Location, Project …; the server may offer more */
+export type ApplicableTo = string;
+/** Pass / Fail, Date and Photo exist on the server only */
+export type ItemType = 'Numeric' | 'Single Select' | 'Yes / No' | 'Pass / Fail' | 'Date' | 'Photo' | 'Text' | 'Attachment' | 'Signature';
 
 /** Icon keys resolved to lucide icons in checklist-common.ts */
 export type TemplateIconKey = 'gear' | 'shield' | 'hardhat' | 'clipboard' | 'leaf' | 'file' | 'box' | 'briefcase' | 'zap' | 'building';
@@ -30,6 +32,14 @@ export interface ChecklistTemplate {
   assignments: number;
   versions: VersionEntry[];
   history: HistoryEntry[];
+  /** Api mode: the code shown to people (`id` is the record's id), and the label the next version gets */
+  code?: string;
+  draftVersion?: string;
+  /** Api mode: has a published version; its draft has changes that are not published */
+  published?: boolean;
+  unpublished?: boolean;
+  /** Api mode: modules it is reused in */
+  modules?: string[];
 }
 
 export interface TemplateItem { name: string; type: ItemType; mandatory: boolean; }

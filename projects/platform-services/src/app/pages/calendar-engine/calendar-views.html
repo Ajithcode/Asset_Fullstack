@@ -9,14 +9,37 @@
           <button type="button" class="btn btn-sm btn-outline" (click)="exportShifts()">Export</button>
         </div>
       </div>
+      <form class="area-row" (ngSubmit)="addShift()">
+        <label class="field"><span class="field-label">Shift <span class="req">*</span></span>
+          <input class="control" name="shName" maxlength="150" placeholder="e.g. Night Shift" [class.invalid]="shTried() && !shForm().name.trim()" [ngModel]="shForm().name" (ngModelChange)="patchShift({ name: $event })" />
+          @if (shTried() && !shForm().name.trim()) { <span class="field-error">Name is required</span> }</label>
+        <label class="field"><span class="field-label">Working Calendar <span class="req">*</span></span>
+          <select class="control" name="shCal" [class.invalid]="shTried() && !shForm().calendar" [ngModel]="shForm().calendar" (ngModelChange)="patchShift({ calendar: $event })">
+            <option value="">Select calendar</option>
+            @for (c of store.calendars(); track c.code) { <option [value]="c.code">{{ c.name }}</option> }
+          </select>
+          @if (shTried() && !shForm().calendar) { <span class="field-error">Calendar is required</span> }</label>
+        <label class="field"><span class="field-label">From <span class="req">*</span></span>
+          <input class="control" type="time" name="shStart" [class.invalid]="shTried() && !shForm().start" [ngModel]="shForm().start" (ngModelChange)="patchShift({ start: $event })" /></label>
+        <label class="field"><span class="field-label">To <span class="req">*</span></span>
+          <input class="control" type="time" name="shEnd" title="An end before the start runs past midnight" [class.invalid]="shTried() && !shForm().end" [ngModel]="shForm().end" (ngModelChange)="patchShift({ end: $event })" /></label>
+        <label class="field"><span class="field-label">Days</span>
+          <select class="control" name="shDays" [ngModel]="shForm().days" (ngModelChange)="patchShift({ days: $event })">
+            @for (d of shiftDays; track d) { <option [value]="d">{{ d }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Headcount</span>
+          <input class="control" type="number" min="0" name="shHead" [class.invalid]="shTried() && !(shForm().headcount >= 0)" [ngModel]="shForm().headcount" (ngModelChange)="patchShift({ headcount: +$event })" /></label>
+        <button type="submit" class="btn btn-primary"><lucide-icon [img]="I.Plus" [size]="16" />Add</button>
+      </form>
       <div class="table-scroll">
         <table class="tbl">
-          <thead><tr><th>Code</th><th>Shift</th><th>Working Calendar</th><th>Hours</th><th>Duration</th><th>Days</th><th class="num">Headcount</th></tr></thead>
+          <thead><tr><th>Code</th><th>Shift</th><th>Working Calendar</th><th>Hours</th><th>Duration</th><th>Days</th><th class="num">Headcount</th><th></th></tr></thead>
           <tbody>
             @for (s of shifts(); track s.code) {
               <tr><td>{{ s.code }}</td><td class="strong">{{ s.name }}</td><td>{{ store.calendarName(s.calendar) }}</td><td class="nowrap">{{ timeRange(s.start, s.end) }}</td>
-                <td>{{ fmtHours(shiftMinutes(s.start, s.end)) }}</td><td>{{ s.days }}</td><td class="num">{{ s.headcount }}</td></tr>
-            } @empty { <tr><td colspan="7" class="empty">No shifts match.</td></tr> }
+                <td>{{ fmtHours(shiftMinutes(s.start, s.end)) }}</td><td>{{ s.days }}</td><td class="num">{{ s.headcount }}</td>
+                <td><button type="button" class="icon-btn" (click)="removeShift(s)" [attr.aria-label]="'Remove ' + s.name"><lucide-icon [img]="I.Trash2" [size]="16" /></button></td></tr>
+            } @empty { <tr><td colspan="8" class="empty">No shifts match.</td></tr> }
           </tbody>
         </table>
       </div>
@@ -50,7 +73,7 @@
             @for (e of exceptions(); track e.calendar + e.date) {
               <tr><td class="nowrap">{{ dayLabel(e.date) }}</td><td>{{ e.name }}</td><td>{{ e.calendarName }}</td>
                 <td><span class="pill" [class.pill--amber]="e.working" [class.pill--red]="!e.working">{{ e.working ? 'Special Day' : 'Non-Working' }}</span></td>
-                <td>{{ e.working ? timeRange(e.start, e.end) : '–' }}</td>
+                <td>{{ e.working ? hoursLabel(e) : '–' }}</td>
                 <td><button type="button" class="icon-btn" (click)="removeException(e.calendar, e.date)" aria-label="Remove exception"><lucide-icon [img]="I.Trash2" [size]="16" /></button></td></tr>
             } @empty { <tr><td colspan="6" class="empty">No exception days.</td></tr> }
           </tbody>
@@ -106,7 +129,7 @@
           </select></label>
         <label class="field"><span class="field-label">Default Time Zone</span>
           <select class="control" [ngModel]="settings().timezone" (ngModelChange)="patchSettings({ timezone: $event })">
-            @for (t of timezones; track t) { <option [value]="t">{{ t }}</option> }
+            @for (t of timezones(); track t) { <option [value]="t">{{ t }}</option> }
           </select></label>
         <label class="field"><span class="field-label">Default Working Calendar</span>
           <select class="control" [ngModel]="settings().defaultCalendar" (ngModelChange)="patchSettings({ defaultCalendar: $event })">

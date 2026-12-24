@@ -6,6 +6,8 @@
 
   <mk-kpis [items]="kpis()" />
 
+  @if (reasons().length) { <div class="note note--warn" role="status"><lucide-icon [img]="icons.Activity" [size]="18" /><span>{{ reasons().join('. ') }}.</span></div> }
+
   @switch (tab()) {
     @case ('processing') {
       <div class="row" style="grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr)">
@@ -13,8 +15,8 @@
         <section class="card">
           <h2 class="card-title big"><lucide-icon [img]="icons.Shuffle" [size]="20" />Data Processing Pipeline</h2>
           <div class="pipeline">
-            @for (s of stages; track s.key; let last = $last) {
-              <button type="button" class="stage" [class.on]="stage().key === s.key" (click)="stage.set(s)">
+            @for (s of stages(); track s.key; let last = $last) {
+              <button type="button" class="stage" [class.on]="stageKey() === s.key" (click)="stageKey.set(s.key)">
                 <lucide-icon [img]="stageIcons[s.key]" [size]="34" />
                 <b>{{ s.title }}</b>
                 <span>{{ s.detail }}</span>
@@ -32,7 +34,7 @@
         <!-- Rules -->
         <section class="card">
           <div class="card-head">
-            <h2 class="card-title big"><lucide-icon [img]="icons.Shuffle" [size]="20" />Processing Rules (Examples)</h2>
+            <h2 class="card-title big"><lucide-icon [img]="icons.Shuffle" [size]="20" />{{ api ? 'Processing Rules' : 'Processing Rules (Examples)' }}</h2>
             <span class="muted">{{ activeRules() }} of {{ rules().length }} active</span>
           </div>
           <ng-container [ngTemplateOutlet]="rulesTpl" [ngTemplateOutletContext]="{ $implicit: false }" />
@@ -46,12 +48,12 @@
           <ul class="transforms">
             @for (t of transformations(); track t.name) {
               <li>
-                <button type="button" (click)="toggleTransformation(t)" [attr.aria-pressed]="t.enabled" [title]="t.enabled ? 'Click to bypass' : 'Click to enable'">
+                <button type="button" [disabled]="t.required || (api && store.saving())" (click)="toggleTransformation(t)" [attr.aria-pressed]="t.enabled" [title]="t.required ? 'Always on' : t.enabled ? 'Click to bypass' : 'Click to enable'">
                   <span><b>{{ t.name }}</b> {{ t.detail }}</span>
                   <span class="tick-dot" [class.off]="!t.enabled"><lucide-icon [img]="t.enabled ? icons.CircleCheck : icons.X" [size]="16" [strokeWidth]="2.6" /></span>
                 </button>
               </li>
-            }
+            } @empty { <li class="empty">{{ none('processing', 'Nothing to show.') }}</li> }
           </ul>
         </section>
 
@@ -59,9 +61,9 @@
         <section class="card">
           <div class="card-head">
             <h2 class="card-title big"><lucide-icon [img]="icons.ChartSpline" [size]="20" />Real-time Processing (Live)</h2>
-            <span class="live-badge">{{ num(liveNow) }} msgs/sec</span>
+            <span class="live-badge">{{ liveNow() }} msgs/sec</span>
           </div>
-          <ra-cartesian-chart [labels]="liveLabels" [series]="liveSeries" [height]="230" [format]="compactK" [legend]="false" [max]="40000" />
+          <ra-cartesian-chart [labels]="liveLabels()" [series]="liveSeries()" [height]="230" [format]="compactK" [legend]="false" [max]="api ? null : 40000" />
         </section>
 
         <!-- Outputs -->
@@ -87,7 +89,10 @@
             </div>
             <div class="field">
               <label class="field-label" for="r-cond">Condition <span class="req">*</span></label>
-              <input id="r-cond" class="control" placeholder="e.g. Humidity > 70%" [class.invalid]="ruleSubmitted() && !ruleForm.condition.trim()" [(ngModel)]="ruleForm.condition" />
+              <input id="r-cond" class="control" placeholder="e.g. Humidity > 70%" [class.invalid]="ruleSubmitted() && !ruleForm.condition.trim()" [(ngModel)]="ruleForm.condition" (blur)="checkCondition()" />
+              @if (conditionNote(); as c) {
+                @if (c.error) { <span class="field-error">{{ c.error }}</span> } @else if (c.warning) { <span class="cell-sub">{{ c.warning }}. The rule works once one does.</span> }
+              }
               @if (ruleSubmitted() && !ruleForm.condition.trim()) { <span class="field-error">Condition is required</span> }
             </div>
             <div class="field">
@@ -96,6 +101,27 @@
                 @for (a of actions; track a) { <option [value]="a">{{ a }}</option> }
               </select>
             </div>
+            @if (api) {
+              @if (ruleForm.action === 'Raise Incident') {
+                <div class="field">
+                  <label class="field-label" for="r-who">Assign To <span class="req">*</span></label>
+                  <select id="r-who" class="control" [class.invalid]="ruleSubmitted() && !ruleForm.assignTo" [(ngModel)]="ruleForm.assignTo">
+                    <option value="">Select a person</option>
+                    @for (u of store.people().users; track u.key) { <option [value]="u.key">{{ u.name }}</option> }
+                  </select>
+                  @if (ruleSubmitted() && !ruleForm.assignTo) { <span class="field-error">Say who takes it</span> }
+                </div>
+              }
+              <div class="field">
+                <label class="field-label" for="r-to">Notify</label>
+                <input id="r-to" class="control" list="r-people" placeholder="Default recipients" [(ngModel)]="ruleForm.notify" />
+                <span class="cell-sub">Roles or people, separated by commas</span>
+                <datalist id="r-people">
+                  @for (r of store.people().roles; track r) { <option [value]="r">Role</option> }
+                  @for (u of store.people().users; track u.key) { <option [value]="u.key">{{ u.name }}</option> }
+                </datalist>
+              </div>
+            }
             <div class="inline form-actions">
               <button type="button" class="btn btn-outline btn-sm" (click)="cancelRule()">Cancel</button>
               <button type="button" class="btn btn-primary btn-sm" (click)="saveRule()">Save</button>
@@ -110,15 +136,17 @@
       <div class="row" style="grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr)">
         <section class="card">
           <h2 class="card-title"><lucide-icon [img]="icons.ChartSpline" [size]="20" />Ingested vs Processed (msgs/sec)</h2>
-          <ra-cartesian-chart [labels]="liveLabels" [series]="streamSeries" [height]="260" [format]="compactK" />
+          <ra-cartesian-chart [labels]="liveLabels()" [series]="streamSeries()" [height]="260" [format]="compactK" />
         </section>
         <section class="card">
           <h2 class="card-title"><lucide-icon [img]="icons.Activity" [size]="20" />Windowed Aggregations</h2>
           <table class="tbl tbl-compact top-gap">
             <thead><tr><th>Metric</th><th>Window</th><th class="num">Value</th><th class="num">Devices</th></tr></thead>
             <tbody>
-              @for (w of windows; track w.metric) {
+              @for (w of windows(); track w.metric) {
                 <tr><td class="strong">{{ w.metric }}</td><td>{{ w.window }}</td><td class="num">{{ w.value }}</td><td class="num">{{ num(w.devices) }}</td></tr>
+              } @empty {
+                <tr><td colspan="4" class="empty">{{ none('windows', 'No readings in the last hour.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -139,16 +167,19 @@
                   <td class="strong">{{ s.store }}</td>
                   <td>
                     <select class="select-sm" [attr.aria-label]="s.tier + ' retention'" [(ngModel)]="s.retention">
-                      @for (r of retentions; track r) { <option [value]="r">{{ r }}</option> }
+                      @for (r of s.choices ?? retentions; track r) { <option [value]="r">{{ r }}</option> }
                     </select>
                   </td>
                   <td class="num">{{ s.size }}</td>
                   <td class="num">{{ s.records }}</td>
                 </tr>
+              } @empty {
+                <tr><td colspan="5" class="empty">{{ none('processing', 'Nothing to show.') }}</td></tr>
               }
             </tbody>
           </table>
         </div>
+        @if (api) { <p class="muted top-gap">Data older than its retention is deleted for good, within minutes of saving a shorter one.</p> }
         <div class="inline form-actions top-gap">
           <button type="button" class="btn btn-outline" (click)="cancelStorage()">Cancel</button>
           <button type="button" class="btn btn-primary" (click)="saveStorage()">Save</button>
@@ -180,7 +211,7 @@
           </div>
           <div class="field">
             <label class="field-label" for="ps-dd">De-duplication Window</label>
-            <select id="ps-dd" class="control" [(ngModel)]="settings.dedupeWindow"><option>10 sec</option><option>30 sec</option><option>1 min</option><option>5 min</option></select>
+            <select id="ps-dd" class="control" [(ngModel)]="settings.dedupeWindow">@for (d of dedupeChoices(); track d) { <option [value]="d">{{ d }}</option> }</select>
           </div>
           <span></span>
           <label class="switch span-2"><input type="checkbox" [(ngModel)]="settings.dropInvalid" /><span class="track"></span>Drop messages that fail validation (otherwise quarantine)</label>
@@ -201,21 +232,28 @@
     <table class="tbl tbl-compact rules">
       <thead><tr><th>Rule Name</th><th>Condition</th><th>Action</th>@if (full) { <th class="num">Hits (24h)</th> }<th>Status</th>@if (full) { <th></th> }</tr></thead>
       <tbody>
-        @for (r of rules(); track r.name) {
+        @for (r of rules(); track r.id ?? r.name) {
           <tr>
             <td class="strong">{{ r.name }}</td>
             <td>{{ r.condition }}</td>
-            <td><span class="action"><lucide-icon [img]="actionIcons[r.action]" [size]="16" />{{ r.action }}</span></td>
+            <td><span class="action"><lucide-icon [img]="actionIcons[r.action]" [size]="16" />{{ r.action }}</span>@if (r.to) { <span class="cell-sub">{{ r.to }}</span> }</td>
             @if (full) { <td class="num">{{ r.hits24h }}</td> }
-            <td><label class="switch"><input type="checkbox" [checked]="r.enabled" (change)="toggleRule(r)" [attr.aria-label]="'Enable ' + r.name" /><span class="track"></span></label></td>
-            @if (full) { <td><button type="button" class="icon-btn" title="Delete" (click)="removeRule(r)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td> }
+            <td><label class="switch"><input type="checkbox" [checked]="r.enabled" [disabled]="r.canChange === false" (change)="toggleRule(r)" [attr.aria-label]="'Enable ' + r.name" /><span class="track"></span></label></td>
+            @if (full) { <td><button type="button" class="icon-btn" title="Delete" [disabled]="r.canChange === false" (click)="removeRule(r)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td> }
           </tr>
         } @empty {
-          <tr><td colspan="6" class="empty">No rules defined.</td></tr>
+          <tr><td colspan="6" class="empty">{{ none('rules', 'No rules defined.') }}</td></tr>
         }
       </tbody>
     </table>
   </div>
+  @if (full && confirmDelete()) {
+    <div class="confirm" role="alert">
+      <span class="grow">Delete the rule {{ confirmDelete()!.name }}?</span>
+      <button type="button" class="btn btn-outline btn-sm" (click)="confirmDelete.set(null)">Keep</button>
+      <button type="button" class="btn btn-primary btn-sm" (click)="deleteRule()">Delete</button>
+    </div>
+  }
 </ng-template>
 
 <ng-template #outputsTpl>
@@ -223,12 +261,12 @@
     @for (o of outputs(); track o.name) {
       <li>
         <lucide-icon class="out-ico" [img]="outputIcons[o.icon]" [size]="30" />
-        <span class="grow"><b>{{ o.name }}</b><span class="cell-sub">{{ o.detail }} · {{ o.subscribers }} consumers</span></span>
-        <button type="button" class="status" [class.status--green]="o.active" [class.status--grey]="!o.active" (click)="toggleOutput(o)" [title]="o.active ? 'Pause' : 'Activate'">
-          <lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ o.active ? 'Active' : 'Paused' }}
+        <span class="grow"><b>{{ o.name }}</b><span class="cell-sub">{{ o.detail }}{{ api ? '' : ' · ' + o.subscribers + ' consumers' }}</span></span>
+        <button type="button" class="status" [class.status--green]="o.active" [class.status--grey]="!o.active" [disabled]="o.available === false || (api && store.saving())" (click)="toggleOutput(o)" [title]="o.available === false ? 'Nothing to switch' : o.active ? 'Pause' : 'Activate'">
+          <lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ o.available === false ? 'Not connected' : o.active ? 'Active' : 'Paused' }}
         </button>
       </li>
-    }
+    } @empty { <li class="empty">{{ none('processing', 'Nothing to show.') }}</li> }
   </ul>
 </ng-template>
 

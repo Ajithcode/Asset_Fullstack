@@ -8,6 +8,12 @@ export type DeliveryStatus = 'Delivered' | 'Failed' | 'Pending';
 
 export interface DeliveryLog {
   id: string;
+  /** Number shown for it (api mode, where `id` is the record's key) */
+  no?: string;
+  /** Send time as the server gives it (api mode) */
+  at?: string;
+  /** What can be done about it (api mode) */
+  again?: 'Retry' | 'Send now' | null;
   time: string;
   rule: string;
   channel: Channel;
@@ -37,6 +43,12 @@ export type ScheduleFrequency = 'Daily' | 'Weekly' | 'Monthly';
 
 export interface ScheduledNotification {
   id: string;
+  /** Number shown for it (api mode, where `id` is the record's key) */
+  no?: string;
+  /** Weekday or day of the month (api mode) */
+  day?: string;
+  /** What the last run did (api mode) */
+  last?: string;
   name: string;
   module: string;
   frequency: ScheduleFrequency;

@@ -5,8 +5,12 @@ export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Sa
 export const DAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-export interface DaySchedule { day: string; working: boolean; start: string; end: string; }
-export interface CalException { date: string; name: string; working: boolean; start: string; end: string; }
+export interface TimeSpan { start: string; end: string; }
+/** `shifts` (backend data): every span of the day when it has more than start – end */
+export interface DaySchedule { day: string; working: boolean; start: string; end: string; shifts?: TimeSpan[]; }
+export interface CalException { date: string; name: string; working: boolean; start: string; end: string; shifts?: TimeSpan[]; }
+/** A site, department … as the backend refers to it */
+export interface TargetRef { type: string; refId?: string | null; name?: string | null; }
 export interface CalBreak { name: string; start: string; end: string; days: string; paid: boolean; }
 export interface AuditEntry { at: string; by: string; text: string; }
 
@@ -24,6 +28,12 @@ export interface WorkCalendar {
   exceptions: CalException[];
   applicability: string[];
   audit: AuditEntry[];
+  // Backend data only
+  id?: string;
+  description?: string;
+  targets?: TargetRef[];
+  holidayCodes?: string[];
+  excludedHolidays?: string[];
 }
 
 export type HolidayType = 'Public' | 'Organization' | 'Optional';
@@ -42,10 +52,15 @@ export interface Holiday {
   /** Working calendar codes the holiday is applied to */
   calendars: string[];
   audit: AuditEntry[];
+  // Backend data only: the holiday calendar it is in and its key there
+  listId?: string;
+  listCode?: string;
+  key?: string;
+  targets?: TargetRef[];
 }
 
-export interface Shift { code: string; name: string; calendar: string; start: string; end: string; days: string; headcount: number; }
-export interface CalAssignment { calendar: string; assignedTo: string; type: string; from: string; status: 'Assigned' | 'Pending'; }
+export interface Shift { id?: string; code: string; name: string; calendar: string; start: string; end: string; days: string; headcount: number; }
+export interface CalAssignment { id?: string; calendar: string; assignedTo: string; type: string; from: string; status: 'Assigned' | 'Pending'; }
 export interface CalSettings { weekStart: string; timezone: string; defaultCalendar: string; timeFormat: string; fiscalStart: string; autoHolidays: boolean; }
 
 export const SCOPES = ['Organization', 'Site', 'Department', 'Team', 'All Sites', 'Tech Park Office'];
@@ -133,11 +148,11 @@ const HOLIDAY_SEEDS: HolidaySeed[] = [
   [sampleDay(-73), 'Independence Day', 'Public', ['All (India)'], 'India', 'Independence Day – national holiday.']
 ];
 
-export const HOLIDAYS: Holiday[] = HOLIDAY_SEEDS.map(([date, name, type, applicableTo, country, description], i) => ({
+export const HOLIDAYS: Holiday[] = mockOnly<Holiday[]>(() => HOLIDAY_SEEDS.map(([date, name, type, applicableTo, country, description], i) => ({
   id: `HOL-${String(i + 1).padStart(4, '0')}`, date, name, type, applicableTo, country, status: 'Active', description,
   calendars: country === 'India' ? [...INDIA_LINKED] : [],
   audit: [{ at: `${date.slice(0, 4) === '2027' ? '2026' : date.slice(0, 4)}-01-02 09:00`, by: 'Demo A.', text: 'Holiday created' }]
-}));
+})), []);
 
 export const SHIFTS: Shift[] = mockOnly<Shift[]>(() => [
   { code: 'SH-01', name: 'General Day Shift', calendar: 'CAL-001', start: '08:00', end: '17:00', days: 'Mon – Fri', headcount: 120 },

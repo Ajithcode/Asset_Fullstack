@@ -15,9 +15,14 @@ export interface ModuleConfig {
   /** Last issued sequence value */
   current: number;
   padding: number;
-  reset: ResetPolicy;
+  /** null: numbered without a format (api mode) */
+  reset: ResetPolicy | null;
   status: ModuleStatus;
   site: string;
+  /** Api mode: its format's id, the next number, and what numbers it when it has no format */
+  ruleId?: string;
+  next?: string;
+  source?: string;
 }
 
 export const MODULE_GROUPS = ['Maintenance', 'Assets', 'Inspection', 'Inventory', 'Operations', 'Procurement', 'Service Desk', 'Security', 'Financial', 'People', 'Quality', 'Documents'];

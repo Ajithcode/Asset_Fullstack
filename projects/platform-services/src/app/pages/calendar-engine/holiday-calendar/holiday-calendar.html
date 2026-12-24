@@ -2,12 +2,12 @@
   <mk-page-head [crumbs]="crumbs" [title]="title" [subtitle]="subtitle" [icon]="I.CalendarDays">
     <label class="hsel"><span>Year</span>
       <select class="control" [ngModel]="year()" (ngModelChange)="setYear(+$event)">
-        @for (y of years; track y) { <option [value]="y">{{ y }}</option> }
+        @for (y of years(); track y) { <option [value]="y">{{ y }}</option> }
       </select>
     </label>
     <label class="hsel"><span>Country / Region</span>
       <select class="control" [ngModel]="country()" (ngModelChange)="setCountry($event)">
-        @for (c of countries; track c) { <option [value]="c">{{ c }}</option> }
+        @for (c of countries(); track c) { <option [value]="c">{{ c }}</option> }
       </select>
     </label>
     <button type="button" class="btn btn-primary" (click)="addHoliday()"><lucide-icon [img]="I.Plus" [size]="18" />Add Holiday</button>
@@ -189,7 +189,7 @@
                 <p class="muted small">Tick a working calendar to apply this holiday to it.</p>
                 <ul class="link-list">
                   @for (c of calendars(); track c.code) {
-                    <li><label class="check"><input type="checkbox" [checked]="isLinked(c.code)" [disabled]="!selected()" (change)="toggleLink(c.code)" />{{ c.name }}</label>
+                    <li><label class="check"><input type="checkbox" [checked]="isLinked(c.code)" [disabled]="!selected()" (change)="toggleLink(c.code, $event)" />{{ c.name }}</label>
                       <span class="cell-sub">{{ c.scope }} · {{ c.status }}</span></li>
                   }
                 </ul>

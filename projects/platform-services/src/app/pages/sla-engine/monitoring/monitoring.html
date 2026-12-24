@@ -19,8 +19,8 @@
   } @else {
     <div class="row row--3" style="grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 0.95fr)">
       <section class="card">
-        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Compliance Trend</h2><span class="badge">{{ latest() }}%</span></div>
-        <ra-cartesian-chart [labels]="trend().labels" [series]="trendSeries()" [min]="90" [max]="100" [format]="pctFmt" [height]="200" [legend]="false" ariaLabel="SLA compliance trend" />
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Compliance Trend</h2><span class="badge">{{ latest() }}</span></div>
+        <ra-cartesian-chart [labels]="trend().labels" [series]="trendSeries()" [min]="trendMin()" [max]="100" [format]="pctFmt" [height]="200" [legend]="false" ariaLabel="SLA compliance trend" />
       </section>
 
       <section class="card">
@@ -47,10 +47,12 @@
             @for (s of byService(); track s.service) {
               <tr class="clickable" [class.selected]="typeFilter() === s.type" (click)="setFilter('type', typeFilter() === s.type ? 'All' : s.type)" title="Filter the live list by this service">
                 <td>{{ s.service }}</td>
-                <td class="center"><span class="pill pill--green">{{ s.compliance.toFixed(1) }}%</span></td>
+                <td class="center"><span class="pill" [class.pill--green]="!store.api || s.compliance >= store.complianceTarget()" [class.pill--red]="store.api && s.compliance < store.complianceTarget()">{{ s.compliance.toFixed(1) }}%</span></td>
                 <td class="num">{{ num(s.total) }}</td>
                 <td class="num t-bad strong">{{ s.breached }}</td>
               </tr>
+            } @empty {
+              <tr><td colspan="4" class="empty">{{ store.emptyText('No records in this period') }}</td></tr>
             }
           </tbody>
         </table>
@@ -64,11 +66,11 @@
           <div class="inline">
             <select class="select-sm" [ngModel]="typeFilter()" (ngModelChange)="setFilter('type', $event)" aria-label="Service">
               <option value="All">All Services</option>
-              @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+              @for (t of types(); track t) { <option [value]="t">{{ t }}</option> }
             </select>
             <select class="select-sm" [ngModel]="priorityFilter()" (ngModelChange)="setFilter('priority', $event)" aria-label="Priority">
               <option value="All">All Priorities</option>
-              @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+              @for (p of priorities(); track p) { <option [value]="p">{{ p }}</option> }
             </select>
             <div class="search live-search">
               <input type="search" placeholder="Search (Ref. No., title, asset...)" [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search records" />
@@ -81,8 +83,8 @@
             @if (statusFilter() !== 'All') { <span class="chip">Status: {{ statusFilter() }} <button type="button" (click)="setFilter('status', 'All')" aria-label="Clear status filter"><lucide-icon [img]="icons.X" [size]="13" /></button></span> }
             @if (checked().length) {
               <b>{{ checked().length }} selected</b>
-              <button type="button" class="btn btn-outline btn-sm" (click)="escalate(checked())">Escalate selected</button>
-              <button type="button" class="link" (click)="checked.set([])">Clear</button>
+              <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="escalate(checked())">Escalate selected</button>
+              <button type="button" class="link" (click)="clearChecked()">Clear</button>
             }
           </div>
         }
@@ -95,39 +97,39 @@
               </tr>
             </thead>
             <tbody>
-              @for (r of pageRows(); track r.ref) {
-                <tr class="clickable" [class.selected]="checked().includes(r.ref)" (click)="open(r)">
-                  <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().includes(r.ref)" (change)="toggleCheck(r.ref)" [attr.aria-label]="'Select ' + r.ref" /></td>
+              @for (r of pageRows(); track r.id) {
+                <tr class="clickable" [class.selected]="checked().includes(r.id)" (click)="open(r)">
+                  <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().includes(r.id)" (change)="toggleCheck(r.id)" [attr.aria-label]="'Select ' + r.ref" /></td>
                   <td><button type="button" class="link ref" (click)="$event.stopPropagation(); open(r)">{{ r.ref }}</button></td>
                   <td class="title-cell">{{ r.title }}@if (r.escalated) { <span class="esc-tag">Escalated</span> }</td>
                   <td class="center nowrap">{{ r.type }}</td>
                   <td class="center"><span [class]="'pill pill--' + priorityTone(r.priority)">{{ r.priority }}</span></td>
                   <td>
                     <span class="time" [class.bad]="r.status !== 'Within SLA'" [class.good]="r.status === 'Within SLA'">
-                      <lucide-icon [img]="icons.Clock" [size]="16" />{{ fmtLeft(r.minutesLeft) }}
+                      <lucide-icon [img]="icons.Clock" [size]="16" />{{ timeLeft(r) }}
                     </span>
                   </td>
                   <td class="center"><span [class]="'pill pill--' + slaStatusTone(r.status)">{{ r.status }}</span></td>
                   <td><span class="owner"><span class="avatar">{{ initials(r.owner) }}</span>{{ r.owner }}</span></td>
                   <td class="actions-cell" (click)="$event.stopPropagation()">
-                    <button type="button" class="icon-btn kebab" (click)="menuFor.set(menuFor() === r.ref ? null : r.ref)" [attr.aria-label]="'Actions for ' + r.ref"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
-                    @if (menuFor() === r.ref) {
+                    <button type="button" class="icon-btn kebab" (click)="menuFor.set(menuFor() === r.id ? null : r.id)" [attr.aria-label]="'Actions for ' + r.ref"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === r.id) {
                       <div class="menu" role="menu">
                         <button type="button" (click)="open(r)">View details</button>
                         <button type="button" (click)="open(r)">Reassign owner</button>
-                        <button type="button" (click)="escalate([r.ref])">Escalate</button>
+                        <button type="button" (click)="escalate([r.id])">Escalate</button>
                       </div>
                     }
                   </td>
                 </tr>
               } @empty {
-                <tr><td colspan="9" class="empty">No SLA records match the filters</td></tr>
+                <tr><td colspan="9" class="empty">{{ records().length ? 'No SLA records match the filters' : store.emptyText('No open records are being timed') }}</td></tr>
               }
             </tbody>
           </table>
         </div>
         <div class="pager">
-          <span>{{ showing() }}</span>
+          <span>{{ showing() }}@if (cut()) { (the first {{ num(limit) }} open records) }</span>
           <div class="pages">
             <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page">‹</button>
             @for (p of pages(); track $index) {
@@ -141,17 +143,17 @@
       <div class="stack">
         <section class="card">
           <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Clock" [size]="20" />SLA Aging (Open)</h2></div>
-          @for (a of aging; track a.label) {
+          @for (a of aging(); track a.label) {
             <div class="aging-row">
               <span>{{ a.label }}</span>
-              <div class="aging-track"><span [style.width.%]="(a.value / agingMax) * 100" [style.background]="a.color"></span></div>
+              <div class="aging-track"><span [style.width.%]="(a.value / agingMax()) * 100" [style.background]="a.color"></span></div>
               <b>{{ a.value }}</b>
             </div>
           }
         </section>
         <section class="card">
           <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Compliance by Priority</h2></div>
-          <sla-priority-bars [items]="byPriority" [height]="180" />
+          <sla-priority-bars [items]="byPriority()" [height]="180" />
         </section>
       </div>
     </div>
@@ -175,20 +177,21 @@
         <dt>Service</dt><dd>{{ d.type }} ({{ d.service }})</dd>
         <dt>Asset</dt><dd>{{ d.asset }}</dd>
         <dt>Opened</dt><dd>{{ d.opened }}</dd>
-        <dt>{{ d.status === 'Breached' ? 'Breached by' : 'SLA Time Left' }}</dt><dd>{{ fmtLeft(d.minutesLeft) }}</dd>
+        <dt>{{ d.status === 'Breached' && !store.api ? 'Breached by' : 'SLA Time Left' }}</dt><dd>{{ timeLeft(d) }}</dd>
         <dt>Owner</dt><dd>{{ d.owner }}</dd>
       </dl>
       <label class="field">
         <span class="field-label">Reassign Owner <span class="req">*</span></span>
         <select class="control" [ngModel]="ownerDraft()" (ngModelChange)="ownerDraft.set($event)">
-          @for (o of owners; track o) { <option [value]="o">{{ o }}</option> }
+          @if (!ownerDraft()) { <option value="">Select owner</option> }
+          @for (o of owners(); track $index) { <option [value]="o.key">{{ o.name }}</option> }
         </select>
       </label>
     </div>
     <div class="drawer-foot">
-      <button type="button" class="btn btn-outline" (click)="escalate([d.ref]); detail.set(null)">Escalate</button>
+      <button type="button" class="btn btn-outline" [disabled]="store.saving()" (click)="escalate([d.id])">Escalate</button>
       <button type="button" class="btn btn-outline" (click)="detail.set(null)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveOwner()">Save</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveOwner()">Save</button>
     </div>
   </aside>
 }
