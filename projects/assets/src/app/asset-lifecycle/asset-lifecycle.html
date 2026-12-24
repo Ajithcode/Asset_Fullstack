@@ -315,6 +315,36 @@
     </div>
   </div>
 
+  <!-- ===== Compliance holds tab ===== -->
+  <div *ngIf="activeTab === 'compliance'" class="card panel">
+    <div class="card-head">
+      <lucide-icon class="head-icon" [img]="icons.ShieldCheck" [size]="20"></lucide-icon>
+      <h3 class="grow">Compliance Holds ({{ activeHolds }} active)</h3>
+      <button type="button" class="btn btn-primary btn-sm" [disabled]="!registrationId" (click)="openPlaceHold()"><lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>Place Hold</button>
+    </div>
+    <span class="hint">While a hold is active, Movement &amp; Custody refuses the blocked operations (check-out, reservation, movement) for this asset.</span>
+    <p *ngIf="holdsError" class="error" role="alert">{{ holdsError }} <button type="button" class="link-btn" (click)="loadHolds()">Retry</button></p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Hold No.</th><th>Type</th><th>Reason</th><th>Blocks</th><th>From</th><th>Until</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          <tr *ngFor="let h of holds">
+            <td class="nowrap"><button type="button" class="link-btn" (click)="viewHold(h)">{{ h.holdNumber }}</button></td>
+            <td>{{ h.holdType }}</td>
+            <td>{{ h.reason }}</td>
+            <td>{{ holdOpsLabel(h) }}</td>
+            <td class="nowrap">{{ h.from | date: 'dd MMM yyyy' }}</td>
+            <td class="nowrap">{{ h.until ? (h.until | date: 'dd MMM yyyy') : 'Until released' }}</td>
+            <td><span class="pill pill--xs" [class.pill--active]="h.active" [class.pill--inactive]="!h.active"><span class="dot"></span>{{ h.active ? 'Active' : (h.releasedAt ? 'Released' : 'Expired') }}</span></td>
+            <td class="nowrap"><button *ngIf="h.active" type="button" class="link-btn" (click)="openReleaseHold(h)">Release</button></td>
+          </tr>
+        </tbody>
+      </table>
+      <p *ngIf="holdsLoading" class="empty-line">Loading holds...</p>
+      <p *ngIf="!holdsLoading && !holdsError && !holds.length" class="empty-line">No compliance holds on this asset.</p>
+    </div>
+  </div>
+
   <!-- ===================== Card templates ===================== -->
   <ng-template #infoCard>
     <div class="card panel">
@@ -478,6 +508,68 @@
   </ng-template>
 
   <!-- ===================== Modals ===================== -->
+  <!-- ===== Compliance hold dialogs ===== -->
+  <div *ngIf="holdModal" class="overlay" (click)="holdModal = null">
+    <form *ngIf="holdModal === 'place'" class="modal" role="dialog" aria-modal="true" aria-labelledby="h-title" (click)="$event.stopPropagation()" (ngSubmit)="savePlaceHold()">
+      <div class="modal-head"><h2 id="h-title">Place Compliance Hold · {{ asset.tag }}</h2><button type="button" class="icon-btn" (click)="holdModal = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+      <div class="modal-body">
+        <div class="grid-2">
+          <label class="field"><span class="field-label">Hold Type <em>*</em></span>
+            <select class="control" name="hType" [(ngModel)]="holdDraft.holdType"><option value="" disabled>Select Hold Type</option><option *ngFor="let t of holdTypes" [value]="t">{{ t }}</option></select>
+          </label>
+          <label class="field"><span class="field-label">Reference</span><input class="control" name="hRef" maxlength="200" [(ngModel)]="holdDraft.reference" placeholder="e.g. case or order number" /></label>
+          <label class="field"><span class="field-label">From</span><input class="control" type="date" name="hFrom" [(ngModel)]="holdDraft.from" /></label>
+          <label class="field"><span class="field-label">Until</span><input class="control" type="date" name="hUntil" [min]="holdDraft.from" [(ngModel)]="holdDraft.until" /></label>
+        </div>
+        <label class="field"><span class="field-label">Reason <em>*</em></span><textarea class="control" name="hReason" rows="3" maxlength="500" [(ngModel)]="holdDraft.reason"></textarea></label>
+        <div class="field"><span class="field-label">Blocked Operations</span>
+          <span class="hold-ops">
+            <label *ngFor="let op of holdOperations" class="hold-op"><input type="checkbox" [checked]="holdDraft.operations.includes(op)" (change)="toggleHoldOperation(op)" />{{ op }}</label>
+          </span>
+          <span class="hint">Leave all unticked to block every operation. Leave Until empty to keep the hold until it is released.</span>
+        </div>
+        <span *ngIf="holdError" class="error" role="alert">{{ holdError }}</span>
+      </div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="holdModal = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="holdSaving">{{ holdSaving ? 'Placing...' : 'Place Hold' }}</button></div>
+    </form>
+
+    <div *ngIf="holdModal === 'view' && holdTarget as h" class="modal" role="dialog" aria-modal="true" aria-labelledby="hv-title" (click)="$event.stopPropagation()">
+      <div class="modal-head"><h2 id="hv-title">{{ h.holdNumber }}</h2><button type="button" class="icon-btn" (click)="holdModal = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+      <div class="modal-body">
+        <dl class="facts">
+          <dt>Asset</dt><dd>{{ h.assetTag || h.assetRegistrationId }}{{ h.assetName ? ' · ' + h.assetName : '' }}</dd>
+          <dt>Type</dt><dd>{{ h.holdType }}</dd>
+          <dt>Reason</dt><dd>{{ h.reason }}</dd>
+          <dt>Reference</dt><dd>{{ h.reference || '-' }}</dd>
+          <dt>Blocks</dt><dd>{{ holdOpsLabel(h) }}</dd>
+          <dt>From</dt><dd>{{ h.from | date: 'dd MMM yyyy' }}</dd>
+          <dt>Until</dt><dd>{{ h.until ? (h.until | date: 'dd MMM yyyy') : 'Until released' }}</dd>
+          <dt>Status</dt><dd>{{ h.active ? 'Active' : (h.releasedAt ? 'Released' : 'Expired') }}</dd>
+          <dt>Placed</dt><dd>{{ h.createdAt ? (h.createdAt | date: 'dd MMM yyyy, HH:mm') : '-' }}{{ h.createdBy ? ' · ' + h.createdBy : '' }}</dd>
+          <ng-container *ngIf="h.releasedAt">
+            <dt>Released</dt><dd>{{ h.releasedAt | date: 'dd MMM yyyy, HH:mm' }}{{ h.releasedBy ? ' · ' + h.releasedBy : '' }}</dd>
+            <dt>Release Reason</dt><dd>{{ h.releaseReason || '-' }}</dd>
+          </ng-container>
+        </dl>
+        <span *ngIf="holdError" class="error" role="alert">{{ holdError }}</span>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" (click)="holdModal = null">Close</button>
+        <button *ngIf="h.active" type="button" class="btn btn-primary" (click)="openReleaseHold(h)">Release Hold</button>
+      </div>
+    </div>
+
+    <form *ngIf="holdModal === 'release' && holdTarget as h" class="modal" role="dialog" aria-modal="true" aria-labelledby="hr-title" (click)="$event.stopPropagation()" (ngSubmit)="saveReleaseHold()">
+      <div class="modal-head"><h2 id="hr-title">Release {{ h.holdNumber }}</h2><button type="button" class="icon-btn" (click)="holdModal = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+      <div class="modal-body">
+        <p>Release the {{ h.holdType }} hold on <strong>{{ h.assetTag || asset.tag }}</strong>? The blocked operations are allowed again.</p>
+        <label class="field"><span class="field-label">Reason <em>*</em></span><textarea class="control" name="rReason" rows="3" maxlength="500" [(ngModel)]="releaseReason"></textarea></label>
+        <span *ngIf="holdError" class="error" role="alert">{{ holdError }}</span>
+      </div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="holdModal = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="holdSaving">{{ holdSaving ? 'Releasing...' : 'Release Hold' }}</button></div>
+    </form>
+  </div>
+
   <div *ngIf="modal" class="overlay" (click)="closeModal()">
     <!-- Asset information -->
     <form *ngIf="modal === 'info'" class="modal" role="dialog" aria-modal="true" aria-labelledby="m-title" (click)="$event.stopPropagation()" (ngSubmit)="saveInfo()">

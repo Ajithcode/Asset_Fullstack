@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { LucideAngularModule, Check, Pencil, RefreshCw, X } from 'lucide-angular';
 import { AccessService, pushToast } from 'shared-ui';
 import { apiErrorMessage } from '../../services/asset-api';
-import { AssessmentDetail, AssessmentVersion, CriticalityApiService } from '../criticality-api.service';
+import { AssessmentDetail, AssessmentVersion, CriticalityApiService, CriticalityTemplateVersion } from '../criticality-api.service';
 
 /** One assessment: score breakdown, override, consequences, documents, approval trail, version history, Approve / Reject. */
 @Component({
@@ -31,6 +31,21 @@ export class AssessmentDetailPage implements OnInit {
   comment = '';
   rejecting = false;
   rejectComment = '';
+  /** The template version this assessment used, opened from "Template: …" (GET config/templates/{id}). */
+  template: CriticalityTemplateVersion | null = null;
+  templateLoading = false;
+
+  /** Shows (or hides) the exact template version the assessment was scored with. */
+  toggleTemplate(): void {
+    if (this.template) { this.template = null; return; }
+    const id = this.a?.templateId;
+    if (!id) return;
+    this.templateLoading = true;
+    this.api.template(id).subscribe({
+      next: (t) => { this.templateLoading = false; this.template = t; },
+      error: (err) => { this.templateLoading = false; pushToast(apiErrorMessage(err, 'The template could not be loaded.')); },
+    });
+  }
 
   get canAssess(): boolean { return this.access.can('AssetCriticality', 'assess'); }
 

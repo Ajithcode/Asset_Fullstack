@@ -17,6 +17,15 @@
     </div>
   </div>
 
+  <!-- Summary cards (GET /api/asset-categories/summary) -->
+  <div class="cat-kpis" *ngIf="summary as s" aria-label="Category summary">
+    <div class="card cat-kpi"><span class="cat-kpi-label">Total Categories</span><strong class="cat-kpi-value">{{ s.totalCategories }}</strong></div>
+    <div class="card cat-kpi"><span class="cat-kpi-label">Subcategories</span><strong class="cat-kpi-value">{{ s.totalSubcategories }}</strong></div>
+    <div class="card cat-kpi"><span class="cat-kpi-label">Assets Linked</span><strong class="cat-kpi-value">{{ s.assetsLinked }}</strong></div>
+    <div class="card cat-kpi"><span class="cat-kpi-label">Active</span><strong class="cat-kpi-value cat-kpi-value--good">{{ s.activeCategories }}</strong></div>
+    <div class="card cat-kpi"><span class="cat-kpi-label">Inactive</span><strong class="cat-kpi-value cat-kpi-value--muted">{{ s.inactiveCategories }}</strong></div>
+  </div>
+
   <div class="cat-body">
     <!-- ===== Left: category hierarchy ===== -->
     <aside class="card tree-card">
@@ -36,6 +45,10 @@
         </button>
       </div>
 
+      <div class="type-filter" *ngIf="assetTypeOptions.length">
+        <app-filter-select name="assetTypeFilter" [(ngModel)]="assetTypeFilter" [options]="assetTypeOptions" allLabel="All Asset Types" ariaLabel="Filter by asset type"></app-filter-select>
+      </div>
+
       <p *ngIf="loading && !tree.length" class="tree-empty">Loading categories…</p>
       <p *ngIf="loadError" class="tree-empty">
         {{ loadError }}
@@ -45,7 +58,7 @@
       <ul class="tree" role="tree">
         <ng-container *ngTemplateOutlet="treeLevel; context: { $implicit: tree, depth: 0 }"></ng-container>
       </ul>
-      <p *ngIf="tree.length && !treeHasResults" class="tree-empty">No categories match "{{ treeSearch }}".</p>
+      <p *ngIf="tree.length && !treeHasResults" class="tree-empty">No categories match {{ treeSearch ? '"' + treeSearch + '"' : '' }}{{ treeSearch && assetTypeFilter ? ' and ' : '' }}{{ assetTypeFilter ? 'asset type ' + assetTypeFilter : '' }}.</p>
     </aside>
 
     <ng-template #treeLevel let-nodes let-depth="depth">
@@ -94,6 +107,17 @@
             [attr.aria-label]="'Edit ' + n.name"
           >
             <lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>
+          </button>
+          <button
+            *ngIf="depth === 0"
+            type="button"
+            class="row-edit"
+            [disabled]="saving"
+            (click)="duplicate(n, $event)"
+            [title]="'Duplicate ' + n.name"
+            [attr.aria-label]="'Duplicate ' + n.name"
+          >
+            <lucide-icon [img]="icons.Copy" [size]="15"></lucide-icon>
           </button>
           <button
             *ngIf="depth === 0"
@@ -172,6 +196,9 @@
                     <div class="row-actions">
                       <button type="button" class="icon-btn" (click)="editSub(c)" [title]="'Edit ' + c.name" [attr.aria-label]="'Edit ' + c.name">
                         <lucide-icon [img]="icons.SquarePen" [size]="16"></lucide-icon>
+                      </button>
+                      <button type="button" class="icon-btn" [disabled]="saving" (click)="duplicate(c)" [title]="'Duplicate ' + c.name" [attr.aria-label]="'Duplicate ' + c.name">
+                        <lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>
                       </button>
                       <button type="button" class="icon-btn icon-btn--danger" (click)="askDelete(c)" [title]="'Delete ' + c.name" [attr.aria-label]="'Delete ' + c.name">
                         <lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>

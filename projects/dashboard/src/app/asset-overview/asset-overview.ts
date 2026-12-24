@@ -57,6 +57,23 @@ import {
   HealthScores, InsightAsset, InsightAssetList, InsightEndpoint, LocationUpdateTag, LocationUpdates, MaintenanceDue, MaintenanceDueAsset, SiteOption, TopSite,
 } from '../services/dashboard/dashboard';
 import { DateScopeService, SiteScopeService, drift } from 'shared-ui';
+import { HttpClient } from '@angular/common/http';
+import { environment } from '../../../../../src/environments/environment';
+
+/** GET api/asset-dashboard/tags/{tagId} (TagDetailResponse): the tag's network readings and the assets mapped to it. */
+interface TagDetail {
+  tagId: string;
+  isMapped: boolean;
+  networkStatus: string;
+  lastStatus: string | null;
+  lastGatewayId: string | null;
+  lastRssi: number | null;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  readingCount: number;
+  recentReadings: { timestamp: string | null; gatewayId: string | null; status: string | null; rssi: number | null; raw: string | null }[];
+  mappedAssets: { assetRegistrationId: string; assetTag: string | null; assetName: string | null; locationPath: string | null }[];
+}
 
 /** KPI window: "Last 30 days" for api/asset-performance/summary (vs. previous 30 days) and days=30 for api/asset-dashboard/kpis. */
 const KPI_DAYS = 30;
@@ -885,6 +902,36 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.apply();
   }
   // ===== Quick view =====
+
+  // Tag signal for the Quick View asset (Location tab), loaded on demand.
+  private readonly http = inject(HttpClient);
+  tagDetail: TagDetail | null = null;
+  tagDetailFor = '';
+  tagLoading = false;
+  tagError = '';
+
+  loadTagDetail(tag: string): void {
+    const id = tag?.trim();
+    if (!id || this.tagLoading) return;
+    this.tagDetailFor = id;
+    this.tagDetail = null;
+    this.tagError = '';
+    this.tagLoading = true;
+    this.http
+      .get<TagDetail>(`${environment.assetDashboardApiUrl}api/asset-dashboard/tags/${encodeURIComponent(id)}`, { params: { readings: 5 } })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (t) => {
+          this.tagLoading = false;
+          if (this.tagDetailFor === id) this.tagDetail = t;
+        },
+        error: (err) => {
+          this.tagLoading = false;
+          if (this.tagDetailFor !== id) return;
+          this.tagError = err?.status === 404 ? 'This tag has no network readings yet.' : 'Tag signal could not be loaded.';
+        },
+      });
+  }
 
   /** Shows a registered asset in the Quick View. */
   showQuick(assetRegistrationId: string): void {

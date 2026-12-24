@@ -203,3 +203,8 @@ select.control {
   .stats, .two { grid-template-columns: minmax(0, 1fr); }
   .filters .field, .more .field { width: calc(50% - 6px); }
 }
+
+/* ============ Details: assets of the audit ============ */
+.sub-head { margin: 16px 0 8px; font-size: 0.938rem; font-weight: 700; }
+.au-table--mini { width: 100%; font-size: 0.813rem; }
+.au-table--mini th, .au-table--mini td { padding: 6px 8px; text-align: left; }

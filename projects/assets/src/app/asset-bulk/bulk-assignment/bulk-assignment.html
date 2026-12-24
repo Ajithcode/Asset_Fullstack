@@ -31,6 +31,13 @@
             <span class="wz-ic"><lucide-icon [img]="icons.FileUp" [size]="22"></lucide-icon></span>
             <div><h2>1. Upload File</h2><p>Upload an Excel or CSV file containing the assets and assignment information.</p></div>
           </div>
+          <!-- Last unfinished batch of this browser (GET asset-assignments/bulk/{id}) -->
+          <div *ngIf="resumable && !file" class="file-chip resume-chip" role="status">
+            <span class="xls-badge" aria-hidden="true">X</span>
+            <span class="grow"><strong>Continue batch {{ resumable.batchNumber }}</strong><small>{{ resumable.fileName }} &bull; {{ resumable.rows }} rows<ng-container *ngIf="resumable.createdAt"> &bull; uploaded {{ resumable.createdAt | date: 'dd MMM yyyy HH:mm' }}</ng-container></small></span>
+            <button type="button" class="btn btn-primary" [disabled]="busy" (click)="resumeBatch(resumable.id)">Continue</button>
+            <button type="button" class="icon-btn" (click)="dismissResume()" aria-label="Dismiss"><lucide-icon [img]="icons.X" [size]="17"></lucide-icon></button>
+          </div>
           <div class="upload-grid">
             <div class="upload-col">
               <input #fileInput type="file" hidden accept=".xlsx,.csv" (change)="onFileInput($event)" />

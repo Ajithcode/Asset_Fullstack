@@ -30,6 +30,7 @@ import { ServiceRequest } from './service-request/service-request/service-reques
 import { NewServiceRequest } from './service-request/new-service-request/new-service-request';
 import { AssetAudit } from './asset-audit/asset-audit/asset-audit';
 import { NewassetAudit } from './asset-audit/newasset-audit/newasset-audit';
+import { AuditResults } from './asset-audit/audit-results/audit-results';
 import { AssetDisposal } from './asset-disposal/asset-disposal/asset-disposal';
 import { NewDisposal } from './asset-disposal/new-disposal/new-disposal';
 import { AssetLifecycle } from './asset-lifecycle/asset-lifecycle';
@@ -71,6 +72,8 @@ export const routes: Routes = [
   { path: 'service-requests/:id', component: ServiceRequest },
   { path: 'audit', component: AssetAudit },
   { path: 'audit/new-audit', component: NewassetAudit },
+  // Audit execution: per-asset results of an audit
+  { path: 'audit/:id/results', component: AuditResults },
   { path: 'disposal', component: AssetDisposal },
   { path: 'disposal/new-disposal', component: NewDisposal },
   { path: 'custom-fields', component: AssetCustomFields },

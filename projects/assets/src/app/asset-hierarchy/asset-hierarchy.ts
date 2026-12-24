@@ -54,6 +54,7 @@ import { AssetRegistrationListItem, AssetRegistrationService } from '../services
 import {
   AssetHierarchyItemDto,
   AssetHierarchyService,
+  AssetHierarchyTreeNodeDto,
   HierarchyItemInput,
   HierarchyModelOption,
   HierarchyTypeOption,
@@ -248,9 +249,9 @@ export class AssetHierarchy implements OnInit {
   reload(first = false): void {
     this.loading = true;
     this.loadError = '';
-    this.api.getItems().subscribe({
-      next: (items) => {
-        this.root = this.buildTree(items);
+    forkJoin({ items: this.api.getItems(), tree: this.api.getTree() }).subscribe({
+      next: ({ items, tree }) => {
+        this.root = this.buildTree(items, tree);
         this.loading = false;
         if (!this.find(this.selectedId)) this.selectedId = ROOT_ID;
         if (first) {
@@ -269,7 +270,12 @@ export class AssetHierarchy implements OnInit {
     });
   }
 
-  private buildTree(items: AssetHierarchyItemDto[]): HierarchyNode {
+  /**
+   * Structure and order come from GET /api/asset-hierarchy/tree; each node carries its full saved record from the
+   * flat list (the edit forms need parent, type and model ids, which the tree omits). Items the tree can't reach
+   * (e.g. a deleted parent) stay at the top level, as before.
+   */
+  private buildTree(items: AssetHierarchyItemDto[], tree: AssetHierarchyTreeNodeDto[]): HierarchyNode {
     const nodes = new Map<string, HierarchyNode>();
     for (const dto of items) {
       const raw = (dto.itemKind ?? '').trim().toLowerCase();
@@ -290,10 +296,22 @@ export class AssetHierarchy implements OnInit {
       });
     }
     const root = rootNode();
+    const placed = new Set<string>();
+    const attach = (parent: HierarchyNode, branch: AssetHierarchyTreeNodeDto[]) => {
+      for (const t of branch ?? []) {
+        const node = nodes.get(t.id);
+        if (!node || placed.has(t.id)) continue;
+        placed.add(t.id);
+        parent.children.push(node);
+        attach(node, t.children);
+      }
+    };
+    attach(root, tree);
     for (const dto of items) {
-      const node = nodes.get(dto.id)!;
-      const parent = (dto.parentId && nodes.get(dto.parentId)) || root;
-      parent.children.push(node);
+      if (placed.has(dto.id)) continue;
+      const parent = (dto.parentId && placed.has(dto.parentId) && nodes.get(dto.parentId)) || root;
+      parent.children.push(nodes.get(dto.id)!);
+      placed.add(dto.id);
     }
     return root;
   }

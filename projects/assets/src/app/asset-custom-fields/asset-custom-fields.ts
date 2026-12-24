@@ -48,6 +48,7 @@ import { CfFieldLayouts } from './field-layouts/field-layouts';
 import {
   CategoryOption,
   CustomFieldsService,
+  FieldNameEntry,
   ImportResult,
   SaveFieldGroupRequest,
   runAll,
@@ -167,6 +168,8 @@ export class AssetCustomFields implements OnInit {
   layouts: FieldLayout[] = [];
   /** Standard asset fields layouts can place (GET asset-field-layouts/available-fields; empty until it loads). */
   builtIns: CustomField[] = [];
+  /** Names already in use on the server (GET /api/asset-custom-fields/names), for the name check. */
+  takenNames: FieldNameEntry[] = [];
   categories: CategoryOption[] = [];
   activeTab: PageTab = 'asset';
 
@@ -234,9 +237,11 @@ export class AssetCustomFields implements OnInit {
       groups: this.api.listGroups(),
       layouts: this.api.listLayouts(),
       builtIns: this.api.builtInFields(),
+      names: this.api.fieldNames(),
     }).subscribe({
-      next: ({ fields, groups, layouts, builtIns }) => {
+      next: ({ fields, groups, layouts, builtIns, names }) => {
         this.fields = fields;
+        this.takenNames = names;
         this.groups = groups;
         this.builtIns = builtIns;
         this.layouts = layouts.map((l) => toFieldLayout(l, [...this.builtIns, ...fields]));
@@ -656,8 +661,10 @@ export class AssetCustomFields implements OnInit {
    */
   isNameTaken(name: string, scope: FieldScope, _appliesTo: string, except: CustomField | null): boolean {
     const componentSide = scope === 'component';
-    if (!componentSide && this.builtIns.some((f) => f.name === name)) return true;
-    return this.fields.some((f) => f.id !== except?.id && (f.scope === 'component') === componentSide && f.name === name);
+    // Checked against the server's list of names in use (built-ins come with source "BuiltIn" and no id).
+    return this.takenNames.some(
+      (n) => n.fieldName === name && (n.id === null || n.id !== except?.id) && (n.source === 'Component') === componentSide,
+    );
   }
 
   get nameError(): string | null {

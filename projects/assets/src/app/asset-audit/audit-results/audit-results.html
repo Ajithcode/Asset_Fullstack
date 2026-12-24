@@ -1,0 +1,101 @@
+<section class="au-page">
+  <div class="page-head">
+    <button type="button" class="btn btn-outline btn-sm" (click)="back()"><lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon>Audits</button>
+    <div class="grow">
+      <h1>Audit Results</h1>
+      <p *ngIf="audit() as a">
+        {{ a.auditReference }} · {{ a.auditName }}
+        <span class="status" [ngClass]="'status--' + (a.status ?? '').toLowerCase().replace(' ', '-')">{{ a.status }}</span>
+      </p>
+    </div>
+    <button *ngIf="editable()" type="button" class="btn btn-outline" [disabled]="saving() || !options().includes('Found')" (click)="markShownFound()">Mark shown as Found</button>
+    <button *ngIf="editable()" type="button" class="btn btn-primary" [disabled]="saving() || !changedRows().length" (click)="save()">
+      {{ saving() ? 'Saving...' : 'Save ' + changedRows().length + ' result' + (changedRows().length === 1 ? '' : 's') }}
+    </button>
+  </div>
+
+  <p *ngIf="loading()" class="card panel muted">Loading the audit...</p>
+  <p *ngIf="!loading() && loadError()" class="card panel form-error" role="alert">{{ loadError() }} <button type="button" class="link-btn" (click)="load()">Retry</button></p>
+
+  <ng-container *ngIf="!loading() && !loadError()">
+    <p *ngIf="!editable()" class="card panel muted">Results can be recorded only while the audit is scheduled or in progress; this audit is {{ audit()?.status }}, so they are read-only.</p>
+
+    <div *ngIf="summary() as s" class="stats">
+      <button type="button" class="card stat" [class.is-on]="!resultFilter()" (click)="resultFilter.set('')">
+        <span class="stat-ic stat-ic--purple"><lucide-icon [img]="icons.ClipboardList" [size]="24"></lucide-icon></span>
+        <span><span class="stat-label">Assets</span><strong>{{ s.total }}</strong></span>
+      </button>
+      <button type="button" class="card stat" [class.is-on]="resultFilter() === 'Found'" (click)="resultFilter.set(resultFilter() === 'Found' ? '' : 'Found')">
+        <span class="stat-ic stat-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="24"></lucide-icon></span>
+        <span><span class="stat-label">Found</span><strong>{{ s.found }}</strong></span>
+      </button>
+      <button type="button" class="card stat" [class.is-on]="resultFilter() === 'Missing'" (click)="resultFilter.set(resultFilter() === 'Missing' ? '' : 'Missing')">
+        <span class="stat-ic stat-ic--red"><lucide-icon [img]="icons.CircleX" [size]="24"></lucide-icon></span>
+        <span><span class="stat-label">Missing</span><strong class="red">{{ s.missing }}</strong></span>
+      </button>
+      <button type="button" class="card stat" [class.is-on]="resultFilter() === 'Misplaced'" (click)="resultFilter.set(resultFilter() === 'Misplaced' ? '' : 'Misplaced')">
+        <span class="stat-ic stat-ic--amber"><lucide-icon [img]="icons.MapPin" [size]="24"></lucide-icon></span>
+        <span><span class="stat-label">Misplaced</span><strong>{{ s.misplaced }}</strong></span>
+      </button>
+      <button type="button" class="card stat" [class.is-on]="resultFilter() === 'Damaged'" (click)="resultFilter.set(resultFilter() === 'Damaged' ? '' : 'Damaged')">
+        <span class="stat-ic stat-ic--amber"><lucide-icon [img]="icons.TriangleAlert" [size]="24"></lucide-icon></span>
+        <span><span class="stat-label">Damaged</span><strong>{{ s.damaged }}</strong></span>
+      </button>
+      <button type="button" class="card stat" [class.is-on]="resultFilter() === 'Pending'" (click)="resultFilter.set(resultFilter() === 'Pending' ? '' : 'Pending')">
+        <span class="stat-ic stat-ic--blue"><lucide-icon [img]="icons.Clock" [size]="24"></lucide-icon></span>
+        <span><span class="stat-label">Pending</span><strong>{{ s.pending }}</strong></span>
+      </button>
+    </div>
+
+    <section class="card panel" aria-label="Asset results">
+      <div class="panel-head">
+        <label class="search ar-search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="Search by tag, name, category or location..." aria-label="Search assets" /></label>
+        <span class="grow"></span>
+        <span class="muted">{{ shownRows().length }} of {{ rows().length }} assets</span>
+      </div>
+      <p *ngIf="saveError()" class="form-error" role="alert">{{ saveError() }}</p>
+      <div class="table-wrap">
+        <table class="au-table ar-table">
+          <thead>
+            <tr>
+              <th>Asset Tag</th>
+              <th>Asset Name</th>
+              <th>Expected Location</th>
+              <th>Result</th>
+              <th>Found At</th>
+              <th>Condition</th>
+              <th>Remarks</th>
+              <th>Last Recorded</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let r of shownRows()" [class.ar-row--changed]="r.result && (!r.recorded || r.recorded.result !== r.result)">
+              <td class="nowrap">{{ r.asset.assetTag || '-' }}</td>
+              <td>{{ r.asset.assetName || '-' }}</td>
+              <td>{{ r.asset.location || '-' }}</td>
+              <td>
+                <select class="control" [disabled]="!editable() || saving()" [(ngModel)]="r.result" (ngModelChange)="touched()" [attr.aria-label]="'Result for ' + (r.asset.assetTag || r.asset.assetName)">
+                  <option value="">Not checked</option>
+                  <option *ngFor="let o of options()" [value]="o">{{ o }}</option>
+                </select>
+              </td>
+              <td>
+                <input class="control" maxlength="500" [disabled]="!editable() || saving() || r.result === 'Missing'" [class.invalid]="!!rowError(r)" [(ngModel)]="r.verifiedLocation" (ngModelChange)="touched()" [placeholder]="r.result === 'Misplaced' ? 'Where it was found *' : 'Same as expected'" />
+              </td>
+              <td><input class="control" maxlength="500" [disabled]="!editable() || saving()" [(ngModel)]="r.condition" (ngModelChange)="touched()" placeholder="e.g. Good" /></td>
+              <td><input class="control" maxlength="500" [disabled]="!editable() || saving()" [(ngModel)]="r.remarks" (ngModelChange)="touched()" /></td>
+              <td class="nowrap">
+                <ng-container *ngIf="r.recorded as rec; else notYet">
+                  <span class="res" [ngClass]="resultClass(rec.result)">{{ rec.result }}</span>
+                  <span class="muted"> {{ rec.verifiedAt | date: 'dd MMM yyyy, HH:mm' }}{{ rec.verifiedBy ? ' · ' + rec.verifiedBy : '' }}</span>
+                </ng-container>
+                <ng-template #notYet><span class="muted">Pending</span></ng-template>
+              </td>
+            </tr>
+            <tr *ngIf="!shownRows().length"><td colspan="8" class="empty">{{ rows().length ? 'No assets match.' : 'This audit has no assets.' }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </ng-container>
+</section>

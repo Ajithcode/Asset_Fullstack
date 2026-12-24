@@ -21,6 +21,7 @@ import {
   ChevronUp,
   ChevronsUpDown,
   CircuitBoard,
+  Copy,
   Cog,
   Container,
   Cpu,
@@ -65,8 +66,8 @@ import {
 } from 'lucide-angular';
 import { Observable, finalize } from 'rxjs';
 import {
-  AssetCategory, AssetCategoryAttribute, AssetCategoryCustomField, AssetCategoryService, CATEGORY_FIELD_TYPES, CategoryFieldType,
-  CategoryStatus,
+  AssetCategory, AssetCategoryAttribute, AssetCategoryCustomField, AssetCategoryService, AssetCategorySummary, CATEGORY_FIELD_TYPES,
+  CategoryFieldType, CategoryStatus,
 } from '../services/asset-category/asset-category';
 import { FilterSelect, FilterSelectOption } from '../shared/filter-select/filter-select';
 import { pushToast } from 'shared-ui';
@@ -130,7 +131,7 @@ function toStatus(status: string | null | undefined): CategoryStatus {
 })
 export class AssetCategories {
   readonly icons = {
-    Boxes, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown, EllipsisVertical, ExternalLink,
+    Boxes, Check, ChevronDown, Copy, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown, EllipsisVertical, ExternalLink,
     Eye, FileStack, FileText, Folder, FolderOpen, ImageUp, Inbox, ListTree, Plus, Power, PowerOff, Search,
     SquarePen, Trash2, X,
   };
@@ -193,6 +194,11 @@ export class AssetCategories {
   expanded = new Set<string>();
   selectedId: string | null = null;
   treeSearch = '';
+  /** Asset Type filter (GET /api/asset-categories/asset-types); '' shows every category. */
+  assetTypeFilter = '';
+  assetTypeOptions: FilterSelectOption[] = [];
+  /** Cards above the page (GET /api/asset-categories/summary); null until loaded. */
+  summary: AssetCategorySummary | null = null;
 
   // Details form (read-only until "Edit")
 
@@ -237,6 +243,7 @@ export class AssetCategories {
   loadCategories(selectId?: string): void {
     this.loading = true;
     this.loadError = '';
+    this.loadSummaryAndTypes();
     this.api
       .getAll()
       .pipe(finalize(() => (this.loading = false)), takeUntilDestroyed(this.destroyRef))
@@ -256,6 +263,21 @@ export class AssetCategories {
         },
         error: (err) => (this.loadError = this.api.errorMessage(err, 'Could not load asset categories.')),
       });
+  }
+
+  /** Summary cards and Asset Type choices; reloaded with the tree so they follow every save. */
+  private loadSummaryAndTypes(): void {
+    this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (summary) => (this.summary = summary),
+      error: (err) => this.showToast(this.api.errorMessage(err, 'Could not load the category summary.')),
+    });
+    this.api.assetTypes().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (types) => {
+        this.assetTypeOptions = (types ?? []).map((t) => ({ value: t, label: t }));
+        if (this.assetTypeFilter && !types?.some((t) => t.toLowerCase() === this.assetTypeFilter.toLowerCase())) this.assetTypeFilter = '';
+      },
+      error: (err) => this.showToast(this.api.errorMessage(err, 'Could not load asset types.')),
+    });
   }
 
   private buildTree(rows: AssetCategory[]): CategoryNode[] {
@@ -356,7 +378,7 @@ export class AssetCategories {
   // ===== Tree interaction =====
 
   isExpanded(n: CategoryNode): boolean {
-    return this.treeSearch.trim() ? true : this.expanded.has(n.id);
+    return this.treeSearch.trim() || this.assetTypeFilter ? true : this.expanded.has(n.id);
   }
 
   toggleExpand(n: CategoryNode, event?: Event): void {
@@ -376,17 +398,26 @@ export class AssetCategories {
   /** Nodes to render while searching: matches plus the ancestors needed to reach them. */
   visibleChildren(nodes: CategoryNode[]): CategoryNode[] {
     const q = this.treeSearch.trim().toLowerCase();
-    if (!q) return nodes;
+    if (!q && !this.assetTypeFilter) return nodes;
     return nodes.filter((n) => this.subtreeMatches(n, q));
   }
 
+  /** Search (name / code) and Asset Type both apply; a node stays when it or a descendant matches both. */
   private subtreeMatches(n: CategoryNode, q: string): boolean {
-    return n.name.toLowerCase().includes(q) || n.code.toLowerCase().includes(q) || n.children.some((c) => this.subtreeMatches(c, q));
+    const text = !q || n.name.toLowerCase().includes(q) || n.code.toLowerCase().includes(q);
+    return (text && this.typeMatches(n)) || n.children.some((c) => this.subtreeMatches(c, q));
+  }
+
+  /** Same rule as the API's assetType filter: the category's details name the type (case-insensitive). */
+  private typeMatches(n: CategoryNode): boolean {
+    if (!this.assetTypeFilter) return true;
+    return (n.record.details?.assetType ?? '').trim().toLowerCase() === this.assetTypeFilter.toLowerCase();
   }
 
   isMatch(n: CategoryNode): boolean {
     const q = this.treeSearch.trim().toLowerCase();
-    return !!q && (n.name.toLowerCase().includes(q) || n.code.toLowerCase().includes(q));
+    if (!q && !this.assetTypeFilter) return false;
+    return (!q || n.name.toLowerCase().includes(q) || n.code.toLowerCase().includes(q)) && this.typeMatches(n);
   }
 
   get treeHasResults(): boolean {
@@ -409,6 +440,19 @@ export class AssetCategories {
     if (!form.code.trim()) return 'Category code is required.';
     if (this.isCodeTaken(form.code, exceptId)) return `Code "${form.code.trim().toUpperCase()}" is already used by another category.`;
     return null;
+  }
+
+  // ===== Duplicate =====
+
+  /**
+   * POST /api/asset-categories/{id}/duplicate with no name/code: the API names the copy "Copy of …" / "…-COPY"
+   * (numbered when taken) and copies details, sub-categories, custom fields and attributes, not child categories.
+   */
+  duplicate(n: CategoryNode, event?: Event): void {
+    event?.stopPropagation();
+    this.openMenuId = null;
+    if (this.saving) return;
+    this.write(this.api.duplicate(n.id), (copy) => n.name + ' duplicated as ' + copy.name + '.', undefined, (copy) => (this.selectedId = copy.id));
   }
 
   // ===== Delete =====

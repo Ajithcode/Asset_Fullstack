@@ -56,6 +56,23 @@ export interface AssetCategory {
   updatedAt: string | null;
   clientId: string | null;
   tenantId: string | null;
+  /** AssetCategoryDetailsDto; only the asset type is used here (the Asset Type filter). */
+  details?: { assetType: string | null } | null;
+}
+
+/** GET /api/asset-categories/summary (AssetCategorySummaryResponse): the cards above the list. */
+export interface AssetCategorySummary {
+  totalCategories: number;
+  totalSubcategories: number;
+  assetsLinked: number;
+  activeCategories: number;
+  inactiveCategories: number;
+}
+
+/** Body for POST /api/asset-categories/{id}/duplicate; left out, the API names the copy "Copy of …" / "…-COPY". */
+export interface DuplicateAssetCategoryRequest {
+  name?: string | null;
+  code?: string | null;
 }
 
 /** Body for POST /api/asset-categories. */
@@ -98,6 +115,8 @@ export interface AssetCategoryQuery {
   status?: string;
   /** "root" lists top-level categories; an id lists that category's direct children. */
   parentCategoryId?: string;
+  /** Categories whose details name this asset type. */
+  assetType?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -118,6 +137,21 @@ export class AssetCategoryService {
   /** GET /api/asset-categories/{id} */
   getById(id: string): Observable<AssetCategory> {
     return this.http.get<AssetCategory>(this.url(id));
+  }
+
+  /** GET /api/asset-categories/summary — counts over top-level categories and their sub-categories. */
+  summary(): Observable<AssetCategorySummary> {
+    return this.http.get<AssetCategorySummary>(`${this.apiUrl}/summary`);
+  }
+
+  /** GET /api/asset-categories/asset-types — the asset types categories use, sorted. */
+  assetTypes(): Observable<string[]> {
+    return this.http.get<string[]>(`${this.apiUrl}/asset-types`);
+  }
+
+  /** POST /api/asset-categories/{id}/duplicate — copies details, sub-categories, custom fields and attributes (not child categories). */
+  duplicate(id: string, request: DuplicateAssetCategoryRequest = {}): Observable<AssetCategory> {
+    return this.http.post<AssetCategory>(`${this.url(id)}/duplicate`, { name: request.name ?? null, code: request.code ?? null });
   }
 
   /** POST /api/asset-categories */

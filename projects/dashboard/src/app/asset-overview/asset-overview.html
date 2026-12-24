@@ -266,6 +266,17 @@
           <dt>Room</dt><dd>{{ d.room || '-' }}</dd><dt>Department</dt><dd>{{ d.department || '-' }}</dd>
           <dt>Custodian</dt><dd [class.io-bad]="!d.custodian">{{ d.custodian || 'Not assigned' }}</dd><dt>Category</dt><dd>{{ d.category || '-' }}</dd>
         </dl>
+        <!-- GET api/asset-dashboard/tags/{tagId}: network signal of the asset's tag -->
+        <ng-container *ngIf="quickTab === 'location'">
+          <button *ngIf="tagDetailFor !== d.tag || (!tagDetail && !tagLoading)" type="button" class="io-link" [disabled]="tagLoading" (click)="loadTagDetail(d.tag)">Check tag signal</button>
+          <small *ngIf="tagLoading && tagDetailFor === d.tag" class="muted">Loading tag signal...</small>
+          <p *ngIf="tagError && tagDetailFor === d.tag" class="io-bad">{{ tagError }}</p>
+          <dl *ngIf="tagDetail && tagDetailFor === d.tag" class="io-qv-kv">
+            <dt>Network</dt><dd>{{ tagDetail.networkStatus }}</dd><dt>Gateway</dt><dd>{{ tagDetail.lastGatewayId || '-' }}</dd>
+            <dt>RSSI</dt><dd>{{ tagDetail.lastRssi === null ? '-' : tagDetail.lastRssi + ' dBm' }}</dd><dt>Last Seen</dt><dd>{{ qvDateTime(tagDetail.lastSeenAt) }}</dd>
+            <dt>Readings</dt><dd>{{ tagDetail.readingCount | number }}</dd><dt>First Seen</dt><dd>{{ qvDateTime(tagDetail.firstSeenAt) }}</dd>
+          </dl>
+        </ng-container>
         <dl *ngIf="quickTab === 'maintenance'" class="io-qv-kv">
           <dt>Last Service</dt><dd>{{ qvDate(d.lastService) }}</dd><dt>Next Service</dt><dd>{{ qvDate(d.nextService) }}</dd>
           <dt>Frequency</dt><dd>{{ d.maintenanceFrequency || '-' }}</dd><dt>Criticality</dt><dd>{{ d.criticality || '-' }}</dd>

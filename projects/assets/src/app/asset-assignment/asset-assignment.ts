@@ -123,6 +123,8 @@ export class AssetAssignment implements OnInit, OnDestroy {
   formError = '';
   extendTarget: { id: string; to: string } | null = null;
   endTarget: Assignment | null = null;
+  /** Delete selected: the API assignments behind the ticked rows (one assignment can hold several assets). */
+  deleteTarget: { assignmentIds: string[]; rowCount: number } | null = null;
 
   toast = '';
   private toastTimer?: ReturnType<typeof setTimeout>;
@@ -383,6 +385,28 @@ export class AssetAssignment implements OnInit, OnDestroy {
     this.assignForm = { mode: 'bulk', ids, assetName: '', assetType: '', tag: '', serial: '', type: '', assignee: '', from: isoDate(new Date()), to: '', remarks: '' };
   }
 
+  /** Asks to delete the assignments behind the ticked rows (POST /api/asset-assignments/bulk-delete). */
+  openBulkDelete(): void {
+    this.menuOpen = '';
+    const assignmentIds = [...new Set(this.assignments.filter((a) => this.checked.has(a.id)).map((a) => a.assignmentId))];
+    if (!assignmentIds.length) return this.showToast('Tick the assignments to delete in the table first.');
+    const rowCount = this.assignments.filter((a) => assignmentIds.includes(a.assignmentId)).length;
+    this.deleteTarget = { assignmentIds, rowCount };
+  }
+
+  confirmBulkDelete(): void {
+    const t = this.deleteTarget;
+    if (!t) return;
+    this.run(this.api.bulkDelete(t.assignmentIds), (res) => {
+      const n = res?.deletedCount ?? 0;
+      this.deleteTarget = null;
+      this.checked.clear();
+      const skipped = t.assignmentIds.length - n;
+      this.showToast(`${n} assignment${n === 1 ? '' : 's'} deleted${skipped > 0 ? `; ${skipped} could not be found` : ''}.`);
+      this.load();
+    });
+  }
+
   onFormType(): void {
     if (this.assignForm) this.assignForm.assignee = '';
   }
@@ -551,6 +575,7 @@ export class AssetAssignment implements OnInit, OnDestroy {
   onEscape(): void {
     this.closeMenus();
     this.assignForm = this.extendTarget = this.endTarget = null;
+    this.deleteTarget = null;
   }
 
   private showToast(message: string): void {

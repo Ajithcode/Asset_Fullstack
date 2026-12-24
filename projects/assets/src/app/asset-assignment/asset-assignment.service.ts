@@ -637,6 +637,11 @@ export class AssetAssignmentService {
   }
 
   /** GET /api/asset-assignments/options: the wizard's fixed choices (AssetAssignmentOptionsResponse). */
+  /** POST /api/asset-assignments/bulk-delete: deletes the assignments (active ones release their assets); unknown ids are skipped. */
+  bulkDelete(ids: string[]): Observable<{ deletedCount: number }> {
+    return this.http.post<{ deletedCount: number }>(`${this.url}/bulk-delete`, { ids });
+  }
+
   options(): Observable<AssetAssignmentOptionsDto> {
     return this.http.get<AssetAssignmentOptionsDto>(`${this.url}/options`);
   }

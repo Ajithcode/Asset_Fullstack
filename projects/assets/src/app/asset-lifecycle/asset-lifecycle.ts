@@ -4,7 +4,7 @@ import { Subscription } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { AssetLifecycleService, LifecycleLoad, LifecycleRecordDto } from './asset-lifecycle.service';
+import { AssetLifecycleService, ComplianceHoldDto, LifecycleLoad, LifecycleRecordDto } from './asset-lifecycle.service';
 import { isoDay } from '../asset-maintenance/asset-lookup.service';
 import { apiErrorMessage } from '../services/asset-api';
 import {
@@ -64,7 +64,8 @@ type LifecycleTab =
   | 'decommissioning'
   | 'disposal'
   | 'financial'
-  | 'history';
+  | 'history'
+  | 'compliance';
 type ModalKind = 'info' | 'dates' | 'status' | 'condition' | 'event' | 'stage' | 'advance';
 
 interface Stage {
@@ -207,6 +208,7 @@ export class AssetLifecycle implements OnDestroy {
     { key: 'disposal', label: 'Disposal' },
     { key: 'financial', label: 'Financial' },
     { key: 'history', label: 'History' },
+    { key: 'compliance', label: 'Compliance Holds' },
   ];
   readonly conditions = CONDITIONS;
   readonly eventKinds = EVENT_KINDS;
@@ -336,6 +338,7 @@ export class AssetLifecycle implements OnDestroy {
     const ops = reg.additionalInformation?.operational;
     this.registrationId = reg.assetRegistrationId;
     this.lifecycleApi = !!l.lifecycle;
+    this.loadHolds();
     if (basic?.images?.[0] || l.item.imageUrl) this.image = basic?.images?.[0] || l.item.imageUrl || this.image;
 
     const crit = (basic?.criticality || cls?.criticality || 'Medium') as AssetInfo['criticality'];
@@ -619,6 +622,134 @@ export class AssetLifecycle implements OnDestroy {
     return 'kind--' + kind.toLowerCase();
   }
 
+  // ===== Compliance holds (GET/POST /api/compliance-holds) =====
+
+  /** Holds on this asset; Movement & Custody refuses the blocked operations while one is active. */
+  holds: ComplianceHoldDto[] = [];
+  holdsLoading = false;
+  holdsError = '';
+  holdTypes: string[] = [];
+  holdOperations: string[] = [];
+  holdModal: 'place' | 'view' | 'release' | null = null;
+  holdTarget: ComplianceHoldDto | null = null;
+  holdError = '';
+  holdSaving = false;
+  holdDraft = { holdType: '', reason: '', reference: '', operations: [] as string[], from: '', until: '' };
+  releaseReason = '';
+
+  get activeHolds(): number {
+    return this.holds.filter((h) => h.active).length;
+  }
+
+  loadHolds(): void {
+    const id = this.registrationId;
+    if (!id) return;
+    this.holdsLoading = true;
+    this.holdsError = '';
+    this.api.holds(id).subscribe({
+      next: (list) => {
+        if (id !== this.registrationId) return;
+        this.holds = [...list].sort((a, b) => Number(b.active) - Number(a.active) || (b.from ?? '').localeCompare(a.from ?? ''));
+        this.holdsLoading = false;
+      },
+      error: (err) => {
+        this.holdsLoading = false;
+        this.holdsError = apiErrorMessage(err, 'Compliance holds could not be loaded.');
+      },
+    });
+  }
+
+  openPlaceHold(): void {
+    this.holdError = '';
+    this.holdDraft = { holdType: '', reason: '', reference: '', operations: [], from: this.todayIso, until: '' };
+    this.holdModal = 'place';
+    if (this.holdTypes.length) return;
+    this.api.holdOptions().subscribe({
+      next: (o) => {
+        this.holdTypes = o.types ?? [];
+        this.holdOperations = o.operations ?? [];
+      },
+      error: (err) => (this.holdError = apiErrorMessage(err, 'Hold types could not be loaded.')),
+    });
+  }
+
+  toggleHoldOperation(op: string): void {
+    const ops = this.holdDraft.operations;
+    this.holdDraft.operations = ops.includes(op) ? ops.filter((o) => o !== op) : [...ops, op];
+  }
+
+  savePlaceHold(): void {
+    const d = this.holdDraft;
+    if (!d.holdType) return void (this.holdError = 'Choose the hold type.');
+    if (!d.reason.trim()) return void (this.holdError = 'Give the reason for the hold.');
+    if (d.until && d.from && d.until <= d.from) return void (this.holdError = 'Until must be after From.');
+    if (this.holdSaving) return;
+    this.holdSaving = true;
+    this.holdError = '';
+    this.api.placeHold({
+      assetId: this.registrationId,
+      holdType: d.holdType,
+      reason: d.reason.trim(),
+      reference: d.reference.trim() || null,
+      blockedOperations: d.operations,
+      from: d.from || null,
+      until: d.until || null,
+    }).subscribe({
+      next: (h) => {
+        this.holdSaving = false;
+        this.holdModal = null;
+        this.showToast(`${h.holdNumber} placed on ${this.asset.tag}.`);
+        this.loadHolds();
+      },
+      error: (err) => {
+        this.holdSaving = false;
+        this.holdError = apiErrorMessage(err, 'The hold could not be placed.');
+      },
+    });
+  }
+
+  /** Opens one hold, refreshed from GET /api/compliance-holds/{id}. */
+  viewHold(h: ComplianceHoldDto): void {
+    this.holdTarget = h;
+    this.holdError = '';
+    this.holdModal = 'view';
+    this.api.hold(h.id).subscribe({
+      next: (fresh) => { if (this.holdTarget?.id === fresh.id) this.holdTarget = fresh; },
+      error: (err) => (this.holdError = apiErrorMessage(err, 'The hold could not be loaded.')),
+    });
+  }
+
+  openReleaseHold(h: ComplianceHoldDto): void {
+    this.holdTarget = h;
+    this.holdError = '';
+    this.releaseReason = '';
+    this.holdModal = 'release';
+  }
+
+  saveReleaseHold(): void {
+    const h = this.holdTarget;
+    if (!h || this.holdSaving) return;
+    if (!this.releaseReason.trim()) return void (this.holdError = 'Give the reason for releasing the hold.');
+    this.holdSaving = true;
+    this.holdError = '';
+    this.api.releaseHold(h.id, this.releaseReason.trim()).subscribe({
+      next: () => {
+        this.holdSaving = false;
+        this.holdModal = null;
+        this.showToast(`${h.holdNumber} released.`);
+        this.loadHolds();
+      },
+      error: (err) => {
+        this.holdSaving = false;
+        this.holdError = apiErrorMessage(err, 'The hold could not be released.');
+      },
+    });
+  }
+
+  holdOpsLabel(h: ComplianceHoldDto): string {
+    return h.blockedOperations?.length ? h.blockedOperations.join(', ') : 'All operations';
+  }
+
   // ===== Tabs =====
 
   get scope(): { stages: Stage[]; kinds: EventKind[] } | null {
@@ -692,6 +823,7 @@ export class AssetLifecycle implements OnDestroy {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.actionsOpen = false;
+    this.holdModal = null;
     this.closeModal();
   }
 

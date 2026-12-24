@@ -357,6 +357,16 @@ export function runAll<I, T>(items: I[], call: (item: I) => Observable<T>): Obse
 
 const PAGE_SIZE = 200;
 
+/** GET /api/asset-custom-fields/names row (AssetFieldNameResponse). Source: BuiltIn, Asset, Component or Category. */
+export interface FieldNameEntry {
+  id: string | null;
+  fieldName: string;
+  displayLabel: string;
+  fieldType: string;
+  source: string;
+  status: string | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class CustomFieldsService {
   private readonly http = inject(HttpClient);
@@ -392,6 +402,23 @@ export class CustomFieldsService {
 
   listFields(): Observable<CustomField[]> {
     return this.fetchAll<CustomFieldDto>(this.fieldsUrl).pipe(map((items) => items.map(toCustomField)));
+  }
+
+  /**
+   * GET /api/asset-custom-fields/names: every name in use (built-in asset fields plus custom fields of every scope
+   * and status), the set the API checks a new or renamed field against.
+   */
+  fieldNames(): Observable<FieldNameEntry[]> {
+    return this.http.get<FieldNameEntry[]>(this.fieldsUrl + '/names');
+  }
+
+  /**
+   * GET /api/asset-registrations/{id}/custom-fields/export: the asset's field values as the server's CSV
+   * (Group, Field, Field Type, Value, Required, Status). emptyOnly lists only fields with no value.
+   */
+  exportFieldValues(assetRegistrationId: string, emptyOnly = false): Observable<Blob> {
+    const url = ASSET_API + 'asset-registrations/' + encodeURIComponent(assetRegistrationId) + '/custom-fields/export';
+    return this.http.get(url, { params: new HttpParams().set('emptyOnly', emptyOnly), responseType: 'blob' });
   }
 
   /** GET /api/asset-custom-fields/{id}: the field as saved now (same shape as a list row). */

@@ -502,6 +502,8 @@ export class NewassetAudit implements OnInit, OnDestroy {
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   preview: 'preview' | 'pick' | null = null;
+  /** Server check of the step 1 scope (POST /api/asset-audits/scope/preview), shown in the Preview Assets dialog. */
+  scopePreview: { loading: boolean; total: number | null; truncated: boolean; error: string } | null = null;
   pickerSearch = '';
   previewSearch = '';
 
@@ -705,6 +707,28 @@ export class NewassetAudit implements OnInit, OnDestroy {
   openPreview(): void {
     this.previewSearch = '';
     this.preview = 'preview';
+    this.checkScopeOnServer();
+  }
+
+  /** Asks the API how many assets the scope covers (location, department, category and tag range / status filter). Hand-picked selections have no server-side scope to check. */
+  private checkScopeOnServer(): void {
+    const scope = this.basicRequest().scope;
+    if (this.pickedFor || scope.selectionMethod === 'Selected Assets') {
+      this.scopePreview = null;
+      return;
+    }
+    const state = { loading: true, total: null as number | null, truncated: false, error: '' };
+    this.scopePreview = state;
+    this.api.previewScope(scope, 1, 1).subscribe({
+      next: (r) => {
+        if (this.scopePreview !== state) return;
+        this.scopePreview = { loading: false, total: r.totalAssets, truncated: r.isTruncated, error: '' };
+      },
+      error: (err) => {
+        if (this.scopePreview !== state) return;
+        this.scopePreview = { loading: false, total: null, truncated: false, error: apiErrorMessage(err, 'The scope could not be checked on the server.') };
+      },
+    });
   }
 
   private matchSearch(assets: AuditAsset[], text: string): AuditAsset[] {

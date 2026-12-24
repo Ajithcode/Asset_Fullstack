@@ -12,6 +12,7 @@
       <h1>Bulk Import / Export</h1>
       <p>Import or export asset data in bulk using Excel/CSV files.</p>
     </div>
+    <button type="button" class="btn btn-outline" (click)="openQuick()" title="Download the one-sheet template, fill it and import it in one step"><lucide-icon [img]="icons.FileUp" [size]="17"></lucide-icon>Quick Import (single step)</button>
     <button type="button" class="btn btn-outline" (click)="openHistory()"><lucide-icon [img]="icons.History" [size]="17"></lucide-icon>View Import/Export History</button>
   </div>
 
@@ -73,7 +74,7 @@
             </div>
             <div *ngIf="file; else noFile" class="file-chip">
               <span class="xls-badge">X</span>
-              <span class="grow"><strong [title]="file.name">{{ file.name }}</strong><small>{{ formatSize(file.size) }} · {{ columns.length }} columns</small></span>
+              <span class="grow"><strong [title]="file.name">{{ file.name }}</strong><small>{{ formatSize(fileBytes) }} · {{ columns.length }} columns</small></span>
               <button type="button" class="icon-btn" [disabled]="uploading" (click)="removeFile()" aria-label="Remove file"><lucide-icon [img]="icons.X" [size]="17"></lucide-icon></button>
             </div>
             <ng-template #noFile>
@@ -314,15 +315,21 @@
     <div class="modal-head"><h2 id="bulk-hist-dlg">Import / Export History</h2><button type="button" class="icon-btn" (click)="historyOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <div class="modal-body table-wrap">
       <table class="grid-table">
-        <thead><tr><th>File Name</th><th>Type</th><th class="num">Records</th><th>Status</th><th>Date &amp; Time</th><th>By</th></tr></thead>
+        <thead><tr><th>File Name</th><th>Type</th><th class="num">Records</th><th>Status</th><th>Date &amp; Time</th><th>By</th><th>Action</th></tr></thead>
         <tbody>
           <tr *ngFor="let h of historyPageItems">
             <td>{{ h.fileName }}</td><td>{{ h.type }}</td><td class="num">{{ h.records === null ? '–' : (h.records | number) }}</td>
             <td><span class="map-status" [ngClass]="historyStatusClass(h.status)"><span class="dot"></span>{{ h.status }}</span></td>
             <td class="nowrap">{{ h.at | date: 'dd MMM yyyy HH:mm' }}</td><td>{{ h.by }}</td>
+            <td class="nowrap">
+              <!-- Unfinished imports continue in the wizard; finished ones open read-only -->
+              <button *ngIf="canOpen(h)" type="button" class="link-btn link-btn--u" [disabled]="!!jobLoading" (click)="openImport(h)">
+                {{ jobLoading === h.id ? 'Opening…' : isFinished(h.status) ? 'View' : 'Resume' }}
+              </button>
+            </td>
           </tr>
-          <tr *ngIf="historyLoading"><td colspan="6" class="empty-line">Loading…</td></tr>
-          <tr *ngIf="!historyLoading && !historyPageItems.length"><td colspan="6" class="empty-line">No records found.</td></tr>
+          <tr *ngIf="historyLoading"><td colspan="7" class="empty-line">Loading…</td></tr>
+          <tr *ngIf="!historyLoading && !historyPageItems.length"><td colspan="7" class="empty-line">No records found.</td></tr>
         </tbody>
       </table>
     </div>
@@ -330,6 +337,97 @@
       <span class="muted">Page {{ historyPage }} of {{ historyPages }} · {{ historyTotal | number }} jobs</span>
       <button type="button" class="btn btn-outline" [disabled]="historyLoading || historyPage <= 1" (click)="loadHistoryPage(historyPage - 1)">Previous</button>
       <button type="button" class="btn btn-outline" [disabled]="historyLoading || historyPage >= historyPages" (click)="loadHistoryPage(historyPage + 1)">Next</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Finished import, read-only (GET imports/{id}, /mapping, /rows) ===== -->
+<div *ngIf="jobView as v" class="overlay" (click)="jobView = null">
+  <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="bulk-job-dlg" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2 id="bulk-job-dlg">Import {{ v.job.jobNumber }} · {{ v.job.fileName }}</h2><button type="button" class="icon-btn" (click)="jobView = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+    <div class="modal-body table-wrap">
+      <div class="form-rows">
+        <span class="row-label">Status</span><span><span class="map-status" [ngClass]="historyStatusClass(v.job.status ?? '')"><span class="dot"></span>{{ v.job.status }}</span></span>
+        <span class="row-label">Import Type</span><span>{{ v.job.importType }}<ng-container *ngIf="v.job.template"> · {{ v.job.template }}</ng-container></span>
+        <span class="row-label">File</span><span>{{ formatSize(v.job.fileSize) }} · {{ v.job.totalRecords | number }} rows · {{ v.job.columnCount }} columns</span>
+        <span class="row-label">Uploaded</span><span>{{ v.job.createdAt | date: 'dd MMM yyyy HH:mm' }}<ng-container *ngIf="v.job.createdBy"> by {{ v.job.createdBy }}</ng-container></span>
+        <ng-container *ngIf="v.job.completedAt"><span class="row-label">Finished</span><span>{{ v.job.completedAt | date: 'dd MMM yyyy HH:mm' }}</span></ng-container>
+        <ng-container *ngIf="v.job.summary as s">
+          <span class="row-label">Result</span>
+          <span>{{ s.created }} created · {{ s.updated }} updated · {{ s.failed }} failed <span class="muted">({{ s.valid }} valid, {{ s.invalid }} invalid, {{ s.duplicate }} duplicate of {{ s.total }})</span></span>
+        </ng-container>
+      </div>
+
+      <h3>Field Mapping</h3>
+      <table class="grid-table grid-table--sm">
+        <thead><tr><th>File Column</th><th>Mapped To</th><th>Sample</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let c of v.mapping">
+            <td>{{ c.column }}</td><td>{{ c.mappedToLabel || '–' }}</td><td>{{ c.sampleData || '–' }}</td>
+            <td><span class="map-status" [ngClass]="c.mappedTo ? 'map--mapped' : 'map--not-mapped'"><span class="dot"></span>{{ c.status || (c.mappedTo ? 'Mapped' : 'Not Mapped') }}</span></td>
+          </tr>
+          <tr *ngIf="!v.mapping.length"><td colspan="4" class="empty-line">No mapping was saved.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>File Rows <small class="muted">(first {{ v.rows.length }} of {{ v.total | number }})</small></h3>
+      <table class="grid-table grid-table--sm">
+        <thead><tr><th *ngFor="let c of v.columns">{{ c }}</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let r of v.rows"><td *ngFor="let cell of r" class="nowrap">{{ cell ?? '' }}</td></tr>
+          <tr *ngIf="!v.rows.length"><td [attr.colspan]="v.columns.length || 1" class="empty-line">No rows.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Quick import: one step (GET asset-registrations/import/template, POST asset-registrations/import) ===== -->
+<div *ngIf="quickOpen" class="overlay" (click)="quickOpen = false">
+  <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="bulk-quick-dlg" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2 id="bulk-quick-dlg">Quick Import (single step)</h2><button type="button" class="icon-btn" (click)="quickOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+    <div class="modal-body">
+      <p class="hint">New assets only, in one step: fill the one-sheet template (location by name) and upload it. Rows with errors are skipped and listed below. Use the Import Assets wizard to map your own columns or update existing assets.</p>
+      <div class="form-rows">
+        <span class="row-label">1. Template</span>
+        <span><button type="button" class="btn btn-outline" [disabled]="quickBusy" (click)="downloadQuickTemplate()"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Download Template</button></span>
+        <span class="row-label">2. Filled file</span>
+        <span>
+          <input #quickInput type="file" hidden accept=".xlsx" (change)="onQuickFile($event)" />
+          <button type="button" class="btn btn-outline" [disabled]="quickBusy" (click)="quickInput.click()"><lucide-icon [img]="icons.CloudUpload" [size]="16"></lucide-icon>Choose .xlsx file</button>
+          <span *ngIf="quickFile" class="muted"> {{ quickFile.name }} · {{ formatSize(quickFile.size) }}</span>
+        </span>
+        <span class="row-label">3. Mode</span>
+        <label class="radio"><input type="checkbox" [(ngModel)]="quickCheckOnly" name="quickCheckOnly" /> Check only (nothing is saved)</label>
+      </div>
+      <p *ngIf="quickError" class="form-error" role="alert">{{ quickError }}</p>
+      <div class="right">
+        <button type="button" class="btn btn-primary" [disabled]="!quickFile || quickBusy" (click)="runQuick()">
+          {{ quickBusy ? 'Working…' : quickCheckOnly ? 'Check File' : 'Import Assets' }}
+        </button>
+      </div>
+
+      <ng-container *ngIf="quickResult as q">
+        <h3>{{ q.validateOnly ? 'Check result' : 'Import result' }} · {{ q.fileName }}</h3>
+        <p>
+          <strong>{{ q.totalRows }}</strong> rows ·
+          <ng-container *ngIf="!q.validateOnly"><strong>{{ q.importedCount }}</strong> imported · </ng-container>
+          <ng-container *ngIf="q.validateOnly"><strong>{{ q.validCount }}</strong> valid · </ng-container>
+          <strong>{{ q.failedCount }}</strong> with errors
+        </p>
+        <div *ngIf="quickFailedRows.length" class="table-wrap">
+          <table class="grid-table grid-table--sm">
+            <thead><tr><th class="num">Row</th><th>Asset Tag</th><th>Asset Name</th><th>Column</th><th>Problem</th></tr></thead>
+            <tbody>
+              <ng-container *ngFor="let r of quickFailedRows">
+                <tr *ngFor="let e of r.errors">
+                  <td class="num">{{ r.rowNumber }}</td><td class="nowrap">{{ r.assetTag || '–' }}</td><td>{{ r.assetName || '–' }}</td><td>{{ e.column }}</td><td>{{ e.message }}</td>
+                </tr>
+              </ng-container>
+            </tbody>
+          </table>
+        </div>
+      </ng-container>
     </div>
   </div>
 </div>

@@ -57,7 +57,22 @@
     <div class="ad-cols">
       <section class="card panel">
         <h2>Score breakdown</h2>
-        <p class="muted" *ngIf="x.templateName">Template: {{ x.templateName }}<span *ngIf="x.templateVersion"> v{{ x.templateVersion }}</span></p>
+        <p class="muted" *ngIf="x.templateName">Template:
+          <button *ngIf="x.templateId; else plainTemplate" type="button" class="link-btn" (click)="toggleTemplate()" [disabled]="templateLoading" [attr.aria-expanded]="!!template" title="Show the template version used">{{ x.templateName }}<span *ngIf="x.templateVersion"> v{{ x.templateVersion }}</span></button>
+          <ng-template #plainTemplate>{{ x.templateName }}<span *ngIf="x.templateVersion"> v{{ x.templateVersion }}</span></ng-template>
+        </p>
+        <div *ngIf="template as t" class="card panel ad-template">
+          <p><strong>{{ t.name }}</strong> ({{ t.code }}) · v{{ t.version }}<span *ngIf="!t.isLatest" class="muted"> · superseded by a newer version</span><span *ngIf="!t.isActive" class="muted"> · retired</span><span *ngIf="t.isDefault" class="muted"> · default</span></p>
+          <p class="muted" *ngIf="t.industry || t.description">{{ t.industry }}<span *ngIf="t.industry && t.description"> · </span>{{ t.description }}</p>
+          <table class="data-table">
+            <thead><tr><th>Criterion</th><th>Code</th><th class="num">Weight</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let c of t.criteria"><td>{{ c.name }}</td><td>{{ c.code }}</td><td class="num">{{ c.weight }}%</td></tr>
+              <tr><td colspan="2" class="strong">Total</td><td class="num strong">{{ t.totalWeight }}%</td></tr>
+            </tbody>
+          </table>
+          <p class="muted" *ngIf="t.createdBy || t.createdAt">Saved by {{ t.createdBy || '-' }}<span *ngIf="t.createdAt"> on {{ t.createdAt | date: 'dd MMM yyyy' }}</span></p>
+        </div>
         <table class="data-table">
           <thead><tr><th>Criterion</th><th class="num">Rating</th><th class="num">Weight</th><th>Contribution</th></tr></thead>
           <tbody>

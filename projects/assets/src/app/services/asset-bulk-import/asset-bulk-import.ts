@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, from, map, of, switchMap, throwError } from 'rxjs';
+import { EMPTY, Observable, catchError, expand, from, map, of, reduce, switchMap, throwError } from 'rxjs';
 import { environment } from 'shared-ui';
 import { ASSET_API } from '../asset-api';
 
@@ -68,10 +68,86 @@ export interface ImportColumnMappingDto {
   column: string;
   mappedTo: string | null;
   mappedToLabel: string | null;
+  /** First value of the column in the file (AssetImportColumnMappingResponse.SampleData). */
+  sampleData?: string | null;
+  /** "Mapped" or "Not Mapped". */
+  status?: string;
 }
+
+/** AssetImportJobSummaryResponse: counts of the last validate / confirm. */
+export interface ImportJobSummaryDto {
+  total: number;
+  valid: number;
+  invalid: number;
+  duplicate: number;
+  toCreate: number;
+  toUpdate: number;
+  created: number;
+  updated: number;
+  failed: number;
+  validatedAt: string | null;
+}
+
+/** AssetImportJobResponse (GET asset-import-export/imports/{id}): an import with its step and counts. */
+export interface ImportJobDto {
+  id: string;
+  jobNumber: string;
+  fileName: string;
+  fileSize: number;
+  fileFormat: string;
+  /** Create, Update or Upsert. */
+  importType: string;
+  /** Template key picked on upload. */
+  template: string | null;
+  currentStep: number;
+  /** Uploaded, Mapped, Validated, Completed or Failed. */
+  status: string | null;
+  totalRecords: number;
+  columnCount: number;
+  emptyRowCount: number;
+  summary: ImportJobSummaryDto | null;
+  createdBy: string | null;
+  createdAt: string | null;
+  completedAt: string | null;
+}
+
+/** AssetImportFileRowsResponse (GET imports/{id}/rows): the file as read, values keyed by column header. */
+export interface ImportFileRowsDto {
+  importId: string;
+  fileName: string;
+  columns: string[];
+  rows: { rowNumber: number; values: Record<string, string | null> }[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}
+
+/** AssetImportResponse of the one-step import (POST asset-registrations/import). */
+export interface QuickImportResultDto {
+  fileName: string;
+  /** True when the file was only checked and nothing was saved. */
+  validateOnly: boolean;
+  totalRows: number;
+  importedCount: number;
+  validCount: number;
+  failedCount: number;
+  rows: {
+    rowNumber: number;
+    assetName: string | null;
+    assetTag: string | null;
+    /** Imported, Valid (checked only) or Failed. */
+    result: string;
+    assetRegistrationId: string | null;
+    errors: { column: string; message: string }[];
+  }[];
+}
+
+/** Import statuses after which the job can no longer change (the backend's IsFinished). */
+export const FINISHED_IMPORT_STATUSES = ['Completed', 'Failed'];
 
 /** AssetImportMappingResponse; only the parts the page reads. */
 export interface ImportMappingDto {
+  import?: ImportJobDto;
   columns: ImportColumnMappingDto[];
   mappedCount: number;
   missingMandatory: string[];
@@ -393,6 +469,49 @@ export class AssetBulkImport {
       map((res) => ({ blob: res.body ?? new Blob(), fileName: fileNameOf(res.headers.get('Content-Disposition')) || 'Asset_Import_Errors.xlsx' })),
       catchError((err: unknown) => blobErrorToJson(err)),
     );
+  }
+
+  /** Template of the one-step import (GET asset-registrations/import/template): Assets sheet plus Instructions. */
+  quickTemplate(includeSampleData = true): Observable<{ blob: Blob; fileName: string }> {
+    const params = new HttpParams().set('includeSampleData', includeSampleData);
+    return this.http.get(`${ASSET_API}asset-registrations/import/template`, { params, responseType: 'blob', observe: 'response' }).pipe(
+      map((res) => ({ blob: res.body ?? new Blob(), fileName: fileNameOf(res.headers.get('Content-Disposition')) || 'asset-import-template.xlsx' })),
+      catchError((err: unknown) => blobErrorToJson(err)),
+    );
+  }
+
+  /** One-step import of a filled template (POST asset-registrations/import, form field "file"); validateOnly checks without saving. */
+  quickImport(file: File, validateOnly: boolean): Observable<QuickImportResultDto> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const params = new HttpParams().set('validateOnly', validateOnly);
+    return this.http.post<QuickImportResultDto>(`${ASSET_API}asset-registrations/import`, form, { params });
+  }
+
+  /** One import with its step, status and counts (GET asset-import-export/imports/{id}). */
+  getImport(importId: string): Observable<ImportJobDto> {
+    return this.http.get<ImportJobDto>(`${this.url}/imports/${encodeURIComponent(importId)}`);
+  }
+
+  /** The uploaded file as read (GET imports/{id}/rows; at most 200 rows a page): every page, or only the first when allPages is false. */
+  fileRows(importId: string, allPages = true, pageSize = 200): Observable<ImportFileRowsDto> {
+    const page = (n: number) =>
+      this.http
+        .get<ImportFileRowsDto>(`${this.url}/imports/${encodeURIComponent(importId)}/rows`, { params: new HttpParams().set('page', n).set('pageSize', pageSize) })
+        .pipe(map((r) => ({ n, r })));
+    return page(1).pipe(
+      expand(({ n, r }) => (allPages && n * pageSize < r.totalCount ? page(n + 1) : EMPTY)),
+      reduce<{ n: number; r: ImportFileRowsDto }, ImportFileRowsDto | null>(
+        (all, { r }) => (all ? { ...all, rows: all.rows.concat(r.rows ?? []) } : { ...r, rows: r.rows ?? [] }),
+        null,
+      ),
+      map((all) => all ?? { importId, fileName: '', columns: [], rows: [], totalCount: 0, page: 1, pageSize }),
+    );
+  }
+
+  /** The import's saved mapping per file column, missing mandatory fields and the server's suggestion (GET imports/{id}/mapping). */
+  mapping(importId: string): Observable<ImportMappingDto> {
+    return this.http.get<ImportMappingDto>(`${this.url}/imports/${encodeURIComponent(importId)}/mapping`);
   }
 
   /** Discards an import that was not confirmed (DELETE asset-import-export/imports/{id}). */

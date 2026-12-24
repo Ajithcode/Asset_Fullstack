@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   ShieldAlert,
   TriangleAlert,
   X,
@@ -114,8 +115,10 @@ const LEVEL_COLORS: Record<string, string> = { critical: '#C62828', high: '#EF6C
 export class CriticalityLanding implements OnInit, OnDestroy {
   readonly icons = {
     ArrowDown, ArrowUp, ChartColumn, ClipboardList, Columns3, Download, Eye, FilterX, History, Layers, Plus, RefreshCw,
-    Search, ShieldAlert, TriangleAlert, X,
+    Search, Settings, ShieldAlert, TriangleAlert, X,
   };
+  /** Criteria, templates, approval matrix and review intervals are managed on the Master Data page. */
+  readonly settingsLink = '/master-data-management/asset/criticality-config';
   readonly columns = COLUMNS;
   readonly pageSize = PAGE_SIZE;
 

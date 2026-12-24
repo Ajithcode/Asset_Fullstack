@@ -76,6 +76,7 @@
           <button type="button" class="btn btn-outline btn-icon btn-sm" (click)="toggleMenu('table', $event)" aria-haspopup="menu" [attr.aria-expanded]="menuOpen === 'table'" aria-label="Table actions"><lucide-icon [img]="icons.EllipsisVertical" [size]="18"></lucide-icon></button>
           <span *ngIf="menuOpen === 'table'" class="menu" role="menu" (click)="$event.stopPropagation()">
             <button type="button" role="menuitem" (click)="openBulk()" [disabled]="!checked.size">Bulk reassign ({{ checked.size }})</button>
+            <button type="button" role="menuitem" class="danger" (click)="openBulkDelete()" [disabled]="!checked.size">Delete selected ({{ checked.size }})</button>
             <button type="button" role="menuitem" (click)="checked.clear(); menuOpen = ''" [disabled]="!checked.size">Clear selection</button>
             <button type="button" role="menuitem" (click)="resetFilters(); menuOpen = ''">Reset filters</button>
           </span>
@@ -266,6 +267,18 @@
     <div class="modal-body">
       <p>End the assignment of <strong>{{ e.assetName }} ({{ e.tag }})</strong> to <strong>{{ e.assignee }}</strong>? The asset will be marked as returned today.</p>
       <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="endTarget = null">Cancel</button><button type="button" class="btn btn-danger-solid" [disabled]="saving" (click)="confirmEnd()">{{ saving ? 'Ending...' : 'End Assignment' }}</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Delete selected ===== -->
+<div *ngIf="deleteTarget as t" class="overlay" (click)="deleteTarget = null">
+  <div class="modal modal--sm" role="alertdialog" aria-modal="true" aria-labelledby="aa-del-title" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2 id="aa-del-title">Delete Assignments</h2><button type="button" class="icon-btn" (click)="deleteTarget = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+    <div class="modal-body">
+      <p>Delete <strong>{{ t.assignmentIds.length }} assignment{{ t.assignmentIds.length === 1 ? '' : 's' }}</strong> ({{ t.rowCount }} asset row{{ t.rowCount === 1 ? '' : 's' }})? Assets still assigned are released. This action cannot be undone.</p>
+      <p *ngIf="t.rowCount > checked.size" class="muted">Some ticked rows share an assignment with other assets; those assets' rows are deleted too.</p>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="deleteTarget = null">Cancel</button><button type="button" class="btn btn-danger-solid" [disabled]="saving" (click)="confirmBulkDelete()">{{ saving ? 'Deleting...' : 'Delete' }}</button></div>
     </div>
   </div>
 </div>

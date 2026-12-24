@@ -250,7 +250,7 @@
         <tbody>
           <tr *ngFor="let m of c.mitigations; let i = index">
             <td>{{ i + 1 }}</td>
-            <td>{{ m.action }}</td>
+            <td><button type="button" class="link-btn" (click)="viewMitigation(m)" [disabled]="mitigationLoading" title="View action details">{{ m.action }}</button></td>
             <td class="nowrap">{{ m.owner }}</td>
             <td class="nowrap" [class.text-danger]="m.status !== 'Completed' && m.status !== 'Cancelled' && isOverdue(m.dueDate)">{{ m.dueDate | date: 'dd MMM yyyy' }}</td>
             <td><span class="pill pill--xs" [ngClass]="'pill--' + levelTone(m.reducesTo)"><span class="dot"></span>{{ m.reducesTo }}</span></td>
@@ -279,7 +279,7 @@
         <thead><tr><th>Assessment Date</th><th class="num">Score</th><th>Level</th><th>Likelihood</th><th>Consequence</th><th>Assessed By</th><th>Approved By</th><th>Remarks</th></tr></thead>
         <tbody>
           <tr class="is-current">
-            <td class="nowrap">{{ c.assessmentDate | date: 'dd MMM yyyy' }} <span class="tag tag--plain">Current</span></td>
+            <td class="nowrap"><button type="button" class="link-btn" (click)="viewAssessment(c.id)" [disabled]="historyLoading" title="View the full assessment">{{ c.assessmentDate | date: 'dd MMM yyyy' }}</button> <span class="tag tag--plain">Current</span></td>
             <td class="num strong">{{ c.score | number: '1.0-1' }}</td>
             <td><span class="pill pill--xs" [ngClass]="'pill--' + levelTone(c.level)"><span class="dot"></span>{{ c.level }}</span></td>
             <td>{{ scale[c.likelihood - 1] }}</td>
@@ -289,7 +289,7 @@
             <td>{{ c.remarks }}</td>
           </tr>
           <tr *ngFor="let h of c.history">
-            <td class="nowrap">{{ h.assessmentDate | date: 'dd MMM yyyy' }}</td>
+            <td class="nowrap"><button type="button" class="link-btn" (click)="viewAssessment(h.id)" [disabled]="historyLoading" title="View the full assessment">{{ h.assessmentDate | date: 'dd MMM yyyy' }}</button></td>
             <td class="num">{{ h.score | number: '1.0-1' }}</td>
             <td><span class="pill pill--xs" [ngClass]="'pill--' + levelTone(h.level)"><span class="dot"></span>{{ h.level }}</span></td>
             <td>{{ scale[h.likelihood - 1] }}</td>
@@ -458,6 +458,78 @@
         <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : 'Add Action' }}</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- ===== Review History: one assessment in full ===== -->
+<div *ngIf="historyDetail as h" class="overlay" (click)="historyDetail = null">
+  <div class="modal modal--xl" role="dialog" aria-modal="true" aria-labelledby="cr-hist-title" (click)="$event.stopPropagation()">
+    <div class="modal-head">
+      <h2 id="cr-hist-title">Assessment of {{ h.assessmentDate | date: 'dd MMM yyyy' }} <span *ngIf="h.isCurrent" class="tag tag--plain">Current</span></h2>
+      <button type="button" class="icon-btn" (click)="historyDetail = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+    </div>
+    <div class="modal-body">
+      <dl class="details">
+        <dt>Criticality Level</dt><dd><span class="pill pill--xs" [ngClass]="'pill--' + levelTone(h.level)"><span class="dot"></span>{{ h.level }}</span></dd>
+        <dt>Criticality Score</dt><dd>{{ h.score | number: '1.0-1' }} / 100</dd>
+        <dt>Approval Status</dt><dd>{{ h.approvalStatus || '-' }}</dd>
+        <dt>Likelihood</dt><dd>{{ scale[h.likelihood - 1] || '-' }}</dd>
+        <dt>Consequence</dt><dd>{{ scale[h.consequence - 1] || '-' }}</dd>
+        <dt>Assessment Method</dt><dd>{{ h.method || '-' }}</dd>
+        <dt>Valid Until</dt><dd>{{ h.validUntil ? (h.validUntil | date: 'dd MMM yyyy') : '-' }}</dd>
+        <dt>Next Review</dt><dd>{{ h.nextReview ? (h.nextReview | date: 'dd MMM yyyy') : '-' }}</dd>
+        <dt>Review Frequency</dt><dd>{{ h.reviewFrequency || '-' }}</dd>
+        <dt>Assessed By</dt><dd>{{ h.assessedBy || '-' }}</dd>
+        <dt>Approved By</dt><dd>{{ h.approvedBy || '-' }}</dd>
+        <dt>Asset Status</dt><dd>{{ h.assetStatus || '-' }}</dd>
+        <dt>Department</dt><dd>{{ h.department || '-' }}</dd>
+        <dt>Asset Group</dt><dd>{{ h.assetGroup || '-' }}</dd>
+        <dt>Remarks</dt><dd>{{ h.remarks || '-' }}</dd>
+      </dl>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Criterion</th><th class="num">Weight</th><th class="num">Score</th><th>Justification</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let cr of h.criteria">
+              <td>{{ cr.name }}</td>
+              <td class="num">{{ cr.weight }}%</td>
+              <td class="num">{{ cr.score }}</td>
+              <td>{{ cr.justification || '-' }}</td>
+            </tr>
+            <tr *ngIf="!h.criteria.length"><td colspan="4" class="empty-line">No criteria recorded for this assessment.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" (click)="historyDetail = null">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Mitigation action in full ===== -->
+<div *ngIf="mitigationDetail as m" class="overlay" (click)="mitigationDetail = null">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cr-mitd-title" (click)="$event.stopPropagation()">
+    <div class="modal-head">
+      <h2 id="cr-mitd-title">Mitigation Action</h2>
+      <button type="button" class="icon-btn" (click)="mitigationDetail = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+    </div>
+    <div class="modal-body">
+      <dl class="details">
+        <dt>Action</dt><dd>{{ m.action }}</dd>
+        <dt>Asset</dt><dd>{{ m.assetTag || '-' }}<span *ngIf="m.assetName"> · {{ m.assetName }}</span></dd>
+        <dt>Owner</dt><dd>{{ m.owner }}</dd>
+        <dt>Due Date</dt><dd [class.text-danger]="m.isOverdue">{{ m.dueDate | date: 'dd MMM yyyy' }}<span *ngIf="m.isOverdue"> (overdue)</span></dd>
+        <dt>Status</dt><dd><span class="pill pill--xs" [ngClass]="'status--' + mitigationTone(m.status)">{{ m.status }}</span></dd>
+        <dt>Expected Criticality</dt><dd><span class="pill pill--xs" [ngClass]="'pill--' + levelTone(m.reducesTo)"><span class="dot"></span>{{ m.reducesTo }}</span></dd>
+        <dt>Completed</dt><dd>{{ m.completedAt ? (m.completedAt | date: 'dd MMM yyyy, HH:mm') : '-' }}</dd>
+        <dt>Created</dt><dd>{{ m.createdBy || '-' }}<span *ngIf="m.createdAt"> · {{ m.createdAt | date: 'dd MMM yyyy, HH:mm' }}</span></dd>
+        <dt>Last Updated</dt><dd>{{ m.updatedBy || '-' }}<span *ngIf="m.updatedAt"> · {{ m.updatedAt | date: 'dd MMM yyyy, HH:mm' }}</span></dd>
+      </dl>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" (click)="mitigationDetail = null">Close</button>
+      </div>
+    </div>
   </div>
 </div>
 

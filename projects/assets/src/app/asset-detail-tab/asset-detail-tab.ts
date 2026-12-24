@@ -48,7 +48,9 @@ import { isOpen } from '../asset-maintenance/maintenance-sr';
 import { AssetComponent, COMPONENT_ICONS, componentTreeOf, componentsOf, loadComponentTree } from '../asset-components/asset-components';
 import { ComponentOverview } from '../asset-components/component-overview/component-overview';
 import { CustomField } from '../asset-custom-fields/custom-fields.model';
-import { CustomFieldDto, toCustomField } from '../asset-custom-fields/custom-fields.service';
+import { CustomFieldDto, CustomFieldsService, toCustomField } from '../asset-custom-fields/custom-fields.service';
+import { saveBlob } from '../asset-documents/asset-lookup.service';
+import { apiErrorMessage } from '../services/asset-api';
 import { ExportMenu, ExportRequest } from 'shared-ui';
 
 /** Which asset detail tab this page is: route data { view }. */
@@ -321,6 +323,9 @@ export class AssetDetailTab implements OnDestroy {
   private readonly assetsApi = inject(AssetDetailsService);
   private readonly componentsApi = inject(AssetComponentsService);
   private readonly requestsApi = inject(ServiceRequestApiService);
+  private readonly fieldsApi = inject(CustomFieldsService);
+  /** True while the server CSV of field values downloads. */
+  exportingFields = false;
   private readonly load$ = new Subject<{ tag: string | null; id: string | null }>();
 
   constructor() {
@@ -1005,6 +1010,23 @@ export class AssetDetailTab implements OnDestroy {
 
   tabClick(tab: AssetTabLink): void {
     if (!tab.path && !tab.active) this.showToast(`${tab.label} is not available in this demo.`);
+  }
+
+  /** Field Values "Download CSV": the server's export (GET .../custom-fields/export), honouring "Show empty only". */
+  downloadFieldValues(): void {
+    const id = this.registration?.assetRegistrationId;
+    if (!id || this.exportingFields) return;
+    this.exportingFields = true;
+    this.fieldsApi.exportFieldValues(id, this.emptyOnly).subscribe({
+      next: (blob) => {
+        this.exportingFields = false;
+        saveBlob(blob, (this.asset.tag || id) + '-custom-fields.csv');
+      },
+      error: (err) => {
+        this.exportingFields = false;
+        this.showToast(apiErrorMessage(err, 'Could not export the field values.'));
+      },
+    });
   }
 
   private showToast(message: string): void {

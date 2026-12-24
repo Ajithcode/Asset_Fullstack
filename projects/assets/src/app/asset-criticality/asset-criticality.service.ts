@@ -57,6 +57,18 @@ export interface MitigationAction {
   isOverdue: boolean;
 }
 
+/** One mitigation action in full (GET /api/asset-risk-mitigation-actions/{id}). */
+export interface MitigationActionDetail extends MitigationAction {
+  assetName: string;
+  assetTag: string;
+  /** ISO date-time, set when the action was completed. */
+  completedAt: string | null;
+  createdBy: string;
+  createdAt: string | null;
+  updatedBy: string;
+  updatedAt: string | null;
+}
+
 /** An asset linked to this one on the Relationships tab (read from GET /api/asset-relationships). */
 export interface RelatedAssetLink {
   /** Null for a component that is not itself a registered asset. */
@@ -322,6 +334,19 @@ function toMitigation(dto: MitigationDto): MitigationAction {
   };
 }
 
+function toMitigationDetail(dto: MitigationDto): MitigationActionDetail {
+  return {
+    ...toMitigation(dto),
+    assetName: dto.assetName ?? '',
+    assetTag: dto.assetTag ?? '',
+    completedAt: dto.completedAt,
+    createdBy: dto.createdBy ?? '',
+    createdAt: dto.createdAt,
+    updatedBy: dto.updatedBy ?? '',
+    updatedAt: dto.updatedAt,
+  };
+}
+
 function textOrNull(value: string | undefined | null): string | null {
   return value?.trim() || null;
 }
@@ -351,6 +376,11 @@ export class AssetCriticalityService {
       map(toAssessment),
       catchError((err: unknown) => (err instanceof HttpErrorResponse && err.status === 404 ? of(null) : throwError(() => err))),
     );
+  }
+
+  /** GET /api/asset-criticality/{id} — one assessment in full (criteria, ratings, method, review dates). */
+  getAssessment(id: string): Observable<CriticalityAssessment> {
+    return this.http.get<CriticalityDto>(`${this.apiUrl}/${encodeURIComponent(id)}`).pipe(map(toAssessment));
   }
 
   /** GET /api/asset-criticality/history — every assessment of one asset, latest first (current one included). */
@@ -393,6 +423,11 @@ export class AssetCriticalityService {
   }
 
   /** GET /api/asset-risk-mitigation-actions?assetRegistrationId= */
+  /** GET /api/asset-risk-mitigation-actions/{id} — one action with its completion and audit details. */
+  getMitigation(id: string): Observable<MitigationActionDetail> {
+    return this.http.get<MitigationDto>(`${this.mitigationUrl}/${encodeURIComponent(id)}`).pipe(map(toMitigationDetail));
+  }
+
   getMitigations(assetRegistrationId: string): Observable<MitigationAction[]> {
     const params = new HttpParams().set('assetRegistrationId', assetRegistrationId).set('page', 1).set('pageSize', MAX_PAGE);
     return this.http.get<MitigationListDto>(this.mitigationUrl, { params }).pipe(map((res) => (res.items ?? []).map(toMitigation)));

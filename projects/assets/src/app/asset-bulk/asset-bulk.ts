@@ -32,7 +32,10 @@ import {
 import { AssetRecord, AssetStatus, Criticality } from 'shared-ui';
 import { iconForAsset } from '../asset-details/asset-details.service';
 import { AssetDropdownService, DropdownOption } from '../services/asset-dropdowns/asset-dropdown';
-import { AssetBulkImport, AssetExportFilters, ImportExportOptions, ImportTemplateOption, ImportExportHistoryDto, ImportRecordDto, ImportValidateResult } from '../services/asset-bulk-import/asset-bulk-import';
+import {
+  AssetBulkImport, AssetExportFilters, FINISHED_IMPORT_STATUSES, ImportColumnMappingDto, ImportExportOptions, ImportTemplateOption, ImportExportHistoryDto, ImportJobDto,
+  ImportRecordDto, ImportValidateResult, QuickImportResultDto,
+} from '../services/asset-bulk-import/asset-bulk-import';
 import { apiErrorMessage } from '../services/asset-api';
 import { ExportColumn, ExportMenu, ExportRequest } from 'shared-ui';
 
@@ -298,6 +301,158 @@ export class AssetBulk implements OnInit, OnDestroy {
     });
   }
 
+  // ===== Resume / view an import from the history (GET imports/{id}, imports/{id}/rows, imports/{id}/mapping) =====
+
+  /** A finished import opened read-only from the history; null when closed. */
+  jobView: { job: ImportJobDto; mapping: ImportColumnMappingDto[]; columns: string[]; rows: (string | null)[][]; total: number } | null = null;
+  /** Id of the import being opened from the history. */
+  jobLoading = '';
+  /** Size of a resumed file: its bytes stay on the server, so the stand-in File is empty. */
+  private resumedSize: number | null = null;
+
+  /** Size shown on the file card (the real file, or the resumed one's size from the server). */
+  get fileBytes(): number {
+    return this.resumedSize ?? this.file?.size ?? 0;
+  }
+
+  /** Import rows of the history can be opened (exports have no wizard). */
+  canOpen(h: ImportExportHistoryDto): boolean {
+    return !!h.id && h.type.toLowerCase() === 'import';
+  }
+
+  isFinished(status: string | null | undefined): boolean {
+    return FINISHED_IMPORT_STATUSES.some((s) => s.toLowerCase() === (status ?? '').toLowerCase());
+  }
+
+  /**
+   * History → Resume / View. Unfinished imports are loaded back into the wizard (file rows and the saved mapping, on Map Fields);
+   * finished ones (Completed / Failed) open read-only, since the server no longer lets them change.
+   */
+  openImport(h: ImportExportHistoryDto): void {
+    if (this.jobLoading || !this.canOpen(h)) return;
+    const finished = this.isFinished(h.status);
+    if (!finished && this.importId && this.importId !== h.id && !window.confirm(`Continue ${h.jobNumber || h.fileName}? The file you are importing now will be discarded.`)) return;
+    this.jobLoading = h.id;
+    forkJoin({ job: this.bulkApi.getImport(h.id), mapping: this.bulkApi.mapping(h.id), rows: this.bulkApi.fileRows(h.id, !finished) }).subscribe({
+      next: ({ job, mapping, rows }) => {
+        this.jobLoading = '';
+        const columns = rows.columns.length ? rows.columns : (mapping.columns ?? []).map((c) => c.column);
+        const cells = rows.rows.map((r) => columns.map((c) => r.values?.[c] ?? null));
+        if (this.isFinished(job.status)) {
+          this.jobView = { job, mapping: mapping.columns ?? [], columns, rows: cells.slice(0, 20), total: rows.totalCount };
+          return;
+        }
+        this.resume(job, mapping.columns ?? [], columns, cells);
+      },
+      error: (err) => {
+        this.jobLoading = '';
+        this.showToast(apiErrorMessage(err, 'The import could not be opened.'), true);
+      },
+    });
+  }
+
+  /** Puts an unfinished server import back into the wizard, on Map Fields with its saved mapping. */
+  private resume(job: ImportJobDto, mapping: ImportColumnMappingDto[], columns: string[], cells: (string | null)[][]): void {
+    if (this.importId !== job.id) this.discardImport();
+    this.importId = job.id;
+    this.importType = ((job.importType || 'create').toLowerCase() as ImportType);
+    this.templateName = job.template ?? '';
+    this.file = new File([], job.fileName);
+    this.resumedSize = job.fileSize;
+    this.rows = cells.map((r) => r.map((v) => (v ?? '').trim()));
+    const byColumn = new Map(mapping.map((c) => [c.column, c]));
+    this.columns = columns.map((h, i) => ({
+      header: h,
+      field: byColumn.get(h)?.mappedTo ?? '',
+      sample: byColumn.get(h)?.sampleData ?? this.rows.find((r) => r[i])?.[i] ?? '',
+    }));
+    this.fixed = [];
+    this.fileError = '';
+    this.importResult = '';
+    this.resetValidation();
+    this.historyOpen = false;
+    this.goStep(3);
+    this.notify('info', `${job.jobNumber || job.fileName}: ${this.rows.length} rows and the saved mapping loaded. Check the mapping, then validate.`, 'Import resumed');
+  }
+
+  // ===== Quick import: one step (GET asset-registrations/import/template, POST asset-registrations/import) =====
+
+  quickOpen = false;
+  quickFile: File | null = null;
+  /** Check the file only (validateOnly=true); nothing is saved. */
+  quickCheckOnly = true;
+  quickBusy = false;
+  quickError = '';
+  quickResult: QuickImportResultDto | null = null;
+
+  openQuick(): void {
+    this.quickOpen = true;
+    this.quickError = '';
+  }
+
+  /** Rows the server rejected, with their errors. */
+  get quickFailedRows(): QuickImportResultDto['rows'] {
+    return (this.quickResult?.rows ?? []).filter((r) => r.errors?.length);
+  }
+
+  downloadQuickTemplate(): void {
+    if (this.quickBusy) return;
+    this.quickBusy = true;
+    this.bulkApi.quickTemplate(true).subscribe({
+      next: ({ blob, fileName }) => {
+        this.quickBusy = false;
+        this.saveFile(blob, fileName);
+      },
+      error: (err) => {
+        this.quickBusy = false;
+        this.quickError = apiErrorMessage(err, 'The template could not be downloaded.');
+      },
+    });
+  }
+
+  onQuickFile(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    // The one-step import reads .xlsx only, up to 10 MB (AssetImportEndpoints)
+    if (!/\.xlsx$/i.test(file.name)) return void (this.quickError = 'Choose the filled .xlsx template.');
+    if (file.size > 10 * 1024 * 1024) return void (this.quickError = 'Files can be up to 10 MB.');
+    this.quickError = '';
+    this.quickResult = null;
+    this.quickFile = file;
+  }
+
+  runQuick(): void {
+    if (!this.quickFile || this.quickBusy) return;
+    this.quickBusy = true;
+    this.quickError = '';
+    const checkOnly = this.quickCheckOnly;
+    this.bulkApi.quickImport(this.quickFile, checkOnly).subscribe({
+      next: (res) => {
+        this.quickBusy = false;
+        this.quickResult = res;
+        if (res.validateOnly) {
+          this.notify(res.failedCount ? 'warning' : 'success', `${res.validCount} of ${res.totalRows} rows are valid${res.failedCount ? `, ${res.failedCount} have errors` : ''}. Nothing was saved.`, 'File checked');
+        } else {
+          this.notify(res.failedCount ? 'warning' : 'success', `${res.importedCount} assets imported${res.failedCount ? `, ${res.failedCount} rows skipped` : ''}. See the Asset List.`, 'Quick import finished');
+        }
+      },
+      error: (err) => {
+        this.quickBusy = false;
+        this.quickError = apiErrorMessage(err, checkOnly ? 'The file could not be checked.' : 'The file could not be imported.');
+      },
+    });
+  }
+
+  private saveFile(blob: Blob, fileName: string): void {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = fileName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
   /** Opens the history dialog on page 1. */
   openHistory(): void {
     this.historyOpen = true;
@@ -308,7 +463,8 @@ export class AssetBulk implements OnInit, OnDestroy {
     if (page < 1 || (page > this.historyPages && page !== 1)) return;
     this.historyPage = page;
     this.historyLoading = true;
-    this.bulkApi.history(page, this.historyPageSize).subscribe({
+    // Unfinished imports are listed too, so they can be resumed
+    this.bulkApi.history(page, this.historyPageSize, true).subscribe({
       next: (res) => {
         this.historyLoading = false;
         this.historyPageItems = res.items;
@@ -485,6 +641,7 @@ export class AssetBulk implements OnInit, OnDestroy {
         return;
       }
       this.file = file;
+      this.resumedSize = null;
       this.rows = rows;
       this.columns = head.map((h, i) => ({ header: h || `Column ${i + 1}`, field: '', sample: rows.find((r) => r[i])?.[i] ?? '' }));
       this.fixed = [];
@@ -500,6 +657,7 @@ export class AssetBulk implements OnInit, OnDestroy {
 
   removeFile(): void {
     this.file = null;
+    this.resumedSize = null;
     this.discardImport();
     this.rows = [];
     this.columns = [];
@@ -948,6 +1106,7 @@ export class AssetBulk implements OnInit, OnDestroy {
         this.notify(res.failed ? 'warning' : 'success', this.importResult, res.failed ? 'Import finished with errors' : 'Import complete');
         // Start again for the next file
         this.file = null;
+        this.resumedSize = null;
         this.importId = '';
         this.rows = [];
         this.columns = [];
@@ -1119,7 +1278,8 @@ export class AssetBulk implements OnInit, OnDestroy {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.closeMenus();
-    this.historyOpen = this.issuesOpen = false;
+    this.historyOpen = this.issuesOpen = this.quickOpen = false;
+    this.jobView = null;
   }
 
   toggleMapMenu(event: Event): void {

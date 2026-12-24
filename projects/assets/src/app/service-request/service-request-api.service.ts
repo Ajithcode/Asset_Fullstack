@@ -386,6 +386,13 @@ export class ServiceRequestApiService {
     return this.http.post<ServiceRequestDto>(`${this.base}/${encodeURIComponent(id)}/updates`, body);
   }
 
+  /** GET /api/service-requests/{id}/attachments: the request's attachments, newest first (one page of up to 200). */
+  attachments(id: string): Observable<SrAttachmentDto[]> {
+    return this.http
+      .get<{ items: SrAttachmentDto[]; totalCount: number }>(`${this.base}/${encodeURIComponent(id)}/attachments`, { params: { page: 1, pageSize: 200 } })
+      .pipe(map((r) => r.items ?? []));
+  }
+
   addAttachments(id: string, attachments: SrAttachmentRequest[]): Observable<ServiceRequestDto> {
     return this.http.post<ServiceRequestDto>(`${this.base}/${encodeURIComponent(id)}/attachments`, { attachments });
   }

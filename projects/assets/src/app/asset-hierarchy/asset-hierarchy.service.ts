@@ -28,6 +28,19 @@ export interface AssetHierarchyItemDto {
   tenantId: string | null;
 }
 
+/** GET /api/asset-hierarchy/tree node (AssetHierarchyNodeResponse): display fields and children, ordered by name. */
+export interface AssetHierarchyTreeNodeDto {
+  id: string;
+  itemKind: string;
+  name: string;
+  assetTag: string | null;
+  assetTypeName: string | null;
+  modelName: string | null;
+  manufacturerName: string | null;
+  status: string | null;
+  children: AssetHierarchyTreeNodeDto[];
+}
+
 /** Fields the hierarchy screen sends for create and edit (SaveAssetHierarchyItemRequest without audit fields). */
 export interface HierarchyItemInput {
   itemKind: string;
@@ -102,6 +115,11 @@ export class AssetHierarchyService {
   /** Every item, flat; the screen builds the tree from parentId. */
   getItems(): Observable<AssetHierarchyItemDto[]> {
     return this.http.get<AssetHierarchyItemDto[]>(this.url);
+  }
+
+  /** GET /api/asset-hierarchy/tree: the whole tree from the top-level items (children by name, cycles cut). */
+  getTree(): Observable<AssetHierarchyTreeNodeDto[]> {
+    return this.http.get<AssetHierarchyTreeNodeDto[]>(this.url + '/tree');
   }
 
   /** GET /api/asset-hierarchy/{id}: one item as saved now (same shape as a list row). */

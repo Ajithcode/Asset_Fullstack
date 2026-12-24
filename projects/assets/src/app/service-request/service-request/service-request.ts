@@ -49,6 +49,7 @@ import {
   ServiceRequestApiService,
   ServiceRequestDto,
   ServiceRequestRelatedDto,
+  SrAttachmentDto,
   SrAttachmentRequest,
   SrUpdateDto,
   SrWorkOrderDto,
@@ -217,6 +218,9 @@ export class ServiceRequest implements OnDestroy {
   loadError = '';
 
   private dto: ServiceRequestDto | null = null;
+  /** Attachments from GET /api/service-requests/{id}/attachments; null until loaded (the request's own list is shown meanwhile). */
+  private apiAttachments: SrAttachmentDto[] | null = null;
+  private attachmentsFor = '';
   request: SrView | null = null;
   private apiUpdates: SrUpdateDto[] = [];
   private related: ServiceRequestRelatedDto | null = null;
@@ -414,6 +418,19 @@ export class ServiceRequest implements OnDestroy {
   private setRequest(dto: ServiceRequestDto | null): void {
     this.dto = dto;
     this.request = dto ? this.toView(dto) : null;
+    this.loadAttachments(dto);
+  }
+
+  /** Reloads the Attachments tab from its endpoint whenever the request is (re)loaded or changed. */
+  private loadAttachments(dto: ServiceRequestDto | null): void {
+    this.apiAttachments = null;
+    this.attachmentsFor = dto?.id ?? '';
+    if (!dto) return;
+    const id = dto.id;
+    this.api.attachments(id).subscribe({
+      next: (list) => { if (this.attachmentsFor === id) this.apiAttachments = list; },
+      error: () => undefined, // the request's own attachment list stays on screen
+    });
   }
 
   private toView(d: ServiceRequestDto): SrView {
@@ -595,7 +612,7 @@ export class ServiceRequest implements OnDestroy {
     const d = this.dto;
     const r = this.request;
     if (!d || !r) return [];
-    return (d.attachments ?? []).map((a) => ({
+    return (this.apiAttachments ?? d.attachments ?? []).map((a) => ({
       key: a.attachmentId,
       name: a.fileName,
       size: fmtFileSize(a.fileSize),

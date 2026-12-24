@@ -193,6 +193,11 @@ export class BulkAssignmentService {
     return this.http.post<BulkUploadDto>(this.url, form);
   }
 
+  /** One stored batch (GET asset-assignments/bulk/{id}): step, file, columns and saved mapping; used to reopen it. */
+  get(id: string): Observable<BulkBatchDto> {
+    return this.http.get<BulkBatchDto>(`${this.url}/${encodeURIComponent(id)}`);
+  }
+
   /** Cancel / remove the file: deletes a batch that has not been confirmed. */
   delete(id: string): Observable<void> {
     return this.http.delete<void>(`${this.url}/${encodeURIComponent(id)}`);

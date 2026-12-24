@@ -67,6 +67,7 @@
     <div class="panel-head">
       <span *ngIf="checked.size" class="muted">{{ checked.size }} selected · <button type="button" class="link-btn" (click)="checked.clear()">Clear</button></span>
       <span class="grow"></span>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="exporting" (click)="exportExcel()" title="Excel file of the audits matching the filters, built by the server">{{ exporting ? 'Exporting...' : 'Export Excel' }}</button>
       <app-export-menu [source]="exportRequest" [small]="true" />
     </div>
 
@@ -119,6 +120,7 @@
       <button type="button" role="menuitem" (click)="openDetail(m.row)">View details</button>
       <button type="button" role="menuitem" [disabled]="!canEdit(m.row)" (click)="openEdit(m.row)">Edit</button>
       <button type="button" role="menuitem" [disabled]="m.row.status !== 'Scheduled' && m.row.status !== 'Overdue'" (click)="startAudit(m.row)">Start audit</button>
+      <button type="button" role="menuitem" [disabled]="m.row.status === 'Draft'" (click)="openResults(m.row)">{{ canRecordResults(m.row) ? 'Record results' : 'View results' }}</button>
       <button type="button" role="menuitem" (click)="openComplete(m.row)">{{ m.row.status === 'Completed' ? 'Update findings' : 'Complete audit' }}</button>
       <button type="button" role="menuitem" class="danger" (click)="openDelete(m.row)">Delete</button>
     </span>
@@ -174,8 +176,20 @@
         <dt>Findings</dt><dd>{{ findingsLabel(d) }}</dd>
         <dt>Notes</dt><dd>{{ d.notes || '-' }}</dd>
       </dl>
+      <h3 class="sub-head">Assets in this audit<span *ngIf="detailAssets as p" class="muted"> · {{ p.totalAssets }}{{ p.isTruncated ? '+' : '' }}</span></h3>
+      <p *ngIf="!detailAssets && !detailAssetsError" class="muted">Loading assets...</p>
+      <p *ngIf="detailAssetsError" class="form-error" role="alert">{{ detailAssetsError }}</p>
+      <table *ngIf="detailAssets?.items?.length" class="au-table au-table--mini">
+        <thead><tr><th>Asset Tag</th><th>Asset Name</th><th>Category</th><th>Location</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let x of detailAssets!.items"><td>{{ x.assetTag || '-' }}</td><td>{{ x.assetName || '-' }}</td><td>{{ x.category || '-' }}</td><td>{{ x.location || '-' }}</td><td>{{ x.status || '-' }}</td></tr>
+        </tbody>
+      </table>
+      <p *ngIf="detailAssets && !detailAssets.items.length" class="muted">No assets in this audit yet.</p>
+      <p *ngIf="(detailAssets?.totalAssets ?? 0) > (detailAssets?.items?.length ?? 0)" class="muted">Showing the first {{ detailAssets!.items.length }}; open the results to see every asset.</p>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" [disabled]="!canEdit(d)" (click)="openEdit(d)">Edit</button>
+        <button type="button" class="btn btn-outline" [disabled]="d.status === 'Draft'" (click)="openResults(d)">{{ canRecordResults(d) ? 'Record Results' : 'View Results' }}</button>
         <button type="button" class="btn btn-primary" (click)="detail = null; openComplete(d)">{{ d.status === 'Completed' ? 'Update Findings' : 'Complete Audit' }}</button>
       </div>
     </div>

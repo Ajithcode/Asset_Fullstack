@@ -1,7 +1,7 @@
 import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import * as XLSX from 'xlsx';
 import { Observable, finalize, forkJoin, of, switchMap } from 'rxjs';
 import {
@@ -143,6 +143,8 @@ const VALIDATION_RULES = [
 
 const TYPES: AssignmentType[] = ['Employee', 'Department', 'Location', 'Other'];
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
+/** localStorage key of the last unfinished batch, offered again on step 1. */
+const LAST_BATCH_KEY = 'a360.bulkAssignment.lastBatch';
 const pad = (n: number) => String(n).padStart(2, '0');
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
 
@@ -292,11 +294,96 @@ export class BulkAssignment implements OnInit, OnDestroy {
   toast = '';
   private toastTimer?: ReturnType<typeof setTimeout>;
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly api = inject(BulkAssignmentService);
   private readonly assignments = inject(AssetAssignmentService);
 
+  /** The last unfinished batch of this browser, offered on step 1 ("Continue batch …"); null when there is none. */
+  resumable: { id: string; batchNumber: string; fileName: string; rows: number; createdAt: string | null } | null = null;
+
   ngOnInit(): void {
     this.assignments.lookups().subscribe((lk) => (this.lookups = lk));
+    // ?batch={id} reopens that batch (refresh, back button, shared link); else offer the last unfinished one
+    const fromUrl = this.route.snapshot.queryParamMap.get('batch');
+    if (fromUrl) return this.resumeBatch(fromUrl);
+    const last = localStorage.getItem(LAST_BATCH_KEY);
+    if (!last) return;
+    this.api.get(last).subscribe({
+      next: (b) => {
+        if (b.status === 'Completed') return this.forgetBatch();
+        this.resumable = { id: b.id, batchNumber: b.batchNumber, fileName: b.file.fileName, rows: b.file.totalRecords, createdAt: b.createdAt };
+      },
+      // Deleted or not found: nothing to offer
+      error: () => this.forgetBatch(),
+    });
+  }
+
+  /** Reopens a stored batch (GET asset-assignments/bulk/{id}) with its rows and saved mapping, on the step it reached. */
+  resumeBatch(id: string): void {
+    if (this.busy) return;
+    this.resumable = null;
+    this.busy = true;
+    this.fileError = '';
+    forkJoin({ batch: this.api.get(id), rows: this.api.fileRows(id), map: this.api.mapping(id) })
+      .pipe(finalize(() => (this.busy = false)))
+      .subscribe({
+        next: ({ batch: b, rows, map }) => {
+          if (b.status === 'Completed') {
+            this.forgetBatch();
+            this.showToast(`Batch ${b.batchNumber} is already assigned. Upload a new file to start another.`);
+            return;
+          }
+          if (this.batchId && this.batchId !== b.id) this.api.delete(this.batchId).subscribe({ error: () => undefined });
+          this.batchId = b.id;
+          this.file = { name: b.file.fileName, size: b.file.fileSize, uploadedOn: b.file.uploadedOn ? stamp(new Date(b.file.uploadedOn)) : '', uploadedBy: b.file.uploadedBy ?? '' };
+          this.rows = rows.map((r) => b.columns.map((_, i) => (r.cells[i] ?? '').trim()));
+          this.fileChecksDto = [];
+          this.emptyRows = 0;
+          this.suggested = map.suggestedMapping ?? {};
+          // The saved mapping when there is one (field key → column), else the server's suggestion
+          const saved = Object.keys(b.mapping ?? {}).length ? b.mapping : map.mapping ?? {};
+          this.columns = b.columns.map((h, i) => {
+            const server = (Object.keys(saved) as BulkFieldKey[]).find((k) => saved[k] === h);
+            return { header: h, field: FIELDS.find((f) => f.server === server)?.key ?? '', sample: this.rows.find((r) => r[i])?.[i] ?? '' };
+          });
+          this.savedMapping = Object.keys(b.mapping ?? {}).length ? JSON.stringify(this.mapping) : '';
+          this.allRecords = [];
+          this.issues = { items: [], errorCount: 0, warningCount: 0 };
+          this.edits.clear();
+          this.excluded.clear();
+          this.checked.clear();
+          this.validated = false;
+          this.stepError = '';
+          this.rememberBatch(b.id);
+          this.showToast(`Batch ${b.batchNumber} reopened: ${this.rows.length} rows from ${b.file.fileName}.`);
+          // Mapped batches open on Preview & Validate (rows checked again); others on Map Columns
+          if (b.currentStep >= 3 && !this.mappingError()) this.goStep(3);
+          else this.step = 2;
+        },
+        error: (err) => {
+          this.forgetBatch();
+          this.fileError = apiErrorMessage(err, 'The batch could not be reopened.');
+        },
+      });
+  }
+
+  /** Hides the "Continue batch" offer and forgets the batch (it stays on the server until removed). */
+  dismissResume(): void {
+    this.resumable = null;
+    localStorage.removeItem(LAST_BATCH_KEY);
+  }
+
+  /** Keeps the batch id in the URL (?batch=) and in this browser so the batch can be reopened. */
+  private rememberBatch(id: string): void {
+    localStorage.setItem(LAST_BATCH_KEY, id);
+    this.router.navigate([], { relativeTo: this.route, queryParams: { batch: id }, queryParamsHandling: 'merge', replaceUrl: true });
+  }
+
+  private forgetBatch(): void {
+    localStorage.removeItem(LAST_BATCH_KEY);
+    if (this.route.snapshot.queryParamMap.has('batch')) {
+      this.router.navigate([], { relativeTo: this.route, queryParams: { batch: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    }
   }
 
   ngOnDestroy(): void {
@@ -455,6 +542,8 @@ export class BulkAssignment implements OnInit, OnDestroy {
           if (previous) this.api.delete(previous).subscribe({ error: () => undefined });
           const b = up.batch;
           this.batchId = b.id;
+          this.resumable = null;
+          this.rememberBatch(b.id);
           this.file = { name: b.file.fileName, size: b.file.fileSize, uploadedOn: b.file.uploadedOn ? stamp(new Date(b.file.uploadedOn)) : stamp(new Date()), uploadedBy: b.file.uploadedBy ?? '' };
           this.rows = rows.map((r) => b.columns.map((_, i) => (r.cells[i] ?? '').trim()));
           this.fileChecksDto = up.fileValidations ?? [];
@@ -522,6 +611,7 @@ export class BulkAssignment implements OnInit, OnDestroy {
 
   removeFile(): void {
     if (this.batchId) this.api.delete(this.batchId).subscribe({ error: () => undefined });
+    this.forgetBatch();
     this.batchId = '';
     this.file = null;
     this.rows = [];
@@ -920,6 +1010,7 @@ export class BulkAssignment implements OnInit, OnDestroy {
       .pipe(finalize(() => (this.saving = false)))
       .subscribe({
         next: (r: BulkConfirmDto) => {
+          localStorage.removeItem(LAST_BATCH_KEY);
           const n = r.assignedCount;
           const skipped = r.skippedCount;
           this.router.navigate(['/assets/assignment'], {

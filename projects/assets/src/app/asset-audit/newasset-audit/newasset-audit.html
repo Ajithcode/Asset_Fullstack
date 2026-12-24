@@ -896,6 +896,13 @@
         <input *ngIf="preview === 'pick'" type="search" [(ngModel)]="pickerSearch" placeholder="Search by tag, name or category" aria-label="Search assets" />
         <input *ngIf="preview === 'preview'" type="search" [(ngModel)]="previewSearch" placeholder="Search by tag, name or category" aria-label="Search assets" />
       </label>
+      <p *ngIf="preview === 'preview' && scopePreview" class="muted scope-check" [class.form-error]="!!scopePreview.error" role="status">
+        <ng-container *ngIf="scopePreview.loading">Checking the scope on the server...</ng-container>
+        <ng-container *ngIf="!scopePreview.loading && !scopePreview.error">
+          Server check: {{ scopePreview.total }}{{ scopePreview.truncated ? '+' : '' }} asset{{ scopePreview.total === 1 ? '' : 's' }} match this scope<ng-container *ngIf="scopePreview.truncated"> (more than an audit can hold)</ng-container><ng-container *ngIf="!scopePreview.truncated && scopePreview.total !== finalAssets.length"> · the list below has {{ finalAssets.length }}; the saved audit covers the server's assets</ng-container>.
+        </ng-container>
+        <ng-container *ngIf="scopePreview.error">{{ scopePreview.error }}</ng-container>
+      </p>
       <div class="table-wrap">
         <table class="na-table">
           <thead><tr><th *ngIf="preview === 'pick'"></th><th>Asset Tag</th><th>Asset Name</th><th>Category</th><th>Department</th><th>Status</th></tr></thead>

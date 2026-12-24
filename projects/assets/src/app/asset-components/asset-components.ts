@@ -52,6 +52,7 @@ import {
   AssetComponentsService,
   isoDate,
   type AssetComponentDto,
+  type AssetComponentTreeNodeDto,
   type AssetListItemDto,
   type ComponentStructureNodeDto,
   type SaveAssetComponentRequest,
@@ -223,7 +224,11 @@ function componentFields(d: AssetComponentDto) {
   };
 }
 
-function buildTree(dtos: AssetComponentDto[], previous: AssetComponent[]): AssetComponent[] {
+/**
+ * Builds the on-screen tree. With `tree` (GET .../components/tree) the structure and order are the server's; each node
+ * carries its full record from the flat list. Components the tree doesn't reach fall back to parentComponentId.
+ */
+function buildTree(dtos: AssetComponentDto[], previous: AssetComponent[], tree?: AssetComponentTreeNodeDto[]): AssetComponent[] {
   // Keep the in-session maintenance / service data of components that are still there.
   const old = new Map<string, AssetComponent>();
   const visit = (list: AssetComponent[]) => list.forEach((c) => (c.apiId && old.set(c.apiId, c), visit(c.children)));
@@ -242,6 +247,26 @@ function buildTree(dtos: AssetComponentDto[], previous: AssetComponent[]): Asset
     });
   }
   const roots: AssetComponent[] = [];
+  if (tree) {
+    const placed = new Set<string>();
+    const attach = (into: AssetComponent[], branch: AssetComponentTreeNodeDto[]) => {
+      for (const t of branch ?? []) {
+        const node = nodes.get(t.id);
+        if (!node || placed.has(t.id)) continue;
+        placed.add(t.id);
+        into.push(node);
+        attach(node.children, t.children);
+      }
+    };
+    attach(roots, tree);
+    for (const [id, node] of nodes) {
+      if (placed.has(id)) continue;
+      const parent = node.parentApiId && placed.has(node.parentApiId) ? nodes.get(node.parentApiId) : undefined;
+      (parent && parent !== node ? parent.children : roots).push(node);
+      placed.add(id);
+    }
+    return roots;
+  }
   for (const node of nodes.values()) {
     const parent = node.parentApiId ? nodes.get(node.parentApiId) : undefined;
     if (parent && parent !== node) parent.children.push(node);
@@ -311,9 +336,13 @@ export function componentsOf(tag: string): AssetComponent[] {
 export function loadComponentTree(api: AssetComponentsService, tag: string): Observable<AssetComponent[]> {
   return api.listAssets(tag).pipe(
     map((assets) => assets.find((a) => a.assetTag === tag) ?? assets.find((a) => a.assetRegistrationId === tag) ?? null),
-    switchMap((asset) => (asset ? api.listComponents(asset.assetRegistrationId) : of<AssetComponentDto[]>([]))),
-    map((dtos) => {
-      const tree = buildTree(dtos, componentTreeOf(tag));
+    switchMap((asset) =>
+      asset
+        ? forkJoin({ dtos: api.listComponents(asset.assetRegistrationId), nodes: api.componentTree(asset.assetRegistrationId) })
+        : of({ dtos: [] as AssetComponentDto[], nodes: [] as AssetComponentTreeNodeDto[] }),
+    ),
+    map(({ dtos, nodes }) => {
+      const tree = buildTree(dtos, componentTreeOf(tag), nodes);
       TREE_CACHE.set(tag, tree);
       return tree;
     }),
@@ -508,9 +537,9 @@ export class AssetComponents {
       });
     }
     this.loadStructure();
-    this.api.listComponents(asset.assetRegistrationId).subscribe({
-      next: (dtos) => {
-        asset.components = buildTree(dtos, asset.components);
+    forkJoin({ dtos: this.api.listComponents(asset.assetRegistrationId), nodes: this.api.componentTree(asset.assetRegistrationId) }).subscribe({
+      next: ({ dtos, nodes }) => {
+        asset.components = buildTree(dtos, asset.components, nodes);
         TREE_CACHE.set(asset.tag, asset.components);
         this.loading = false;
         if (reset) {

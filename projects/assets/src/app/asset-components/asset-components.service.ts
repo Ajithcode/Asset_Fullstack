@@ -197,6 +197,17 @@ export function isoLocalDateTime(value: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** One node of GET .../components/tree: display fields only; full records come from the list. */
+export interface AssetComponentTreeNodeDto {
+  id: string;
+  componentName: string;
+  componentTag: string;
+  status: string | null;
+  lifecyclePercent: number | null;
+  expectedReplacementDate: string | null;
+  children: AssetComponentTreeNodeDto[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class AssetComponentsService {
   private readonly http = inject(HttpClient);
@@ -235,6 +246,14 @@ export class AssetComponentsService {
   /** GET /api/asset-registrations/{id}/components/{componentId}: one component as saved now (same shape as a list row). */
   getComponent(assetRegistrationId: string, componentId: string): Observable<AssetComponentDto> {
     return this.http.get<AssetComponentDto>(`${this.componentsUrl(assetRegistrationId)}/${encodeURIComponent(componentId)}`);
+  }
+
+  /**
+   * GET /api/asset-registrations/{id}/components/tree (AssetComponentNodeResponse): every component nested under its
+   * parent, children by name, cycles cut; a component whose parent is missing is placed at the top.
+   */
+  componentTree(assetRegistrationId: string): Observable<AssetComponentTreeNodeDto[]> {
+    return this.http.get<AssetComponentTreeNodeDto[]>(this.componentsUrl(assetRegistrationId) + '/tree');
   }
 
   /** Every component of the asset (flat; parents via parentComponentId), all pages. */

@@ -253,6 +253,23 @@ export interface CriticalityHistoryFilters {
   to: string;
 }
 
+/** One template version (TemplateResponse of GET /api/asset-criticality/config/templates/{id}). */
+export interface CriticalityTemplateVersion {
+  id: string;
+  code: string;
+  name: string;
+  industry: string | null;
+  description: string | null;
+  isDefault: boolean;
+  version: number;
+  isLatest: boolean;
+  isActive: boolean;
+  totalWeight: number;
+  criteria: { criterionId: string; code: string; name: string; weight: number }[];
+  createdAt: string | null;
+  createdBy: string | null;
+}
+
 /** Asset Criticality landing page API (Asset service, /api/asset-criticality). */
 @Injectable({ providedIn: 'root' })
 export class CriticalityApiService {
@@ -318,6 +335,11 @@ export class CriticalityApiService {
 
   cancel(id: string): Observable<void> {
     return this.http.delete<void>(`${this.url}/assessments/${id}`);
+  }
+
+  /** GET /api/asset-criticality/config/templates/{id} — the exact template version an assessment used. */
+  template(id: string): Observable<CriticalityTemplateVersion> {
+    return this.http.get<CriticalityTemplateVersion>(`${this.url}/config/templates/${encodeURIComponent(id)}`);
   }
 
   versions(assetId: string): Observable<AssessmentVersion[]> {

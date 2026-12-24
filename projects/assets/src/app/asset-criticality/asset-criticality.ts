@@ -35,6 +35,7 @@ import {
   CriticalityAssessment,
   CriticalityOptions,
   MitigationAction,
+  MitigationActionDetail,
   MitigationStatus,
   RISK_SCALE,
   RelatedAssetLink,
@@ -186,6 +187,12 @@ export class AssetCriticality implements OnDestroy {
   assessForm: AssessmentForm | null = null;
   infoForm: InfoForm | null = null;
   mitigationForm: MitigationForm | null = null;
+  /** Review History row opened in full (GET /api/asset-criticality/{id}); `historyLoading` while it loads. */
+  historyDetail: CriticalityAssessment | null = null;
+  historyLoading = false;
+  /** Mitigation action opened in full (GET /api/asset-risk-mitigation-actions/{id}). */
+  mitigationDetail: MitigationActionDetail | null = null;
+  mitigationLoading = false;
   formError = '';
   /** Asset whose re-assessment dialog opens once its page has loaded. */
   private assessOnLoad: string | null = null;
@@ -422,6 +429,40 @@ export class AssetCriticality implements OnDestroy {
       error: (err) => {
         m.status = previous;
         this.showToast(apiErrorMessage(err, 'The status could not be changed.'));
+      },
+    });
+  }
+
+  /** Opens one mitigation action with its completion and audit details, read fresh from the server. */
+  viewMitigation(m: MitigationAction): void {
+    this.closeMenus();
+    this.mitigationDetail = null;
+    this.mitigationLoading = true;
+    this.api.getMitigation(m.id).subscribe({
+      next: (detail) => {
+        this.mitigationLoading = false;
+        this.mitigationDetail = detail;
+      },
+      error: (err) => {
+        this.mitigationLoading = false;
+        this.showToast(apiErrorMessage(err, 'The mitigation action could not be loaded.'));
+      },
+    });
+  }
+
+  /** Opens one Review History assessment in full (criteria, ratings, method, review dates). */
+  viewAssessment(id: string): void {
+    this.closeMenus();
+    this.historyDetail = null;
+    this.historyLoading = true;
+    this.api.getAssessment(id).subscribe({
+      next: (detail) => {
+        this.historyLoading = false;
+        this.historyDetail = detail;
+      },
+      error: (err) => {
+        this.historyLoading = false;
+        this.showToast(apiErrorMessage(err, 'The assessment could not be loaded.'));
       },
     });
   }

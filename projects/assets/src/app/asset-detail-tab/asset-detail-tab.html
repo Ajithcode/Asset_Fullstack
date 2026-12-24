@@ -284,6 +284,10 @@
         <h3 class="grow">Custom Field Values <span class="count">{{ filledCount }} of {{ fieldCount }} filled</span></h3>
         <span *ngIf="missingRequired" class="tag tag--critical">{{ missingRequired }} required missing</span>
         <label class="check"><input type="checkbox" [(ngModel)]="emptyOnly" />Show empty only</label>
+        <button type="button" class="fv-download" [disabled]="exportingFields || !registration" (click)="downloadFieldValues()"
+          title="Download the field values as the server's CSV" aria-label="Download field values CSV">
+          <lucide-icon [img]="icons.Download" [size]="14"></lucide-icon>{{ exportingFields ? 'Downloading…' : 'Download CSV' }}
+        </button>
         <app-export-menu [source]="exportRequest" [small]="true" />
       </div>
       <p class="hint">Values recorded for {{ asset.tag }}. The fields themselves are defined in

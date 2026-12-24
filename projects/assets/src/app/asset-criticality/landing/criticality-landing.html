@@ -20,6 +20,9 @@
         <button type="button" class="btn btn-outline" (click)="exportExcel()" [disabled]="view !== 'assets' || excelBusy" title="Download the list as an Excel file">
           <lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>{{ excelBusy ? 'Exporting…' : 'Excel' }}
         </button>
+        <a [routerLink]="settingsLink" class="btn btn-outline" title="Criticality settings: criteria, templates, approval rules and review intervals">
+          <lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Settings
+        </a>
         <a *ngIf="canAssess" routerLink="/assets/criticality/new" class="btn btn-primary">
           <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>New Assessment
         </a>

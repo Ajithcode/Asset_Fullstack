@@ -11,6 +11,8 @@
 .file-chip { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--aa-border); border-radius: 10px; color: var(--aa-green); }
 .file-chip strong { display: block; font-size: 0.875rem; color: #1e1b4b; }
 .file-chip small { display: block; font-size: 0.781rem; color: var(--aa-muted); }
+/* "Continue batch" offer above the upload area */
+.resume-chip { margin-bottom: 14px; color: var(--aa-primary, #6d4aff); }
 .tips { padding: 12px 16px; border-radius: 10px; background: #f8f7ff; font-size: 0.813rem; color: #374151; }
 .tips h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 0.875rem; font-weight: 700; color: #1e1b4b; }
 .tips h3 lucide-icon { color: var(--aa-accent); }

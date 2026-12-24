@@ -244,3 +244,30 @@
   padding-right: 8px;
   scrollbar-width: thin;
 }
+
+/* Field Values: server CSV download next to the export menu */
+.fv-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #d7dbe3;
+  border-radius: 6px;
+  background: #fff;
+  color: #374151;
+  font: inherit;
+  font-size: 0.813rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fv-download:hover:not(:disabled) {
+  border-color: #c4b5fd;
+  color: #5b3fd6;
+}
+
+.fv-download:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
