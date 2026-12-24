@@ -1,37 +1,39 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { SAMPLE_ASSETS, SAMPLE_SITES, SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText } from 'shared-ui';
+import { Subscription } from 'rxjs';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
+import { mcError, mcSaveFile } from '../mc-api';
+import {
+  CurrentLocationApi,
+  CurrentLocationDetails,
+  CurrentLocationFilters,
+  CurrentLocationQuery,
+  CurrentLocationRow,
+  CurrentLocationSummary,
+  VERIFICATION_METHODS,
+  fmtDateTime,
+  isVerifiedSource
+} from '../current-location/current-location.api';
+import {
+  CampaignStatus,
+  VerificationCampaign,
+  VerificationCampaignApi,
+  VerificationCampaignRequest,
+  VerificationOptions,
+  VerificationOwnerOption,
+  VerificationSiteOption,
+  VerificationZoneOption
+} from './verification-campaign.api';
 
 /** Field classification: FD field device, BE backend generated, FE user entered, LM linked module. */
-type Method = 'Barcode' | 'RFID' | 'BLE' | 'Manual';
-type CStatus = 'Planned' | 'In Progress' | 'Completed' | 'Cancelled';
 type Result = 'Found' | 'Missing' | 'Misplaced' | 'Unexpected' | 'Pending';
-type Scope = 'Full Audit' | 'Cycle Count' | 'Spot Check';
-type Counts = Record<'expected' | 'found' | 'missing' | 'misplaced' | 'unexpected' | 'pending', number>;
-interface Zone extends Counts { name: string; }
-interface Campaign {
-  id: string; name: string; site: string; scope: Scope; methods: Method[]; status: CStatus;
-  /** 'YYYY-MM-DD' */
-  start: string; end: string; completedOn: string;
-  owner: string; team: string; notes: string; zones: Zone[];
-}
-interface Scan {
-  key: string; campaignId: string; zone: string; assetId: string; assetName: string;
-  expected: string; scanned: string; method: Method; by: string;
-  /** Scan time 'YYYY-MM-DDTHH:mm', '' when not scanned. */
-  at: string; result: Result; exc: string;
-}
 interface ResultDef { result: Result; icon: string; meaning: string; action: string; }
+/** Location check of one asset, derived from its current location row. */
+type Check = 'Matched' | 'Mismatch' | 'Verified' | 'Verified – Mismatch' | 'Not Located';
 
-const STATUSES: CStatus[] = ['Planned', 'In Progress', 'Completed', 'Cancelled'];
-const METHODS: Method[] = ['Barcode', 'RFID', 'BLE', 'Manual'];
-const RESULTS: Result[] = ['Found', 'Missing', 'Misplaced', 'Unexpected', 'Pending'];
-const SCOPES: Scope[] = ['Full Audit', 'Cycle Count', 'Spot Check'];
-/** Sample data "now". */
-const AS_OF = new Date(shellDateText('2026-12-10T10:30', '2026-12-10'));
-const ME = 'You (Asset Controller)';
+const CAMPAIGN_STATUSES: CampaignStatus[] = ['Planned', 'In Progress', 'Completed', 'Cancelled'];
+const CHECKS: Check[] = ['Matched', 'Mismatch', 'Verified', 'Verified – Mismatch', 'Not Located'];
 
 const RESULT_DEFS: ResultDef[] = [
   { result: 'Found', icon: '✔', meaning: 'Asset scanned at its expected (registered) location', action: 'No action – location confirmed' },
@@ -41,85 +43,15 @@ const RESULT_DEFS: ResultDef[] = [
   { result: 'Pending', icon: '⏳', meaning: 'Expected in the zone and not scanned yet', action: 'Continue the sweep (scan or Mark Found)' }
 ];
 
-/** Zones per site with the expected asset count pulled from the asset register (LM). */
-const ZONE_CATALOG: Record<string, { name: string; expected: number }[]> = Object.fromEntries(
-  SAMPLE_SITES.map((site) => {
-    const mine = SAMPLE_ASSETS.filter((a) => a.siteName === site.name && a.status !== 'Disposed');
-    const zones = [...new Set(mine.map((a) => a.zone))];
-    return [site.name, zones.map((zone) => ({ name: `${site.name} › ${zone}`, expected: mine.filter((a) => a.zone === zone).length }))];
-  })
-);
-
-const z = (name: string, expected: number, found = 0, missing = 0, misplaced = 0, unexpected = 0): Zone =>
-  ({ name, expected, found, missing, misplaced, unexpected, pending: expected - found - missing - misplaced });
-
-const CAMPAIGNS: Campaign[] = mockOnly(() => shellDates<Campaign[]>([
-  { id: 'PV-2026-0034', name: 'Riverside Plant – Q4 Full Physical Audit', site: 'Riverside Plant', scope: 'Full Audit', methods: ['RFID', 'Barcode'], status: 'In Progress', start: '2026-12-08', end: '2026-12-12', completedOn: '', owner: 'Aarav Mehta', team: 'Audit Team A (4 auditors, 3 handhelds)', notes: 'Year-end statutory audit; RFID sweep followed by barcode for untagged assets.',
-    zones: [z('Central Warehouse', 420, 398, 2, 6, 3), z('Central Warehouse', 310, 180, 0, 4, 2), z('Zone A', 150, 141, 3, 6, 1), z('Assembly Station', 95)] },
-  { id: 'PV-2026-0035', name: 'Tech Park Office Floor 1 – IT Cycle Count', site: 'Tech Park Office', scope: 'Cycle Count', methods: ['Barcode'], status: 'In Progress', start: '2026-12-09', end: '2026-12-10', completedOn: '', owner: 'IT Asset Desk', team: 'Priya S., Rohan Desai', notes: 'Monthly IT cycle count – laptops, monitors, docking stations.',
-    zones: [z('Floor 1 › Workspaces', 240, 212, 1, 5, 2), z('Floor 1 › Store', 85, 82, 1, 2, 1)] },
-  { id: 'PV-2026-0036', name: 'Tech Park Office – Maintenance Equipment Spot Check', site: 'Tech Park Office', scope: 'Spot Check', methods: ['BLE'], status: 'In Progress', start: '2026-12-10', end: '2026-12-10', completedOn: '', owner: 'Maintenance', team: 'BLE gateways + Ananya Rao (walk-through)', notes: 'Triggered by unauthorized movement EXC-0216.',
-    zones: [z('Floor 2', 64, 58, 1, 2, 0), z('Floor 2', 48, 30, 0, 1, 2), z('Store', 36)] },
-  { id: 'PV-2026-0033', name: 'Tech Park Office – Annual Rack & Server Audit', site: 'Tech Park Office', scope: 'Full Audit', methods: ['RFID'], status: 'Completed', start: '2026-11-24', end: '2026-11-27', completedOn: '2026-11-27', owner: 'DC Operations', team: 'DC Ops shift B', notes: 'Fixed RFID readers per row plus handheld sweep.',
-    zones: [z('Floor 1', 180, 178, 1, 1, 0), z('Floor 1', 176, 172, 2, 2, 1), z('Row-C', 160, 159, 0, 1, 0)] },
-  { id: 'PV-2026-0032', name: 'Tech Park Office Floor 1 – AV & Meeting Room Verification', site: 'Tech Park Office', scope: 'Spot Check', methods: ['BLE', 'Manual'], status: 'Completed', start: '2026-11-14', end: '2026-11-16', completedOn: '2026-11-16', owner: 'Facilities Helpdesk', team: 'Aarav Mehta', notes: 'Missing projector raised as EXC-0222.',
-    zones: [z('Floor 1 › Meeting Rooms', 62, 58, 2, 2, 1), z('Floor 1 › Open Office', 110, 108, 1, 1, 0)] },
-  { id: 'PV-2026-0037', name: 'Central Warehouse – Annual Full Physical Audit', site: 'Central Warehouse', scope: 'Full Audit', methods: ['RFID', 'Barcode'], status: 'Planned', start: '2026-12-15', end: '2026-12-19', completedOn: '', owner: 'Store Keeper – Central Warehouse', team: 'Audit Team B (3 auditors)', notes: 'Supersedes cancelled tool-crib count PV-2026-0031.',
-    zones: [z('Utility Store', 140), z('Store', 88), z('Receiving Bay', 52), z('Tool Crib', 130)] },
-  { id: 'PV-2026-0038', name: 'Central Warehouse – MHE Fleet Verification', site: 'Central Warehouse', scope: 'Cycle Count', methods: ['BLE', 'Manual'], status: 'Planned', start: '2026-12-18', end: '2026-12-18', completedOn: '', owner: 'Kabir Shah', team: 'MHE Control', notes: 'Night shift – vehicles parked at yard.',
-    zones: [z('Zone A', 74), z('Zone C', 36), z('Zone D', 22)] },
-  { id: 'PV-2026-0031', name: 'Central Warehouse – Tool Crib Cycle Count', site: 'Central Warehouse', scope: 'Cycle Count', methods: ['Barcode'], status: 'Cancelled', start: '2026-11-20', end: '2026-11-21', completedOn: '', owner: 'Store Keeper – Central Warehouse', team: 'Meera Iyer', notes: 'Cancelled – superseded by annual audit PV-2026-0037.',
-    zones: [z('Tool Crib', 130, 44)] }
-], '2026-12-10'), []);
-
-const S = (key: string, campaignId: string, zone: string, assetId: string, assetName: string, expected: string, scanned: string, method: Method, by: string, at: string, result: Result, exc = ''): Scan =>
-  ({ key, campaignId, zone, assetId, assetName, expected, scanned, method, by, at, result, exc });
-
-const SCANS: Scan[] = mockOnly(() => shellDates<Scan[]>([
-  S('s01', 'PV-2026-0034', 'Central Warehouse', 'AST-0001', 'Diesel Generator 250 kVA', 'Riverside Plant › Zone C', 'Riverside Plant › Zone C', 'RFID', 'Sanjay Patil', '2026-12-10T09:12', 'Found'),
-  S('s02', 'PV-2026-0034', 'Central Warehouse', 'AST-0015', 'Electric Pallet Jack', 'Riverside Plant › Zone C › Bay 01', 'Riverside Plant › Zone C', 'RFID', 'Sanjay Patil', '2026-12-10T09:20', 'Misplaced'),
-  S('s03', 'PV-2026-0034', 'Central Warehouse', 'AST-0008', 'Transformer 1 MVA', 'Riverside Plant › Zone C › Charging Bay', '—', 'RFID', '—', '', 'Missing'),
-  S('s04', 'PV-2026-0034', 'Central Warehouse', 'AST-0020', 'Cage Trolley', 'Registered: Riverside Plant › Zone A', 'Riverside Plant › Zone C › Bay 05', 'RFID', 'Vikram Joshi', '2026-12-10T09:34', 'Unexpected'),
-  S('s05', 'PV-2026-0034', 'Central Warehouse', 'AST-0009', 'Transformer 500 kVA', 'Riverside Plant › Zone C', 'Riverside Plant › Zone C', 'Barcode', 'Neha Kulkarni', '2026-12-10T10:02', 'Found'),
-  S('s06', 'PV-2026-0034', 'Central Warehouse', 'AST-0003', 'Diesel Generator 250 kVA', 'Riverside Plant › Zone C', '—', 'Barcode', '—', '', 'Pending'),
-  S('s07', 'PV-2026-0034', 'Central Warehouse', 'AST-0017', 'Platform Trolley', 'Riverside Plant › Zone C', 'Riverside Plant › Zone B', 'RFID', 'Neha Kulkarni', '2026-12-10T10:11', 'Misplaced'),
-  S('s08', 'PV-2026-0034', 'Zone A', 'AST-0018', 'Platform Trolley', 'Riverside Plant › Zone A', '—', 'RFID', '—', '', 'Missing'),
-  S('s09', 'PV-2026-0034', 'Zone A', 'AST-0027', 'Fire Alarm Panel', 'Riverside Plant › Zone B', 'Riverside Plant › Zone B', 'Barcode', 'Vikram Joshi', '2026-12-09T15:40', 'Found'),
-  S('s10', 'PV-2026-0034', 'Zone A', 'AST-0028', 'CCTV Camera - Dome', 'Registered: Riverside Plant › Store', 'Riverside Plant › Zone A', 'Manual', 'Vikram Joshi', '2026-12-09T16:05', 'Unexpected'),
-  S('s11', 'PV-2026-0034', 'Assembly Station', 'AST-0030', 'Solar Array 550 W', 'Riverside Plant › Zone B', '—', 'RFID', '—', '', 'Pending'),
-  S('s12', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0049', 'Business Laptop', 'Tech Park Office › Floor 1', 'Tech Park Office › Floor 1', 'Barcode', 'Priya S.', '2026-12-10T08:45', 'Found'),
-  S('s13', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0053', 'UPS 60 kVA', 'Tech Park Office › Floor 1-1608', 'Tech Park Office › Floor 1-1612', 'Barcode', 'Priya S.', '2026-12-10T08:58', 'Misplaced'),
-  S('s14', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0051', 'Business Laptop', 'Tech Park Office › Floor 1-1617', '—', 'Barcode', '—', '', 'Pending'),
-  S('s15', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0058', 'Air Handling Unit', 'Tech Park Office › Floor 1-1631', '—', 'Barcode', '—', '', 'Missing'),
-  S('s16', 'PV-2026-0035', 'Floor 1 › Store', 'AST-0054', 'UPS 60 kVA', 'Tech Park Office › Floor 1 › Shelf B', 'Tech Park Office › Floor 1 › Shelf B', 'Barcode', 'Rohan Desai', '2026-12-09T16:10', 'Found'),
-  S('s17', 'PV-2026-0035', 'Floor 1 › Store', 'AST-0053', 'UPS 60 kVA', 'Registered: Tech Park Office › Floor 2', 'Tech Park Office › Floor 1 › Shelf D', 'Barcode', 'Rohan Desai', '2026-12-09T16:22', 'Unexpected'),
-  S('s18', 'PV-2026-0036', 'Floor 2', 'AST-0012', 'Electric Forklift 2 Ton', 'Tech Park Office › Floor 2', 'Tech Park Office › Floor 2', 'BLE', 'Auto – GW-HS-03', '2026-12-10T07:55', 'Found'),
-  S('s19', 'PV-2026-0036', 'Floor 2', 'AST-0025', 'Fire Pump', 'Tech Park Office › OT-02', 'Tech Park Office › Floor 2 › Bed 12', 'BLE', 'Auto – GW-HS-05', '2026-12-10T08:02', 'Misplaced'),
-  S('s20', 'PV-2026-0036', 'Floor 2', 'AST-0054', 'UPS 60 kVA', 'Tech Park Office › Recovery', '—', 'BLE', '—', '', 'Missing'),
-  S('s21', 'PV-2026-0036', 'Floor 2', 'AST-0047', 'Fire Alarm Panel', 'Registered: Tech Park Office › Emergency Dept', 'Tech Park Office › Floor 2 › Nurse Station', 'BLE', 'Ananya Rao', '2026-12-10T09:15', 'Unexpected'),
-  S('s22', 'PV-2026-0036', 'Floor 2', 'AST-0040', 'Cage Trolley', 'Tech Park Office › Floor 2 › Corridor', '—', 'BLE', '—', '', 'Pending'),
-  S('s23', 'PV-2026-0033', 'Floor 1', 'AST-0011', 'UPS 100 kVA', 'Tech Park Office › Floor 1 › Rack-12', 'Tech Park Office › Floor 1 › Rack-12', 'RFID', 'DC Operations', '2026-11-25T11:20', 'Found'),
-  S('s24', 'PV-2026-0033', 'Floor 1', 'AST-0054', 'UPS 60 kVA', 'Tech Park Office › Floor 1 › Rack-14 › U22', '—', 'RFID', '—', '', 'Missing', 'EXC-0209'),
-  S('s25', 'PV-2026-0032', 'Floor 1 › Meeting Rooms', 'AST-0019', 'Platform Trolley', 'Tech Park Office › Floor 2', '—', 'BLE', '—', '', 'Missing', 'EXC-0222'),
-  S('s26', 'PV-2026-0032', 'Floor 1 › Meeting Rooms', 'AST-0008', 'Transformer 1 MVA', 'Tech Park Office › Floor 2', 'Tech Park Office › Floor 2', 'Manual', 'Aarav Mehta', '2026-11-15T10:40', 'Found')
-], '2026-12-10'), []);
-
-const pad = (n: number): string => String(n).padStart(2, '0');
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const fmt = (d: Date): string => {
-  const h = d.getHours() % 12 || 12;
-  return `${pad(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()}, ${pad(h)}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
-};
-const fmtD = (ymd: string): string => { const [y, m, d] = ymd.split('-').map(Number); return `${pad(d)} ${MON[m - 1]} ${y}`; };
-const isoMin = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const TODAY = isoMin(AS_OF).slice(0, 10);
-
-function sum(zones: Zone[]): Counts {
-  const t: Counts = { expected: 0, found: 0, missing: 0, misplaced: 0, unexpected: 0, pending: 0 };
-  for (const x of zones) { t.expected += x.expected; t.found += x.found; t.missing += x.missing; t.misplaced += x.misplaced; t.unexpected += x.unexpected; t.pending += x.pending; }
-  return t;
+/** Campaign dates are whole UTC days: "18 Nov 2026". */
+function fmtDay(iso: string | null | undefined): string {
+  if (!iso) return '–';
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '–' : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
-const pct = (n: number, d: number): number => (d ? Math.round((n / d) * 1000) / 10 : 0);
+const isoDay = (iso: string | null | undefined): string => (iso ? iso.slice(0, 10) : '');
+const dayToIso = (day: string): string => `${day}T00:00:00Z`;
+const todayDay = (): string => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 @Component({
   selector: 'app-asset-verification',
@@ -129,194 +61,585 @@ const pct = (n: number, d: number): number => (d ? Math.round((n / d) * 1000) / 
   styleUrls: ['../mc-shared.css', './asset-verification.css']
 })
 export class AssetVerification {
-  /** Site chosen in the header; records whose site is not a known scope stay visible. */
-  private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(CurrentLocationApi);
+  private readonly campApi = inject(VerificationCampaignApi);
 
-  readonly statuses = STATUSES;
-  readonly methods = METHODS;
-  readonly results = RESULTS;
-  readonly scopes = SCOPES;
+  readonly campaignStatuses = CAMPAIGN_STATUSES;
   readonly resultDefs = RESULT_DEFS;
-  readonly sites = Object.keys(ZONE_CATALOG);
-  readonly owners = ['Aarav Mehta', 'IT Asset Desk', 'Maintenance', 'DC Operations', 'Facilities Helpdesk', 'Store Keeper – Central Warehouse', 'Kabir Shah'];
-  readonly asOfLabel = fmt(AS_OF);
-  /** Next exception number (sample data continues after EXC-0231). */
-  private excSeq = 232;
+  readonly checks = CHECKS;
+  readonly methods = VERIFICATION_METHODS;
+  readonly fmtDateTime = fmtDateTime;
+  readonly fmtDay = fmtDay;
 
-  readonly camps = signal<Campaign[]>(CAMPAIGNS.map((c) => ({ ...c, zones: c.zones.map((x) => ({ ...x })) })));
-  readonly scans = signal<Scan[]>(SCANS.map((s) => ({ ...s })));
+  listTab = signal<'assets' | 'campaigns'>('assets');
 
-  siteF = signal(''); statusF = signal(''); methodF = signal(''); q = signal('');
-  selectedId = signal(''); resultF = signal<Result | ''>(''); toast = signal('');
-  /** Manual scan entry inside the drawer. */
-  mAsset = signal(''); mZone = signal('');
+  // ---- filters (server side, except Check which is evaluated on the loaded page) ----
+  locationF = signal('');
+  statusF = signal('');
+  checkF = signal<Check | ''>('');
+  q = signal('');
+  private readonly searchQ = signal('');
+  page = signal(1);
+  pageSize = signal(10);
 
-  // ---- schedule / start dialog ----
-  dlg = signal<'' | 'schedule' | 'start'>('');
-  fName = signal(''); fSite = signal('Riverside Plant'); fZones = signal<string[]>([]); fScope = signal<Scope>('Cycle Count');
-  fMethods = signal<Method[]>(['Barcode']); fStart = signal(TODAY); fEnd = signal(TODAY); fOwner = signal('Aarav Mehta'); fNotes = signal('');
-  fTried = signal(false);
-  readonly fSiteZones = computed(() => ZONE_CATALOG[this.fSite()] ?? []);
-  readonly fExpected = computed(() => this.fSiteZones().filter((x) => this.fZones().includes(x.name)).reduce((s, x) => s + x.expected, 0));
-  readonly fErrors = computed(() => {
-    const e: string[] = [];
-    if (!this.fName().trim()) e.push('Campaign name is required.');
-    if (!this.fZones().length) e.push('Select at least one zone.');
-    if (!this.fMethods().length) e.push('Select at least one scan method.');
-    if (!this.fStart() || !this.fEnd() || this.fEnd() < this.fStart()) e.push('End date must be on or after the start date.');
-    return e;
-  });
+  // ---- API data ----
+  readonly filters = signal<CurrentLocationFilters | null>(null);
+  readonly summary = signal<CurrentLocationSummary | null>(null);
+  readonly rows = signal<CurrentLocationRow[]>([]);
+  readonly totalCount = signal(0);
+  readonly totalPages = signal(1);
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly exporting = signal(false);
+  readonly asOfLabel = signal(fmtDateTime(new Date().toISOString()));
 
-  readonly siteCamps = computed(() => this.camps().filter((c) => !siteIdOf(c.site) || this.siteScope.matches(c.site)));
-  readonly byStatus = computed(() => STATUSES.map((s) => ({ status: s, n: this.siteCamps().filter((c) => c.status === s).length })));
-  readonly filtered = computed(() => {
-    const site = this.siteF(), st = this.statusF(), m = this.methodF(), q = this.q().trim().toLowerCase();
-    const rank = (s: CStatus): number => [1, 0, 2, 3][STATUSES.indexOf(s)];
-    return this.siteCamps().filter((c) =>
-      (!site || c.site === site) && (!st || c.status === st) && (!m || c.methods.some((x) => x === m)) &&
-      (!q || [c.id, c.name, c.site, c.owner, ...c.zones.map((x) => x.name)].some((v) => v.toLowerCase().includes(q))))
-      .sort((a, b) => rank(a.status) - rank(b.status) || b.start.localeCompare(a.start));
-  });
+  // ---- asset drawer: details, verify and clear ----
+  selectedId = signal('');
+  readonly details = signal<CurrentLocationDetails | null>(null);
+  readonly detailsLoading = signal(false);
+  readonly detailsError = signal('');
+  vLocation = signal('');
+  vMethod = signal<string>('Manual');
+  vRemarks = signal('');
+  vTried = signal(false);
+  readonly saving = signal(false);
+  readonly actionError = signal('');
+  toast = signal('');
 
+  private listSub?: Subscription;
+  private summarySub?: Subscription;
+  private detailsSub?: Subscription;
+  private searchTimer?: ReturnType<typeof setTimeout>;
+  private toastTimer?: ReturnType<typeof setTimeout>;
+
+  readonly query = computed<CurrentLocationQuery>(() => ({ location: this.locationF(), status: this.statusF(), search: this.searchQ().trim() }));
+
+  constructor() {
+    this.api.filters().subscribe({ next: (f) => this.filters.set(f), error: () => this.filters.set(null) });
+    this.campApi.options().subscribe({ next: (o) => this.campOptions.set(o), error: () => this.campOptions.set(null) });
+    this.campApi.sites().subscribe({ next: (s) => this.campSites.set(s), error: () => this.campSites.set([]) });
+    this.loadAllCampaigns();
+    effect(() => {
+      const status = this.campStatusF(), siteId = this.campSiteF(), search = this.campSearchQ().trim();
+      untracked(() => this.loadCampaigns(status, siteId, search));
+    });
+    effect(() => {
+      const q = this.query();
+      untracked(() => this.loadSummary(q));
+    });
+    effect(() => {
+      const q = this.query(), page = this.page(), size = this.pageSize();
+      untracked(() => this.loadList(q, page, size));
+    });
+    inject(DestroyRef).onDestroy(() => {
+      if (this.searchTimer) clearTimeout(this.searchTimer);
+      if (this.campSearchTimer) clearTimeout(this.campSearchTimer);
+      if (this.toastTimer) clearTimeout(this.toastTimer);
+      [this.listSub, this.summarySub, this.detailsSub, this.campSub, this.zonesSub, this.expectedSub].forEach((s) => s?.unsubscribe());
+    });
+  }
+
+  private loadList(q: CurrentLocationQuery, page: number, size: number): void {
+    this.listSub?.unsubscribe();
+    this.loading.set(true);
+    this.listSub = this.api.list(q, page, size).subscribe({
+      next: (res) => {
+        this.rows.set(res.rows);
+        this.totalCount.set(res.totalCount);
+        this.totalPages.set(res.totalPages);
+        if (res.page !== page) this.page.set(res.page);
+        this.error.set('');
+        this.loading.set(false);
+        this.asOfLabel.set(fmtDateTime(new Date().toISOString()));
+      },
+      error: (err) => {
+        this.rows.set([]);
+        this.totalCount.set(0);
+        this.error.set(mcError(err, 'Could not load the assets.'));
+        this.loading.set(false);
+      }
+    });
+  }
+  private loadSummary(q: CurrentLocationQuery): void {
+    this.summarySub?.unsubscribe();
+    this.summarySub = this.api.summary(q).subscribe({ next: (s) => this.summary.set(s), error: () => this.summary.set(null) });
+  }
+  private reload(): void {
+    const q = this.query();
+    this.loadList(q, this.page(), this.pageSize());
+    this.loadSummary(q);
+  }
+
+  // ---- KPI cards (GET /current-locations/summary and GET /asset-verifications) ----
   readonly kpis = computed(() => {
-    const all = this.siteCamps();
-    const active = all.filter((c) => c.status === 'In Progress');
-    const counted = all.filter((c) => c.status === 'In Progress' || c.status === 'Completed');
-    const a = sum(active.flatMap((c) => c.zones)), t = sum(counted.flatMap((c) => c.zones));
-    const lastFull = all.filter((c) => c.status === 'Completed' && c.scope === 'Full Audit').sort((x, y) => y.completedOn.localeCompare(x.completedOn))[0];
+    const s = this.summary(), all = this.allCampaigns(), loaded = this.allCampaignsLoaded();
+    const lastAudit = all
+      .filter((c) => c.status === 'Completed' && c.scope === 'Full Audit' && c.completedAt)
+      .map((c) => c.completedAt!)
+      .sort()
+      .pop();
+    const n = (v: number | undefined): string => (s && v !== undefined ? v.toLocaleString('en-US') : '–');
     return [
-      { label: `Active Campaigns · ${all.filter((c) => c.status === 'Planned').length} planned`, value: String(active.length), tone: 'purple' },
-      { label: `Assets Verified · ${(a.expected - a.pending).toLocaleString()} of ${a.expected.toLocaleString()}`, value: `${pct(a.expected - a.pending, a.expected)}%`, tone: 'green' },
-      { label: 'Missing', value: String(t.missing), tone: 'red' },
-      { label: 'Misplaced', value: String(t.misplaced), tone: 'amber' },
-      { label: 'Unexpected', value: String(t.unexpected), tone: 'blue' },
-      { label: lastFull ? `Last Full Audit · ${lastFull.site}` : 'Last Full Audit', value: lastFull ? fmtD(lastFull.completedOn) : '—', tone: 'lilac' }
+      { label: 'Active Campaigns', value: loaded ? String(this.campaignCount('In Progress')) : '–', tone: 'purple' },
+      { label: s ? `Assets Located · ${n(s.located)} of ${n(s.trackedAssets)} tracked` : 'Assets Located', value: s ? `${s.locatedOfTrackedPercent}%` : '–', tone: 'green' },
+      { label: 'Not Located', value: n(s?.notLocated), tone: 'red' },
+      { label: 'Location Mismatches', value: n(s?.locationMismatches), tone: 'amber' },
+      { label: s ? `Last Seen > ${s.freshnessHours}h` : 'Last Seen > 24h', value: n(s?.stale), tone: 'blue' },
+      { label: 'Last Full Audit', value: lastAudit ? fmtDay(lastAudit) : '–', tone: 'lilac' }
     ];
   });
 
-  readonly sel = computed(() => this.camps().find((c) => c.id === this.selectedId()) ?? null);
-  readonly selTotals = computed(() => sum(this.sel()?.zones ?? []));
-  readonly selScans = computed(() => this.scans().filter((s) => s.campaignId === this.selectedId()));
-  readonly resultChips = computed(() => RESULTS.map((r) => ({ result: r, n: this.selScans().filter((s) => s.result === r).length })));
-  readonly shownScans = computed(() => { const r = this.resultF(); return this.selScans().filter((s) => !r || s.result === r); });
+  // ---- list ----
+  readonly shown = computed(() => {
+    const c = this.checkF();
+    return this.rows().filter((r) => !c || this.checkOf(r) === c);
+  });
+  readonly pageNumbers = computed(() => {
+    const n = this.totalPages(), c = this.page();
+    return [...new Set([1, n, c - 2, c - 1, c, c + 1, c + 2].filter((p) => p >= 1 && p <= n))].sort((a, b) => a - b);
+  });
+  readonly rangeLabel = computed(() => {
+    if (!this.totalCount()) return '0';
+    const start = (this.page() - 1) * this.pageSize() + 1;
+    return `${start} – ${start + this.rows().length - 1}`;
+  });
 
-  // ---- display helpers ----
-  totals(c: Campaign): Counts { return sum(c.zones); }
-  progress(c: Campaign): number { const t = sum(c.zones); return pct(t.expected - t.pending, t.expected); }
-  zonePct(x: Zone): number { return pct(x.expected - x.pending, x.expected); }
-  /** Segment width of a zone's stacked bar (share of expected + unexpected). */
-  seg(x: Zone, k: keyof Counts): number { return pct(x[k], x.expected + x.unexpected); }
-  schedule(c: Campaign): string { return c.start === c.end ? fmtD(c.start) : `${fmtD(c.start)} – ${fmtD(c.end)}`; }
-  dateLabel(ymd: string): string { return ymd ? fmtD(ymd) : '—'; }
-  when(s: Scan): string { return s.at ? fmt(new Date(s.at)) : '—'; }
-  statusClass(s: CStatus): string { return ['pl', 'ip', 'cp', 'cx'][STATUSES.indexOf(s)]; }
+  isVerified(r: CurrentLocationRow): boolean {
+    return isVerifiedSource(r.locationSource);
+  }
+  checkOf(r: CurrentLocationRow): Check {
+    if (this.isVerified(r)) return r.locationMismatch ? 'Verified – Mismatch' : 'Verified';
+    if (!r.lastSeenAt) return 'Not Located';
+    return r.locationMismatch ? 'Mismatch' : 'Matched';
+  }
+  checkClass(c: Check): string {
+    return c === 'Matched' || c === 'Verified' ? 'found' : c === 'Mismatch' ? 'misplaced' : c === 'Verified – Mismatch' ? 'unexpected' : 'missing';
+  }
   resClass(r: Result): string { return r.toLowerCase(); }
-  resIcon(r: Result): string { return RESULT_DEFS.find((d) => d.result === r)?.icon ?? ''; }
-  countOf(r: Result): number { const t = sum(this.siteCamps().filter((c) => c.status === 'In Progress' || c.status === 'Completed').flatMap((c) => c.zones)); return t[this.key(r)]; }
 
-  view(id: string): void { this.selectedId.set(id); this.resultF.set(''); this.mAsset.set(''); this.mZone.set(''); }
-  close(): void { this.selectedId.set(''); }
-  resetFilters(): void { this.siteF.set(''); this.statusF.set(''); this.methodF.set(''); this.q.set(''); }
-  pickStatus(s: CStatus): void { this.statusF.set(this.statusF() === s ? '' : s); }
+  setFilter(sig: { set(v: string): void }, v: string): void {
+    sig.set(v ?? '');
+    this.page.set(1);
+  }
+  onSearch(v: string): void {
+    this.q.set(v);
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => {
+      this.searchQ.set(v);
+      this.page.set(1);
+    }, 300);
+  }
+  resetFilters(): void {
+    this.locationF.set(''); this.statusF.set(''); this.checkF.set(''); this.q.set(''); this.searchQ.set('');
+    this.page.set(1);
+  }
+  go(p: number): void { this.page.set(Math.min(this.totalPages(), Math.max(1, p))); }
+  setPageSize(n: number | string): void { this.pageSize.set(+n); this.page.set(1); }
 
-  // ---- campaign lifecycle ----
-  startCampaign(c: Campaign): void {
-    this.patchCamp(c.id, { status: 'In Progress', start: c.start > TODAY ? TODAY : c.start });
-    this.flash(`${c.id} started – handhelds and readers notified.`);
-  }
-  completeCampaign(c: Campaign): void {
-    const p = sum(c.zones).pending;
-    this.patchCamp(c.id, { status: 'Completed', completedOn: TODAY, end: TODAY, zones: c.zones.map((x) => ({ ...x, missing: x.missing + x.pending, pending: 0 })) });
-    this.scans.update((l) => l.map((s) => (s.campaignId === c.id && s.result === 'Pending' ? { ...s, result: 'Missing' } : s)));
-    this.flash(`${c.id} completed${p ? ` – ${p} unscanned asset(s) marked Missing` : ''}.`);
-  }
-  cancelCampaign(c: Campaign): void { this.patchCamp(c.id, { status: 'Cancelled' }); this.flash(`${c.id} cancelled.`); }
-
-  // ---- scan row actions ----
-  markFound(s: Scan): void {
-    const loc = s.expected;
-    this.patchScan(s, { result: 'Found', scanned: loc, method: 'Manual', by: ME, at: isoMin(new Date()) });
-    this.adjust(s, s.result, 'Found');
-    this.flash(`${s.assetId} marked Found at ${loc}.`);
-  }
-  updateLocation(s: Scan): void {
-    const wasUnexpected = s.result === 'Unexpected';
-    this.patchScan(s, { result: 'Found', expected: s.scanned });
-    this.adjust(s, s.result, 'Found', wasUnexpected);
-    this.flash(`${s.assetId}: registered location updated to ${s.scanned} (Current Location module).`);
-  }
-  raiseException(s: Scan): void {
-    const id = `EXC-2026-${String(this.excSeq++).padStart(4, '0')}`;
-    this.patchScan(s, { exc: id });
-    this.flash(`${id} raised for ${s.assetId} (${s.result === 'Missing' ? 'Missing Asset' : 'Location Mismatch'}).`);
-  }
-
-  /** Records a manual scan: matches the asset against the campaign's expected list. */
-  recordScan(c: Campaign): void {
-    const id = this.mAsset().trim().toUpperCase(), zone = this.mZone();
-    if (!/^AST-\d{6}$/.test(id)) { this.flash('Enter an asset ID like AST-0001.'); return; }
-    if (!zone) { this.flash('Choose the zone being scanned.'); return; }
-    const loc = `${c.site} › ${zone}`, at = isoMin(new Date());
-    const hit = this.selScans().find((s) => s.assetId === id);
-    if (hit && (hit.result === 'Pending' || hit.result === 'Missing')) {
-      const res: Result = hit.zone === zone ? 'Found' : 'Misplaced';
-      this.patchScan(hit, { result: res, scanned: res === 'Found' ? hit.expected : loc, method: 'Manual', by: ME, at });
-      this.adjust(hit, hit.result, res);
-      this.flash(`${id}: ${res}.`);
-    } else if (hit) {
-      this.flash(`${id} already verified in this campaign (${hit.result}).`);
-    } else {
-      const row = S(`m${Date.now()}`, c.id, zone, id, 'Unregistered in this campaign', 'Registered: other location (asset register)', loc, 'Manual', ME, at, 'Unexpected');
-      this.scans.update((l) => [row, ...l]);
-      this.patchZone(c.id, zone, (x) => ({ ...x, unexpected: x.unexpected + 1 }));
-      this.flash(`${id} is not expected in ${zone} – recorded as Unexpected.`);
-    }
-    this.mAsset.set('');
-  }
-
-  // ---- dialog ----
-  openDialog(mode: 'schedule' | 'start'): void {
-    this.dlg.set(mode); this.fTried.set(false); this.fName.set(''); this.fSite.set('Riverside Plant'); this.fZones.set([]);
-    this.fScope.set('Cycle Count'); this.fMethods.set(['Barcode']); this.fStart.set(TODAY); this.fEnd.set(TODAY); this.fOwner.set('Aarav Mehta'); this.fNotes.set('');
-  }
-  setSite(s: string): void { this.fSite.set(s); this.fZones.set([]); }
-  toggleZone(n: string): void { this.fZones.update((l) => (l.includes(n) ? l.filter((x) => x !== n) : [...l, n])); }
-  toggleMethod(m: Method): void { this.fMethods.update((l) => (l.includes(m) ? l.filter((x) => x !== m) : [...l, m])); }
-  allZones(): void { this.fZones.set(this.fSiteZones().map((x) => x.name)); }
-  saveCampaign(): void {
-    this.fTried.set(true);
-    if (this.fErrors().length) return;
-    const start = this.dlg() === 'start';
-    const next = Math.max(...this.camps().map((c) => Number(c.id.slice(-4)))) + 1;
-    const c: Campaign = {
-      id: `PV-2026-${String(next).padStart(4, '0')}`, name: this.fName().trim(), site: this.fSite(), scope: this.fScope(), methods: [...this.fMethods()],
-      status: start ? 'In Progress' : 'Planned', start: start ? TODAY : this.fStart(), end: this.fEnd() < TODAY && start ? TODAY : this.fEnd(), completedOn: '',
-      owner: this.fOwner(), team: '—', notes: this.fNotes().trim() || '—',
-      zones: this.fSiteZones().filter((x) => this.fZones().includes(x.name)).map((x) => z(x.name, x.expected))
-    };
-    this.camps.update((l) => [c, ...l]);
-    this.dlg.set('');
-    this.flash(`${c.id} ${start ? 'started' : `scheduled for ${this.schedule(c)}`} – ${sum(c.zones).expected} assets expected.`);
-    if (start) this.view(c.id);
-  }
-
-  // ---- state helpers ----
-  private key(r: Result): keyof Counts { return r.toLowerCase() as keyof Counts; }
-  /** Moves one asset between result buckets of the scan's zone; adding to the expected list for accepted unexpected assets. */
-  private adjust(s: Scan, from: Result, to: Result, addExpected = false): void {
-    const f = this.key(from), t = this.key(to);
-    this.patchZone(s.campaignId, s.zone, (x) => {
-      const n: Zone = { ...x };
-      n[f] = Math.max(0, x[f] - 1);
-      n[t] += 1;
-      if (addExpected) n.expected += 1;
-      return n;
+  exportCsv(): void {
+    if (this.exporting()) return;
+    this.exporting.set(true);
+    this.api.export(this.query()).subscribe({
+      next: (res) => {
+        if (res.body) mcSaveFile(res.body, res.headers.get('Content-Disposition'), 'asset-locations.csv');
+        this.exporting.set(false);
+      },
+      error: (err) => {
+        this.flash(mcError(err, 'Export failed.'));
+        this.exporting.set(false);
+      }
     });
   }
-  private patchZone(id: string, zone: string, fn: (x: Zone) => Zone): void {
-    this.camps.update((l) => l.map((c) => (c.id === id ? { ...c, zones: c.zones.map((x) => (x.name === zone ? fn(x) : x)) } : c)));
+
+  // ---- asset drawer ----
+  readonly selRow = computed(() => this.details()?.location ?? this.rows().find((r) => r.assetId === this.selectedId()) ?? null);
+  readonly locationOptions = computed(() => {
+    const d = this.details(), a = this.selRow();
+    return [...new Set([a?.registeredLocation, a?.currentLocation, d?.tracking?.locationPath, d?.verification?.location, ...(this.filters()?.locations ?? [])]
+      .filter((v): v is string => !!v))];
+  });
+
+  view(r: CurrentLocationRow): void {
+    this.selectedId.set(r.assetId);
+    this.vLocation.set(r.registeredLocation ?? r.currentLocation ?? '');
+    this.vMethod.set('Manual');
+    this.vRemarks.set('');
+    this.vTried.set(false);
+    this.actionError.set('');
+    this.loadDetails(r.assetId);
   }
-  private patchCamp(id: string, p: Partial<Campaign>): void { this.camps.update((l) => l.map((c) => (c.id === id ? { ...c, ...p } : c))); }
-  private patchScan(s: Scan, p: Partial<Scan>): void { this.scans.update((l) => l.map((x) => (x.key === s.key ? { ...x, ...p } : x))); }
-  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 2800); }
+  close(): void {
+    this.detailsSub?.unsubscribe();
+    this.selectedId.set('');
+    this.details.set(null);
+  }
+  private loadDetails(id: string): void {
+    this.detailsSub?.unsubscribe();
+    this.details.set(null);
+    this.detailsError.set('');
+    this.detailsLoading.set(true);
+    this.detailsSub = this.api.details(id).subscribe({
+      next: (d) => { this.details.set(d); this.detailsLoading.set(false); },
+      error: (err) => { this.detailsError.set(mcError(err, 'Could not load the asset.')); this.detailsLoading.set(false); }
+    });
+  }
+
+  /** POST /current-locations/{assetId}/verify */
+  verify(): void {
+    this.vTried.set(true);
+    const id = this.selectedId(), location = this.vLocation().trim();
+    if (!id || !location || this.saving()) return;
+    this.saving.set(true);
+    this.actionError.set('');
+    this.api.verify(id, { location: { name: location }, method: this.vMethod(), remarks: this.vRemarks().trim() || null }).subscribe({
+      next: (d) => {
+        this.saving.set(false);
+        this.details.set(d);
+        this.vRemarks.set('');
+        this.vTried.set(false);
+        this.flash(`${d.location.assetCode}: location verified at ${location}.`);
+        this.reload();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.actionError.set(mcError(err, 'Could not verify the location.'));
+      }
+    });
+  }
+  /** DELETE /current-locations/{assetId}/verify */
+  clearVerification(): void {
+    const id = this.selectedId();
+    if (!id || this.saving()) return;
+    this.saving.set(true);
+    this.actionError.set('');
+    this.api.clearVerification(id).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.flash('Verification removed – the tracked or registered location is shown again.');
+        this.loadDetails(id);
+        this.reload();
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.actionError.set(mcError(err, 'Could not clear the verification.'));
+      }
+    });
+  }
+
+  // ================================================================ Verification campaigns (/asset-verifications)
+
+  readonly campOptions = signal<VerificationOptions | null>(null);
+  readonly campSites = signal<VerificationSiteOption[]>([]);
+  /** Every campaign (no filters): KPI cards, the status strip and the result reference. */
+  readonly allCampaigns = signal<VerificationCampaign[]>([]);
+  readonly allCampaignsLoaded = signal(false);
+  /** The Verification Campaigns tab (filtered by the service). */
+  readonly campaigns = signal<VerificationCampaign[]>([]);
+  readonly campLoading = signal(false);
+  readonly campError = signal('');
+  campStatusF = signal('');
+  campSiteF = signal('');
+  campQ = signal('');
+  private readonly campSearchQ = signal('');
+  private campSub?: Subscription;
+  private campSearchTimer?: ReturnType<typeof setTimeout>;
+
+  campaignCount(status: string): number {
+    return this.allCampaigns().filter((c) => c.status === status).length;
+  }
+  /** Active & Completed column of the result reference: totals over In Progress and Completed campaigns. */
+  resultTotal(r: Result): string {
+    const done = this.allCampaigns().filter((c) => c.status === 'In Progress' || c.status === 'Completed');
+    if (!done.length) return '–';
+    const sum = (f: (c: VerificationCampaign) => number): string => done.reduce((n, c) => n + f(c), 0).toLocaleString('en-US');
+    if (r === 'Found') return sum((c) => c.verifiedAssets);
+    if (r === 'Missing') return sum((c) => c.missingAssets);
+    if (r === 'Unexpected') return sum((c) => c.unexpectedAssets);
+    return '–';
+  }
+  cstClass(s: string): string {
+    return s === 'Planned' ? 'pl' : s === 'In Progress' ? 'ip' : s === 'Completed' ? 'cp' : 'cx';
+  }
+  zonesLabel(c: VerificationCampaign): string {
+    return c.wholeSite ? 'Whole site' : c.zones.map((z) => z.zoneName).join(', ');
+  }
+
+  private loadAllCampaigns(): void {
+    this.campApi.list().subscribe({
+      next: (list) => { this.allCampaigns.set(list); this.allCampaignsLoaded.set(true); },
+      error: () => { this.allCampaigns.set([]); this.allCampaignsLoaded.set(false); }
+    });
+  }
+  private loadCampaigns(status: string, siteId: string, search: string): void {
+    this.campSub?.unsubscribe();
+    this.campLoading.set(true);
+    this.campSub = this.campApi.list({ status, siteId, search }).subscribe({
+      next: (list) => { this.campaigns.set(list); this.campError.set(''); this.campLoading.set(false); },
+      error: (err) => {
+        this.campaigns.set([]);
+        this.campError.set(mcError(err, 'Could not load the verification campaigns.'));
+        this.campLoading.set(false);
+      }
+    });
+  }
+  private reloadCampaigns(): void {
+    this.loadAllCampaigns();
+    this.loadCampaigns(this.campStatusF(), this.campSiteF(), this.campSearchQ().trim());
+  }
+  pickStatus(s: string): void {
+    this.campStatusF.set(this.campStatusF() === s ? '' : s);
+    this.listTab.set('campaigns');
+  }
+  onCampSearch(v: string): void {
+    this.campQ.set(v);
+    if (this.campSearchTimer) clearTimeout(this.campSearchTimer);
+    this.campSearchTimer = setTimeout(() => this.campSearchQ.set(v), 300);
+  }
+  resetCampFilters(): void {
+    this.campStatusF.set(''); this.campSiteF.set(''); this.campQ.set(''); this.campSearchQ.set('');
+  }
+
+  // ---- campaign drawer: GET /asset-verifications/{id}, status changes (PUT) and delete ----
+  readonly campaign = signal<VerificationCampaign | null>(null);
+  readonly campaignLoading = signal(false);
+  readonly campActionError = signal('');
+  readonly campSaving = signal(false);
+  cancelOpen = signal(false);
+  cancelReason = signal('');
+  deleteArmed = signal(false);
+
+  openCampaign(c: VerificationCampaign): void {
+    this.campaign.set(c);
+    this.campActionError.set('');
+    this.cancelOpen.set(false);
+    this.cancelReason.set('');
+    this.deleteArmed.set(false);
+    this.campaignLoading.set(true);
+    this.campApi.get(c.id).subscribe({
+      next: (d) => { if (this.campaign()?.id === d.id) this.campaign.set(d); this.campaignLoading.set(false); },
+      error: (err) => { this.campActionError.set(mcError(err, 'Could not load the campaign.')); this.campaignLoading.set(false); }
+    });
+  }
+  closeCampaign(): void { this.campaign.set(null); }
+
+  /** The campaign as a PUT body: every field is sent again. */
+  private toRequest(c: VerificationCampaign, extra: Partial<VerificationCampaignRequest> = {}): VerificationCampaignRequest {
+    return {
+      campaignName: c.campaignName,
+      siteId: c.siteId,
+      scope: c.scope,
+      zoneIds: c.zones.map((z) => z.zoneId),
+      scanMethods: c.scanMethods,
+      startDate: c.startDate,
+      endDate: c.endDate,
+      ownerId: c.owner.userId,
+      notes: c.notes,
+      ...extra
+    };
+  }
+  /** PUT /asset-verifications/{id} with a new status: In Progress, Completed or Cancelled (with a reason). */
+  setCampaignStatus(status: CampaignStatus): void {
+    const c = this.campaign();
+    if (!c || this.campSaving()) return;
+    const reason = this.cancelReason().trim();
+    if (status === 'Cancelled' && !reason) { this.campActionError.set('A reason is required to cancel the campaign.'); return; }
+    this.campSaving.set(true);
+    this.campActionError.set('');
+    this.campApi.update(c.id, this.toRequest(c, { status, cancelReason: status === 'Cancelled' ? reason : null })).subscribe({
+      next: (d) => {
+        this.campSaving.set(false);
+        this.campaign.set(d);
+        this.cancelOpen.set(false);
+        this.cancelReason.set('');
+        this.flash(`${d.campaignNumber}: ${d.status}.`);
+        this.reloadCampaigns();
+      },
+      error: (err) => { this.campSaving.set(false); this.campActionError.set(mcError(err, 'Could not change the campaign status.')); }
+    });
+  }
+  /** DELETE /asset-verifications/{id}: planned or cancelled campaigns only. Needs a second click to confirm. */
+  deleteCampaign(): void {
+    const c = this.campaign();
+    if (!c || this.campSaving()) return;
+    if (!this.deleteArmed()) { this.deleteArmed.set(true); return; }
+    this.campSaving.set(true);
+    this.campActionError.set('');
+    this.campApi.delete(c.id).subscribe({
+      next: () => {
+        this.campSaving.set(false);
+        this.campaign.set(null);
+        this.flash(`${c.campaignNumber} deleted.`);
+        this.reloadCampaigns();
+      },
+      error: (err) => { this.campSaving.set(false); this.deleteArmed.set(false); this.campActionError.set(mcError(err, 'Could not delete the campaign.')); }
+    });
+  }
+
+  // ---- schedule / edit campaign form: POST and PUT /asset-verifications with the option lists ----
+  readonly formMode = signal<'create' | 'edit' | null>(null);
+  private readonly editing = signal<VerificationCampaign | null>(null);
+  readonly owners = signal<VerificationOwnerOption[]>([]);
+  private ownersLoaded = false;
+  readonly zones = signal<VerificationZoneOption[]>([]);
+  readonly zonesLoading = signal(false);
+  readonly expected = signal<number | null>(null);
+  readonly expectedError = signal('');
+  fName = signal('');
+  fSiteId = signal('');
+  fScope = signal('');
+  fZoneIds = signal<string[]>([]);
+  fMethods = signal<string[]>([]);
+  fStart = signal('');
+  fEnd = signal('');
+  fOwnerId = signal('');
+  fNotes = signal('');
+  fTried = signal(false);
+  readonly formSaving = signal(false);
+  readonly formError = signal('');
+  private zonesSub?: Subscription;
+  private expectedSub?: Subscription;
+
+  /** Site, zones and start date are fixed once a campaign is in progress. */
+  readonly locationLocked = computed(() => this.formMode() === 'edit' && this.editing()?.status === 'In Progress');
+  readonly formValid = computed(() =>
+    !!this.fName().trim() && !!this.fSiteId() && !!this.fScope() && this.fMethods().length > 0 && !!this.fStart() && !!this.fEnd()
+    && this.fEnd() >= this.fStart() && !!this.fOwnerId());
+  /** The edited campaign's owner stays in the list even if User Management no longer returns it. */
+  readonly ownerOptions = computed<VerificationOwnerOption[]>(() => {
+    const list = this.owners(), c = this.editing();
+    return c && !list.some((o) => o.userId === c.owner.userId)
+      ? [{ userId: c.owner.userId, name: c.owner.name, userName: null, email: c.owner.email, department: c.owner.department, jobTitle: null }, ...list]
+      : list;
+  });
+
+  private loadOwners(): void {
+    if (this.ownersLoaded) return;
+    this.campApi.owners().subscribe({
+      next: (o) => { this.owners.set(o); this.ownersLoaded = true; },
+      error: (err) => this.formError.set(mcError(err, 'Could not load the owners.'))
+    });
+  }
+  /** GET /asset-verifications/options/sites/{siteId}/zones */
+  private loadZones(siteId: string): void {
+    this.zonesSub?.unsubscribe();
+    this.zones.set([]);
+    if (!siteId) return;
+    this.zonesLoading.set(true);
+    this.zonesSub = this.campApi.zones(siteId).subscribe({
+      next: (z) => { this.zones.set(z); this.zonesLoading.set(false); },
+      error: (err) => { this.zonesLoading.set(false); this.formError.set(mcError(err, 'Could not load the zones of the site.')); }
+    });
+  }
+  /** GET /asset-verifications/expected: "N assets expected" before saving. */
+  private loadExpected(): void {
+    const siteId = this.fSiteId(), zoneIds = this.fZoneIds();
+    this.expectedSub?.unsubscribe();
+    this.expected.set(null);
+    this.expectedError.set('');
+    if (!siteId) return;
+    this.expectedSub = this.campApi.expected(siteId, zoneIds).subscribe({
+      next: (e) => this.expected.set(e.expectedAssets),
+      error: (err) => this.expectedError.set(mcError(err, 'Could not count the expected assets.'))
+    });
+  }
+
+  openCreate(): void {
+    const o = this.campOptions();
+    this.editing.set(null);
+    this.fName.set('');
+    this.fSiteId.set('');
+    this.fScope.set(o?.defaultScope ?? '');
+    this.fZoneIds.set([]);
+    this.fMethods.set([...(o?.defaultScanMethods ?? [])]);
+    this.fStart.set(todayDay());
+    this.fEnd.set('');
+    this.fOwnerId.set('');
+    this.fNotes.set('');
+    this.openForm('create');
+  }
+  openEdit(): void {
+    const c = this.campaign();
+    if (!c) return;
+    this.editing.set(c);
+    this.fName.set(c.campaignName);
+    this.fSiteId.set(c.siteId);
+    this.fScope.set(c.scope);
+    this.fZoneIds.set(c.zones.map((z) => z.zoneId));
+    this.fMethods.set([...c.scanMethods]);
+    this.fStart.set(isoDay(c.startDate));
+    this.fEnd.set(isoDay(c.endDate));
+    this.fOwnerId.set(c.owner.userId);
+    this.fNotes.set(c.notes ?? '');
+    this.openForm('edit');
+  }
+  private openForm(mode: 'create' | 'edit'): void {
+    this.fTried.set(false);
+    this.formError.set('');
+    this.formMode.set(mode);
+    this.loadOwners();
+    this.loadZones(this.fSiteId());
+    this.loadExpected();
+  }
+  closeForm(): void {
+    this.formMode.set(null);
+    this.editing.set(null);
+    this.zonesSub?.unsubscribe();
+    this.expectedSub?.unsubscribe();
+  }
+  onSiteChange(id: string): void {
+    this.fSiteId.set(id ?? '');
+    this.fZoneIds.set([]);
+    this.loadZones(this.fSiteId());
+    this.loadExpected();
+  }
+  toggleZone(id: string): void {
+    this.fZoneIds.update((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+    this.loadExpected();
+  }
+  wholeSite(): void {
+    this.fZoneIds.set([]);
+    this.loadExpected();
+  }
+  toggleMethod(m: string): void {
+    this.fMethods.update((ms) => (ms.includes(m) ? ms.filter((x) => x !== m) : [...ms, m]));
+  }
+  ownerLabel(o: VerificationOwnerOption): string {
+    return [o.name, o.department || o.email].filter(Boolean).join(' – ');
+  }
+
+  saveForm(): void {
+    this.fTried.set(true);
+    if (!this.formValid() || this.formSaving()) return;
+    const editing = this.formMode() === 'edit' ? this.editing() : null;
+    const body: VerificationCampaignRequest = {
+      campaignName: this.fName().trim(),
+      siteId: this.fSiteId(),
+      scope: this.fScope(),
+      zoneIds: this.fZoneIds(),
+      scanMethods: this.fMethods(),
+      startDate: dayToIso(this.fStart()),
+      endDate: dayToIso(this.fEnd()),
+      ownerId: this.fOwnerId(),
+      notes: this.fNotes().trim() || null
+    };
+    this.formSaving.set(true);
+    this.formError.set('');
+    (editing ? this.campApi.update(editing.id, body) : this.campApi.create(body)).subscribe({
+      next: (c) => {
+        this.formSaving.set(false);
+        this.closeForm();
+        if (editing) this.campaign.set(c);
+        this.flash(editing ? `${c.campaignNumber} updated.` : `${c.campaignNumber} scheduled – ${c.expectedAssets} assets expected.`);
+        this.listTab.set('campaigns');
+        this.reloadCampaigns();
+      },
+      error: (err) => { this.formSaving.set(false); this.formError.set(mcError(err, 'Could not save the campaign.')); }
+    });
+  }
+
+  private flash(m: string): void {
+    this.toast.set(m);
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.toast.set(''), 2800);
+  }
 }

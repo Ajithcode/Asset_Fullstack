@@ -25,3 +25,9 @@ tr.gap td { background: repeating-linear-gradient(45deg, #fff7ed, #fff7ed 6px, #
 .drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .drawer-head h3 { margin: 0; font-size: 17px; color: #2e1065; }
 dl.norm { margin: 0; grid-template-columns: 150px 1fr; }
+/* API-driven floor plan: image, drawn zones and route points (percent of the plan) */
+.plan { overflow: hidden; }
+.plan-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: .85; }
+.zlabel { position: absolute; transform: translate(-50%, -110%); font-size: 10px; font-weight: 700; color: #2e1065; background: #ffffffcc; padding: 0 4px; border-radius: 3px; white-space: nowrap; pointer-events: none; }
+.plan-empty { display: flex; align-items: center; justify-content: center; }
+.tl-note.err { color: #b91c1c; font-weight: 600; }

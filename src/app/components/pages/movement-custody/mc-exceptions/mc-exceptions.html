@@ -3,12 +3,14 @@
   <header class="head">
     <div>
       <h1>Movement &amp; Custody Exceptions</h1>
-      <p>Detect, assign, investigate and close movement, location and custody exceptions across all sites.</p>
-      <span class="engine">🔔 Source: Alerts &amp; Notifications engine · filtered to Movement &amp; Custody exception types · as of {{ asOfLabel }}</span>
+      <p>Detect, investigate, assign, correct, resolve and close movement, location and custody exceptions across all sites.</p>
+      <span class="engine">🔔 Source: Movement &amp; Custody exception service · as of {{ asOfLabel() }}</span>
     </div>
     <div class="actions">
       <button class="btn" (click)="resetFilters()">⟳ Reset Filters</button>
-      <button class="btn">Export ▾</button>
+      <button class="btn" (click)="load()">↻ Refresh</button>
+      <button class="btn" [disabled]="scanning()" (click)="scan()">{{ scanning() ? '⏳ Scanning…' : '🔍 Scan Now' }}</button>
+      <button class="btn" (click)="exportCsv()">⬇ Export</button>
     </div>
   </header>
 
@@ -17,7 +19,7 @@
   </div>
 
   <div class="panel stage-strip">
-    <span class="lbl">By workflow stage</span>
+    <span class="lbl">By status</span>
     @for (s of byStage(); track s.stage; let i = $index) {
       <button type="button" [class]="'stg ' + stageClass(s.stage)" [class.on]="stageF() === s.stage" (click)="pickStage(s.stage)">
         <b>{{ s.n }}</b><span>{{ i + 1 }}. {{ s.stage }}</span>
@@ -34,78 +36,79 @@
 
   <div class="filters">
     <label>Severity
-      <select [ngModel]="sevF()" (ngModelChange)="sevF.set($event)"><option value="">All Severities</option>@for (s of severities; track s) { <option [value]="s">{{ s }}</option> }</select>
+      <select [ngModel]="sevF()" (ngModelChange)="sevF.set($event)"><option value="">All Severities</option>@for (s of severities(); track s) { <option [value]="s">{{ s }}</option> }</select>
     </label>
-    <label>Status (Workflow Stage)
+    <label>Status
       <select [ngModel]="stageF()" (ngModelChange)="stageF.set($event)">
-        <option value="open">All Open</option><option value="">All (incl. Closed)</option>
-        @for (s of stages; track s) { <option [value]="s">{{ s }}</option> }
+        <option value="open">All Open</option><option value="breached">Open, SLA breached</option><option value="">All (incl. finished)</option>
+        @for (s of stages(); track s) { <option [value]="s">{{ s }}</option> }
       </select>
     </label>
     <label>Site
-      <select [ngModel]="siteF()" (ngModelChange)="siteF.set($event)"><option value="">All Sites</option>@for (s of sites; track s) { <option [value]="s">{{ s }}</option> }</select>
+      <select [ngModel]="siteF()" (ngModelChange)="siteF.set($event)"><option value="">All Sites</option>@for (s of sites(); track s.id) { <option [value]="s.id">{{ s.name }}</option> }</select>
     </label>
-    <input class="search" type="search" placeholder="Search Exception ID, Asset, Transaction, Custodian..." [ngModel]="q()" (ngModelChange)="q.set($event)" />
+    <input class="search" type="search" placeholder="Search Exception ID, Asset, Reference, Assignee..." [ngModel]="q()" (ngModelChange)="q.set($event)" />
   </div>
 
   <div class="panel list">
     <div class="bar">
       <div class="tabs"><button class="on">Exceptions ({{ filtered().length }})</button></div>
-      <span class="legend">Source: <span class="tag fd">FD</span> Field device <span class="tag be">BE</span> Backend <span class="tag fe">FE</span> User entered <span class="tag lm">LM</span> Linked module</span>
+      <span class="legend">Detected from: <span class="tag fd">FD</span> Field device <span class="tag be">BE</span> Backend <span class="tag fe">FE</span> User entered <span class="tag lm">LM</span> Linked module</span>
     </div>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>Exception ID</th><th>Type</th><th>Severity</th><th>Asset</th><th>Detected At</th><th>Detected By / Source</th><th>Expected → Observed Location</th><th>Linked Transaction</th><th>Current Custodian</th><th>Assigned To</th><th>Status</th><th>Age / SLA</th><th>Root Cause</th><th>Corrective Action</th><th></th></tr>
+          <tr><th>Exception ID</th><th>Type</th><th>Severity</th><th>Asset</th><th>Detected At</th><th>Source</th><th>Expected / Observed</th><th>Linked Txn</th><th>Assigned To</th><th>Status</th><th>Age / SLA</th><th>Resolution</th><th></th></tr>
         </thead>
         <tbody>
+          @if (error()) { <tr><td colspan="13" class="empty">{{ error() }} <button class="btn" (click)="load()">Retry</button></td></tr> }
+          @else if (loading() && !rows().length) { <tr><td colspan="13" class="empty">Loading exceptions…</td></tr> }
+          @else {
           @for (r of filtered(); track r.id) {
             <tr [class.sel]="r.id === selectedId()" (click)="view(r.id)">
-              <td class="id">{{ r.id }}</td>
-              <td class="nowrap">{{ icon(r.type) }} {{ r.type }}</td>
-              <td><span [class]="'sev ' + sevClass(r.sev)">{{ r.sev }}</span></td>
-              <td class="nowrap"><b>{{ r.assetId }}</b><small class="sub">{{ r.assetName }}</small></td>
-              <td class="nowrap">{{ when(r) }}</td>
-              <td class="src-cell">{{ r.detectedBy }}<span class="tags">@for (t of r.src; track t) { <span [class]="'tag ' + t.toLowerCase()">{{ t }}</span> }</span></td>
-              <td class="loc"><span class="exp">{{ r.expected }}</span><span class="obs">→ {{ r.observed }}</span></td>
-              <td class="nowrap">@if (r.txn !== '—') { <small class="sub">{{ r.txnKind }}</small><a class="txn">{{ r.txn }}</a> } @else { – }</td>
-              <td class="nowrap">{{ r.custodian }}</td>
-              <td class="nowrap">@if (r.assignee === '—') { <span class="muted">Unassigned</span> } @else { {{ r.assignee }} }</td>
-              <td><span [class]="'wst ' + stageClass(r.stage)">{{ r.stage }}</span></td>
-              <td class="nowrap">
-                <span [class.breach]="breached(r)">{{ fmtAge(ageH(r)) }} / {{ sla[r.sev] }}h</span>
-                <span class="slabar"><i [style.width.%]="slaPct(r)" [class.breach]="breached(r)"></i></span>
-                @if (breached(r)) { <small class="breach">SLA breached</small> }
-              </td>
-              <td class="clip" [title]="r.rootCause">{{ r.rootCause }}</td>
-              <td class="clip" [title]="r.corrective">{{ r.corrective }}</td>
+              <td class="id">{{ r.exceptionNumber }}@if (r.manual) { <small class="sub">manual</small> }</td>
+              <td class="nowrap">{{ icon(r.exceptionType) }} {{ r.exceptionType }}</td>
+              <td><span [class]="'sev ' + sevClass(r.severity)">{{ r.severity }}</span></td>
+              <td class="nowrap"><b>{{ r.assetCode ?? '–' }}</b><small class="sub">{{ r.assetName ?? '–' }}</small></td>
+              <td class="nowrap">{{ when(r.detectedAt) }}@if (r.occurrences > 1) { <small class="sub">{{ r.occurrences }} occurrences</small> }</td>
+              <td class="src-cell">{{ r.sourceModule }}<span class="tags">@for (t of r.sources; track t) { <span [class]="'tag ' + t.toLowerCase()">{{ t }}</span> }</span></td>
+              <td class="loc"><span class="exp">{{ r.expectedLocation ?? r.siteName ?? '–' }}</span><span class="obs">{{ r.observedLocation ?? r.title }}</span></td>
+              <td class="nowrap">@if (r.linkedTransaction) { <a class="txn">{{ r.linkedTransaction.number ?? r.linkedTransaction.id }}</a><small class="sub">{{ r.linkedTransaction.type }}</small> } @else if (r.sourceReference) { {{ r.sourceReference }} } @else { – }</td>
+              <td class="nowrap">@if (r.assignedTo) { {{ r.assignedTo.name }} } @else { <span class="muted">Unassigned</span> }</td>
+              <td><span [class]="'wst ' + stageClass(r.status)">{{ r.status }}</span></td>
+              <td class="nowrap">{{ r.age }}@if (r.open && r.slaHours) { <span class="slabar"><i [class.breach]="r.slaBreached" [style.width.%]="slaW(r)"></i></span>@if (r.slaBreached) { <small class="breach">SLA {{ r.slaHours }}h breached</small> } }</td>
+              <td class="clip" [title]="r.resolution ?? ''">{{ r.resolution ?? '–' }}</td>
               <td (click)="$event.stopPropagation()"><button class="ic" title="Open" (click)="view(r.id)">👁</button></td>
             </tr>
-          } @empty { <tr><td colspan="15" class="empty">No exceptions match the current filters.</td></tr> }
+          } @empty { <tr><td colspan="13" class="empty">{{ rows().length ? 'No exceptions match the current filters.' : 'No exceptions have been raised.' }}</td></tr> }
+          }
         </tbody>
       </table>
     </div>
-    <footer class="pager"><span>{{ filtered().length }} of {{ siteRows().length }} exceptions · SLA: Critical {{ sla.Critical }}h · High {{ sla.High }}h · Medium {{ sla.Medium }}h · Low {{ sla.Low }}h</span></footer>
+    <footer class="pager"><span>{{ filtered().length }} of {{ siteRows().length }} exceptions</span></footer>
   </div>
 
   <div class="panel card">
     <h2>📘 Exception Trigger Reference</h2>
     <div class="table-wrap">
       <table class="ref">
-        <thead><tr><th>Exception Type</th><th>Trigger</th><th>Detected From</th><th>Default Severity</th><th>Resolution SLA</th><th>In Current View</th></tr></thead>
+        <thead><tr><th>Exception Type</th><th>Trigger</th><th>Detected From</th><th>Default Severity</th><th class="num">SLA</th><th>Manual</th><th class="num">Open Now</th></tr></thead>
         <tbody>
-          @for (t of types; track t.type) {
+          @for (t of triggers(); track t.type) {
             <tr>
-              <td class="nowrap"><b>{{ t.icon }} {{ t.type }}</b></td><td>{{ t.trigger }}</td>
-              <td class="nowrap">@for (s of t.src; track s) { <span [class]="'tag ' + s.toLowerCase()">{{ s }}</span> }</td>
-              <td><span [class]="'sev ' + sevClass(t.sev)">{{ t.sev }}</span></td><td>{{ sla[t.sev] }}h</td>
-              <td>{{ chips()[$index].n }}</td>
+              <td class="nowrap"><b>{{ icon(t.type) }} {{ t.type }}</b></td>
+              <td>{{ t.trigger }}</td>
+              <td class="nowrap">@for (s of t.detectedFrom; track s) { <span [class]="'tag ' + s.toLowerCase()">{{ s }}</span> }</td>
+              <td><span [class]="'sev ' + sevClass(t.defaultSeverity)">{{ t.defaultSeverity }}</span></td>
+              <td class="num">{{ t.slaHours }}h</td>
+              <td>{{ t.manualAllowed ? 'Yes' : 'No' }}</td>
+              <td class="num">{{ t.inCurrentView }}</td>
             </tr>
-          }
+          } @empty { <tr><td colspan="7" class="empty">Exception triggers could not be loaded.</td></tr> }
         </tbody>
       </table>
     </div>
-    <p class="note">Exceptions are raised by the central Alerts &amp; Notifications engine from device events (FD), backend rules (BE), user entries (FE) and linked modules (LM) such as Check-Out, Reservation, Maintenance and People360. This view only manages the Movement &amp; Custody exception types.</p>
+    <p class="note">Exceptions are raised automatically from other modules' signals; “Scan Now” runs the detectors immediately. The same signal again only counts another occurrence. Resolving needs remarks (and a root cause for High / Critical); dismissing and reopening need a reason. Every step is kept in the exception's history.</p>
   </div>
 
   @if (sel(); as s) {
@@ -113,70 +116,76 @@
     <aside class="drawer" role="dialog" aria-label="Exception detail">
       <header class="dh">
         <div>
-          <small>{{ s.id }} · <span [class]="'sev ' + sevClass(s.sev)">{{ s.sev }}</span> · <span [class]="'wst ' + stageClass(s.stage)">{{ s.stage }}</span></small>
-          <h2>{{ icon(s.type) }} {{ s.type }}</h2>
-          <p>{{ s.assetId }} – {{ s.assetName }} · {{ s.site }}</p>
+          <small>{{ s.exceptionNumber }} · <span [class]="'sev ' + sevClass(s.severity)">{{ s.severity }}</span> · <span [class]="'wst ' + stageClass(s.status)">{{ s.status }}</span></small>
+          <h2>{{ icon(s.exceptionType) }} {{ s.exceptionType }}</h2>
+          <p>{{ s.assetCode ?? '–' }} – {{ s.assetName ?? '–' }} · {{ s.siteName ?? '–' }}</p>
         </div>
         <button class="ic x" (click)="close()" aria-label="Close">✕</button>
       </header>
       <div class="db">
         <div class="stepper">
-          @for (st of stages; track st; let i = $index) {
-            <div [class]="'s ' + (i < stageIdx(s.stage) || s.stage === 'Closed' ? 'done' : i === stageIdx(s.stage) ? 'cur' : 'todo')"><i></i><b>{{ st }}</b></div>
-          }
+          @for (st of flow; track st; let i = $index) { <div [class]="'s ' + stepState(s, i)"><i></i><b>{{ st }}</b></div> }
         </div>
+        @if (s.status === 'Dismissed') { <div class="closed-note">Dismissed – {{ s.resolution ?? '' }}</div> }
 
-        <div class="trig"><b>Trigger:</b> {{ selType().trigger }}</div>
+        <div class="trig"><b>Trigger:</b> {{ selTrigger()?.trigger ?? '–' }}</div>
 
-        <div class="locs">
-          <div class="lc exp"><small>Expected location</small><b>{{ s.expected }}</b></div>
-          <span class="arr">→</span>
-          <div class="lc obs"><small>Observed location</small><b>{{ s.observed }}</b></div>
-        </div>
+        @if (s.expectedLocation || s.observedLocation) {
+          <div class="locs">
+            <div class="lc exp"><small>Expected</small>{{ s.expectedLocation ?? '–' }}</div><span class="arr">→</span>
+            <div class="lc obs"><small>Observed</small>{{ s.observedLocation ?? '–' }}</div>
+          </div>
+        }
 
         <dl>
-          <dt>Detected At</dt><dd>{{ when(s) }} <span class="tag be">BE</span></dd>
-          <dt>Detected By</dt><dd>{{ s.detectedBy }}&nbsp;@for (t of s.src; track t) { <span [class]="'tag ' + t.toLowerCase()">{{ t }}</span> }</dd>
-          <dt>Linked Transaction</dt><dd>@if (s.txn !== '—') { {{ s.txnKind }}:&nbsp;<a class="txn">{{ s.txn }}</a>&nbsp;<span class="tag lm">LM</span> } @else { None (no authorizing record) }</dd>
-          <dt>Current Custodian</dt><dd>{{ s.custodian }} <span class="tag lm">LM</span></dd>
-          <dt>Assigned To</dt><dd>@if (s.assignee === '—') { <span class="muted">Unassigned</span> } @else { {{ s.assignee }} }</dd>
-          <dt>Age / SLA</dt><dd><span [class.breach]="breached(s)">{{ fmtAge(ageH(s)) }} of {{ sla[s.sev] }}h @if (breached(s)) { – SLA breached }</span></dd>
-          <dt>Root Cause</dt><dd>{{ s.rootCause }}</dd>
-          <dt>Corrective Action</dt><dd>{{ s.corrective }}</dd>
-          <dt>Verification</dt><dd>{{ s.verification }}</dd>
-          <dt>Closure Notes</dt><dd>{{ s.closure }}</dd>
+          <dt>Title</dt><dd>{{ s.title }}</dd>
+          <dt>Details</dt><dd>{{ s.details ?? '–' }}</dd>
+          <dt>Detected</dt><dd>{{ when(s.detectedAt) }}@if (s.detectedBy) { · {{ s.detectedBy }} }</dd>
+          <dt>Last Detected</dt><dd>{{ when(s.lastDetectedAt) }} ({{ s.occurrences }} occurrence{{ s.occurrences === 1 ? '' : 's' }})</dd>
+          <dt>Source</dt><dd>{{ s.sourceModule }}@if (s.sourceReference) { · {{ s.sourceReference }} }</dd>
+          <dt>Linked Transaction</dt><dd>@if (s.linkedTransaction) { {{ s.linkedTransaction.type }} · <a class="txn">{{ s.linkedTransaction.number ?? s.linkedTransaction.id }}</a>@if (s.linkedTransaction.note) { ({{ s.linkedTransaction.note }}) } } @else { None }</dd>
+          <dt>Current Custodian</dt><dd>@if (s.currentCustodian) { {{ s.currentCustodian.name }}@if (s.currentCustodian.department) { · {{ s.currentCustodian.department }} } } @else { – }</dd>
+          <dt>Assigned To</dt><dd>@if (s.assignedTo) { {{ s.assignedTo.name }} ({{ s.assignedTo.type ?? '–' }}) · {{ when(s.assignedAt) }} } @else { <span class="muted">Unassigned</span> }</dd>
+          <dt>Age / SLA</dt><dd>{{ s.age }}@if (s.slaHours) { · SLA {{ s.slaHours }}h, due {{ when(s.dueAt) }}@if (s.slaBreached) { <span class="breach">&nbsp;breached</span> } }</dd>
+          <dt>Root Cause</dt><dd>{{ s.rootCause ?? '–' }}</dd>
+          <dt>Corrective Action</dt><dd>{{ s.correctiveAction ?? '–' }}</dd>
+          @if (s.resolvedAt) { <dt>Resolution</dt><dd>{{ s.resolution ?? '–' }} · {{ s.resolvedBy ?? '–' }}, {{ when(s.resolvedAt) }}</dd> }
+          @if (s.closedAt) { <dt>Closed</dt><dd>{{ s.closedBy ?? '–' }} · {{ when(s.closedAt) }}</dd> }
         </dl>
 
-        @if (s.stage !== 'Closed') {
+        @if (s.status !== 'Closed') {
           <div class="acts">
             <h3>Actions</h3>
-            <div class="row">
-              <select [ngModel]="assignTo()" (ngModelChange)="assignTo.set($event)" aria-label="Assignee">
-                <option value="">{{ s.assignee === '—' ? 'Assign to…' : 'Reassign to…' }}</option>
-                @for (a of assignees; track a) { <option [value]="a">{{ a }}</option> }
-              </select>
-              <button class="btn" (click)="assign()">👤 {{ s.assignee === '—' ? 'Assign' : 'Reassign' }}</button>
-            </div>
-            <div class="row">
-              <input type="text" placeholder="Corrective action (e.g. return asset, relink tag, raise MR)" [ngModel]="corrText()" (ngModelChange)="corrText.set($event)" />
-              <button class="btn" (click)="addCorrective()">＋ Add Corrective Action</button>
-            </div>
-            @if (noteLabel()) {
-              <label class="full">{{ noteLabel() }}<textarea rows="2" [ngModel]="stageNote()" (ngModelChange)="stageNote.set($event)"></textarea></label>
-            }
-            @if (nextStage(); as n) {
-              <button class="btn primary adv" (click)="advance()">{{ n === 'Closed' ? '✔ Verify & Close' : '➜ Move to ' + n }}</button>
+            <label>Remarks <small class="sub">required to resolve, dismiss or reopen</small><textarea rows="2" maxlength="500" [ngModel]="note()" (ngModelChange)="note.set($event)"></textarea></label>
+            @if (s.open) {
+              <label>Root cause @if (s.severity === 'High' || s.severity === 'Critical') { <small class="sub">required to resolve a {{ s.severity }} exception</small> }<input type="text" maxlength="1000" [ngModel]="rootCause()" (ngModelChange)="rootCause.set($event)" /></label>
+              <label>Corrective action<input type="text" maxlength="1000" [ngModel]="action()" (ngModelChange)="action.set($event)" /></label>
+              <div class="row">
+                <input type="text" placeholder="Assign to user (username / email) or team" [ngModel]="assignTo()" (ngModelChange)="assignTo.set($event)" />
+                <button class="btn" [disabled]="busy()" (click)="assign()">👤 Assign</button>
+              </div>
+              <div class="row">
+                @if (s.status === 'Detected') { <button class="btn" [disabled]="busy()" (click)="investigate()">🔎 Investigate</button> }
+                <button class="btn" [disabled]="busy()" (click)="corrective()">🛠 Corrective Action</button>
+                <button class="btn" [disabled]="busy()" (click)="dismiss()">🚫 Dismiss</button>
+                <button class="btn primary" [disabled]="busy()" (click)="resolve()">✔ Resolve</button>
+              </div>
+            } @else {
+              <div class="row">
+                @if (s.status === 'Resolved') { <button class="btn primary" [disabled]="busy()" (click)="closeException()">🔒 Close</button> }
+                <button class="btn" [disabled]="busy()" (click)="reopen()">↺ Reopen</button>
+              </div>
             }
           </div>
         } @else {
-          <div class="closed-note">✔ Closed in {{ fmtAge(s.resolvedIn) }} {{ breached(s) ? '(outside SLA)' : '(within SLA)' }}.</div>
+          <div class="closed-note">✔ Closed by {{ s.closedBy ?? '–' }} on {{ when(s.closedAt) }}.</div>
         }
 
         <h3>History</h3>
         <ol class="steps">
-          @for (h of s.history; track $index) {
-            <li [class.cur]="$first"><i></i><div><b>{{ h.text }}</b><span>{{ h.at }} · {{ h.by }}</span></div></li>
-          }
+          @for (h of history(); track $index) {
+            <li [class.cur]="$first"><i></i><div><b>{{ h.action }}@if (h.toStatus && h.toStatus !== h.action) { → {{ h.toStatus }} }</b><span>{{ when(h.at) }} · {{ h.by ?? '–' }}</span>@if (h.remarks) { <span> | {{ h.remarks }}</span> }</div></li>
+          } @empty { <li>No activity recorded.</li> }
         </ol>
       </div>
     </aside>

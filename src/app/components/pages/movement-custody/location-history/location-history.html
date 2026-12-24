@@ -6,8 +6,8 @@
       <p>Complete movement timeline and location trail of an asset with map, events and analytics.</p>
     </div>
     <div class="actions">
-      <button type="button" class="btn">📅 {{ firstSeen.slice(0, 11) }} – {{ lastSeen.slice(0, 11) }}</button>
-      <button type="button" class="btn">Export ▾</button>
+      <button type="button" class="btn" [title]="period().clamped ? 'The service shows at most 93 days: the end of the selected range is used.' : 'Period from the date range in the header'">📅 {{ periodLabel() }}</button>
+      <button type="button" class="btn" [disabled]="!assetId() || exporting()" (click)="exportCsv()">{{ exporting() ? 'Exporting…' : 'Export ▾' }}</button>
       <button type="button" class="btn icon" aria-label="More">⋮</button>
     </div>
   </header>
@@ -21,45 +21,45 @@
       </div>
     }
   </div>
+  @if (summary(); as s) {
+    @if (!s.tracked) { <p class="tl-note flat">This asset has no tag mapped in Tag Management – only business events (movements, check-outs) are shown.</p> }
+    @if (s.truncated) { <p class="tl-note flat">The period holds more readings than can be read at once – shorten the period for the complete history.</p> }
+  }
+  @if (error()) { <p class="tl-note flat err">{{ error() }}</p> }
 
   <div class="filters">
-    <label>Asset<select><option>AST-0015 (Electric Pallet Jack)</option></select></label>
+    <label>Asset
+      <select [ngModel]="assetId()" (ngModelChange)="setAsset($event)" [disabled]="assetsLoading()">
+        @if (assetsLoading()) { <option value="">Loading assets…</option> }
+        @else if (!assetOptions().length) { <option value="">No assets</option> }
+        @if (assetId() && !selectedOption() && !assetsLoading()) { <option [value]="assetId()">{{ summary()?.assetCode ?? assetId() }}</option> }
+        @for (o of assetOptions(); track o.assetId) {
+          <option [value]="o.assetId">{{ o.assetCode }}{{ o.assetName ? ' (' + o.assetName + ')' : '' }}{{ o.tracked ? '' : ' – not tracked' }}</option>
+        }
+      </select>
+    </label>
     <label>Location
       <select [ngModel]="fLocation()" (ngModelChange)="fLocation.set($event)">
         <option value="">All Locations</option>
-        <option>Zone A</option><option>Zone B</option><option>Zone C</option>
-        <option>Store</option><option>Assembly</option><option>Receiving Bay</option>
+        @for (l of filters()?.locations ?? []; track l) { <option [value]="l">{{ l }}</option> }
       </select>
     </label>
     <label>Movement Type
       <select [ngModel]="fType()" (ngModelChange)="fType.set($event)">
         <option value="">All Types</option>
-        @for (t of types; track t) { <option>{{ t }}</option> }
+        @for (t of filters()?.movementTypes ?? []; track t) { <option [value]="t">{{ t }}</option> }
       </select>
     </label>
     <label>Custodian
       <select [ngModel]="fCustodian()" (ngModelChange)="fCustodian.set($event)">
         <option value="">All Custodians</option>
-        @for (c of custodians; track c) { <option>{{ c }}</option> }
+        @for (c of filters()?.custodians ?? []; track c) { <option [value]="c">{{ c }}</option> }
       </select>
     </label>
     <label>Event
       <select [ngModel]="fEvent()" (ngModelChange)="fEvent.set($event)">
         <option value="">All Events</option>
-        @for (t of types; track t) { <option>{{ t }}</option> }
-      </select>
-    </label>
-    <label>Record Type
-      <select [ngModel]="fKind()" (ngModelChange)="fKind.set($event)">
-        <option value="">Observed &amp; Authorized</option>
-        <option value="Observed">Observed Movements (device)</option>
-        <option value="Authorized Transfer">Authorized Transfers (business)</option>
-      </select>
-    </label>
-    <label>Authorization
-      <select [ngModel]="fAuth()" (ngModelChange)="fAuth.set($event)">
-        <option value="">All</option>
-        @for (a of auths; track a) { <option>{{ a }}</option> }
+        @for (t of filters()?.events ?? []; track t) { <option [value]="t">{{ t }}</option> }
       </select>
     </label>
     <button type="button" class="btn primary" (click)="apply()">Apply</button>
@@ -89,52 +89,51 @@
               <table>
                 <thead>
                   <tr>
-                    <th>#</th><th>Event ID</th><th>Date &amp; Time</th><th>Location (From → To)</th><th>Movement Type</th><th>Event Source</th><th>Confidence</th>
-                    <th>Arrival / Departure</th><th>Custodian</th><th>Dwell Time</th><th>Movement Duration</th><th>Movement Distance</th><th>Movement Ref</th><th>Authorization</th><th>Geofence</th>
+                    <th>#</th><th>Event ID</th><th>Date &amp; Time</th><th>Location (From → To)</th><th>Movement Type</th><th>Event Source</th>
+                    <th>Arrival / Departure</th><th>Custodian</th><th>Dwell Time</th><th>Movement Duration</th><th>Movement Ref</th><th>Event</th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (r of visible(); track r.n) {
-                    <tr class="click" [class.sel]="r.eventId === selectedEventId()" (click)="selectEvent(r.eventId)">
-                      <td>{{ r.n }}</td>
-                      <td class="nowrap evt">{{ r.eventId }}
-                        <button type="button" class="norm-btn" title="View normalized event" aria-label="View normalized event" (click)="$event.stopPropagation(); drawerId.set(r.eventId)">JSON</button>
-                      </td>
-                      <td class="nowrap">{{ r.date }}</td>
-                      <td>
-                        @if (r.to) { {{ r.from }} → {{ r.to }} } @else { 📍 {{ r.from }} }
-                        @if (r.inferred) { <span class="tag inferred" title="BLE/RFID zone tracking – route is inferred from zone reads, not an exact path">Inferred route</span> }
-                      </td>
-                      <td class="nowrap">
-                        <span [class]="'chip ' + typeClass(r.type)">{{ r.type }}</span>
-                        <span class="tag" [class.obs]="r.kind === 'Observed'" [class.biz]="r.kind !== 'Observed'">{{ r.kind === 'Observed' ? 'Observed' : 'Authorized Transfer' }}</span>
-                      </td>
-                      <td class="nowrap">{{ r.source }}</td>
-                      <td class="nowrap"><span [class]="'conf ' + confClass(extra(r).confidence)">{{ extra(r).confidence }}%</span></td>
-                      <td class="nowrap small-cell">
-                        <span class="muted">Arr:</span> {{ r.arrival }}<br />
-                        <span class="muted">Dep:</span> {{ r.departure ?? 'Present' }}
-                      </td>
-                      <td>{{ r.custodian }}</td>
-                      <td class="nowrap">{{ r.dwell }}</td>
-                      <td class="nowrap">{{ r.movementDuration }}</td>
-                      <td class="nowrap">{{ distanceLabel(r) }}</td>
-                      <td class="nowrap">{{ r.movementRef ?? '—' }}</td>
-                      <td class="nowrap">
-                        @if (r.authorization) { <span class="auth" [class.ok]="r.authorization === 'Authorized'" [class.bad]="r.authorization === 'Unauthorized'">● {{ r.authorization }}</span> } @else { — }
-                      </td>
-                      <td class="small-cell">{{ r.geofence }}</td>
-                    </tr>
-                    @if (gaps()[r.eventId]; as g) {
-                      <tr class="gap"><td colspan="15"><span class="gap-badge">Data Gap</span> {{ g }} <span class="dsrc be">BE</span></td></tr>
+                  @if (loading() && !visible().length) {
+                    <tr><td colspan="12" class="empty">Loading location history…</td></tr>
+                  } @else {
+                    @for (r of visible(); track r.eventId) {
+                      <tr class="click" [class.sel]="r.eventId === selectedEventId()" (click)="selectEvent(r.eventId)">
+                        <td>{{ r.number }}</td>
+                        <td class="nowrap evt">{{ r.eventId }}
+                          <button type="button" class="norm-btn" title="View event record" aria-label="View event record" (click)="$event.stopPropagation(); drawerId.set(r.eventId)">JSON</button>
+                        </td>
+                        <td class="nowrap">{{ fmtDateTime(r.timestamp) }}</td>
+                        <td>
+                          @if (isMove(r)) { {{ r.fromLocation }} → {{ r.toLocation }} } @else { 📍 {{ r.location }} }
+                          @if (r.inferred) { <span class="tag inferred" title="BLE/RFID zone tracking – route is inferred from zone reads, not an exact path">Inferred route</span> }
+                        </td>
+                        <td class="nowrap">
+                          <span [class]="'chip ' + typeClass(r.movementType)">{{ r.movementType }}</span>
+                          <span class="tag" [class.obs]="isObserved(r)" [class.biz]="!isObserved(r)">{{ isObserved(r) ? 'Observed' : 'Authorized Transfer' }}</span>
+                        </td>
+                        <td class="nowrap">{{ r.eventSource }}</td>
+                        <td class="nowrap small-cell">
+                          <span class="muted">Arr:</span> {{ fmtDateTime(r.arrivedAt) }}<br />
+                          <span class="muted">Dep:</span> {{ r.departedAt ? fmtDateTime(r.departedAt) : '–' }}
+                        </td>
+                        <td>{{ r.custodian || '–' }}</td>
+                        <td class="nowrap">{{ dwellOf(r) }}</td>
+                        <td class="nowrap">{{ moveDurationOf(r) }}</td>
+                        <td class="nowrap">{{ r.referenceNumber ?? '—' }}</td>
+                        <td class="small-cell">{{ r.event }}</td>
+                      </tr>
+                      @if (gaps()[r.eventId]; as g) {
+                        <tr class="gap"><td colspan="12"><span class="gap-badge">Data Gap</span> {{ g }} <span class="dsrc be">BE</span></td></tr>
+                      }
+                    } @empty {
+                      <tr><td colspan="12" class="empty">{{ !assetId() ? 'Choose an asset.' : error() ? 'The history could not be loaded.' : 'No records match the filters for this period.' }}</td></tr>
                     }
-                  } @empty {
-                    <tr><td colspan="15" class="empty">No records match the filters.</td></tr>
                   }
                 </tbody>
               </table>
             </div>
-            <p class="tl-note">BLE / RFID zone routes are shown as an <i>inferred route between detected locations</i> – not an exact travelled path. Movement distance is only calculated where the position engine supplies coordinates (GPS, BLE AoA, UWB). Data gaps mark periods of 60+ min without any observation.</p>
+            <p class="tl-note">BLE / RFID zone routes are shown as an <i>inferred route between detected locations</i> – not an exact travelled path. Data gaps mark periods of 60+ min without any observation.</p>
           }
           @case ('route') {
             <div class="plan-wrap"><ng-container *ngTemplateOutlet="plan" /></div>
@@ -146,40 +145,35 @@
                   <div [class]="'kpi ' + a.tone"><span class="lbl">{{ a.label }}</span><strong class="mid">{{ a.value }}</strong></div>
                 }
               </div>
-              <h3>Time spent by custodian</h3>
-              @for (c of byCustodian(); track c.name) {
-                <div class="bar-row"><span>{{ c.name }}</span><div class="bar"><i [style.width.%]="c.pct"></i></div><b>{{ c.label }}</b></div>
-              } @empty { <p class="empty">No data.</p> }
               <h3>Dwell time by location</h3>
               @for (c of byLocation(); track c.name) {
                 <div class="bar-row"><span>{{ c.name }}</span><div class="bar"><i [style.width.%]="c.pct"></i></div><b>{{ c.label }}</b></div>
               } @empty { <p class="empty">No data.</p> }
-              <h3>Events by source</h3>
-              @for (c of bySource(); track c.name) {
+              <h3>Events by movement type</h3>
+              @for (c of byType(); track c.name) {
                 <div class="bar-row"><span>{{ c.name }}</span><div class="bar"><i [style.width.%]="c.pct"></i></div><b>{{ c.label }}</b></div>
               } @empty { <p class="empty">No data.</p> }
-              <h3>Movement distance</h3>
-              <p class="tl-note flat">Total measured distance: <b>{{ totalDistance() }} m</b> (position-capable events only; zone-level reads excluded). <span class="dsrc be">BE</span></p>
+              <h3>Movements per day</h3>
+              @for (c of perDay(); track c.name) {
+                <div class="bar-row"><span>{{ c.name }}</span><div class="bar"><i [style.width.%]="c.pct"></i></div><b>{{ c.label }}</b></div>
+              } @empty { <p class="empty">No data.</p> }
               <h3>Location heatmap <span class="dsrc be">BE</span></h3>
               <div class="heat">
-                @for (h of heatmap(); track h.zone) {
-                  <div class="heat-cell" [style.background]="'rgba(109, 40, 217, ' + (0.08 + h.level * 0.72) + ')'" [class.hot]="h.level > 0.6" [title]="h.zone + ': ' + h.visits + ' visit(s), dwell ' + h.dwell">
+                @for (h of heatmap(); track h.full) {
+                  <div class="heat-cell" [style.background]="'rgba(109, 40, 217, ' + (0.08 + h.level * 0.72) + ')'" [class.hot]="h.level > 0.6" [title]="h.full + ': ' + h.visits + ' visit(s), dwell ' + h.dwell">
                     <b>{{ h.zone }}</b><span>{{ h.visits }} visit{{ h.visits === 1 ? '' : 's' }} · {{ h.dwell }}</span>
                   </div>
-                }
+                } @empty { <p class="empty">No data.</p> }
               </div>
-              <h3>Geofence entry / exit events</h3>
+              <h3>Data gaps</h3>
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th>Event</th><th>Geofence / Zone</th><th>Timestamp</th><th>Source Event</th></tr></thead>
+                  <thead><tr><th>From</th><th>To</th><th>Duration</th></tr></thead>
                   <tbody>
-                    @for (g of geofenceEvents(); track g.key) {
-                      <tr class="click" (click)="selectEvent(g.eventId)">
-                        <td><span class="gf" [class.exit]="g.kind === 'Exit'">{{ g.kind === 'Entry' ? '↘ Entry' : '↗ Exit' }}</span></td>
-                        <td>{{ g.zone }}</td><td class="nowrap">{{ g.at }}</td><td class="nowrap evt">{{ g.eventId }}</td>
-                      </tr>
+                    @for (g of analyticsData()?.dataGaps ?? []; track g.from) {
+                      <tr><td class="nowrap">{{ fmtDateTime(g.from) }}</td><td class="nowrap">{{ fmtDateTime(g.to) }}</td><td class="nowrap">{{ g.duration }}</td></tr>
                     } @empty {
-                      <tr><td colspan="4" class="empty">No geofence events.</td></tr>
+                      <tr><td colspan="3" class="empty">No data gaps.</td></tr>
                     }
                   </tbody>
                 </table>
@@ -190,11 +184,11 @@
       </div>
 
       <footer class="pager">
-        <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} records</span>
+        <span>Showing {{ totalCount() ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ totalCount() }} records</span>
         <span class="pages">
           <button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>
           @for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }
-          <button (click)="go(page() + 1)" [disabled]="page() === pages()">›</button>
+          <button (click)="go(page() + 1)" [disabled]="page() >= pages()">›</button>
         </span>
         <span>Rows per page:
           <select [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)"><option [value]="10">10</option><option [value]="25">25</option><option [value]="50">50</option></select>
@@ -204,7 +198,13 @@
 
     <div class="side">
       <div class="panel">
-        <div class="map-head"><h2>📍 Movement Route (Map)</h2><select><option>Riverside Plant – Ground Floor</option></select></div>
+        <div class="map-head"><h2>📍 Movement Route (Map)</h2>
+          @if (route()?.floorPlans?.length) {
+            <select [ngModel]="route()!.floorPlanId ?? ''" (ngModelChange)="setFloor($event)" aria-label="Floor plan">
+              @for (f of route()!.floorPlans; track f.floorPlanId) { <option [value]="f.floorPlanId">{{ floorLabel(f) }}</option> }
+            </select>
+          }
+        </div>
         <ng-container *ngTemplateOutlet="plan" />
       </div>
       <div class="panel">
@@ -214,67 +214,71 @@
           <button [class.on]="panel() === 'summary'" (click)="panel.set('summary')">Summary</button>
         </div>
         @if (panel() === 'details') {
-          <div class="detail">
-            <div><h3>AST-0015</h3><p>Electric Pallet Jack</p><span class="chip stat">In Custody</span></div>
-            <dl>
-              <dt>Category</dt><dd>Production Equipment</dd>
-              <dt>Model</dt><dd>VF-3SS</dd>
-              <dt>Serial No.</dt><dd>VF3SS-784521</dd>
-              <dt>Tag ID</dt><dd>BLE-9F3A21</dd>
-              <dt>Current Location</dt><dd>Riverside Plant › Zone A</dd>
-              <dt>Custodian</dt><dd>Rohan Desai</dd>
-              <dt>Assigned To</dt><dd>Production</dd>
-              <dt>Status</dt><dd>Active</dd>
-              <dt>Condition</dt><dd>In Use</dd>
-            </dl>
-          </div>
-        } @else if (panel() === 'event') {
-          <div class="detail">
-            <div>
-              <h3>{{ selectedEvent().eventId }}</h3>
-              <p>{{ selectedEvent().date }}</p>
-              <span [class]="'chip ' + typeClass(selectedEvent().type)">{{ selectedEvent().type }}</span>
-              <span class="tag" [class.obs]="selectedEvent().kind === 'Observed'" [class.biz]="selectedEvent().kind !== 'Observed'">{{ selectedEvent().kind }}</span>
+          @if (asset(); as a) {
+            <div class="detail">
+              <div><h3>{{ a.assetCode }}</h3><p>{{ a.assetName || '–' }}</p><span class="chip stat">{{ a.custodyStatus }}</span></div>
+              <dl>
+                <dt>Category</dt><dd>{{ a.category || '–' }}</dd>
+                <dt>Model</dt><dd>{{ a.model || '–' }}</dd>
+                <dt>Serial No.</dt><dd>{{ a.serialNumber || '–' }}</dd>
+                <dt>Tag ID</dt><dd>{{ a.tagIds.length ? a.tagIds.join(', ') : '–' }}</dd>
+                <dt>Current Location</dt><dd>{{ a.currentLocation || '–' }} <small class="muted">({{ a.currentLocationSource }})</small></dd>
+                <dt>Last Seen</dt><dd>{{ fmtDateTime(a.lastSeenAt) }}</dd>
+                <dt>Custodian</dt><dd>{{ a.custodian || '–' }}</dd>
+                <dt>Assigned To</dt><dd>{{ a.assignedTo || '–' }}</dd>
+                <dt>Status</dt><dd>{{ a.status || '–' }}</dd>
+                <dt>Condition</dt><dd>{{ a.condition || '–' }}</dd>
+              </dl>
             </div>
-            <dl>
-              <dt>Event Source</dt><dd>{{ selectedEvent().source }}</dd>
-              <dt>From Location</dt><dd>{{ selectedEvent().from }}</dd>
-              <dt>To Location</dt><dd>{{ selectedEvent().to ?? '—' }}</dd>
-              <dt>Arrival Time</dt><dd>{{ selectedEvent().arrival }}</dd>
-              <dt>Departure Time</dt><dd>{{ selectedEvent().departure ?? 'Present (last seen ' + lastSeen + ')' }}</dd>
-              <dt>Dwell Time</dt><dd>{{ selectedEvent().dwell }}</dd>
-              <dt>Movement Duration</dt><dd>{{ selectedEvent().movementDuration }}</dd>
-              <dt>Historical Custodian</dt><dd>{{ selectedEvent().custodian }}</dd>
-              <dt>Movement Request Ref</dt><dd>{{ selectedEvent().movementRef ?? 'None' }}</dd>
-              <dt>Authorization</dt>
-              <dd>
-                @if (selectedEvent().authorization) {
-                  <span class="auth" [class.ok]="selectedEvent().authorization === 'Authorized'" [class.bad]="selectedEvent().authorization === 'Unauthorized'">● {{ selectedEvent().authorization }}</span>
-                } @else { Not applicable (no movement) }
-              </dd>
-              <dt>Geofence</dt><dd>{{ selectedEvent().geofence }}</dd>
-              <dt>Route</dt><dd>{{ selectedEvent().to ? (selectedEvent().inferred ? 'Inferred route (zone reads)' : 'Recorded route') : '—' }}</dd>
-              <dt>Confidence</dt><dd><span [class]="'conf ' + confClass(extra(selectedEvent()).confidence)">{{ extra(selectedEvent()).confidence }}%</span> <span class="dsrc be">BE</span></dd>
-              <dt>Movement Distance</dt><dd>{{ distanceLabel(selectedEvent()) }}</dd>
-              <dt>Normalized Event Type</dt><dd>{{ normType(selectedEvent()) }}</dd>
-            </dl>
-            <button type="button" class="btn sm norm-open" (click)="drawerId.set(selectedEvent().eventId)">View Normalized Event</button>
-          </div>
+          } @else {
+            <div class="detail"><p class="empty">{{ assetId() ? 'Loading asset…' : 'Choose an asset.' }}</p></div>
+          }
+        } @else if (panel() === 'event') {
+          @if (selectedEvent(); as e) {
+            <div class="detail">
+              <div>
+                <h3>{{ e.eventId }}</h3>
+                <p>{{ fmtDateTime(e.timestamp) }}</p>
+                <span [class]="'chip ' + typeClass(e.movementType)">{{ e.movementType }}</span>
+                <span class="tag" [class.obs]="isObserved(e)" [class.biz]="!isObserved(e)">{{ isObserved(e) ? 'Observed' : 'Authorized Transfer' }}</span>
+              </div>
+              <dl>
+                <dt>Event</dt><dd>{{ e.event }}</dd>
+                <dt>Event Source</dt><dd>{{ e.eventSource }}</dd>
+                <dt>From Location</dt><dd>{{ e.fromLocation ?? '—' }}</dd>
+                <dt>To Location</dt><dd>{{ e.toLocation ?? '—' }}</dd>
+                <dt>Arrival Time</dt><dd>{{ fmtDateTime(e.arrivedAt) }}</dd>
+                <dt>Departure Time</dt><dd>{{ e.departedAt ? fmtDateTime(e.departedAt) : '–' }}</dd>
+                <dt>Dwell Time</dt><dd>{{ dwellOf(e) }}</dd>
+                <dt>Movement Duration</dt><dd>{{ moveDurationOf(e) }}</dd>
+                <dt>Historical Custodian</dt><dd>{{ e.custodian || '–' }}</dd>
+                <dt>Movement Request Ref</dt><dd>{{ e.referenceNumber ?? 'None' }}</dd>
+                <dt>Route</dt><dd>{{ isMove(e) ? (e.inferred ? 'Inferred route (zone reads)' : 'Recorded route') : '—' }}</dd>
+                <dt>Gateways</dt><dd>{{ e.gatewayIds.length ? e.gatewayIds.join(', ') : '—' }}</dd>
+                <dt>Readings</dt><dd>{{ e.readingCount ?? '—' }}</dd>
+              </dl>
+              <button type="button" class="btn sm norm-open" (click)="drawerId.set(e.eventId)">View Event Record</button>
+            </div>
+          } @else {
+            <div class="detail"><p class="empty">Select an event in the timeline.</p></div>
+          }
         } @else {
           <div class="detail">
-            <dl>
-              <dt>Period</dt><dd>{{ firstSeen.slice(0, 6) }} – {{ lastSeen.slice(0, 11) }}</dd>
-              <dt>Locations visited</dt><dd>12</dd>
-              <dt>Movements</dt><dd>26</dd>
-              <dt>Longest dwell</dt><dd>3d 3h (Assembly)</dd>
-              <dt>Custody changes</dt><dd>3</dd>
-              <dt>First Seen</dt><dd>{{ firstSeen }}</dd>
-              <dt>Last Seen</dt><dd>{{ lastSeen }}</dd>
-              <dt>Total Duration</dt><dd>{{ totalDuration }}</dd>
-              <dt>Observed movements</dt><dd>{{ analytics()[0].value }}</dd>
-              <dt>Authorized transfers</dt><dd>{{ analytics()[1].value }}</dd>
-              <dt>Unauthorized</dt><dd>{{ analytics()[2].value }}</dd>
-            </dl>
+            @if (summary(); as s) {
+              <dl>
+                <dt>Period</dt><dd>{{ periodLabel() }}</dd>
+                <dt>Locations visited</dt><dd>{{ s.totalLocations }}</dd>
+                <dt>Movements</dt><dd>{{ s.totalMovements }}</dd>
+                <dt>First Seen</dt><dd>{{ fmtDateTime(s.firstSeen) }}</dd>
+                <dt>Last Seen</dt><dd>{{ fmtDateTime(s.lastSeen) }}</dd>
+                <dt>Total Duration</dt><dd>{{ s.totalDuration || '–' }}</dd>
+                <dt>Observed movements</dt><dd>{{ analytics()[0].value }}</dd>
+                <dt>Authorized transfers</dt><dd>{{ analytics()[1].value }}</dd>
+                <dt>Average dwell</dt><dd>{{ analytics()[3].value }}</dd>
+              </dl>
+            } @else {
+              <p class="empty">{{ loading() ? 'Loading…' : 'No summary.' }}</p>
+            }
           </div>
         }
       </div>
@@ -284,9 +288,9 @@
 
 @if (drawerEvent(); as ev) {
   <div class="drawer-bg" (click)="drawerId.set(null)">
-    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Normalized location event" (click)="$event.stopPropagation()">
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Location event record" (click)="$event.stopPropagation()">
       <div class="drawer-head">
-        <div><h3>Normalized Location Event</h3><small class="muted">{{ drawerId() }} · as stored by the location service after pipeline processing</small></div>
+        <div><h3>Location Event Record</h3><small class="muted">{{ drawerId() }} · as returned by the location history service</small></div>
         <button type="button" class="btn icon" aria-label="Close" (click)="drawerId.set(null)">✕</button>
       </div>
       <dl class="norm">
@@ -300,27 +304,41 @@
 }
 
 <ng-template #plan>
-  <div class="plan">
-    <div class="z store">Store</div>
-    <div class="z line1">Zone A</div>
-    <div class="z line2">Zone B</div>
-    <div class="z line3">Zone C</div>
-    <div class="z maint">Maintenance</div>
-    <div class="z asm">Assembly</div>
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-      <polyline points="26,82 26,22 34,22 34,56 78,56 78,38" fill="none" stroke="#6d28d9" stroke-width="1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke" />
-    </svg>
-    <i class="dot start"></i><i class="dot mid"></i><i class="dot end"></i>
-    @if (playEvent()) { <i class="dot play" [style.left.%]="playPos().x" [style.top.%]="playPos().y" title="Playback position"></i> }
-    <span class="inferred-note">Inferred route – BLE/RFID zone tracking, not exact path</span>
-  </div>
+  @if (route()?.map; as m) {
+    <div class="plan">
+      @if (m.fileUrl) { <img class="plan-bg" [src]="m.fileUrl" [alt]="m.name ?? 'Floor plan'" /> }
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+        @for (zn of m.zones; track zn.zoneId) {
+          @if (zn.points.length > 2) {
+            <polygon [attr.points]="zonePoints(zn.points)" [attr.fill]="(zn.color || '#6d28d9') + '33'" [attr.stroke]="zn.color || '#6d28d9'" vector-effect="non-scaling-stroke" />
+          } @else if (zn.radius) {
+            <ellipse [attr.cx]="zn.x + zn.w / 2" [attr.cy]="zn.y + zn.h / 2" [attr.rx]="zn.w / 2" [attr.ry]="zn.h / 2" [attr.fill]="(zn.color || '#6d28d9') + '33'" [attr.stroke]="zn.color || '#6d28d9'" vector-effect="non-scaling-stroke" />
+          } @else {
+            <rect [attr.x]="zn.x" [attr.y]="zn.y" [attr.width]="zn.w" [attr.height]="zn.h" [attr.fill]="(zn.color || '#6d28d9') + '33'" [attr.stroke]="zn.color || '#6d28d9'" vector-effect="non-scaling-stroke" />
+          }
+        }
+        @if (playback().length > 1) {
+          <polyline [attr.points]="routeLine()" fill="none" stroke="#6d28d9" stroke-width="1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke" />
+        }
+      </svg>
+      @for (zn of m.zones; track zn.zoneId) { <span class="zlabel" [style.left.%]="zn.x + zn.w / 2" [style.top.%]="zn.y">{{ zn.name }}</span> }
+      @for (p of playback(); track p.order) {
+        <i class="dot" [class.start]="p.kind === 'start'" [class.end]="p.kind === 'end'" [class.mid]="p.kind !== 'start' && p.kind !== 'end'"
+          [style.left.%]="p.x" [style.top.%]="p.y" [title]="p.order + '. ' + p.location + ' – ' + fmtDateTime(p.arrivedAt)"></i>
+      }
+      @if (playEvent()) { <i class="dot play" [style.left.%]="playPos().x" [style.top.%]="playPos().y" title="Playback position"></i> }
+      <span class="inferred-note">Inferred route – BLE/RFID zone tracking, not exact path</span>
+    </div>
+  } @else {
+    <div class="plan plan-empty"><p class="empty">{{ routeLoading() ? 'Loading route…' : 'The asset was not seen on a floor plan in this period.' }}</p></div>
+  }
   <div class="legend"><span><i class="ln"></i>Movement Route (inferred)</span><span><i class="dot start"></i>Start Location</span><span><i class="dot end"></i>End Location</span><span><i class="dot mid"></i>Intermediate Location</span><span><i class="dot play"></i>Playback</span></div>
   <div class="playback">
     <button type="button" class="btn icon" (click)="togglePlay()" [attr.aria-label]="playing() ? 'Pause playback' : 'Play playback'" [disabled]="!playback().length">{{ playing() ? '❚❚' : '▶' }}</button>
     <input type="range" min="0" [max]="playback().length ? playback().length - 1 : 0" [ngModel]="playIndex()" (ngModelChange)="seek($event)" [disabled]="!playback().length" aria-label="Playback timeline" />
     <span class="pb-info">
       @if (playEvent(); as e) {
-        <b>{{ playIndex() + 1 }}/{{ playback().length }}</b> · {{ e.date }} · {{ e.to ? e.from + ' → ' + e.to : e.from }}
+        <b>{{ playIndex() + 1 }}/{{ playback().length }}</b> · {{ fmtDateTime(e.arrivedAt) }} · {{ e.location }}
       } @else { No events }
     </span>
   </div>

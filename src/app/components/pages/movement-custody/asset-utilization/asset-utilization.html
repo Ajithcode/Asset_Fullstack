@@ -3,8 +3,8 @@
   <header class="head">
     <div>
       <h1>Asset Utilization</h1>
-      <p>How much movable and custody-managed assets are actually used vs idle – from check-out, reservation, custody and movement data.</p>
-      <span class="engine">📊 Sources: Check-Out/Check-In · Reservations · Custody · Movement (FD) · as of {{ asOfLabel }}</span>
+      <p>How much reservable assets are booked and used vs idle – from reservation, check-out, custody and movement data.</p>
+      <span class="engine">📊 Sources: Reservations · Check-Out/Check-In · Current Location · as of {{ asOfLabel() }}</span>
     </div>
     <div class="actions">
       <button class="btn" (click)="resetFilters()">⟳ Reset Filters</button>
@@ -21,36 +21,33 @@
   </div>
 
   <div class="filters">
-    <label>Site
-      <select [ngModel]="siteF()" (ngModelChange)="siteF.set($event)"><option value="">All Sites</option>@for (s of sites; track s) { <option [value]="s">{{ s }}</option> }</select>
+    <label>Location
+      <select [ngModel]="locF()" (ngModelChange)="setLoc($event)"><option value="">All Locations</option>@for (s of locs(); track s) { <option [value]="s">{{ s }}</option> }</select>
     </label>
     <label>Category
-      <select [ngModel]="catF()" (ngModelChange)="catF.set($event)"><option value="">All Categories</option>@for (c of cats; track c) { <option [value]="c">{{ c }}</option> }</select>
-    </label>
-    <label>Department
-      <select [ngModel]="deptF()" (ngModelChange)="deptF.set($event)"><option value="">All Departments</option>@for (d of depts; track d) { <option [value]="d">{{ d }}</option> }</select>
+      <select [ngModel]="catF()" (ngModelChange)="setCat($event)"><option value="">All Categories</option>@for (c of cats(); track c) { <option [value]="c">{{ c }}</option> }</select>
     </label>
     <div class="fld">
       <span class="flbl">Period</span>
       <div class="seg" role="group" aria-label="Period">
-        @for (p of periods; track p.d) { <button type="button" [class.on]="period() === p.d" (click)="period.set(p.d)">{{ p.label }}</button> }
+        @for (p of periods; track p.key) { <button type="button" [class.on]="period() === p.key" (click)="setPeriod(p.key)">{{ p.label }}</button> }
       </div>
     </div>
-    <input class="search" type="search" placeholder="Search Asset ID, name, custodian..." [ngModel]="q()" (ngModelChange)="q.set($event)" />
+    <input class="search" type="search" placeholder="Search Asset ID, name..." [ngModel]="q()" (ngModelChange)="setSearch($event)" />
   </div>
 
   <div class="charts">
     <div class="panel card">
-      <h2>📈 Utilization Trend (weekly)</h2>
-      <div class="trend" role="img" aria-label="Weekly utilization trend">
+      <h2>📈 Reservation Utilization Trend (monthly)</h2>
+      <div class="trend" role="img" aria-label="Monthly utilization trend">
         <span class="ref r90"><em>90%</em></span><span class="ref r30"><em>30%</em></span>
         @for (t of trend(); track t.label) {
-          <div class="col" [class.on]="t.on" [title]="'Week of ' + t.label + ': ' + t.pct + '%'">
-            <b>{{ t.pct }}%</b><i [style.height.%]="t.pct"></i><small>{{ t.label }}</small>
+          <div class="col" [class.on]="t.on" [title]="t.label + ': ' + (t.pct === null ? 'not available' : t.pct + '%')">
+            <b>{{ t.pct === null ? '–' : t.pct + '%' }}</b><i [style.height.%]="t.pct ?? 0"></i><small>{{ t.label }}</small>
           </div>
-        }
+        } @empty { <p class="empty">No data</p> }
       </div>
-      <p class="hint">Highlighted weeks fall inside the selected {{ period() }}-day period · dashed lines = 30% / 90% band limits.</p>
+      <p class="hint">Reserved and in-use working hours ÷ all working hours of each month{{ catF() ? ' (' + catF() + ')' : '' }} · highlighted = selected month · dashed lines = 30% / 90%.</p>
     </div>
     <div class="panel card">
       <h2>🗂 By Category</h2>
@@ -62,61 +59,53 @@
     </div>
     <div class="panel card">
       <h2>🏭 By Site</h2>
-      <div class="hbars">
-        @for (b of bySite(); track b.label) {
-          <div class="hb"><span class="hl">{{ b.label }} <small>({{ b.n }})</small></span><span class="ht"><i [style.width.%]="b.pct" [class]="bandClass(pctBand(b.pct))"></i></span><b>{{ b.pct }}%</b></div>
-        } @empty { <p class="empty">No data</p> }
-      </div>
+      <div class="hbars"><p class="empty">Not available yet – the service does not report utilization per site.</p></div>
     </div>
   </div>
 
   <div class="panel list">
     <div class="bar">
       <div class="tabs">
-        <button [class.on]="bandF() === ''" (click)="bandF.set('')">All ({{ bandChips()[0].n + bandChips()[1].n + bandChips()[2].n }})</button>
-        @for (c of bandChips(); track c.band) { <button [class.on]="bandF() === c.band" (click)="bandF.set(c.band)">{{ c.band }} ({{ c.n }})</button> }
+        <button [class.on]="stateF() === ''" (click)="stateF.set('')">All ({{ siteRows().length }})</button>
+        @for (c of stateChips(); track c.state) { <button [class.on]="stateF() === c.state" (click)="stateF.set(c.state)">{{ c.state }} ({{ c.n }})</button> }
       </div>
       <label class="sort">Sort
         <select [ngModel]="sortBy()" (ngModelChange)="sortBy.set($event)">
-          <option value="util-desc">Utilization ↓</option><option value="util-asc">Utilization ↑</option><option value="idle-desc">Idle days ↓</option><option value="id">Asset ID</option>
+          <option value="busy-desc">Busy hours ↓</option><option value="busy-asc">Busy hours ↑</option><option value="id">Asset ID</option>
         </select>
       </label>
     </div>
-    <div class="legend">Source: <span class="tag fe">FE</span> User entered <span class="tag be">BE</span> Backend computed <span class="tag fd">FD</span> Field device <span class="tag lm">LM</span> Linked module</div>
+    <div class="legend">Hours are summed from the asset's reservation, check-out and maintenance blocks in {{ periodLabel() }} (calendar time). Source: <span class="tag be">BE</span> Backend computed <span class="tag lm">LM</span> Linked module</div>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>Asset ID</th><th>Asset</th><th>Category</th><th>Site</th><th>Current Custodian <span class="tag lm">LM</span></th>
-            <th>Used Hrs <span class="tag be">BE</span></th><th>Available Hrs <span class="tag be">BE</span></th><th>Utilization <span class="tag be">BE</span></th>
-            <th>Reserved vs Used <span class="tag lm">LM</span></th><th>Last Used <span class="tag fd">FD</span></th><th>Idle Days</th><th>Band</th><th></th>
+            <th>Asset ID</th><th>Asset</th><th>Category</th><th>Location</th>
+            <th>Reserved Hrs <span class="tag lm">LM</span></th><th>In Use Hrs <span class="tag lm">LM</span></th><th>Maintenance Hrs <span class="tag lm">LM</span></th><th>Reservations</th><th></th>
           </tr>
         </thead>
         <tbody>
+          @if (error()) { <tr><td colspan="9" class="empty">{{ error() }} <button class="btn" (click)="load()">Retry</button></td></tr> }
+          @else if (loading() && !assets().length) { <tr><td colspan="9" class="empty">Loading…</td></tr> }
+          @else {
           @for (r of filtered(); track r.id) {
             <tr [class.sel]="r.id === selectedId()" (click)="view(r.id)">
-              <td class="id">{{ r.id }}</td>
-              <td class="nowrap"><b>{{ r.name }}</b><small class="sub"><span [class]="'ast ' + stateClass(r.state)">{{ r.state }}</span> · {{ r.dept }}</small></td>
+              <td class="id">{{ r.code }}</td>
+              <td class="nowrap"><b>{{ r.name }}</b><small class="sub"><span [class]="'ast ' + stateClass(r.state)">{{ r.state }}</span></small></td>
               <td class="nowrap">{{ r.cat }}</td>
-              <td class="nowrap">{{ r.site }}</td>
-              <td class="nowrap">@if (r.cust === '—') { <span class="muted">Pool (unassigned)</span> } @else { {{ r.cust }} }</td>
+              <td class="nowrap">{{ r.loc }}</td>
+              <td class="num">{{ r.resv }}</td>
               <td class="num">{{ r.used }}</td>
-              <td class="num">{{ r.availH }}</td>
-              <td class="nowrap"><span class="ubar"><i [style.width.%]="r.pct" [class]="bandClass(r.band)"></i></span><b class="pct">{{ r.pct }}%</b></td>
-              <td class="nowrap">
-                @if (r.resv > 0) { <span class="rv">{{ r.resv }} h / {{ r.used }} h</span><span class="ubar sm"><i class="rvb" [style.width.%]="resvPct(r)"></i></span><small class="sub">{{ resvPct(r) }}% of reserved used</small> }
-                @else { <span class="muted">Not reserved</span> }
-              </td>
-              <td class="nowrap">{{ lastUsed(r) }}</td>
-              <td class="num" [class.warn]="r.idle > 30">{{ r.idle }}</td>
-              <td><span [class]="'band ' + bandClass(r.band)">{{ r.band }}</span></td>
+              <td class="num">{{ r.maint }}</td>
+              <td class="num">{{ r.bookings }}</td>
               <td (click)="$event.stopPropagation()"><button class="ic" title="Open" (click)="view(r.id)">👁</button></td>
             </tr>
-          } @empty { <tr><td colspan="13" class="empty">No assets match the current filters.</td></tr> }
+          } @empty { <tr><td colspan="9" class="empty">No reservable assets match the current filters.</td></tr> }
+          }
         </tbody>
       </table>
     </div>
-    <footer class="pager"><span>{{ filtered().length }} of {{ siteRows().length }} assets · period {{ period() }} days · bands: Under-utilized &lt; 30% · Optimal 30–90% · Over-utilized &gt; 90%</span></footer>
+    <footer class="pager"><span>{{ filtered().length }} of {{ totalAssets() }} reservable assets · {{ periodLabel() }} · per-asset used vs available hours, idle days and site breakdown are not available yet</span></footer>
   </div>
 
   @if (sel(); as s) {
@@ -124,57 +113,46 @@
     <aside class="drawer" role="dialog" aria-label="Asset utilization detail">
       <header class="dh">
         <div>
-          <small>{{ s.id }} · <span [class]="'band ' + bandClass(s.band)">{{ s.band }}</span> · <span [class]="'ast ' + stateClass(s.state)">{{ s.state }}</span></small>
+          <small>{{ s.code }} · <span [class]="'ast ' + stateClass(s.state)">{{ s.state }}</span></small>
           <h2>{{ s.name }}</h2>
-          <p>{{ s.cat }} · {{ s.site }} · {{ s.dept }}</p>
+          <p>{{ s.cat }} · {{ s.loc }}</p>
         </div>
         <button class="ic x" (click)="close()" aria-label="Close">✕</button>
       </header>
       <div class="db">
         <div class="stats">
-          <div><small>Utilization ({{ period() }}d)</small><b>{{ s.pct }}%</b></div>
-          <div><small>Used / Available</small><b>{{ s.used }} / {{ s.availH }} h</b></div>
-          <div><small>Idle days</small><b [class.warn]="s.idle > 30">{{ s.idle }}</b></div>
-          <div><small>Check-outs (month)</small><b>{{ s.co }}</b></div>
+          <div><small>Reserved ({{ periodLabel() }})</small><b>{{ s.resv }} h</b></div>
+          <div><small>In use</small><b>{{ s.used }} h</b></div>
+          <div><small>Maintenance</small><b>{{ s.maint }} h</b></div>
+          <div><small>Reservations</small><b>{{ s.bookings }}</b></div>
         </div>
 
         <div>
-          <h3>Daily usage – last 30 days</h3>
-          <div class="heat">@for (h of heat(); track h.key) { <i [class]="'h' + h.lvl" [title]="h.label"></i> }</div>
-          <div class="heat-lg"><span>30 days ago</span><span class="sc"><i class="h0"></i>Idle <i class="h1"></i>&lt;30% <i class="h2"></i>30–60% <i class="h3"></i>60–90% <i class="h4"></i>&gt;90%</span><span>Today</span></div>
+          <h3>Daily availability – {{ periodLabel() }}</h3>
+          <div class="heat">@for (h of heat(); track h.key) { <i [class]="'h' + h.lvl" [title]="h.label"></i> } @empty { <span class="muted">Loading…</span> }</div>
+          <div class="heat-lg"><span>1st</span><span class="sc"><i class="h0"></i>Available <i class="h1"></i>Partly busy / pending <i class="h2"></i>Reserved <i class="h3"></i>In use <i class="h4"></i>Maintenance</span><span>End</span></div>
         </div>
 
-        <dl>
-          <dt>Current Custodian</dt><dd>@if (s.cust === '—') { <span class="muted">Pool (unassigned)</span> } @else { {{ s.cust }} }&nbsp;<span class="tag lm">LM</span></dd>
-          <dt>Shift Availability</dt><dd>{{ s.avail }} h / day&nbsp;<span class="tag fe">FE</span></dd>
-          <dt>Reserved vs Used</dt><dd>@if (s.resv > 0) { {{ s.resv }} h reserved · {{ s.used }} h used ({{ resvPct(s) }}%) } @else { Not reservable }&nbsp;<span class="tag lm">LM</span></dd>
-          <dt>Last Used</dt><dd>{{ lastUsed(s) }}&nbsp;<span class="tag fd">FD</span></dd>
-          <dt>Pending Requests</dt><dd>@if (s.pend > 0) { {{ s.pend }} from {{ s.reqSite }} } @else { None }&nbsp;<span class="tag lm">LM</span></dd>
-        </dl>
-
-        <div>
-          <h3>Recommendations <span class="tag be">BE</span></h3>
-          <ul class="recs">
-            @for (r of recs(); track r.title) {
-              <li [class]="r.tone"><span class="ri">{{ r.icon }}</span><div><b>{{ r.title }}</b><small>{{ r.why }}</small></div>
-                @if (r.link) { <a class="btn sm" [routerLink]="r.link" [queryParams]="{ asset: s.id }">{{ r.cta }}</a> }
-              </li>
-            }
-          </ul>
-        </div>
-
-        <div>
-          <h3>Usage Events</h3>
-          <ol class="evs">
-            @for (e of events(); track $index) {
-              <li><span [class]="'ek ' + evClass(e.kind)">{{ e.kind }}</span><div><b>{{ e.text }}</b><small>{{ when(e.at) }} · <a class="txn">{{ e.ref }}</a> <span [class]="'tag ' + e.src.toLowerCase()">{{ e.src }}</span></small></div></li>
-            } @empty { <li class="muted">No usage events in the last 90 days.</li> }
-          </ol>
-        </div>
+        @if (details(); as d) {
+          <dl>
+            <dt>Current Location</dt><dd>{{ d.currentLocation ?? '–' }}</dd>
+            <dt>Owner</dt><dd>{{ d.owner ?? '–' }}&nbsp;<span class="tag lm">LM</span></dd>
+            <dt>Current Custodian</dt><dd>{{ d.custodian ?? '–' }}&nbsp;<span class="tag lm">LM</span></dd>
+            <dt>Reservation Policy</dt><dd>{{ d.reservationPolicy }}</dd>
+          </dl>
+          <div>
+            <h3>Upcoming Usage</h3>
+            <ol class="evs">
+              @for (e of d.upcoming; track $index) {
+                <li><span [class]="'ek ' + evClass(e.type)">{{ e.type }}</span><div><b>{{ e.holder ?? e.reference ?? '–' }}</b><small>{{ when(e.start) }} – {{ when(e.end) }}@if (e.reservationNumber) { · <a class="txn">{{ e.reservationNumber }}</a> }</small></div></li>
+              } @empty { <li class="muted">No upcoming reservations, check-outs or maintenance.</li> }
+            </ol>
+          </div>
+        } @else { <p class="muted">Loading asset details…</p> }
 
         <div class="foot">
           <a class="btn" routerLink="/movement-custody/temporary-transfer" [queryParams]="{ asset: s.id }">⇄ Create Temporary Transfer</a>
-          <a class="btn primary" routerLink="/movement-custody/reservation-management" [queryParams]="{ asset: s.id }">📅 Reserve</a>
+          <a class="btn primary" routerLink="/movement-custody/reservation-management/reservation-request" [queryParams]="{ asset: s.id }">📅 Reserve</a>
         </div>
       </div>
     </aside>

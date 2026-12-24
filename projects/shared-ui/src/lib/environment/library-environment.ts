@@ -56,6 +56,8 @@ export const environment = {
   trackingApiUrl: svc(5490),
   // Shared Platform service (5540): workflow, checklist, calendar … engines
   sharedPlatformApiUrl: svc(5540),
+  // Movement & Custody service (5510)
+  movementCustodyApiUrl: svc(5510),
   // Project / site-hierarchy endpoints: gateway
   projectApiUrl: svc(5296),
 
