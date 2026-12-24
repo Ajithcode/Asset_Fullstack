@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Coords, SuccessDialog, SuccessDialogAction, pushToast } from 'shared-ui';
 import {
-  AssetAdditionalInformation, AssetBasicInformation, AssetClassification, AssetDocumentRef, AssetLocationAssignment, AssetPurchaseWarranty,
+  AssetAdditionalInformation, AssetBasicInformation, AssetIdentifierRef, AssetClassification, AssetDocumentRef, AssetLocationAssignment, AssetPurchaseWarranty,
   AssetRegistrationResult, AssetRegistrationSection, AssetRegistrationSectionBody, AssetRegistrationService,
 } from '../services/asset-registration/asset-registration';
 import {
@@ -54,6 +54,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  Smartphone,
   QrCode,
   RotateCcw,
   ScanBarcode,
@@ -475,7 +476,7 @@ export class AssetRegistration {
     ArrowLeft, ArrowRight, Box, Building, Calendar, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardList,
     CloudUpload, Cog, Copy, Cpu, Download, EllipsisVertical, FileClock, FileCog, FileImage, FileSpreadsheet, FileText, Flag, Folder,
     House, IdCard, Images, Info, LayoutGrid, ListChecks, Lock, MapIcon, MapPin, Maximize, Minimize, Minus, Paperclip, Pencil, Plus,
-    Printer, QrCode, RotateCcw,
+    Printer, QrCode, RotateCcw, Smartphone,
     ScanBarcode, ScanLine, Search, Settings, ShieldCheck, ShoppingCart, Square, SquareCheck, Tag, Trash2, TriangleAlert, Upload, User,
     Users, UsersRound, Wifi, X,
   };
@@ -973,6 +974,9 @@ export class AssetRegistration {
     });
     this.purchaseDocuments = (pw?.documents ?? []).filter((d) => d?.url).map(toDoc);
     this.attachments = (ai?.attachments ?? []).filter((d) => d?.url).map(toDoc);
+    this.identifiers = (ai?.identifiers ?? []).map((x) => ({
+      type: x.type, value: x.value ?? '', label: x.label ?? '', source: x.source ?? 'FE', status: x.status || 'Active',
+    }));
     this.images = (b?.images ?? []).filter(Boolean).map((url) => ({ src: url, url, alt: url.split('/').pop() ?? 'Asset image' }));
     this.activeImageIndex = 0;
     this.generateQr();
@@ -2183,7 +2187,63 @@ export class AssetRegistration {
         .filter((c) => c.label.trim())
         .map((c) => ({ fieldName: c.label.trim(), fieldType: c.apiType || c.type, value: c.options ? this.optionLabel(c.options, c.value) : c.value })),
       attachments: this.documentRefs('attachments'),
+      identifiers: this.identifiers
+        .filter((x) => x.type && x.value.trim())
+        .map((x) => ({ type: x.type, value: x.value.trim(), label: x.label.trim() || null, source: x.source, status: x.status })),
     };
+  }
+
+  // ----- Additional identifiers (saved with the Additional Information section) -----
+
+  /** Types the backend accepts (AssetIdentifierTypes). */
+  readonly identifierTypes = ['Barcode', 'QR Code', 'RFID', 'NFC'];
+  identifiers: { type: string; value: string; label: string; source: string; status: string }[] = [];
+
+  /** The server id every identifier resolves to: the draft or the registered asset. */
+  get identifierOwnerId(): string {
+    return this.editId || this.draftId;
+  }
+
+  addIdentifier(): void {
+    this.identifiers = [...this.identifiers, { type: 'RFID', value: '', label: '', source: 'FE', status: 'Unverified' }];
+  }
+
+  removeIdentifier(index: number): void {
+    this.identifiers = this.identifiers.filter((_, i) => i !== index);
+  }
+
+  /** Puts the cursor in the row's value box so a handheld / USB scanner can type the read value; it is then marked as device-read. */
+  scanIdentifier(index: number, input: HTMLInputElement): void {
+    const id = this.identifiers[index];
+    input.focus();
+    input.select();
+    if (id.value.trim()) {
+      id.source = 'FD';
+      id.status = 'Active';
+      this.showToast(`${id.type} ${id.value} linked to ${this.form.assetTag || 'this asset'}.`);
+    } else {
+      this.showToast(`Scan the ${id.type} tag now; the reader fills the value box.`);
+    }
+  }
+
+  /** True when the row's value repeats the primary barcode / RFID or another row. */
+  identifierClash(index: number): boolean {
+    const value = this.identifiers[index].value.trim().toLowerCase();
+    if (!value) return false;
+    const others = [this.form.barcode, this.form.rfidTag, ...this.identifiers.filter((_, i) => i !== index).map((i) => i.value)];
+    return others.some((v) => (v ?? '').trim().toLowerCase() === value);
+  }
+
+  /** Opens the label Scan & Print dialog; a printed row stops waiting for print. */
+  printIdentifier(index: number): void {
+    const id = this.identifiers[index];
+    if (id.status === 'Pending print') id.status = 'Active';
+    this.scanPrintOpen = true;
+  }
+
+  /** Values scanned on the mobile app arrive on the asset; here the Scan & Print dialog takes scanner input. */
+  scanWithMobile(): void {
+    this.scanPrintOpen = true;
   }
 
   /** True while a Next, Save as Draft or Submit request is in flight. */

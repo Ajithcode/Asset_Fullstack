@@ -229,6 +229,58 @@
             </span>
           </label>
         </div>
+
+        <!-- More identifiers per asset; all resolve to the same asset and are saved with Additional Information -->
+        <div class="sub-head sub-head--desc sub-head--spaced">
+          <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Tag" [size]="16"></lucide-icon></span>
+          <div>
+            <h3>Additional Identifiers</h3>
+            <p>Every barcode, QR and RFID tag below is linked to the same asset<ng-container *ngIf="identifierOwnerId"> ({{ identifierOwnerId | slice: 0 : 8 }}…)</ng-container></p>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" (click)="scanWithMobile()">
+            <lucide-icon [img]="icons.Smartphone" [size]="15"></lucide-icon>
+            Scan with Mobile
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="addIdentifier()">
+            <lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>
+            Add Identifier
+          </button>
+        </div>
+
+        <div class="xt-table" role="table" aria-label="Additional identifiers">
+          <div class="xt-row xt-row--ids xt-row--head" role="row">
+            <span role="columnheader">Type</span>
+            <span role="columnheader">Value</span>
+            <span role="columnheader">Label / Position</span>
+            <span role="columnheader">Status</span>
+            <span role="columnheader" class="sr-only">Actions</span>
+          </div>
+          <div class="xt-row xt-row--ids" role="row" *ngFor="let id of identifiers; let i = index">
+            <span class="select-wrap" role="cell">
+              <select class="control control--sm" aria-label="Identifier type" [(ngModel)]="id.type">
+                <option *ngFor="let t of identifierTypes" [value]="t">{{ t }}</option>
+              </select>
+            </span>
+            <input #idValue class="control control--sm mono" role="cell" aria-label="Identifier value" [class.is-invalid]="identifierClash(i)"
+              [title]="identifierClash(i) ? 'This value is already used by another identifier' : ''" [(ngModel)]="id.value"
+              placeholder="Scan or enter" />
+            <input class="control control--sm" role="cell" aria-label="Label or position" [(ngModel)]="id.label" placeholder="e.g. Canopy rear" />
+            <span role="cell" class="xt-status" [class.xt-status--ok]="id.status === 'Active'"
+              [class.xt-status--warn]="id.status === 'Pending print'">{{ id.status }}</span>
+            <span role="cell" class="xt-actions">
+              <button type="button" class="icon-btn" title="Scan / read" (click)="scanIdentifier(i, idValue)">
+                <lucide-icon [img]="icons.ScanLine" [size]="15"></lucide-icon>
+              </button>
+              <button type="button" class="icon-btn" title="Print label" (click)="printIdentifier(i)">
+                <lucide-icon [img]="icons.Printer" [size]="15"></lucide-icon>
+              </button>
+              <button type="button" class="icon-btn" title="Remove" (click)="removeIdentifier(i)">
+                <lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>
+              </button>
+            </span>
+          </div>
+          <p class="xt-empty" *ngIf="!identifiers.length">No additional identifiers. The primary barcode, QR code and RFID above are linked to this asset.</p>
+        </div>
       </ng-container>
 
       <!-- Step 2: Classification -->
