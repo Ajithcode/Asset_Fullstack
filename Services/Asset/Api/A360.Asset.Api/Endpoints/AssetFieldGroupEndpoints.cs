@@ -42,9 +42,16 @@ public static class AssetFieldGroupEndpoints
         string? search = null,
         string? status = null,
         int page = 1,
-        int pageSize = DefaultPageSize)
+        int pageSize = DefaultPageSize,
+        string? kind = null)
     {
         var groups = (await repository.GetAllAsync(cancellationToken)).Where(group => !group.IsDeleted);
+
+        // Groups saved before Kind existed are asset field groups.
+        if (!string.IsNullOrWhiteSpace(kind))
+        {
+            groups = groups.Where(group => string.Equals(group.Kind ?? AssetFieldGroupKinds.Asset, kind.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -59,7 +66,7 @@ public static class AssetFieldGroupEndpoints
             groups = groups.Where(group => string.Equals(group.Status, status.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
-        var filtered = groups.OrderBy(group => group.CreatedAt).ToList();
+        var filtered = groups.OrderBy(group => group.Order).ThenBy(group => group.CreatedAt).ToList();
 
         page = page < 1 ? 1 : page;
         pageSize = pageSize is < 1 or > MaxPageSize ? DefaultPageSize : pageSize;
@@ -119,6 +126,8 @@ public static class AssetFieldGroupEndpoints
                 GroupName = groupName,
                 Description = ContractText.TrimOrNull(request.Description),
                 Status = ActiveInactiveStatuses.Normalize(request.Status),
+                Kind = AssetFieldGroupKinds.Normalize(request.Kind) ?? AssetFieldGroupKinds.Asset,
+                Order = request.Order ?? await NextOrderAsync(repository, cancellationToken),
                 CreatedBy = ContractText.FirstNonEmpty(request.CreatedBy, currentUser?.UserName),
                 CreatedAt = DateTime.UtcNow,
                 ClientId = ContractText.FirstNonEmpty(request.ClientId, currentUser?.ClientId),
@@ -175,6 +184,8 @@ public static class AssetFieldGroupEndpoints
         group.GroupName = groupName;
         group.Description = ContractText.TrimOrNull(request.Description);
         group.Status = ActiveInactiveStatuses.Normalize(request.Status);
+        group.Kind = AssetFieldGroupKinds.Normalize(request.Kind) ?? group.Kind ?? AssetFieldGroupKinds.Asset;
+        group.Order = request.Order ?? group.Order;
         group.UpdatedBy = currentUserAccessor.GetCurrentUser()?.UserName;
         group.UpdatedAt = DateTime.UtcNow;
 
@@ -348,6 +359,13 @@ public static class AssetFieldGroupEndpoints
         return (await fieldRepository.GetByScopesAsync(GroupableScopes, cancellationToken))
             .Where(field => field.GroupId is not null)
             .ToLookup(field => field.GroupId!);
+    }
+
+    // New groups go after the existing ones.
+    private static async Task<int> NextOrderAsync(IAssetFieldGroupRepository repository, CancellationToken cancellationToken)
+    {
+        var groups = (await repository.GetAllAsync(cancellationToken)).Where(group => !group.IsDeleted).ToList();
+        return groups.Count == 0 ? 0 : groups.Max(group => group.Order) + 1;
     }
 
     private static IResult NotFound(string id)

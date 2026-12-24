@@ -36,6 +36,7 @@ public static class AssetServiceRequestEndpoints
         group.MapGet("/{id}", GetRequestAsync).WithName("GetAssetServiceRequest");
         group.MapPut("/{id}", UpdateRequestAsync).WithName("UpdateAssetServiceRequest");
         group.MapPost("/{id}/submit", SubmitRequestAsync).WithName("SubmitAssetServiceRequest");
+        group.MapPut("/{id}/rating", RateRequestAsync).WithName("RateAssetServiceRequest");
         group.MapDelete("/{id}", DeleteRequestAsync).WithName("DeleteAssetServiceRequest");
 
         // Updates tab (comments and status changes).
@@ -70,7 +71,8 @@ public static class AssetServiceRequestEndpoints
         AssetServiceRequestOptions.UpdateTypes.All,
         AssetServiceRequestOptions.FileTypes,
         AssetServiceRequestOptions.FileExtensions,
-        AssetServiceRequestOptions.RelatedAssetTypes.All));
+        AssetServiceRequestOptions.RelatedAssetTypes.All,
+        AssetServiceRequestOptions.Categories.All));
 
     /// <summary>
     /// Service requests, newest first. With assetRegistrationId, one asset's requests
@@ -87,6 +89,7 @@ public static class AssetServiceRequestEndpoints
         string? assignedToUserId = null,
         DateTime? fromDate = null,
         DateTime? toDate = null,
+        string? category = null,
         int page = 1,
         int pageSize = AssetServiceRequestRepository.DefaultPageSize)
     {
@@ -95,7 +98,8 @@ public static class AssetServiceRequestEndpoints
 
         var result = await repository.QueryAsync(
             new AssetServiceRequestQuery(search, assetRegistrationId, status, priority, requestType, assignedToUserId,
-                ContractText.DateOnly(fromDate), ContractText.DateOnly(toDate), page, pageSize),
+                ContractText.DateOnly(fromDate), ContractText.DateOnly(toDate), page, pageSize,
+                AssetServiceRequestOptions.Categories.NormalizeOrKeep(category)),
             cancellationToken);
 
         return Results.Ok(new AssetServiceRequestListResponse(
@@ -233,9 +237,43 @@ public static class AssetServiceRequestEndpoints
 
         var currentUser = currentUserAccessor.GetCurrentUser();
         request.Status = AssetServiceRequestRepository.OpenStatus;
+        if (request.AssignedTo is not null)
+        {
+            request.RespondedAt ??= DateTime.UtcNow;
+        }
         AddCreatedUpdate(request, currentUser);
 
         return await SaveAsync(request, $"{Describe(request)} submitted", repository, currentUser, eventLogger, cancellationToken);
+    }
+
+    /// <summary>Records the requester's satisfaction rating (1 to 5; 0 clears it).</summary>
+    private static async Task<IResult> RateRequestAsync(
+        string id,
+        RateAssetServiceRequestRequest body,
+        IAssetServiceRequestRepository repository,
+        ICurrentUserAccessor currentUserAccessor,
+        IEventLogger eventLogger,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (body.Rating is null)
+        {
+            errors["Rating"] = ["Rating is required"];
+        }
+        AssetServiceRequestValidationExtensions.ValidateRating(errors, body.Rating);
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        var request = await FindAsync(id, repository, cancellationToken);
+        if (request is null)
+        {
+            return RequestNotFound(id);
+        }
+
+        request.Rating = body.Rating == 0 ? null : body.Rating;
+        return await SaveAsync(request, $"{Describe(request)} - rated {body.Rating}", repository, currentUserAccessor.GetCurrentUser(), eventLogger, cancellationToken);
     }
 
     /// <summary>Deletes a draft. A submitted request is kept as a record; cancel it with a status update instead.</summary>
@@ -945,13 +983,27 @@ public static class AssetServiceRequestEndpoints
         request.RequestType = AssetServiceRequestOptions.RequestTypes.NormalizeOrKeep(body.RequestType);
         request.Priority = AssetServiceRequestOptions.Priorities.NormalizeOrKeep(body.Priority);
         request.RequestedDate = Utc(body.RequestedDate) ?? request.RequestedDate ?? DateTime.UtcNow;
-        request.TargetDate = ContractText.DateOnly(body.TargetDate);
+        request.Category = AssetServiceRequestOptions.Categories.NormalizeOrKeep(body.Category);
+        if (body.Rating is not null)
+        {
+            request.Rating = body.Rating == 0 ? null : body.Rating;
+        }
+        // Without a target date, the priority's resolution SLA sets it.
+        request.TargetDate = ContractText.DateOnly(body.TargetDate)
+            ?? (AssetServiceRequestOptions.ResolutionDays(request.Priority) is { } days
+                ? ContractText.DateOnly(request.RequestedDate)!.Value.AddDays(days)
+                : null);
         request.Description = ContractText.TrimOrNull(body.Description);
         request.Location = body.Location?.ToEntity() ?? DefaultLocation(asset, request);
         request.Department = body.Department?.ToEntity() ?? DefaultDepartment(asset, request);
         request.RequestedBy = body.RequestedBy?.ToEntity()
             ?? (currentUser is null ? null : new AssetServiceRequestPerson { UserId = currentUser.UserId ?? currentUser.Id, Name = currentUser.UserName });
         request.AssignedTo = body.AssignedTo?.ToEntity();
+        // First response: assigning a submitted request.
+        if (request.AssignedTo is not null && request.Status is not (null or AssetServiceRequestRepository.DraftStatus))
+        {
+            request.RespondedAt ??= DateTime.UtcNow;
+        }
         request.EstimatedDowntimeHours = body.EstimatedDowntimeHours;
         request.PlannedStart = Utc(body.PlannedStart);
         request.PlannedEnd = Utc(body.PlannedEnd);
@@ -1032,6 +1084,11 @@ public static class AssetServiceRequestEndpoints
         };
         CopyWorkOrder(link, found);
         request.WorkOrders.Add(link);
+        // First response: linking a submitted request to a work order.
+        if (request.Status != AssetServiceRequestRepository.DraftStatus)
+        {
+            request.RespondedAt ??= DateTime.UtcNow;
+        }
         return null;
     }
 
@@ -1045,18 +1102,38 @@ public static class AssetServiceRequestEndpoints
         link.AssignedTo = workOrder.AssignedTechnician;
     }
 
-    /// <summary>Changes the status; the first move to In Progress sets Actual Start and closing sets Actual End.</summary>
+    /// <summary>
+    /// Changes the status; the first move to In Progress sets Actual Start (and the first response), Resolved sets
+    /// Resolved At, closing sets Actual End. Reopening a resolved or closed request clears Actual End and Resolved At.
+    /// </summary>
     private static void SetStatus(AssetServiceRequest request, string status)
     {
+        var now = DateTime.UtcNow;
+        var wasFinished = request.Status is AssetServiceRequestRepository.ResolvedStatus or AssetServiceRequestRepository.ClosedStatus;
         request.Status = status;
         if (status == AssetServiceRequestRepository.InProgressStatus)
         {
-            request.ActualStart ??= DateTime.UtcNow;
+            request.ActualStart ??= now;
+            request.RespondedAt ??= now;
+        }
+        else if (status == AssetServiceRequestRepository.ResolvedStatus)
+        {
+            request.RespondedAt ??= now;
+            request.ResolvedAt ??= now;
         }
         else if (status == AssetServiceRequestRepository.ClosedStatus)
         {
-            request.ActualStart ??= DateTime.UtcNow;
-            request.ActualEnd ??= DateTime.UtcNow;
+            request.ActualStart ??= now;
+            request.ActualEnd ??= now;
+            request.RespondedAt ??= now;
+            request.ResolvedAt ??= now;
+        }
+
+        if (wasFinished && status is AssetServiceRequestRepository.OpenStatus or AssetServiceRequestRepository.InProgressStatus
+                or AssetServiceRequestRepository.OnHoldStatus)
+        {
+            request.ActualEnd = null;
+            request.ResolvedAt = null;
         }
     }
 

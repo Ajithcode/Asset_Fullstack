@@ -35,10 +35,17 @@ public static class AssetHierarchyEndpoints
         string? itemKind = null,
         string? status = null,
         string? parentId = null,
-        string? assetTypeId = null)
+        string? assetTypeId = null,
+        string? hierarchyType = null)
     {
         var all = await LoadItemsAsync(repository, cancellationToken);
         var items = all.AsEnumerable();
+
+        // Physical or Functional; items saved without a type are Physical.
+        if (!string.IsNullOrWhiteSpace(hierarchyType))
+        {
+            items = items.Where(item => string.Equals(AssetHierarchyTypes.Of(item), hierarchyType.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -82,9 +89,15 @@ public static class AssetHierarchyEndpoints
     private static async Task<IResult> GetTreeAsync(
         IAssetHierarchyItemRepository repository,
         CancellationToken cancellationToken,
-        string? rootId = null)
+        string? rootId = null,
+        string? hierarchyType = null)
     {
         var all = await LoadItemsAsync(repository, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(hierarchyType))
+        {
+            all = all.Where(item => string.Equals(AssetHierarchyTypes.Of(item), hierarchyType.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
         var childrenByParent = all.ToLookup(item => item.ParentId ?? string.Empty);
 
         IReadOnlyList<AssetHierarchyNodeResponse> Build(string parentKey, HashSet<string> path) =>
@@ -100,7 +113,9 @@ public static class AssetHierarchyEndpoints
                     child.ModelName,
                     child.ManufacturerName,
                     child.Status,
-                    Build(child.Id, [.. path, child.Id])))
+                    Build(child.Id, [.. path, child.Id]),
+                    child.Description,
+                    AssetHierarchyTypes.Of(child)))
                 .ToList();
 
         // With rootId, returns that item's branch; otherwise the whole tree from the top-level items.
@@ -119,7 +134,7 @@ public static class AssetHierarchyEndpoints
         {
             new AssetHierarchyNodeResponse(
                 root.Id, root.ItemKind, root.Name, root.AssetTag, root.AssetTypeName, root.ModelName, root.ManufacturerName, root.Status,
-                Build(root.Id, [root.Id]))
+                Build(root.Id, [root.Id]), root.Description, AssetHierarchyTypes.Of(root))
         });
     }
 
@@ -256,9 +271,14 @@ public static class AssetHierarchyEndpoints
 
         if (item.ParentId is { } parentId)
         {
-            if (!MongoObjectId.IsValid(parentId) || await repository.GetByIdAsync(parentId, cancellationToken) is not { IsDeleted: false })
+            var parent = MongoObjectId.IsValid(parentId) ? await repository.GetByIdAsync(parentId, cancellationToken) : null;
+            if (parent is not { IsDeleted: false })
             {
                 errors["ParentId"] = [$"Parent item '{parentId}' was not found"];
+            }
+            else if (AssetHierarchyTypes.Of(parent) != AssetHierarchyTypes.Of(item))
+            {
+                errors["ParentId"] = [$"Parent item '{parent.Name}' is in the {AssetHierarchyTypes.Of(parent)} hierarchy, not the {AssetHierarchyTypes.Of(item)} one"];
             }
             else if (excludeId is not null && await IsSelfOrDescendantAsync(parentId, excludeId, repository, cancellationToken))
             {

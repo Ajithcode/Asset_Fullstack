@@ -17,7 +17,9 @@ public sealed record SaveAssetHierarchyItemRequest(
     string? Status,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? Description = null,
+    string? HierarchyType = null)
 {
     public AssetHierarchyItem ToEntity(CurrentUser? currentUser)
     {
@@ -51,8 +53,40 @@ public sealed record SaveAssetHierarchyItemRequest(
         item.ModelId = ContractText.TrimOrNull(ModelId);
         item.ManufacturerId = ContractText.TrimOrNull(ManufacturerId);
         item.ManufacturerName = ContractText.TrimOrNull(ManufacturerName);
-        item.Status = ActiveInactiveStatuses.Normalize(Status);
+        item.Status = AssetHierarchyStatuses.Normalize(Status);
+        item.Description = ContractText.TrimOrNull(Description);
+        item.HierarchyType = AssetHierarchyTypes.Normalize(HierarchyType);
     }
+}
+
+public static class AssetHierarchyStatuses
+{
+    public static readonly string[] All = ["Active", "Under Maintenance", "In Repair", "Inactive"];
+
+    public static bool IsValid(string? status) =>
+        All.Contains(status?.Trim(), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>New items are Active unless a status is given; a known status is stored with its usual casing.</summary>
+    public static string Normalize(string? status) =>
+        All.FirstOrDefault(known => string.Equals(known, status?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? All[0];
+}
+
+public static class AssetHierarchyTypes
+{
+    public const string Physical = "Physical";
+    public const string Functional = "Functional";
+
+    public static readonly string[] All = [Physical, Functional];
+
+    public static bool IsValid(string? hierarchyType) =>
+        All.Contains(hierarchyType?.Trim(), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Physical unless "Functional" is given.</summary>
+    public static string Normalize(string? hierarchyType) =>
+        string.Equals(hierarchyType?.Trim(), Functional, StringComparison.OrdinalIgnoreCase) ? Functional : Physical;
+
+    /// <summary>The tree an item is in; items saved without a type are Physical.</summary>
+    public static string Of(AssetHierarchyItem item) => Normalize(item.HierarchyType);
 }
 
 public sealed record AssetHierarchyItemResponse(
@@ -76,6 +110,8 @@ public sealed record AssetHierarchyItemResponse(
     DateTime? UpdatedAt,
     string? ClientId,
     string? TenantId,
+    string? Description,
+    string HierarchyType,
     string? AssetRegistrationId = null)
 {
     public static AssetHierarchyItemResponse FromEntity(AssetHierarchyItem item, string? parentName, int childCount, string? assetRegistrationId = null)
@@ -101,6 +137,8 @@ public sealed record AssetHierarchyItemResponse(
             item.UpdatedAt,
             item.ClientId,
             item.TenantId,
+            item.Description,
+            AssetHierarchyTypes.Of(item),
             assetRegistrationId);
     }
 }
@@ -115,4 +153,6 @@ public sealed record AssetHierarchyNodeResponse(
     string? ModelName,
     string? ManufacturerName,
     string? Status,
-    IReadOnlyList<AssetHierarchyNodeResponse> Children);
+    IReadOnlyList<AssetHierarchyNodeResponse> Children,
+    string? Description = null,
+    string? HierarchyType = null);

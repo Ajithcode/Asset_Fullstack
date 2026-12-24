@@ -52,8 +52,9 @@ public sealed class AssetDisposalRequestRepository
                 builder.Regex("assets.asset_name", pattern)));
         }
 
-        AddExact(filters, "method.method", query.Method);
-        AddExact(filters, "reason", query.Reason);
+        // Method and reason accept a comma-separated list of equivalent spellings, e.g. "Donation,Donate".
+        AddAnyExact(filters, "method.method", query.Method);
+        AddAnyExact(filters, "reason", query.Reason);
 
         if (!string.IsNullOrWhiteSpace(query.ApproverUserId))
         {
@@ -148,12 +149,16 @@ public sealed class AssetDisposalRequestRepository
         return numbers;
     }
 
-    private static void AddExact(List<FilterDefinition<AssetDisposalRequest>> filters, string field, string? value)
+    private static void AddAnyExact(List<FilterDefinition<AssetDisposalRequest>> filters, string field, string? values)
     {
-        if (!string.IsNullOrWhiteSpace(value))
+        var list = (values ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (list.Length == 0)
         {
-            filters.Add(Builders<AssetDisposalRequest>.Filter.Regex(field, ExactIgnoreCase(value)));
+            return;
         }
+
+        var builder = Builders<AssetDisposalRequest>.Filter;
+        filters.Add(builder.Or(list.Select(value => builder.Regex(field, ExactIgnoreCase(value)))));
     }
 
     private static BsonRegularExpression ExactIgnoreCase(string value) =>

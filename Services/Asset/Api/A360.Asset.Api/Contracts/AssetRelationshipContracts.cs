@@ -22,10 +22,20 @@ public sealed record UpdateAssetRelationshipRequest(
 
 /// <summary>Send AssetRegistrationId for a registered asset, or ComponentId for a component of the main asset.</summary>
 /// <param name="RelationshipType">One of AssetRelationshipTypes.All; defaults to "Component" for a component and "Sub Asset" otherwise.</param>
+/// <param name="Direction">One of AssetRelationshipDirections.All; "Child" when empty.</param>
+/// <param name="To">Leave empty while the link is in place; cannot be before Since.</param>
+/// <param name="Status">"Active" (default) or "Inactive".</param>
 public sealed record AssetRelationshipSubAssetRequest(
     string? AssetRegistrationId,
     string? ComponentId,
-    string? RelationshipType);
+    string? RelationshipType,
+    string? Direction = null,
+    DateTime? Since = null,
+    DateTime? To = null,
+    string? Status = null,
+    string? Description = null,
+    string? Reference = null,
+    string? Remarks = null);
 
 public sealed record DeleteAssetRelationshipsRequest(IReadOnlyCollection<string>? Ids);
 
@@ -39,7 +49,10 @@ public static class AssetRelationshipTypes
     /// <summary>Goes out with the main asset (charger, case, cable); Movement &amp; Custody lists it as kit contents.</summary>
     public const string Accessory = "Accessory";
 
-    public static IEnumerable<string> All => [ConnectedAsset, SupportingAsset, Component, SubAsset, Accessory];
+    /// <summary>The linked asset is the parent of the main asset (Asset Relationship detail tab).</summary>
+    public const string ParentAsset = "Parent Asset";
+
+    public static IEnumerable<string> All => [ConnectedAsset, SupportingAsset, Component, SubAsset, Accessory, ParentAsset];
 
     public static bool IsValid(string? type) =>
         All.Any(value => string.Equals(value, type?.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -50,8 +63,44 @@ public static class AssetRelationshipTypes
         ?? (isComponent ? Component : SubAsset);
 }
 
+public static class AssetRelationshipDirections
+{
+    public const string Parent = "Parent";
+    public const string Child = "Child";
+    public const string Sibling = "Sibling";
+
+    public static IEnumerable<string> All => [Parent, Child, Sibling];
+
+    public static string? Normalize(string? direction) =>
+        All.FirstOrDefault(value => string.Equals(value, direction?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
+
+public static class AssetRelationshipLinkStatuses
+{
+    public const string Active = "Active";
+    public const string Inactive = "Inactive";
+
+    public static IEnumerable<string> All => [Active, Inactive];
+
+    public static string? Normalize(string? status) =>
+        All.FirstOrDefault(value => string.Equals(value, status?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
+
 internal static class AssetRelationshipAssets
 {
+    /// <summary>Copies the link details (direction, dates, status and texts) sent for a row.</summary>
+    public static AssetRelationshipSubAsset WithDetails(this AssetRelationshipSubAsset subAsset, AssetRelationshipSubAssetRequest request)
+    {
+        subAsset.Direction = AssetRelationshipDirections.Normalize(request.Direction) ?? AssetRelationshipDirections.Child;
+        subAsset.Since = ContractText.DateOnly(request.Since);
+        subAsset.To = ContractText.DateOnly(request.To);
+        subAsset.Status = AssetRelationshipLinkStatuses.Normalize(request.Status) ?? AssetRelationshipLinkStatuses.Active;
+        subAsset.Description = ContractText.TrimOrNull(request.Description);
+        subAsset.Reference = ContractText.TrimOrNull(request.Reference);
+        subAsset.Remarks = ContractText.TrimOrNull(request.Remarks);
+        return subAsset;
+    }
+
     public static void CopyMain(AssetRelationship relationship, AssetRegistration asset)
     {
         relationship.MainAssetRegistrationId = asset.AssetRegistrationId;
@@ -100,7 +149,14 @@ public sealed record AssetRelationshipSubAssetResponse(
     string? Tag,
     string RelationshipType,
     string? Category,
-    string? Location)
+    string? Location,
+    string Direction,
+    DateTime? Since,
+    DateTime? To,
+    string Status,
+    string? Description,
+    string? Reference,
+    string? Remarks)
 {
     public static AssetRelationshipSubAssetResponse FromEntity(AssetRelationshipSubAsset subAsset)
     {
@@ -111,7 +167,14 @@ public sealed record AssetRelationshipSubAssetResponse(
             subAsset.Tag,
             subAsset.RelationshipType,
             subAsset.Category,
-            subAsset.Location);
+            subAsset.Location,
+            subAsset.Direction ?? AssetRelationshipDirections.Child,
+            subAsset.Since,
+            subAsset.To,
+            subAsset.Status ?? AssetRelationshipLinkStatuses.Active,
+            subAsset.Description,
+            subAsset.Reference,
+            subAsset.Remarks);
     }
 }
 

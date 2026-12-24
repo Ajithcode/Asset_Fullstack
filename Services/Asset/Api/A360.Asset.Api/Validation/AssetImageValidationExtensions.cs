@@ -12,6 +12,9 @@ public static class AssetImageValidationExtensions
     private const int MaxAssets = 100;
     private const int MaxTags = 20;
     private const int TagMaxLength = 50;
+    private const int LinkedRefMaxLength = 30;
+    private const int AnnotationLabelMaxLength = 40;
+    private const int MaxAnnotations = 50;
 
     public static Dictionary<string, string[]> Validate(this CreateAssetImagesRequest request)
     {
@@ -42,6 +45,7 @@ public static class AssetImageValidationExtensions
             foreach (var image in images)
             {
                 ValidateFile(errors, $"Images[{index}]", image);
+                ValidateCapturedAt(errors, $"Images[{index}].CapturedAt", image.CapturedAt);
                 if (image.ImageName?.Trim().Length > NameMaxLength)
                 {
                     errors[$"Images[{index}].ImageName"] = [$"ImageName cannot be longer than {NameMaxLength} characters"];
@@ -52,6 +56,7 @@ public static class AssetImageValidationExtensions
         }
 
         ValidateDetails(errors, request.ImageType, request.Tags, request.Location, request.Remarks, request.Description);
+        ValidateCapture(errors, request.Source, request.CapturedAt, request.Component, request.LinkedRef);
 
         return errors;
     }
@@ -73,8 +78,50 @@ public static class AssetImageValidationExtensions
         }
 
         ValidateDetails(errors, request.ImageType, request.Tags, request.Location, request.Remarks, request.Description);
+        ValidateCapture(errors, request.Source, request.CapturedAt, request.Component, request.LinkedRef);
+
+        if (request.Annotations is { } annotations)
+        {
+            if (annotations.Count > MaxAnnotations)
+            {
+                errors["Annotations"] = [$"An image can have at most {MaxAnnotations} annotations"];
+            }
+            else if (annotations.Any(a => a.X is < 0 or > 100 || a.Y is < 0 or > 100 || double.IsNaN(a.X) || double.IsNaN(a.Y)))
+            {
+                errors["Annotations"] = ["Annotation X and Y must be percentages between 0 and 100"];
+            }
+            else if (annotations.Any(a => string.IsNullOrWhiteSpace(a.Label)))
+            {
+                errors["Annotations"] = ["Every annotation needs a label"];
+            }
+            else if (annotations.Any(a => a.Label!.Trim().Length > AnnotationLabelMaxLength))
+            {
+                errors["Annotations"] = [$"Annotation labels cannot be longer than {AnnotationLabelMaxLength} characters"];
+            }
+        }
 
         return errors;
+    }
+
+    private static void ValidateCapture(Dictionary<string, string[]> errors, string? source, DateTime? capturedAt, string? component, string? linkedRef)
+    {
+        if (!string.IsNullOrWhiteSpace(source) && !AssetImageOptions.Sources.IsValid(source))
+        {
+            errors["Source"] = [$"Source must be one of: {string.Join(", ", AssetImageOptions.Sources.All)}"];
+        }
+
+        ValidateCapturedAt(errors, "CapturedAt", capturedAt);
+        LimitText(errors, "Component", component, CodeMaxLength);
+        LimitText(errors, "LinkedRef", linkedRef, LinkedRefMaxLength);
+    }
+
+    private static void ValidateCapturedAt(Dictionary<string, string[]> errors, string field, DateTime? capturedAt)
+    {
+        // A little leeway for device clocks ahead of the server.
+        if (capturedAt is not null && capturedAt.Value.ToUniversalTime() > DateTime.UtcNow.AddDays(1))
+        {
+            errors[field] = ["Capture time cannot be in the future"];
+        }
     }
 
     private static void ValidateDetails(

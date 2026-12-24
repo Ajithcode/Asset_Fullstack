@@ -9,6 +9,9 @@ public interface IAssetConditionAssessmentRepository : IMongoRepository<AssetCon
 
     /// <summary>The asset's latest assessment by date, or null when it has none.</summary>
     Task<AssetConditionAssessment?> GetLatestAsync(string assetRegistrationId, CancellationToken cancellationToken = default);
+
+    /// <summary>The latest assessment of each of these assets (assets without one are left out).</summary>
+    Task<IReadOnlyCollection<AssetConditionAssessment>> GetLatestPerAssetAsync(IReadOnlyCollection<string> assetRegistrationIds, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Filters and paging for the assessment history. Empty values mean "all".</summary>

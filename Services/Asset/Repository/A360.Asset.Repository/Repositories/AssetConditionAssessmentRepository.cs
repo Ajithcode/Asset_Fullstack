@@ -62,6 +62,25 @@ public sealed class AssetConditionAssessmentRepository
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyCollection<AssetConditionAssessment>> GetLatestPerAssetAsync(
+        IReadOnlyCollection<string> assetRegistrationIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (assetRegistrationIds.Count == 0)
+        {
+            return [];
+        }
+
+        var builder = Builders<AssetConditionAssessment>.Filter;
+        return await Collection.Aggregate()
+            .Match(builder.And(
+                builder.Eq(assessment => assessment.IsDeleted, false),
+                builder.In(assessment => assessment.AssetRegistrationId, assetRegistrationIds)))
+            .Sort(LatestFirst)
+            .Group(assessment => assessment.AssetRegistrationId, group => group.First())
+            .ToListAsync(cancellationToken);
+    }
+
     private static SortDefinition<AssetConditionAssessment> LatestFirst =>
         Builders<AssetConditionAssessment>.Sort
             .Descending(assessment => assessment.AssessmentDate)

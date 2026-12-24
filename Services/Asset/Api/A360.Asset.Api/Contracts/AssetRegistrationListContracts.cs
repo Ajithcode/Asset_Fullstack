@@ -25,7 +25,13 @@ public sealed record AssetListItemResponse(
     string? Criticality,
     string? Manufacturer,
     DateTime? NextMaintenanceDate,
-    DateTime? CreatedAt)
+    DateTime? CreatedAt,
+    string? Model,
+    string? Condition,
+    string? SubCategory,
+    string? SerialNumber,
+    DateTime? WarrantyExpiry,
+    string? LifecycleStage)
 {
     public static AssetListItemResponse FromEntity(AssetRegistration asset, A360.Repository.Repositories.ZoneNames? zones = null)
     {
@@ -54,7 +60,13 @@ public sealed record AssetListItemResponse(
             asset.Classification.Criticality,
             asset.PurchaseWarranty.Purchase.Manufacturer,
             asset.AdditionalInformation.Operational.NextMaintenanceDate,
-            asset.CreatedAt);
+            asset.CreatedAt,
+            asset.BasicInformation.Model,
+            asset.BasicInformation.Condition,
+            asset.Classification.SubCategory,
+            asset.BasicInformation.SerialNumber,
+            asset.PurchaseWarranty.Warranty.WarrantyEndDate,
+            asset.Classification.LifecycleStage);
     }
 }
 
@@ -120,7 +132,9 @@ public sealed record AssetListFilterOptionsResponse(
     IReadOnlyList<AssetCustodianFilterOption> Custodians,
     IReadOnlyList<string> Criticalities,
     IReadOnlyList<string> Manufacturers,
-    IReadOnlyList<string> Conditions)
+    IReadOnlyList<string> Conditions,
+    IReadOnlyList<string>? LifecycleStages = null,
+    IReadOnlyList<string>? Models = null)
 {
     private static readonly string[] CriticalityRanks = ["Low", "Medium", "High", "Critical"];
 
@@ -162,7 +176,13 @@ public sealed record AssetListFilterOptionsResponse(
             custodians,
             criticalities,
             Distinct(assets.Select(asset => asset.PurchaseWarranty.Purchase.Manufacturer)),
-            Distinct(assets.Select(asset => asset.BasicInformation.Condition)));
+            Distinct(assets.Select(asset => asset.BasicInformation.Condition)),
+            // Standard stages first, in their usual order, then any other stage found on an asset.
+            AssetRegistrationOptions.LifecycleStages.All
+                .Concat(Distinct(assets.Select(asset => asset.Classification.LifecycleStage)))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            Distinct(assets.Select(asset => asset.BasicInformation.Model)));
     }
 
     private static List<string> Distinct(IEnumerable<string?> values)

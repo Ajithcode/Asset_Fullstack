@@ -74,6 +74,10 @@ public sealed class AssetImportJobDetails
     [BsonElement("mapping")]
     public List<AssetImportColumnMap> Mapping { get; set; } = [];
 
+    // Values given on the mapping step for every row, used where the row's own cell is empty (or the field is not mapped).
+    [BsonElement("fixed_values")]
+    public List<AssetImportFixedValue> FixedValues { get; set; } = [];
+
     [BsonElement("rows")]
     public List<AssetImportJobRow> Rows { get; set; } = [];
 
@@ -90,6 +94,16 @@ public sealed class AssetImportColumnMap
     // An import field key, e.g. "assetTag".
     [BsonElement("field")]
     public string Field { get; set; } = string.Empty;
+}
+
+public sealed class AssetImportFixedValue
+{
+    // An import field key, e.g. "department".
+    [BsonElement("field")]
+    public string Field { get; set; } = string.Empty;
+
+    [BsonElement("value")]
+    public string Value { get; set; } = string.Empty;
 }
 
 public sealed class AssetImportJobRow

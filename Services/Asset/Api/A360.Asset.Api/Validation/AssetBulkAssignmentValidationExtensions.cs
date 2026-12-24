@@ -140,12 +140,18 @@ internal static class AssetBulkAssignmentRowChecker
             assets.Select(asset => asset.AssetRegistrationId).ToList(),
             today,
             cancellationToken);
-        var currentAssignments = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Asset → the active assignments it is in, with their roles (an asset can hold several roles at once).
+        var currentAssignments = new Dictionary<string, List<(string Number, string? Role)>>(StringComparer.Ordinal);
         foreach (var assignment in activeAssignments)
         {
             foreach (var asset in assignment.Assets)
             {
-                currentAssignments.TryAdd(asset.AssetRegistrationId, assignment.AssignmentNumber);
+                if (!currentAssignments.TryGetValue(asset.AssetRegistrationId, out var held))
+                {
+                    currentAssignments[asset.AssetRegistrationId] = held = [];
+                }
+
+                held.Add((assignment.AssignmentNumber, assignment.Role));
             }
         }
 
@@ -178,6 +184,13 @@ internal static class AssetBulkAssignmentRowChecker
             var check = new RowCheck(row);
             var values = row.Values;
             var resolved = check.Resolved;
+
+            resolved.Role = AssetAssignmentRoles.Normalize(values.Role);
+            if (values.Role is not null && resolved.Role is null)
+            {
+                check.Error(AssetBulkAssignmentFields.Role, "Invalid role",
+                    $"'{values.Role}' is not one of: {string.Join(", ", AssetAssignmentRoles.All)}.");
+            }
 
             CheckAsset(check, values, assetsByTag, assetsBySerial, currentAssignments, firstRowOfAsset, common);
 
@@ -245,7 +258,7 @@ internal static class AssetBulkAssignmentRowChecker
         AssetBulkAssignmentValues values,
         IReadOnlyDictionary<string, AssetRegistration> assetsByTag,
         IReadOnlyDictionary<string, AssetRegistration> assetsBySerial,
-        IReadOnlyDictionary<string, string> currentAssignments,
+        IReadOnlyDictionary<string, List<(string Number, string? Role)>> currentAssignments,
         Dictionary<string, int> firstRowOfAsset,
         AssetBulkAssignmentCommonDetails? common)
     {
@@ -287,7 +300,9 @@ internal static class AssetBulkAssignmentRowChecker
                 $"The file has '{values.AssetType}'; the asset is registered as '{asset.Classification.AssetType}'.");
         }
 
-        if (currentAssignments.TryGetValue(asset.AssetRegistrationId, out var assignmentNumber))
+        // Only an assignment holding the same role (or none) stands in the way.
+        if (currentAssignments.TryGetValue(asset.AssetRegistrationId, out var held)
+            && held.FirstOrDefault(current => AssetAssignmentRoles.Clashes(current.Role, resolved.Role)).Number is { } assignmentNumber)
         {
             resolved.CurrentAssignmentNumber = assignmentNumber;
             check.Warning(AssetBulkAssignmentFields.AssetTag, "Asset already assigned",

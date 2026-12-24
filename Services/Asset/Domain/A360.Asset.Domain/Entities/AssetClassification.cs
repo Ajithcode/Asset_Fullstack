@@ -42,6 +42,18 @@ public sealed class AssetClassification
     [BsonElement("lifecycle_stage")]
     public string? LifecycleStage { get; set; }
 
+    // Tag (or registration id) of the asset this one belongs under in the asset hierarchy.
+    [BsonElement("parent_asset")]
+    public string? ParentAsset { get; set; }
+
+    // Financial asset class, e.g. "ppe-plant" (PPE - Plant & Machinery).
+    [BsonElement("asset_class")]
+    public string? AssetClass { get; set; }
+
+    // Inherited from the model when registered; can be overridden per asset.
+    [BsonElement("useful_life_years")]
+    public int? UsefulLifeYears { get; set; }
+
     [BsonElement("keywords")]
     public List<string> Keywords { get; set; } = [];
 }

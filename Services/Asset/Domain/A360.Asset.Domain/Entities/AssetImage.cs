@@ -60,4 +60,40 @@ public sealed class AssetImage : BaseEntity
 
     [BsonElement("height")]
     public int? Height { get; set; }
+
+    // Where the image came from: "Registration", "Mobile", "Inspection", "Maintenance", "IoT" or "Audit".
+    [BsonElement("source")]
+    public string? Source { get; set; }
+
+    // Original capture time (EXIF / device); differs from the upload date.
+    [BsonElement("captured_at")]
+    public DateTime? CapturedAt { get; set; }
+
+    // Component the image shows; empty for asset-level images.
+    [BsonElement("component")]
+    public string? Component { get; set; }
+
+    // Linked work order or inspection, e.g. "WO-2026-0412".
+    [BsonElement("linked_ref")]
+    public string? LinkedRef { get; set; }
+
+    [BsonElement("annotations")]
+    public List<AssetImageAnnotation> Annotations { get; set; } = [];
+
+    // The asset's primary image (header and Asset 360 profile); at most one per asset.
+    [BsonElement("is_primary")]
+    public bool IsPrimary { get; set; }
+}
+
+/// <summary>A labelled pin placed over an image; X and Y are percentages (0-100) of the image size.</summary>
+public sealed class AssetImageAnnotation
+{
+    [BsonElement("x")]
+    public double X { get; set; }
+
+    [BsonElement("y")]
+    public double Y { get; set; }
+
+    [BsonElement("label")]
+    public string Label { get; set; } = string.Empty;
 }

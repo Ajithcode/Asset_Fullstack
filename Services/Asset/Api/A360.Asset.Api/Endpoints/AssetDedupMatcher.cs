@@ -5,14 +5,20 @@ namespace A360.Asset.Api.Endpoints;
 
 /// <summary>
 /// Duplicate detection for Asset Merge / Dedup: a weighted similarity score between two assets, and the grouping
-/// of assets that score above the Low threshold. Same rules as the screen's original client-side matcher
+/// of assets that score above the Low threshold. Same rules as the screen's client-side matcher
 /// (projects/assets/src/app/asset-merge/dedup-match.ts), so scores do not change with the move to the API.
 /// </summary>
+/// <remarks>
+/// Rules saved with the original fields and no weights keep the original scoring. Rules with weights, or with any
+/// of the screen's newer criteria (mfrSerial, erpRef, rfid, mfrModel), are scored the newer way: a field either
+/// record leaves empty is unknown and left out, and without an exact identifier match (serial, ERP reference, RFID)
+/// a pair stays below High confidence.
+/// </remarks>
 public static class AssetDedupMatcher
 {
     public const string RegisterSource = "Asset List";
 
-    /// <summary>Weight of each comparable field.</summary>
+    /// <summary>Weight of each comparable field in the original scoring.</summary>
     private static readonly Dictionary<string, int> Weights = new()
     {
         ["name"] = 35,
@@ -22,6 +28,39 @@ public static class AssetDedupMatcher
         ["category"] = 10,
         ["location"] = 10
     };
+
+    /// <summary>Default weights of the screen's criteria; fields not listed take their original weight.</summary>
+    private static readonly Dictionary<string, int> CriteriaWeights = new()
+    {
+        ["mfrSerial"] = 30,
+        ["erpRef"] = 25,
+        ["rfid"] = 20,
+        ["mfrModel"] = 10,
+        ["name"] = 10,
+        ["location"] = 5
+    };
+
+    /// <summary>Criteria that identify an asset on their own: an exact match on one of these is needed for High confidence.</summary>
+    private static readonly HashSet<string> Identifiers = new(StringComparer.Ordinal) { "mfrSerial", "erpRef", "rfid", "serialNumber" };
+
+    private static readonly HashSet<string> CriteriaOnlyFields = new(StringComparer.Ordinal) { "mfrSerial", "erpRef", "rfid", "mfrModel" };
+
+    /// <summary>The weight a field counts with under these rules: the saved weight, else its default.</summary>
+    public static int WeightOf(string field, AssetDedupRules rules)
+    {
+        if (rules.Weights is not null && rules.Weights.TryGetValue(field, out var saved))
+        {
+            return saved;
+        }
+
+        return UsesCriteria(rules) && CriteriaWeights.TryGetValue(field, out var criteria)
+            ? criteria
+            : Weights.GetValueOrDefault(field, CriteriaWeights.GetValueOrDefault(field));
+    }
+
+    /// <summary>Whether the rules are scored the newer way (weights saved, or one of the screen's newer criteria chosen).</summary>
+    public static bool UsesCriteria(AssetDedupRules rules) =>
+        rules.Weights is { Count: > 0 } || rules.Fields.Any(CriteriaOnlyFields.Contains);
 
     public static AssetDedupRules DefaultRules() => new()
     {
@@ -66,7 +105,9 @@ public static class AssetDedupMatcher
             LastModified: modified?.ToString("yyyy-MM-ddTHH:mm") ?? string.Empty,
             ModifiedBy: asset.UpdatedBy ?? asset.CreatedBy ?? string.Empty,
             Source: RegisterSource,
-            InRegister: true);
+            InRegister: true,
+            Rfid: Text(basic.RfidTagId) ?? string.Empty,
+            ErpRef: null);
 
         return new Candidate(record, asset);
     }
@@ -137,6 +178,11 @@ public static class AssetDedupMatcher
     /// <summary>Match score 0-100. Serial numbers must match exactly; an empty serial counts as unknown (half weight).</summary>
     public static int MatchScore(AssetDedupRecordResponse a, AssetDedupRecordResponse b, AssetDedupRules rules)
     {
+        if (UsesCriteria(rules))
+        {
+            return CriteriaScore(a, b, rules);
+        }
+
         double total = 0;
         double got = 0;
         foreach (var (field, weight) in Weights)
@@ -156,6 +202,79 @@ public static class AssetDedupMatcher
         }
 
         return total == 0 ? 0 : (int)Math.Round(got / total * 100, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>
+    /// Match score 0-100 over the chosen fields both records have values for (an empty value is unknown, not a mismatch).
+    /// Without an exact match on an identifier the score is kept below the High threshold.
+    /// </summary>
+    private static int CriteriaScore(AssetDedupRecordResponse a, AssetDedupRecordResponse b, AssetDedupRules rules)
+    {
+        double total = 0;
+        double got = 0;
+        var identifierMatch = false;
+        foreach (var field in rules.Fields.Distinct(StringComparer.Ordinal))
+        {
+            var weight = WeightOf(field, rules);
+            if (weight <= 0 || CriterionSimilarity(field, a, b) is not { } similarity)
+            {
+                continue;
+            }
+
+            total += weight;
+            got += weight * similarity;
+            identifierMatch |= Identifiers.Contains(field) && similarity >= 1;
+        }
+
+        if (total == 0)
+        {
+            return 0;
+        }
+
+        var score = (int)Math.Round(got / total * 100, MidpointRounding.AwayFromZero);
+        return identifierMatch ? score : Math.Min(score, rules.High - 1);
+    }
+
+    /// <summary>Similarity of one field (0-1), or null when either record has no value for it.</summary>
+    private static double? CriterionSimilarity(string field, AssetDedupRecordResponse a, AssetDedupRecordResponse b)
+    {
+        switch (field)
+        {
+            case "mfrSerial":
+                return Exact(a.SerialNumber, b.SerialNumber) is { } serial ? (serial == 1 && SameMaker(a.Manufacturer, b.Manufacturer) ? 1 : 0) : null;
+            case "serialNumber":
+                return Exact(a.SerialNumber, b.SerialNumber);
+            case "erpRef":
+                return Exact(a.ErpRef, b.ErpRef);
+            case "rfid":
+                return Exact(a.Rfid, b.Rfid);
+            case "mfrModel":
+                if (Squash(a.Model).Length == 0 || Squash(b.Model).Length == 0)
+                {
+                    return null;
+                }
+
+                return SameMaker(a.Manufacturer, b.Manufacturer) ? Similarity(a.Model, b.Model) : 0;
+            default:
+                var x = Value(a, field);
+                var y = Value(b, field);
+                return Squash(x).Length == 0 || Squash(y).Length == 0 ? null : Similarity(x, y);
+        }
+    }
+
+    private static double? Exact(string? a, string? b)
+    {
+        var x = Squash(a ?? string.Empty);
+        var y = Squash(b ?? string.Empty);
+        return x.Length == 0 || y.Length == 0 ? null : x == y ? 1 : 0;
+    }
+
+    /// <summary>Manufacturers compare loosely ("Schneider" = "Schneider Electric"); an unknown manufacturer does not rule a match out.</summary>
+    private static bool SameMaker(string a, string b)
+    {
+        var x = Squash(a);
+        var y = Squash(b);
+        return x.Length == 0 || y.Length == 0 || x.StartsWith(y, StringComparison.Ordinal) || y.StartsWith(x, StringComparison.Ordinal);
     }
 
     /// <summary>Sørensen–Dice coefficient on letter pairs (0-1).</summary>

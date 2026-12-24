@@ -18,6 +18,32 @@ public sealed class AssetAdditionalInformation
     // Manuals, certificates, photos and other files uploaded through the Media service.
     [BsonElement("attachments")]
     public List<AssetDocument> Attachments { get; set; } = [];
+
+    // Template codes, inherited from the model or the registration template.
+    [BsonElement("component_template")]
+    public string? ComponentTemplate { get; set; }
+
+    [BsonElement("maintenance_template")]
+    public string? MaintenanceTemplate { get; set; }
+
+    [BsonElement("inspection_template")]
+    public string? InspectionTemplate { get; set; }
+
+    // Registration template the asset was created from, if any.
+    [BsonElement("template_code")]
+    public string? TemplateCode { get; set; }
+
+    // Meters tracked on the asset (run hours, energy, ...) with their opening reading.
+    [BsonElement("meters")]
+    public List<AssetMeter> Meters { get; set; } = [];
+
+    // IoT devices (gateways, sensors, beacons) mapped to the asset, by device id.
+    [BsonElement("mapped_devices")]
+    public List<string> MappedDevices { get; set; } = [];
+
+    // Extra identifiers beyond the primary barcode / QR / RFID / NFC, e.g. a second RFID tag on the canopy.
+    [BsonElement("identifiers")]
+    public List<AssetIdentifier> Identifiers { get; set; } = [];
 }
 
 [BsonIgnoreExtraElements]
@@ -111,4 +137,52 @@ public sealed class AssetCustomField
 
     [BsonElement("value")]
     public string? Value { get; set; }
+
+    // Choices for a Dropdown field.
+    [BsonElement("options")]
+    public List<string>? Options { get; set; }
+
+    [BsonElement("max_length")]
+    public int? MaxLength { get; set; }
+}
+
+[BsonIgnoreExtraElements]
+public sealed class AssetMeter
+{
+    [BsonElement("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [BsonElement("unit")]
+    public string? Unit { get; set; }
+
+    // FD = read from a device, FE = entered manually.
+    [BsonElement("source")]
+    public string? Source { get; set; }
+
+    // Opening reading at registration.
+    [BsonElement("reading")]
+    public string? Reading { get; set; }
+}
+
+[BsonIgnoreExtraElements]
+public sealed class AssetIdentifier
+{
+    // Barcode, QR Code, RFID or NFC.
+    [BsonElement("type")]
+    public string Type { get; set; } = string.Empty;
+
+    [BsonElement("value")]
+    public string Value { get; set; } = string.Empty;
+
+    // Where the tag sits on the asset, e.g. "Control panel door".
+    [BsonElement("label")]
+    public string? Label { get; set; }
+
+    // FD = read from a device, FE = entered manually.
+    [BsonElement("source")]
+    public string? Source { get; set; }
+
+    // Active, Pending print or Unverified.
+    [BsonElement("status")]
+    public string? Status { get; set; }
 }

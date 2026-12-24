@@ -19,6 +19,8 @@ internal static class AssetAuditPlanner
     private static readonly DayOfWeek[] Weekdays =
         [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday];
 
+    private static readonly DayOfWeek[] MondayToSaturday = [.. Weekdays, DayOfWeek.Saturday];
+
     /// <summary>The working dates from StartDate to EndDate (both included); empty when the dates are missing.</summary>
     public static List<DateTime> WorkingDates(AssetAuditSchedule schedule)
     {
@@ -30,6 +32,7 @@ internal static class AssetAuditPlanner
         var days = schedule.WorkingDays switch
         {
             AssetAuditOptions.AllDays => Enum.GetValues<DayOfWeek>(),
+            AssetAuditOptions.MondayToSaturday => MondayToSaturday,
             AssetAuditOptions.CustomDays => schedule.CustomDays
                 .Select(day => Enum.TryParse<DayOfWeek>(day, ignoreCase: true, out var parsed) ? parsed : (DayOfWeek?)null)
                 .OfType<DayOfWeek>()

@@ -87,6 +87,43 @@ public sealed class AssetAssignmentRecord : BaseEntity
 
     [BsonElement("custom_fields")]
     public AssetAssignmentCustomFields CustomFields { get; set; } = new();
+
+    // Assignment Type (role) the assignee plays for the assets: "Ownership", "Custodianship", "User", "Location",
+    // "Project", "Temporary" or "Customer". One asset can hold several roles at once. Null on older records.
+    [BsonElement("role")]
+    public string? Role { get; set; }
+
+    // Acceptance: whether the assignee must accept the responsibility, how, and where that stands
+    // ("Accepted", "Pending", "Declined" or "Not Required").
+    [BsonElement("require_acceptance")]
+    public bool RequireAcceptance { get; set; }
+
+    // e.g. "Digital signature (mobile / e-mail link)".
+    [BsonElement("acceptance_method")]
+    public string? AcceptanceMethod { get; set; }
+
+    [BsonElement("acceptance")]
+    public string? Acceptance { get; set; }
+
+    [BsonElement("signed_by")]
+    public string? SignedBy { get; set; }
+
+    [BsonElement("signed_on")]
+    public DateTime? SignedOn { get; set; }
+
+    // Approval: whether the assignment must be approved, by whom, and where that stands ("Approved", "Pending" or "Rejected").
+    [BsonElement("require_approval")]
+    public bool RequireApproval { get; set; }
+
+    // e.g. "Department Manager".
+    [BsonElement("approver")]
+    public string? Approver { get; set; }
+
+    [BsonElement("approval")]
+    public string? Approval { get; set; }
+
+    [BsonElement("approved_by")]
+    public string? ApprovedBy { get; set; }
 }
 
 /// <summary>A selected asset, as it was when assigned.</summary>

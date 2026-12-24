@@ -50,4 +50,18 @@ public sealed class AssetComponent : BaseEntity
 
     [BsonElement("description")]
     public string? Description { get; set; }
+
+    // A structure node only groups other components (e.g. "Cooling System") and carries no tag of its own.
+    [BsonElement("structure")]
+    public bool Structure { get; set; }
+
+    // What the row represents: Asset, Sub-asset, Installed Component, Spare Part or Consumable. Null is read as Installed Component.
+    [BsonElement("entity")]
+    public string? Entity { get; set; }
+
+    [BsonElement("removal_date")]
+    public DateTime? RemovalDate { get; set; }
+
+    [BsonElement("warranty_expiry")]
+    public DateTime? WarrantyExpiry { get; set; }
 }

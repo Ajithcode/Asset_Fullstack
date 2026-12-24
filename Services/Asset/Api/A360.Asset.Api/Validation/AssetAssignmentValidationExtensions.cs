@@ -14,7 +14,8 @@ public static class AssetAssignmentValidationExtensions
     /// A draft only needs at least one asset; the fields marked * on screen are required when confirming.
     /// Values that are sent are always checked (allowed options, lengths, date order).
     /// </summary>
-    public static Dictionary<string, string[]> Validate(this CreateAssetAssignmentRequest request, bool saveAsDraft)
+    /// <param name="isNew">A new assignment's reminder cannot be dated in the past.</param>
+    public static Dictionary<string, string[]> Validate(this CreateAssetAssignmentRequest request, bool saveAsDraft, bool isNew = false)
     {
         var errors = new Dictionary<string, string[]>();
 
@@ -103,6 +104,13 @@ public static class AssetAssignmentValidationExtensions
                 break;
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Role) && !AssetAssignmentRoles.IsValid(request.Role))
+        {
+            errors["Role"] = [$"Role must be one of: {string.Join(", ", AssetAssignmentRoles.All)}"];
+        }
+
+        MaxLength(errors, "AcceptanceMethod", request.AcceptanceMethod, TextMaxLength);
+        MaxLength(errors, "Approver", request.Approver, TextMaxLength);
         MaxLength(errors, "AssignmentType", request.AssignmentType, TextMaxLength);
         MaxLength(errors, "CostCenter", request.CostCenter, TextMaxLength);
         MaxLength(errors, "Purpose", request.Purpose, RemarksMaxLength);
@@ -119,6 +127,10 @@ public static class AssetAssignmentValidationExtensions
             if (!saveAsDraft && request.Reminder.ReminderDate is null)
             {
                 errors["Reminder.ReminderDate"] = ["ReminderDate is required when a reminder is set"];
+            }
+            else if (isNew && request.Reminder.ReminderDate is { } reminderDate && reminderDate.Date < DateTime.UtcNow.Date)
+            {
+                errors["Reminder.ReminderDate"] = ["ReminderDate must be today or later"];
             }
 
             MaxLength(errors, "Reminder.Message", request.Reminder.Message, RemarksMaxLength);

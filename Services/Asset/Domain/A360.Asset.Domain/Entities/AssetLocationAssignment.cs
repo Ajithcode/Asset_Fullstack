@@ -74,6 +74,14 @@ public sealed class AssetLocation
 [BsonIgnoreExtraElements]
 public sealed class AssetAssignment
 {
+    // Legal entity / organization that holds the asset.
+    [BsonElement("organization")]
+    public string? Organization { get; set; }
+
+    // Person accountable for the asset (distinct from who it is assigned to day to day).
+    [BsonElement("owner")]
+    public string? Owner { get; set; }
+
     [BsonElement("custodian_department")]
     public string? CustodianDepartment { get; set; }
 

@@ -55,4 +55,24 @@ public sealed class AssetDocumentRecord : BaseEntity
 
     [BsonElement("file_size")]
     public long? FileSize { get; set; }
+
+    // "Public", "Internal", "Restricted" or "Confidential"; null on older records means Internal.
+    [BsonElement("access")]
+    public string? Access { get; set; }
+
+    // Send an expiry reminder to the document owner.
+    [BsonElement("notify")]
+    public bool Notify { get; set; }
+
+    // A draft may be saved before its file is uploaded; it is never shown as Active or Expired.
+    [BsonElement("draft")]
+    public bool Draft { get; set; }
+
+    // Short note about this version, e.g. "Initial upload".
+    [BsonElement("version_note")]
+    public string? VersionNote { get; set; }
+
+    // Module that owns the document (e.g. "Procurement"); documents owned by another module than Assets are read-only here.
+    [BsonElement("owner_module")]
+    public string? OwnerModule { get; set; }
 }

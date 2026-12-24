@@ -22,7 +22,8 @@ public sealed record AssetBasicInformationDto(
     string? Criticality,
     string? Description,
     List<string>? Images,
-    string? NfcUid = null)
+    string? NfcUid = null,
+    string? QrCode = null)
 {
     public AssetBasicInformation ToSection()
     {
@@ -40,7 +41,8 @@ public sealed record AssetBasicInformationDto(
             Criticality = ContractText.TrimOrNull(Criticality),
             Description = ContractText.TrimOrNull(Description),
             Images = ContractText.CleanList(Images, StringComparer.Ordinal),
-            NfcUid = ContractText.TrimOrNull(NfcUid)
+            NfcUid = ContractText.TrimOrNull(NfcUid),
+            QrCode = ContractText.TrimOrNull(QrCode)
         };
     }
 
@@ -61,7 +63,8 @@ public sealed record AssetBasicInformationDto(
                 section.Criticality,
                 section.Description,
                 section.Images,
-                section.NfcUid);
+                section.NfcUid,
+                section.QrCode);
     }
 }
 
@@ -78,7 +81,10 @@ public sealed record AssetClassificationDto(
     string? TaggingMethod,
     string? ComplianceCategory,
     string? LifecycleStage,
-    List<string>? Keywords)
+    List<string>? Keywords,
+    string? ParentAsset = null,
+    string? AssetClass = null,
+    int? UsefulLifeYears = null)
 {
     public AssetClassification ToSection()
     {
@@ -96,7 +102,10 @@ public sealed record AssetClassificationDto(
             TaggingMethod = AssetRegistrationDraftValidationExtensions.NormalizeTaggingMethod(ContractText.TrimOrNull(TaggingMethod)),
             ComplianceCategory = ContractText.TrimOrNull(ComplianceCategory),
             LifecycleStage = ContractText.TrimOrNull(LifecycleStage),
-            Keywords = ContractText.CleanList(Keywords, StringComparer.OrdinalIgnoreCase)
+            Keywords = ContractText.CleanList(Keywords, StringComparer.OrdinalIgnoreCase),
+            ParentAsset = ContractText.TrimOrNull(ParentAsset),
+            AssetClass = ContractText.TrimOrNull(AssetClass),
+            UsefulLifeYears = UsefulLifeYears
         };
     }
 
@@ -117,7 +126,10 @@ public sealed record AssetClassificationDto(
                 section.TaggingMethod,
                 section.ComplianceCategory,
                 section.LifecycleStage,
-                section.Keywords);
+                section.Keywords,
+                section.ParentAsset,
+                section.AssetClass,
+                section.UsefulLifeYears);
     }
 }
 
@@ -226,7 +238,9 @@ public sealed record AssetAssignmentDto(
     string? ResponsibleTeam,
     DateTime? AssignmentStartDate,
     DateTime? AssignmentEndDate,
-    bool? IsCurrent)
+    bool? IsCurrent,
+    string? Organization = null,
+    string? Owner = null)
 {
     public static readonly AssetAssignmentDto Empty =
         new(null, null, null, null, null, null, null, null, null);
@@ -243,7 +257,9 @@ public sealed record AssetAssignmentDto(
             ResponsibleTeam = ContractText.TrimOrNull(ResponsibleTeam),
             AssignmentStartDate = ContractText.DateOnly(AssignmentStartDate),
             AssignmentEndDate = ContractText.DateOnly(AssignmentEndDate),
-            IsCurrent = IsCurrent ?? false
+            IsCurrent = IsCurrent ?? false,
+            Organization = ContractText.TrimOrNull(Organization),
+            Owner = ContractText.TrimOrNull(Owner)
         };
     }
 
@@ -258,7 +274,9 @@ public sealed record AssetAssignmentDto(
             section.ResponsibleTeam,
             section.AssignmentStartDate,
             section.AssignmentEndDate,
-            section.IsCurrent);
+            section.IsCurrent,
+            section.Organization,
+            section.Owner);
     }
 }
 
@@ -337,7 +355,8 @@ public sealed record AssetPurchaseDto(
     string? PaymentTerms,
     string? ProcurementMethod,
     string? ProjectReference,
-    string? Remarks)
+    string? Remarks,
+    DateTime? InstallationDate = null)
 {
     public static readonly AssetPurchaseDto Empty =
         new(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
@@ -364,7 +383,8 @@ public sealed record AssetPurchaseDto(
             PaymentTerms = ContractText.TrimOrNull(PaymentTerms),
             ProcurementMethod = ContractText.TrimOrNull(ProcurementMethod),
             ProjectReference = ContractText.TrimOrNull(ProjectReference),
-            Remarks = ContractText.TrimOrNull(Remarks)
+            Remarks = ContractText.TrimOrNull(Remarks),
+            InstallationDate = ContractText.DateOnly(InstallationDate)
         };
     }
 
@@ -386,7 +406,8 @@ public sealed record AssetPurchaseDto(
             section.PaymentTerms,
             section.ProcurementMethod,
             section.ProjectReference,
-            section.Remarks);
+            section.Remarks,
+            section.InstallationDate);
     }
 }
 
@@ -399,7 +420,9 @@ public sealed record AssetWarrantyDto(
     bool? AmcIncluded,
     string? SupportCoverage,
     string? ServiceProvider,
-    string? WarrantyReference)
+    string? WarrantyReference,
+    string? AmcContract = null,
+    DateTime? AmcExpiry = null)
 {
     public static readonly AssetWarrantyDto Empty =
         new(null, null, null, null, null, null, null, null, null);
@@ -420,7 +443,9 @@ public sealed record AssetWarrantyDto(
             AmcIncluded = AmcIncluded ?? false,
             SupportCoverage = ContractText.TrimOrNull(SupportCoverage),
             ServiceProvider = ContractText.TrimOrNull(ServiceProvider),
-            WarrantyReference = ContractText.TrimOrNull(WarrantyReference)
+            WarrantyReference = ContractText.TrimOrNull(WarrantyReference),
+            AmcContract = ContractText.TrimOrNull(AmcContract),
+            AmcExpiry = ContractText.DateOnly(AmcExpiry)
         };
     }
 
@@ -435,7 +460,9 @@ public sealed record AssetWarrantyDto(
             section.AmcIncluded,
             section.SupportCoverage,
             section.ServiceProvider,
-            section.WarrantyReference);
+            section.WarrantyReference,
+            section.AmcContract,
+            section.AmcExpiry);
     }
 }
 
@@ -482,13 +509,49 @@ public static class WarrantyPeriodUnits
 
 public sealed record AssetSpecificationDto(string? Name, string? Value, string? Unit);
 
-public sealed record AssetCustomFieldDto(string? FieldName, string? FieldType, string? Value);
+public sealed record AssetCustomFieldDto(
+    string? FieldName,
+    string? FieldType,
+    string? Value,
+    List<string>? Options = null,
+    int? MaxLength = null);
+
+/// <summary>A meter tracked on the asset; Source is FD (read from a device) or FE (entered manually).</summary>
+public sealed record AssetMeterDto(string? Name, string? Unit, string? Source, string? Reading);
+
+/// <summary>An extra identifier linked to the asset; Type is Barcode, QR Code, RFID or NFC.</summary>
+public sealed record AssetIdentifierDto(string? Type, string? Value, string? Label, string? Source, string? Status);
+
+/// <summary>Identifier types an asset can carry besides its asset tag.</summary>
+public static class AssetIdentifierTypes
+{
+    public static readonly OptionList All = new("Barcode", "QR Code", "RFID", "NFC");
+
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["qr"] = "QR Code", ["qrcode"] = "QR Code", ["qr-code"] = "QR Code"
+    };
+
+    /// <summary>The type spelled as listed (e.g. "qr" → "QR Code"), or the trimmed value when not recognised.</summary>
+    public static string? Normalize(string? type)
+    {
+        var trimmed = ContractText.TrimOrNull(type);
+        return trimmed is not null && Aliases.TryGetValue(trimmed, out var listed) ? listed : All.NormalizeOrKeep(trimmed);
+    }
+}
 
 public sealed record AssetAdditionalInformationDto(
     AssetTechnicalDetailsDto? Technical,
     AssetOperationalDetailsDto? Operational,
     List<AssetCustomFieldDto>? CustomFields,
-    List<AssetDocumentDto>? Attachments)
+    List<AssetDocumentDto>? Attachments,
+    string? ComponentTemplate = null,
+    string? MaintenanceTemplate = null,
+    string? InspectionTemplate = null,
+    string? TemplateCode = null,
+    List<AssetMeterDto>? Meters = null,
+    List<string>? MappedDevices = null,
+    List<AssetIdentifierDto>? Identifiers = null)
 {
     public AssetAdditionalInformation ToSection()
     {
@@ -503,10 +566,39 @@ public sealed record AssetAdditionalInformationDto(
                 {
                     FieldName = field.FieldName!.Trim(),
                     FieldType = ContractText.TrimOrNull(field.FieldType),
-                    Value = ContractText.TrimOrNull(field.Value)
+                    Value = ContractText.TrimOrNull(field.Value),
+                    Options = field.Options is null ? null : ContractText.CleanList(field.Options, StringComparer.OrdinalIgnoreCase),
+                    MaxLength = field.MaxLength
                 })
                 .ToList(),
-            Attachments = AssetDocumentDto.ToSections(Attachments)
+            Attachments = AssetDocumentDto.ToSections(Attachments),
+            ComponentTemplate = ContractText.TrimOrNull(ComponentTemplate),
+            MaintenanceTemplate = ContractText.TrimOrNull(MaintenanceTemplate),
+            InspectionTemplate = ContractText.TrimOrNull(InspectionTemplate),
+            TemplateCode = ContractText.TrimOrNull(TemplateCode),
+            // Rows left without a name / value are blank form rows and are dropped.
+            Meters = (Meters ?? [])
+                .Where(meter => !string.IsNullOrWhiteSpace(meter?.Name))
+                .Select(meter => new AssetMeter
+                {
+                    Name = meter.Name!.Trim(),
+                    Unit = ContractText.TrimOrNull(meter.Unit),
+                    Source = ContractText.TrimOrNull(meter.Source)?.ToUpperInvariant(),
+                    Reading = ContractText.TrimOrNull(meter.Reading)
+                })
+                .ToList(),
+            MappedDevices = ContractText.CleanList(MappedDevices, StringComparer.OrdinalIgnoreCase),
+            Identifiers = (Identifiers ?? [])
+                .Where(identifier => !string.IsNullOrWhiteSpace(identifier?.Type) && !string.IsNullOrWhiteSpace(identifier.Value))
+                .Select(identifier => new AssetIdentifier
+                {
+                    Type = AssetIdentifierTypes.Normalize(identifier.Type)!,
+                    Value = identifier.Value!.Trim(),
+                    Label = ContractText.TrimOrNull(identifier.Label),
+                    Source = ContractText.TrimOrNull(identifier.Source)?.ToUpperInvariant(),
+                    Status = ContractText.TrimOrNull(identifier.Status)
+                })
+                .ToList()
         };
     }
 
@@ -518,9 +610,20 @@ public sealed record AssetAdditionalInformationDto(
                 AssetTechnicalDetailsDto.FromSection(section.Technical),
                 AssetOperationalDetailsDto.FromSection(section.Operational),
                 section.CustomFields
-                    .Select(field => new AssetCustomFieldDto(field.FieldName, field.FieldType, field.Value))
+                    .Select(field => new AssetCustomFieldDto(field.FieldName, field.FieldType, field.Value, field.Options, field.MaxLength))
                     .ToList(),
-                AssetDocumentDto.FromSections(section.Attachments));
+                AssetDocumentDto.FromSections(section.Attachments),
+                section.ComponentTemplate,
+                section.MaintenanceTemplate,
+                section.InspectionTemplate,
+                section.TemplateCode,
+                section.Meters
+                    .Select(meter => new AssetMeterDto(meter.Name, meter.Unit, meter.Source, meter.Reading))
+                    .ToList(),
+                section.MappedDevices,
+                section.Identifiers
+                    .Select(identifier => new AssetIdentifierDto(identifier.Type, identifier.Value, identifier.Label, identifier.Source, identifier.Status))
+                    .ToList());
     }
 }
 

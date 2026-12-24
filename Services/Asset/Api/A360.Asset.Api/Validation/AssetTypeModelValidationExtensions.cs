@@ -28,6 +28,38 @@ public static class AssetTypeModelValidationExtensions
         RequireText(errors, "ManufacturerName", request.ManufacturerName, NameMaxLength);
         ValidateStatus(errors, request.Status);
 
+        if (request.WarrantyMonths <= 0)
+        {
+            errors["WarrantyMonths"] = ["WarrantyMonths must be greater than 0"];
+        }
+
+        if (request.UsefulLifeYears <= 0)
+        {
+            errors["UsefulLifeYears"] = ["UsefulLifeYears must be greater than 0"];
+        }
+
+        var duplicateSpecs = (request.Specs ?? [])
+            .Where(spec => !string.IsNullOrWhiteSpace(spec?.Label))
+            .GroupBy(spec => spec.Label!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToList();
+        if (duplicateSpecs.Count > 0)
+        {
+            errors["Specs"] = [$"Spec labels must be unique: {string.Join(", ", duplicateSpecs)}"];
+        }
+
+        var duplicateMeters = (request.Meters ?? [])
+            .Where(meter => !string.IsNullOrWhiteSpace(meter?.Name))
+            .GroupBy(meter => meter.Name!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToList();
+        if (duplicateMeters.Count > 0)
+        {
+            errors["Meters"] = [$"Meter names must be unique: {string.Join(", ", duplicateMeters)}"];
+        }
+
         return errors;
     }
 

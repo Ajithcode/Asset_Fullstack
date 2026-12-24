@@ -31,6 +31,7 @@ public static class AssetCategoryTypeEndpoints
         IAssetCategoryTypeRepository repository,
         IAssetCategoryRepository categoryRepository,
         IAssetModelRepository modelRepository,
+        IAssetRegistrationRepository assetRepository,
         CancellationToken cancellationToken,
         string? search = null,
         string? status = null,
@@ -58,13 +59,15 @@ public static class AssetCategoryTypeEndpoints
 
         var categoryNames = (await categoryRepository.GetAllAsync(cancellationToken)).ToDictionary(category => category.Id, category => category.Name);
         var modelCounts = await modelRepository.CountByTypeAsync(cancellationToken);
+        var assetCounts = await assetRepository.CountByAssetTypeAsync(cancellationToken);
 
         return Results.Ok(types
             .OrderBy(type => type.TypeName, StringComparer.OrdinalIgnoreCase)
             .Select(type => AssetCategoryTypeResponse.FromEntity(
                 type,
                 categoryNames.GetValueOrDefault(type.CategoryId),
-                modelCounts.GetValueOrDefault(type.Id)))
+                modelCounts.GetValueOrDefault(type.Id),
+                CountAssets(type, assetCounts)))
             .ToList());
     }
 
@@ -73,12 +76,13 @@ public static class AssetCategoryTypeEndpoints
         IAssetCategoryTypeRepository repository,
         IAssetCategoryRepository categoryRepository,
         IAssetModelRepository modelRepository,
+        IAssetRegistrationRepository assetRepository,
         CancellationToken cancellationToken)
     {
         var type = await repository.GetByIdAsync(id, cancellationToken);
         return type is null || type.IsDeleted
             ? NotFound(id)
-            : Results.Ok(await ToResponseAsync(type, categoryRepository, modelRepository, cancellationToken));
+            : Results.Ok(await ToResponseAsync(type, categoryRepository, modelRepository, assetRepository, cancellationToken));
     }
 
     private static async Task<IResult> CreateTypeAsync(
@@ -86,6 +90,7 @@ public static class AssetCategoryTypeEndpoints
         IAssetCategoryTypeRepository repository,
         IAssetCategoryRepository categoryRepository,
         IAssetModelRepository modelRepository,
+        IAssetRegistrationRepository assetRepository,
         ICurrentUserAccessor currentUserAccessor,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -109,7 +114,7 @@ public static class AssetCategoryTypeEndpoints
 
         return Results.Created(
             $"/api/asset-category-types/{type.Id}",
-            await ToResponseAsync(type, categoryRepository, modelRepository, cancellationToken));
+            await ToResponseAsync(type, categoryRepository, modelRepository, assetRepository, cancellationToken));
     }
 
     private static async Task<IResult> UpdateTypeAsync(
@@ -118,6 +123,7 @@ public static class AssetCategoryTypeEndpoints
         IAssetCategoryTypeRepository repository,
         IAssetCategoryRepository categoryRepository,
         IAssetModelRepository modelRepository,
+        IAssetRegistrationRepository assetRepository,
         ICurrentUserAccessor currentUserAccessor,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -149,7 +155,7 @@ public static class AssetCategoryTypeEndpoints
 
         await eventLogger.LogAsync(EntityType, type.TypeCode, type.TypeName, EventAction.Updated, cancellationToken);
 
-        return Results.Ok(await ToResponseAsync(type, categoryRepository, modelRepository, cancellationToken));
+        return Results.Ok(await ToResponseAsync(type, categoryRepository, modelRepository, assetRepository, cancellationToken));
     }
 
     private static async Task<IResult> DeleteTypeAsync(
@@ -157,6 +163,7 @@ public static class AssetCategoryTypeEndpoints
         IAssetCategoryTypeRepository repository,
         IAssetModelRepository modelRepository,
         IAssetFieldLayoutRepository layoutRepository,
+        IAssetRegistrationRepository assetRepository,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -164,6 +171,12 @@ public static class AssetCategoryTypeEndpoints
         if (type is null || type.IsDeleted)
         {
             return NotFound(id);
+        }
+
+        var assetCount = CountAssets(type, await assetRepository.CountByAssetTypeAsync(cancellationToken));
+        if (assetCount > 0)
+        {
+            return Results.Conflict(new { message = $"Asset type '{type.TypeName}' is used by {assetCount} registered asset(s). Change their type first." });
         }
 
         if (await modelRepository.AnyInTypeAsync(id, cancellationToken))
@@ -218,11 +231,25 @@ public static class AssetCategoryTypeEndpoints
         AssetCategoryType type,
         IAssetCategoryRepository categoryRepository,
         IAssetModelRepository modelRepository,
+        IAssetRegistrationRepository assetRepository,
         CancellationToken cancellationToken)
     {
         var category = await categoryRepository.GetByIdAsync(type.CategoryId, cancellationToken);
         var modelCounts = await modelRepository.CountByTypeAsync(cancellationToken);
-        return AssetCategoryTypeResponse.FromEntity(type, category?.Name, modelCounts.GetValueOrDefault(type.Id));
+        var assetCounts = await assetRepository.CountByAssetTypeAsync(cancellationToken);
+        return AssetCategoryTypeResponse.FromEntity(type, category?.Name, modelCounts.GetValueOrDefault(type.Id), CountAssets(type, assetCounts));
+    }
+
+    // Assets name their asset type by name or code; both are counted.
+    private static long CountAssets(AssetCategoryType type, IReadOnlyDictionary<string, long> assetCountsByType)
+    {
+        var count = assetCountsByType.GetValueOrDefault(type.TypeName);
+        if (!string.Equals(type.TypeCode, type.TypeName, StringComparison.OrdinalIgnoreCase))
+        {
+            count += assetCountsByType.GetValueOrDefault(type.TypeCode);
+        }
+
+        return count;
     }
 
     private static IResult NotFound(string id)

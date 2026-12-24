@@ -12,6 +12,9 @@ public interface IAssetImageRepository : IMongoRepository<AssetImage>
     Task<IReadOnlyCollection<AssetImage>> GetFilterFieldsAsync(string? assetRegistrationId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyCollection<AssetImage>> GetByAssetRegistrationIdAsync(string assetRegistrationId, CancellationToken cancellationToken = default);
+
+    /// <summary>Makes the image the asset's primary image and clears the flag on the asset's other images.</summary>
+    Task SetPrimaryAsync(string assetRegistrationId, string imageId, string? updatedBy, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Filters and paging for the image list. Empty values mean "all".</summary>
@@ -24,7 +27,9 @@ public sealed record AssetImageQuery(
     string? Tag = null,
     string? UploadedBy = null,
     DateTime? UploadedFrom = null,
-    DateTime? UploadedTo = null);
+    DateTime? UploadedTo = null,
+    string? Source = null,
+    string? Component = null);
 
 public sealed record AssetImageQueryResult(
     IReadOnlyCollection<AssetImage> Items,

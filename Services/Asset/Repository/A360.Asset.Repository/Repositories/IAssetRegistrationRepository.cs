@@ -8,6 +8,23 @@ public interface IAssetRegistrationRepository : IMongoRepository<AssetRegistrati
     /// <summary>Whether a registered (not deleted) asset uses the tag, ignoring <paramref name="excludeAssetRegistrationId"/>.</summary>
     Task<bool> AssetTagExistsAsync(string assetTag, CancellationToken cancellationToken = default, string? excludeAssetRegistrationId = null);
 
+    /// <summary>
+    /// Registered (not deleted) assets, other than <paramref name="excludeAssetRegistrationId"/>, whose serial number equals
+    /// <paramref name="serialNumber"/> or whose barcode, QR code, RFID tag or NFC UID is one of <paramref name="identifiers"/>
+    /// (exact match, ignoring upper/lower case); at most 10.
+    /// </summary>
+    Task<IReadOnlyCollection<AssetRegistration>> FindPossibleDuplicatesAsync(
+        string? serialNumber,
+        IReadOnlyCollection<string> identifiers,
+        string? excludeAssetRegistrationId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Registered (not deleted) assets per model name, keyed ignoring case; assets without a model are left out.</summary>
+    Task<IReadOnlyDictionary<string, long>> CountByModelAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Registered (not deleted) assets per asset type name, keyed ignoring case; assets without a type are left out.</summary>
+    Task<IReadOnlyDictionary<string, long>> CountByAssetTypeAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Marks the asset deleted; false when no live asset has that id.</summary>
     Task<bool> SoftDeleteByAssetRegistrationIdAsync(string assetRegistrationId, string? deletedBy, CancellationToken cancellationToken = default);
 
@@ -31,7 +48,7 @@ public interface IAssetRegistrationRepository : IMongoRepository<AssetRegistrati
 
     /// <summary>
     /// Every registered asset with only the fields the asset list filters on (category, type, status, location,
-    /// department, custodian, criticality, manufacturer, condition), for building the filter dropdowns.
+    /// department, custodian, criticality, manufacturer, condition, model, lifecycle stage), for building the filter dropdowns.
     /// </summary>
     Task<IReadOnlyCollection<AssetRegistration>> GetFilterFieldsAsync(CancellationToken cancellationToken = default);
 

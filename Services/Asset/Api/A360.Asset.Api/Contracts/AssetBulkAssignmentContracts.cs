@@ -36,6 +36,7 @@ public static class AssetBulkAssignmentFields
     public const string Purpose = "purpose";
     public const string CostCenter = "costCenter";
     public const string Notes = "notes";
+    public const string Role = "role";
 
     public static readonly IReadOnlyList<AssetBulkAssignmentField> All =
     [
@@ -74,7 +75,10 @@ public static class AssetBulkAssignmentFields
             values => values.CostCenter, (values, value) => values.CostCenter = value),
         new(Notes, "Notes", "Text", false,
             ["remarks", "notesremarks", "comments"],
-            values => values.Notes, (values, value) => values.Notes = value)
+            values => values.Notes, (values, value) => values.Notes = value),
+        new(Role, "Role", "Lookup", false,
+            ["assignmentrole", "rolename"],
+            values => values.Role, (values, value) => values.Role = value)
     ];
 
     public static AssetBulkAssignmentField? Find(string? key) =>
@@ -92,10 +96,10 @@ public static class AssetBulkAssignmentSampleData
 {
     public static readonly IReadOnlyList<string?[]> Rows =
     [
-        ["IT-000456", "Dell Latitude 7440", "Laptop", "Employee", "Arjun Mehta", "IT Department", "Head Office - Floor 2", "2025-01-01", null, "Operational Use", "IT-001", "For daily operations"],
-        ["IT-000789", "Zebra TC53", "Barcode Scanner", "Department", "Operations", "Operations", "Warehouse - WH-01", "2025-02-01", null, "Inventory Scanning", null, null],
-        ["AV-000231", "Epson EB-L630U", "Projector", "Location", "Meeting Room 1", "Facilities", "Head Office - Floor 3", "2025-01-10", null, "Meeting Room Use", null, null],
-        ["EQ-000112", "Toyota 8FBE16", "Forklift", "Employee", "Ramesh Kumar", "Plant Operations", "Main Plant", "2025-08-05", "2025-12-20", "Material Handling", null, null]
+        ["IT-000456", "Dell Latitude 7440", "Laptop", "Employee", "Arjun Mehta", "IT Department", "Head Office - Floor 2", "2025-01-01", null, "Operational Use", "IT-001", "For daily operations", "User"],
+        ["IT-000789", "Zebra TC53", "Barcode Scanner", "Department", "Operations", "Operations", "Warehouse - WH-01", "2025-02-01", null, "Inventory Scanning", null, null, null],
+        ["AV-000231", "Epson EB-L630U", "Projector", "Location", "Meeting Room 1", "Facilities", "Head Office - Floor 3", "2025-01-10", null, "Meeting Room Use", null, null, null],
+        ["EQ-000112", "Toyota 8FBE16", "Forklift", "Employee", "Ramesh Kumar", "Plant Operations", "Main Plant", "2025-08-05", "2025-12-20", "Material Handling", null, null, "Temporary"]
     ];
 }
 
@@ -159,7 +163,8 @@ public sealed record AssetBulkAssignmentValuesDto(
     string? EndDate,
     string? Purpose,
     string? CostCenter,
-    string? Notes)
+    string? Notes,
+    string? Role = null)
 {
     public AssetBulkAssignmentValues ToEntity()
     {
@@ -176,7 +181,8 @@ public sealed record AssetBulkAssignmentValuesDto(
             EndDate = ContractText.TrimOrNull(EndDate),
             Purpose = ContractText.TrimOrNull(Purpose),
             CostCenter = ContractText.TrimOrNull(CostCenter),
-            Notes = ContractText.TrimOrNull(Notes)
+            Notes = ContractText.TrimOrNull(Notes),
+            Role = ContractText.TrimOrNull(Role)
         };
     }
 
@@ -194,7 +200,8 @@ public sealed record AssetBulkAssignmentValuesDto(
             values.EndDate,
             values.Purpose,
             values.CostCenter,
-            values.Notes);
+            values.Notes,
+            values.Role);
     }
 }
 
@@ -415,7 +422,8 @@ public sealed record AssetBulkAssignmentRecordResponse(
     AssetBulkAssignmentValuesDto Values,
     IReadOnlyCollection<AssetBulkAssignmentIssue> Issues,
     string? AssignmentNumber,
-    string? SkippedReason)
+    string? SkippedReason,
+    string? Role)
 {
     public static AssetBulkAssignmentRecordResponse FromRow(AssetBulkAssignmentRow row)
     {
@@ -444,7 +452,8 @@ public sealed record AssetBulkAssignmentRecordResponse(
             AssetBulkAssignmentValuesDto.FromEntity(values),
             row.Issues,
             row.AssignmentNumber,
-            row.SkippedReason);
+            row.SkippedReason,
+            resolved?.Role ?? values.Role);
     }
 
     /// <summary>The employee, department, place or entity name the row's asset goes to.</summary>

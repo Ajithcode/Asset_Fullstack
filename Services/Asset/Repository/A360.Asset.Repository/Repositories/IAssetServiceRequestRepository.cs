@@ -24,7 +24,8 @@ public sealed record AssetServiceRequestQuery(
     DateTime? FromDate,
     DateTime? ToDate,
     int Page,
-    int PageSize);
+    int PageSize,
+    string? Category = null);
 
 /// <param name="StatusCounts">Request counts per status for the same filters except Status.</param>
 public sealed record AssetServiceRequestQueryResult(

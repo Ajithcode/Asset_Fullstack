@@ -36,7 +36,7 @@ public sealed class AssetStatusConditionChange : BaseEntity
     [BsonElement("previous_status")]
     public string? PreviousStatus { get; set; }
 
-    // "Active", "Under Maintenance" or "Out of Service".
+    // "Active", "Standby", "Under Maintenance", "In Repair" or "Out of Service"; empty when only the condition changes.
     [BsonElement("new_status")]
     public string NewStatus { get; set; } = string.Empty;
 
@@ -47,7 +47,7 @@ public sealed class AssetStatusConditionChange : BaseEntity
     [BsonElement("previous_condition")]
     public string? PreviousCondition { get; set; }
 
-    // "Excellent", "Good", "Fair", "Poor" or "Critical".
+    // "Excellent", "Good", "Fair", "Poor" or "Critical"; empty when only the status changes.
     [BsonElement("new_condition")]
     public string NewCondition { get; set; } = string.Empty;
 
@@ -61,7 +61,7 @@ public sealed class AssetStatusConditionChange : BaseEntity
     [BsonElement("assessment_method")]
     public string? AssessmentMethod { get; set; }
 
-    // Inspection, Maintenance, Manual, IoT Alert, Audit or Operator Report.
+    // Inspection, Maintenance, Manual, IoT, IoT Alert, Audit or Operator Report.
     [BsonElement("assessment_source")]
     public string? AssessmentSource { get; set; }
 

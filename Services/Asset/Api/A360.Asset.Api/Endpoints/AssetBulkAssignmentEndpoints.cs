@@ -54,7 +54,8 @@ public static class AssetBulkAssignmentEndpoints
         [AssetBulkAssignmentFields.EndDate] = "Date, e.g. 2025-12-31. Leave blank for open ended",
         [AssetBulkAssignmentFields.Purpose] = "e.g. Operational Use",
         [AssetBulkAssignmentFields.CostCenter] = "e.g. IT-001",
-        [AssetBulkAssignmentFields.Notes] = "Up to 500 characters"
+        [AssetBulkAssignmentFields.Notes] = "Up to 500 characters",
+        [AssetBulkAssignmentFields.Role] = "Optional: Ownership, Custodianship, User, Location, Project, Temporary or Customer. An asset can hold several roles at once"
     };
 
     public static RouteGroupBuilder MapAssetBulkAssignmentEndpoints(this IEndpointRouteBuilder routes)
@@ -896,6 +897,10 @@ public static class AssetBulkAssignmentEndpoints
                     AssignmentReference = common?.Reference,
                     AssignmentReason = common?.AssignmentReason
                 },
+                Role = resolved.Role,
+                Acceptance = AssetAssignmentAcceptanceStatuses.NotRequired,
+                Approval = AssetAssignmentApprovalStatuses.Approved,
+                ApprovedBy = currentUser?.UserName,
                 Status = AssetAssignmentRepository.ActiveStatus,
                 CreatedBy = currentUser?.UserName,
                 CreatedAt = DateTime.UtcNow,
@@ -978,10 +983,13 @@ public static class AssetBulkAssignmentEndpoints
         CancellationToken cancellationToken)
     {
         var previousStatuses = new Dictionary<string, string?>(StringComparer.Ordinal);
-        var reassigned = assignable
+
+        // Asset → the role it is being given; it is taken only out of assignments that clash with that role.
+        var reassignedRoles = assignable
             .Where(row => row.Resolved?.CurrentAssignmentNumber is not null)
-            .Select(row => row.Resolved!.AssetRegistrationId!)
-            .ToHashSet(StringComparer.Ordinal);
+            .GroupBy(row => row.Resolved!.AssetRegistrationId!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Resolved!.Role, StringComparer.Ordinal);
+        var reassigned = reassignedRoles.Keys.ToHashSet(StringComparer.Ordinal);
 
         if (reassigned.Count == 0)
         {
@@ -990,18 +998,23 @@ public static class AssetBulkAssignmentEndpoints
 
         foreach (var assignment in activeAssignments)
         {
-            var released = assignment.Assets.Where(asset => reassigned.Contains(asset.AssetRegistrationId)).ToList();
+            var released = assignment.Assets
+                .Where(asset => reassignedRoles.TryGetValue(asset.AssetRegistrationId, out var role)
+                    && AssetAssignmentRoles.Clashes(assignment.Role, role))
+                .ToList();
             if (released.Count == 0)
             {
                 continue;
             }
+
+            var releasedIds = released.Select(asset => asset.AssetRegistrationId).ToHashSet(StringComparer.Ordinal);
 
             foreach (var asset in released)
             {
                 previousStatuses.TryAdd(asset.AssetRegistrationId, asset.PreviousStatus);
             }
 
-            assignment.Assets = assignment.Assets.Where(asset => !reassigned.Contains(asset.AssetRegistrationId)).ToList();
+            assignment.Assets = assignment.Assets.Where(asset => !releasedIds.Contains(asset.AssetRegistrationId)).ToList();
             if (assignment.Assets.Count == 0)
             {
                 var today = DateTime.UtcNow.Date;
@@ -1037,7 +1050,8 @@ public static class AssetBulkAssignmentEndpoints
         resolved.EndDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         resolved.Purpose,
         resolved.CostCenter,
-        resolved.Notes);
+        resolved.Notes,
+        resolved.Role);
 
     /// <summary>The common entity's details when the row names the same entity; otherwise just the name.</summary>
     private static AssetAssignmentOtherEntity ToOtherEntity(AssetBulkAssignmentResolved resolved, AssetBulkAssignmentCommonDetails? common)

@@ -151,6 +151,14 @@ public static class AssetDocumentEndpoints
 
         request.ApplyTo(document, asset, currentUserAccessor.GetCurrentUser());
 
+        if (!document.Draft && string.IsNullOrWhiteSpace(document.FileUrl))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["FileUrl"] = ["Upload a file before marking this document Active"]
+            });
+        }
+
         if (!await repository.UpdateAsync(id, document, cancellationToken))
         {
             return DocumentNotFound(id);
@@ -168,7 +176,17 @@ public static class AssetDocumentEndpoints
         CancellationToken cancellationToken)
     {
         var document = await repository.GetByIdAsync(id, cancellationToken);
-        if (document is null || document.IsDeleted || !await repository.DeleteAsync(id, cancellationToken))
+        if (document is null || document.IsDeleted)
+        {
+            return DocumentNotFound(id);
+        }
+
+        if (AssetDocumentOwnerModules.IsReadOnly(document))
+        {
+            return Results.Conflict(new { message = $"{document.DocumentName} is owned by {document.OwnerModule} and is read-only in Assets." });
+        }
+
+        if (!await repository.DeleteAsync(id, cancellationToken))
         {
             return DocumentNotFound(id);
         }
@@ -177,7 +195,7 @@ public static class AssetDocumentEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>Deletes the documents ticked in the list. Ids that are not found are skipped.</summary>
+    /// <summary>Deletes the documents ticked in the list. Ids that are not found, or owned by another module, are skipped.</summary>
     private static async Task<IResult> DeleteDocumentsAsync(
         DeleteAssetDocumentsRequest request,
         IAssetDocumentRepository repository,
@@ -197,7 +215,8 @@ public static class AssetDocumentEndpoints
         foreach (var id in ids)
         {
             var document = await repository.GetByIdAsync(id, cancellationToken);
-            if (document is null || document.IsDeleted || !await repository.DeleteAsync(id, cancellationToken))
+            if (document is null || document.IsDeleted || AssetDocumentOwnerModules.IsReadOnly(document)
+                || !await repository.DeleteAsync(id, cancellationToken))
             {
                 continue;
             }

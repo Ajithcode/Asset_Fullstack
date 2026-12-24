@@ -41,19 +41,24 @@ public sealed class AssetDocumentRepository
         AddEquals(filters, document => document.AssetRegistrationId, query.AssetRegistrationId);
         AddEquals(filters, document => document.DocumentType, query.DocumentType);
         AddEquals(filters, document => document.LifecycleStage, query.LifecycleStage);
-        // Expired is not stored: it is an active document whose expiry date has passed.
+        // Expired is not stored: it is an active, non-draft document whose expiry date has passed.
         var today = (query.Today ?? DateTime.UtcNow).Date;
         var status = query.Status?.Trim();
         var document = Builders<AssetDocumentRecord>.Filter;
         var notInactive = document.Ne(item => item.Status, AssetDocumentEffectiveStatus.Inactive);
         var expired = document.Lt(item => item.ExpiryDate, today);
+        var notDraft = document.Ne(item => item.Draft, true);
         if (string.Equals(status, AssetDocumentEffectiveStatus.Expired, StringComparison.OrdinalIgnoreCase))
         {
-            filters.Add(notInactive & expired);
+            filters.Add(notInactive & notDraft & expired);
         }
         else if (string.Equals(status, AssetDocumentEffectiveStatus.Active, StringComparison.OrdinalIgnoreCase))
         {
-            filters.Add(notInactive & document.Not(expired));
+            filters.Add(notInactive & notDraft & document.Not(expired));
+        }
+        else if (string.Equals(status, AssetDocumentEffectiveStatus.Draft, StringComparison.OrdinalIgnoreCase))
+        {
+            filters.Add(notInactive & document.Eq(item => item.Draft, true));
         }
         else
         {

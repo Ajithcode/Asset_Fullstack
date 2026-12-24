@@ -7,7 +7,10 @@ namespace A360.Asset.Domain.Entities;
 [BsonIgnoreExtraElements]
 public sealed class AssetDedupRules : BaseEntity
 {
-    /// <summary>Fields compared: name, serialNumber, model, manufacturer, category, location.</summary>
+    /// <summary>
+    /// Fields compared: name, serialNumber, model, manufacturer, category, location, and the screen's criteria
+    /// mfrSerial (manufacturer + serial), erpRef, rfid and mfrModel (manufacturer + model).
+    /// </summary>
     [BsonElement("fields")]
     public List<string> Fields { get; set; } = [];
 
@@ -24,6 +27,18 @@ public sealed class AssetDedupRules : BaseEntity
     /// <summary>Also compare disposed assets.</summary>
     [BsonElement("include_inactive")]
     public bool IncludeInactive { get; set; }
+
+    /// <summary>Weight (0-100) of each field; fields left out use their default weight. Null on rules saved before weights existed.</summary>
+    [BsonElement("weights")]
+    public Dictionary<string, int>? Weights { get; set; }
+
+    /// <summary>High confidence groups may be merged automatically (the screen never does so for production assets).</summary>
+    [BsonElement("auto_merge")]
+    public bool AutoMerge { get; set; }
+
+    /// <summary>Preview: AI-assisted fuzzy detection on names and locations.</summary>
+    [BsonElement("ai_assist")]
+    public bool AiAssist { get; set; }
 
     [BsonElement("last_scan_at")]
     public DateTime? LastScanAt { get; set; }
@@ -71,4 +86,8 @@ public sealed class AssetMerge : BaseEntity
 
     [BsonElement("notes")]
     public string? Notes { get; set; }
+
+    /// <summary>Who approved the merge, when it needed approval.</summary>
+    [BsonElement("approved_by")]
+    public string? ApprovedBy { get; set; }
 }

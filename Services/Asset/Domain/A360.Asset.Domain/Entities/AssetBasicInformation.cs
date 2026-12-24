@@ -15,6 +15,10 @@ public sealed class AssetBasicInformation
     [BsonElement("barcode")]
     public string? Barcode { get; set; }
 
+    // Value encoded in the asset's QR label; often the asset tag itself.
+    [BsonElement("qr_code")]
+    public string? QrCode { get; set; }
+
     [BsonElement("rfid_tag_id")]
     public string? RfidTagId { get; set; }
 

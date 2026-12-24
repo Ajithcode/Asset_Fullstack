@@ -69,6 +69,55 @@ public sealed class AssetCustomFieldDefinition : BaseEntity
     // Lookup fields: the master list values come from, e.g. "suppliers".
     [BsonElement("lookup_source")]
     public string? LookupSource { get; set; }
+
+    // Unit-based Numeric fields: the unit shown next to the value, e.g. "kVA".
+    [BsonElement("unit")]
+    public string? Unit { get; set; }
+
+    // Calculated fields: the formula, referring to other fields by name, e.g. "{fuel_tank_capacity} / {fuel_burn_rate}".
+    [BsonElement("formula")]
+    public string? Formula { get; set; }
+
+    // Read-only Integration fields: the system the value comes from, e.g. "ERP (SAP S/4HANA)".
+    [BsonElement("integration_source")]
+    public string? IntegrationSource { get; set; }
+
+    // Key the field is exposed under in the API and integrations, e.g. "asset.custom.power_rating".
+    [BsonElement("api_key")]
+    public string? ApiKey { get; set; }
+
+    // Category scope: whether sub-categories inherit the field.
+    [BsonElement("inherit")]
+    public bool Inherit { get; set; }
+
+    // Validation rules: numeric fields use the range, text fields the length and pattern.
+    [BsonElement("min_value")]
+    public decimal? MinValue { get; set; }
+
+    [BsonElement("max_value")]
+    public decimal? MaxValue { get; set; }
+
+    [BsonElement("max_length")]
+    public int? MaxLength { get; set; }
+
+    // Regular expression the value must match, e.g. "^[A-Z0-9-]+$".
+    [BsonElement("pattern")]
+    public string? Pattern { get; set; }
+
+    // Shown only when another field (by name) has the given value.
+    [BsonElement("visible_when_field")]
+    public string? VisibleWhenField { get; set; }
+
+    [BsonElement("visible_when_value")]
+    public string? VisibleWhenValue { get; set; }
+
+    // Roles allowed to edit the value; empty for system-filled fields.
+    [BsonElement("edit_roles")]
+    public List<string> EditRoles { get; set; } = [];
+
+    // Starts at 1 and goes up by one each time the definition is saved.
+    [BsonElement("schema_version")]
+    public int SchemaVersion { get; set; }
 }
 
 [BsonIgnoreExtraElements]

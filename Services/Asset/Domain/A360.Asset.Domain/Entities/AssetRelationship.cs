@@ -48,7 +48,7 @@ public sealed class AssetRelationshipSubAsset
     [BsonElement("tag")]
     public string? Tag { get; set; }
 
-    // "Connected Asset", "Supporting Asset", "Component" or "Sub Asset".
+    // "Connected Asset", "Supporting Asset", "Component", "Sub Asset", "Accessory" or "Parent Asset".
     [BsonElement("relationship_type")]
     public string RelationshipType { get; set; } = string.Empty;
 
@@ -57,4 +57,29 @@ public sealed class AssetRelationshipSubAsset
 
     [BsonElement("location")]
     public string? Location { get; set; }
+
+    // How the linked asset stands to the main asset: "Parent", "Child" or "Sibling". Null on older rows (read as Child).
+    [BsonElement("direction")]
+    public string? Direction { get; set; }
+
+    // When the link started and ended; To is null while it is still in place.
+    [BsonElement("since")]
+    public DateTime? Since { get; set; }
+
+    [BsonElement("to")]
+    public DateTime? To { get; set; }
+
+    // "Active" or "Inactive". Null on older rows (read as Active).
+    [BsonElement("status")]
+    public string? Status { get; set; }
+
+    [BsonElement("description")]
+    public string? Description { get; set; }
+
+    // e.g. a work order or drawing reference.
+    [BsonElement("reference")]
+    public string? Reference { get; set; }
+
+    [BsonElement("remarks")]
+    public string? Remarks { get; set; }
 }

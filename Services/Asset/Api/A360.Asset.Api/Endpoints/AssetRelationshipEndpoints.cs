@@ -392,7 +392,7 @@ public static class AssetRelationshipEndpoints
                     }));
                 }
 
-                subAsset = AssetRelationshipAssets.FromComponent(component, mainAsset, request.RelationshipType);
+                subAsset = AssetRelationshipAssets.FromComponent(component, mainAsset, request.RelationshipType).WithDetails(request);
             }
             else
             {
@@ -403,7 +403,7 @@ public static class AssetRelationshipEndpoints
                     return ([], AssetNotFound(field, assetRegistrationId));
                 }
 
-                subAsset = AssetRelationshipAssets.FromAsset(asset, request.RelationshipType);
+                subAsset = AssetRelationshipAssets.FromAsset(asset, request.RelationshipType).WithDetails(request);
             }
 
             subAssets[AssetRelationshipAssets.Key(subAsset)] = subAsset;
