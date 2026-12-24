@@ -40,3 +40,6 @@
 @media (max-width: 640px) {
   .d-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.resolve-box { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 10px; }
+.resolve-box .field { flex: 1; }

@@ -18,6 +18,9 @@ export interface SlaPolicy {
   targetHrs: number;
   startEvent: string;
   stopEvent: string;
+  /** Workflow and calendar codes (api mode) */
+  workflowCode?: string;
+  calendarCode?: string;
   warnAtPct: number;
   businessHours: string;
   exclude: string;
@@ -28,15 +31,20 @@ export interface SlaPolicy {
   levels: EscalationLevel[];
 }
 
-export type ViolationStatus = 'Escalated' | 'At Risk' | 'Resolved';
+export type ViolationStatus = 'Escalated' | 'Breached' | 'At Risk' | 'Resolved';
 
 export interface Violation {
+  id: string;
   instance: string;
   workflow: string;
   due: string;
   delayHrs: number;
   level: number;
   status: ViolationStatus;
+  // Of the server (api mode)
+  levelName?: string;
+  canEscalate?: boolean;
+  canResolve?: boolean;
 }
 
 /** Escalation ladder used by the alerts table: L1..L5 short names */
@@ -90,13 +98,13 @@ export function seedPolicies(): SlaPolicy[] {
   ];
 }
 
-export const SEED_VIOLATIONS: Violation[] = mockOnly<Violation[]>(() => [
+export const SEED_VIOLATIONS: Violation[] = mockOnly<Violation[]>(() => ([
   { instance: 'WI-001756', workflow: 'Maintenance WO', due: `${sampleDMY(0)} 17:00`, delayHrs: 6, level: 3, status: 'Escalated' },
   { instance: 'WI-001752', workflow: 'Calibration Work', due: `${sampleDMY(2)} 10:00`, delayHrs: 4, level: 2, status: 'Escalated' },
   { instance: 'WI-001749', workflow: 'Asset Registration', due: `${sampleDMY(-1)} 15:20`, delayHrs: 2, level: 1, status: 'At Risk' },
   { instance: 'WI-001747', workflow: 'Vendor Onboarding', due: `${sampleDMY(1)} 11:00`, delayHrs: 10, level: 4, status: 'Escalated' },
   { instance: 'WI-001743', workflow: 'Inspection Closure', due: `${sampleDMY(0)} 16:00`, delayHrs: 1, level: 1, status: 'At Risk' }
-], []);
+] as Omit<Violation, 'id'>[]).map((v) => ({ ...v, id: v.instance })), []);
 
 /** Ready-made SLA targets offered by the SLA Library */
 export const SLA_LIBRARY = [

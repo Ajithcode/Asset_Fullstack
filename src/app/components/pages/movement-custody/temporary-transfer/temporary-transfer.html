@@ -3,12 +3,11 @@
   <header class="head">
     <div>
       <h1>Temporary Asset Transfer</h1>
-      <p>Short-term loans of assets between sites, departments, projects and external parties – with an expected return date.</p>
-      <span class="engine">↔ Linked: Movement Request · Gate Pass (returnable) · Alerts &amp; Notifications · as of {{ todayLabel }}</span>
+      <p>Short-term loans of assets to sites, departments, projects and external parties – with an expected return date.</p>
+      <span class="engine">↔ Each transfer raises a Movement Request for approval · as of {{ todayLabel }}</span>
     </div>
     <div class="actions">
       <button class="btn" (click)="resetFilters()">⟳ Reset Filters</button>
-      <button class="btn">Export ▾</button>
       <button class="btn primary" (click)="openNew()">＋ New Temporary Transfer</button>
     </div>
   </header>
@@ -27,54 +26,57 @@
   </div>
 
   <div class="filters">
-    <label>Site
-      <select [ngModel]="siteF()" (ngModelChange)="siteF.set($event)"><option value="">All Sites</option>@for (s of sites; track s) { <option [value]="s">{{ s }}</option> }</select>
-    </label>
     <label>Start From
       <input type="date" [ngModel]="fromF()" (ngModelChange)="fromF.set($event)" />
     </label>
     <label>Start To
       <input type="date" [ngModel]="toF()" (ngModelChange)="toF.set($event)" />
     </label>
-    <label>Status
-      <select [ngModel]="statusF()" (ngModelChange)="statusF.set($event)"><option value="">All Statuses</option>@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
-    </label>
     <label>Transfer Type
-      <select [ngModel]="typeF()" (ngModelChange)="typeF.set($event)"><option value="">All Types</option>@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select>
+      <select [ngModel]="typeF()" (ngModelChange)="setType($event)"><option value="">All Types</option>@for (t of opts()?.transferTypes ?? []; track t) { <option [value]="t">{{ t }}</option> }</select>
     </label>
-    <input class="search" type="search" placeholder="Search Transfer ID, Asset, Borrower, GP / MR..." [ngModel]="q()" (ngModelChange)="q.set($event)" />
+    <label>Status
+      <select [ngModel]="statusF()" (ngModelChange)="setStatus($event)">
+        <option value="">All Statuses</option>
+        @for (s of opts()?.statuses ?? []; track s) { <option [value]="s">{{ s }}</option> }
+        <option [value]="extFilter">{{ extFilter }}</option>
+      </select>
+    </label>
+    <input class="search" type="search" placeholder="Search Transfer ID, Asset, Borrower, Purpose..." [ngModel]="q()" (ngModelChange)="onSearch($event)" />
   </div>
 
   <div class="panel list">
     <div class="bar">
       <div class="tabs"><button class="on">Temporary Transfers ({{ filtered().length }})</button></div>
-      <span class="legend">Source: <span class="tag fe">FE</span> User entered <span class="tag be">BE</span> Backend <span class="tag fd">FD</span> Field device <span class="tag lm">LM</span> Linked module</span>
     </div>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>Transfer ID <span class="tag be">BE</span></th><th>Type</th><th>Asset <span class="tag fe">FE</span></th><th>From → To <span class="tag fe">FE</span></th><th>Borrower / Custodian</th><th>Issued <span class="tag fd">FD</span></th><th>Expected Return</th><th>Days Remaining <span class="tag be">BE</span></th><th>Gate Pass <span class="tag lm">LM</span></th><th>Status</th><th></th></tr>
+          <tr><th>Transfer ID</th><th>Type</th><th>Asset</th><th>From → To</th><th>Borrower / Custodian</th><th>Start</th><th>Expected Return</th><th>Days Remaining</th><th>Status</th><th></th></tr>
         </thead>
         <tbody>
-          @for (r of filtered(); track r.id) {
-            <tr [class.sel]="r.id === selectedId()" (click)="view(r.id)">
-              <td class="id">{{ r.id }}@if (r.extReq) { <small class="flag">Ext. requested</small> }</td>
-              <td><span class="tt">{{ r.type }}</span></td>
-              <td class="nowrap"><b>{{ r.assetId }}</b><small class="sub">{{ r.assetName }}</small></td>
-              <td class="route"><span>{{ r.from }}</span><span class="to">→ {{ r.to }}</span></td>
-              <td class="nowrap">{{ r.borrower }}<small class="sub">{{ r.borrowerOrg }}</small></td>
-              <td class="nowrap">{{ fmtD(r.issued) }}</td>
-              <td class="nowrap">{{ fmtD(r.expected) }}@if (r.extensions) { <small class="sub">Extended ×{{ r.extensions }}</small> }</td>
-              <td><span [class]="'due ' + due(r).cls">{{ due(r).text }}</span></td>
-              <td class="nowrap">@if (r.gp) { <a class="txn">{{ r.gp }}</a> } @else { <span class="muted">Not required</span> }</td>
-              <td><span [class]="'wst ' + stCls(statusOf(r))">{{ statusOf(r) }}</span></td>
-              <td (click)="$event.stopPropagation()"><button class="ic" title="Open" (click)="view(r.id)">👁</button></td>
-            </tr>
-          } @empty { <tr><td colspan="11" class="empty">No temporary transfers match the current filters.</td></tr> }
+          @if (loading()) { <tr><td colspan="10" class="empty">Loading temporary transfers…</td></tr> }
+          @else if (error()) { <tr><td colspan="10" class="empty">⚠ {{ error() }} <button class="btn" (click)="load()">Retry</button></td></tr> }
+          @else {
+            @for (r of filtered(); track r.id) {
+              <tr [class.sel]="r.id === selectedId()" (click)="view(r.id)">
+                <td class="id">{{ r.transferNumber }}<small class="sub">{{ r.movementNumber }}</small></td>
+                <td><span class="tt">{{ r.transferType }}</span></td>
+                <td class="nowrap"><b>{{ r.asset.assetCode ?? r.asset.assetId }}</b><small class="sub">{{ r.asset.assetName ?? '' }}</small></td>
+                <td class="route"><span>{{ fromLabel(r) }}</span><span class="to">→ {{ r.to.label }}</span></td>
+                <td class="nowrap">{{ r.borrower.name }}<small class="sub">{{ borrowerOrg(r) }}</small></td>
+                <td class="nowrap">{{ fmtD(r.startDate) }}</td>
+                <td class="nowrap">{{ fmtD(r.expectedReturnDate) }}@if (r.extensions.length) { <small class="sub">Extensions ×{{ r.extensions.length }}</small> }@if (r.extensionRequested) { <small class="flag">Ext. requested</small> }</td>
+                <td><span [class]="'due ' + due(r).cls">{{ due(r).text }}</span></td>
+                <td><span [class]="'wst ' + stCls(r.displayStatus)">{{ r.displayStatus }}</span></td>
+                <td (click)="$event.stopPropagation()"><button class="ic" title="Open" (click)="view(r.id)">👁</button></td>
+              </tr>
+            } @empty { <tr><td colspan="10" class="empty">No temporary transfers match the current filters.</td></tr> }
+          }
         </tbody>
       </table>
     </div>
-    <footer class="pager"><span>{{ filtered().length }} of {{ siteRows().length }} transfers · Overdue = active loan past its expected return date</span></footer>
+    <footer class="pager"><span>{{ filtered().length }} of {{ rows().length }} transfers · Overdue = issued loan past its expected return date</span></footer>
   </div>
 
   @if (sel(); as s) {
@@ -82,151 +84,265 @@
     <aside class="drawer" role="dialog" aria-label="Temporary transfer detail">
       <header class="dh">
         <div>
-          <small>{{ s.id }} · {{ s.type }} · <span [class]="'wst ' + stCls(statusOf(s))">{{ statusOf(s) }}</span></small>
-          <h2>{{ s.assetId }} – {{ s.assetName }}</h2>
-          <p>{{ s.from }} → {{ s.to }}</p>
+          <small>{{ s.transferNumber }} · <span class="tt">{{ s.transferType }}</span> · <span [class]="'wst ' + stCls(s.displayStatus)">{{ s.displayStatus }}</span></small>
+          <h2>{{ s.asset.assetCode ?? s.asset.assetId }} – {{ s.asset.assetName ?? '' }}</h2>
+          <p>{{ fromLabel(s) }} → {{ s.to.label }} · {{ s.borrower.name }}</p>
         </div>
         <button class="ic x" (click)="close()" aria-label="Close">✕</button>
       </header>
       <div class="db">
         <div class="stepper">
           @for (st of steps; track st; let i = $index) {
-            <div [class]="'s ' + stepCls(s, i)"><i></i><b>{{ stepLabel(s, i) }}</b></div>
+            <div [class]="'s ' + stepCls(s, i)"><i></i><b>{{ st }}</b></div>
           }
         </div>
 
-        <div class="duebox"><span [class]="'due ' + due(s).cls">{{ due(s).text }}</span> Expected return {{ fmtD(s.expected) }}@if (s.extensions) { · extended ×{{ s.extensions }} }@if (s.reminders) { · {{ s.reminders }} reminder(s) sent }</div>
+        <div class="duebox"><span [class]="'due ' + due(s).cls">{{ due(s).text }}</span> {{ fmtD(s.startDate) }} → expected return {{ fmtD(s.expectedReturnDate) }}</div>
 
-        @if (s.extReq; as x) {
+        @if (s.status === 'Requested') {
           <div class="extbox">
-            <b>⏳ Extension requested to {{ fmtD(x.date) }}</b>
-            <span>{{ x.reason }} – {{ x.by }}</span>
-            <div class="row"><button class="btn primary" (click)="decideExt(true)">✔ Approve Extension</button><button class="btn" (click)="decideExt(false)">✕ Reject</button></div>
+            <b>Awaiting approval on {{ s.movementNumber }}@if (s.currentApprover) { · {{ s.currentApprover }} }</b>
+            <span>The transfer is approved or rejected on its Movement Request. <a class="txn" routerLink="/movement-custody/asset-movement/approval">Open Movement Approval</a></span>
+          </div>
+        }
+        @if (s.pendingExtension; as x) {
+          <div class="extbox">
+            <b>Extension requested → {{ fmtD(x.requestedReturnDate) }}</b>
+            <span>{{ x.reason }}@if (x.requestedBy) { · {{ x.requestedBy }} } · {{ fmtDT(x.requestedAt) }}</span>
           </div>
         }
 
         <div class="locs">
-          <div class="lc"><small>Condition at issue <span class="tag fe">FE</span></small><b [class]="'cond ' + condCls(s.condIssue)">{{ s.condIssue || 'Not issued' }}</b></div>
+          <div class="lc"><small>Condition at issue</small><b [class]="'cond ' + condCls(s.conditionOut)">{{ s.conditionOut || (s.issuedAt ? '–' : 'Not issued') }}</b></div>
           <span class="arr">→</span>
-          <div class="lc"><small>Condition at return <span class="tag fe">FE</span></small><b [class]="'cond ' + condCls(s.condReturn)">{{ s.condReturn || 'Pending' }}</b></div>
+          <div class="lc"><small>Condition at return</small><b [class]="'cond ' + condCls(s.conditionIn)">{{ s.conditionIn || (s.returnedAt ? '–' : 'Pending') }}</b></div>
         </div>
 
         <dl>
-          <dt>Borrower</dt><dd>{{ s.borrower }} · {{ s.borrowerOrg }} <span class="tag fe">FE</span></dd>
-          <dt>Purpose</dt><dd>{{ s.purpose }} <span class="tag fe">FE</span></dd>
-          <dt>Requested</dt><dd>{{ fmtD(s.requested) }} by {{ s.requestedBy }} <span class="tag be">BE</span></dd>
-          <dt>Planned Start</dt><dd>{{ fmtD(s.start) }} <span class="tag fe">FE</span></dd>
-          <dt>Issued</dt><dd>{{ fmtD(s.issued) }} <span class="tag fd">FD</span></dd>
-          <dt>Expected Return</dt><dd>{{ fmtD(s.expected) }} <span class="tag fe">FE</span></dd>
-          <dt>Returned</dt><dd>{{ fmtD(s.returned) }}</dd>
-          <dt>Movement Request</dt><dd><a class="txn">{{ s.mr }}</a>&nbsp;<span class="tag lm">LM</span></dd>
-          <dt>Gate Pass</dt><dd>@if (s.gp) { <a class="txn">{{ s.gp }}</a>&nbsp;<small class="muted">Returnable</small>&nbsp;<span class="tag lm">LM</span> } @else { <span class="muted">Not required (internal)</span> }</dd>
-          @if (s.returnNotes) { <dt>Return Notes</dt><dd>{{ s.returnNotes }}</dd> }
-          @if (s.rejectReason) { <dt>Reject Reason</dt><dd class="bad-txt">{{ s.rejectReason }}</dd> }
+          <dt>From</dt><dd>{{ fromLabel(s) }}@if (s.fromLocation.source) { <small class="sub">({{ s.fromLocation.source }})</small> }</dd>
+          <dt>To</dt><dd>{{ s.to.label }} · {{ s.to.type }}</dd>
+          <dt>Borrower</dt><dd>{{ s.borrower.name }} · {{ borrowerOrg(s) }}@if (s.borrower.email) { · {{ s.borrower.email }} }@if (s.borrower.phone) { · {{ s.borrower.phone }} }</dd>
+          <dt>Purpose</dt><dd>{{ s.purpose }}</dd>
+          <dt>Movement Request</dt><dd>{{ s.movementNumber }} · {{ s.movementType }}@if (s.movementStatus) { · {{ s.movementStatus }} }</dd>
+          <dt>Requested</dt><dd>{{ fmtDT(s.requestedAt) }}@if (s.requestedBy) { by {{ s.requestedBy }} }</dd>
+          @if (s.approvedAt) { <dt>Approved</dt><dd>{{ fmtDT(s.approvedAt) }}@if (s.approvedBy) { by {{ s.approvedBy }} }</dd> }
+          @if (s.rejectionReason) { <dt>Rejected</dt><dd class="bad-txt">{{ s.rejectionReason }}</dd> }
+          @if (s.issuedAt) { <dt>Issued</dt><dd>{{ fmtDT(s.issuedAt) }}@if (s.issuedBy) { by {{ s.issuedBy }} }</dd> }
+          <dt>Gate Pass</dt><dd>@if (s.gatePass; as g) { {{ g.number }} · {{ g.status }} · valid until {{ fmtD(g.validUntil) }} } @else { {{ s.generateGatePass ? 'Issued with the asset' : 'Not required' }} }</dd>
+          @if (s.returnInitiatedAt) { <dt>Return Initiated</dt><dd>{{ fmtDT(s.returnInitiatedAt) }}</dd> }
+          @if (s.returnedAt) { <dt>Returned</dt><dd>{{ fmtDT(s.returnedAt) }}@if (s.returnedBy) { · received by {{ s.returnedBy }} }</dd> }
+          @if (s.returnRemarks) { <dt>Return Notes</dt><dd>{{ s.returnRemarks }}</dd> }
+          @if (s.cancelledAt) { <dt>Cancelled</dt><dd>{{ fmtDT(s.cancelledAt) }}@if (s.cancelReason) { · {{ s.cancelReason }} }</dd> }
         </dl>
 
-        @if (can(s, 'approve') || can(s, 'issue') || can(s, 'receive') || can(s, 'remind')) {
+        @if (s.status !== 'Returned') {
           <div class="acts">
             <h3>Actions</h3>
-            @if (can(s, 'approve')) {
-              <div class="row">
-                <input type="text" placeholder="Rejection reason (required to reject)" [ngModel]="rejectNote()" (ngModelChange)="rejectNote.set($event)" />
-                <button class="btn" (click)="reject()">✕ Reject</button>
-                <button class="btn primary" (click)="approve()">✔ Approve</button>
-              </div>
-            }
-            @if (can(s, 'issue')) {
-              <div class="row">
-                <select [ngModel]="issueCond()" (ngModelChange)="issueCond.set($event)" aria-label="Condition at issue">
-                  @for (c of conds; track c) { <option [value]="c">Condition at issue: {{ c }}</option> }
-                </select>
-                <button class="btn primary" (click)="issue()">📤 Issue Asset</button>
-              </div>
-            }
             <div class="row wrap">
-              @if (can(s, 'receive')) { <button class="btn primary" (click)="receive()">📥 Confirm Receipt</button> }
-              @if (can(s, 'extend')) { <button class="btn" (click)="openExt()">⏳ Request Extension</button> }
-              @if (can(s, 'return')) { <button class="btn" (click)="initiateReturn()">↩ Initiate Return</button> }
-              @if (can(s, 'confirm')) { <button class="btn primary" (click)="openRet()">✔ Confirm Return</button> }
-              @if (can(s, 'remind')) { <button class="btn" (click)="sendReminder()">🔔 Send Reminder</button> }
+              @if (s.status === 'Requested') { <button class="btn" (click)="openEdit()">✎ Edit</button> }
+              @if (s.status === 'Approved') { <button class="btn primary" (click)="openIssue()">➜ Issue Asset</button> }
+              @if (s.status === 'Active') { <button class="btn" (click)="openInitReturn()">↩ Initiate Return</button> }
+              @if (isOut(s)) { <button class="btn primary" (click)="openReturn()">✔ Confirm Return</button> }
+              @if ((isOut(s) || s.status === 'Approved') && !s.pendingExtension) { <button class="btn" (click)="openExt()">⏳ Request Extension</button> }
+              @if (s.pendingExtension) { <button class="btn" (click)="openDecide()">⚖ Decide Extension</button> }
+              @if (s.status === 'Requested' || s.status === 'Approved') { <button class="btn" (click)="openCancel()">✕ Cancel Transfer</button> }
+              @if (s.status === 'Requested' || s.status === 'Rejected' || s.status === 'Cancelled') { <button class="btn" (click)="dialog.set('del')">🗑 Delete</button> }
             </div>
           </div>
         }
 
         <h3>History</h3>
         <ol class="steps">
-          @for (h of s.history; track $index) {
-            <li [class.cur]="$first"><i></i><div><b>{{ h.text }} <span [class]="'tag ' + h.src.toLowerCase()">{{ h.src }}</span></b><span>{{ h.at }} · {{ h.by }}</span></div></li>
-          }
+          @for (h of history(); track $index) {
+            <li [class.cur]="$first"><i></i><div><b>{{ h.title }}</b><span>{{ fmtDT(h.at) }}@if (h.detail) { · {{ h.detail }} }@if (h.by) { · {{ h.by }} }</span></div></li>
+          } @empty { <li>No history recorded.</li> }
         </ol>
       </div>
     </aside>
 
+    @if (dialog() === 'issue') {
+      <div class="mback" (click)="dialog.set('')"></div>
+      <div class="modal" role="dialog" aria-label="Issue asset">
+        <header><h2>➜ Issue Asset – {{ s.transferNumber }}</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
+        <div class="form">
+          <label>Condition at Issue
+            <select [ngModel]="condition()" (ngModelChange)="condition.set($event)">@for (c of opts()?.conditions ?? []; track c) { <option [value]="c">{{ c }}</option> }</select>
+          </label>
+          <label>Issued At<input type="datetime-local" [ngModel]="when()" (ngModelChange)="when.set($event)" /></label>
+          <label class="full">Remarks<textarea rows="3" maxlength="500" [ngModel]="remarks()" (ngModelChange)="remarks.set($event)"></textarea></label>
+          <p class="hint full">Issuing dispatches {{ s.movementNumber }}@if (s.generateGatePass) { and issues a returnable gate pass }.</p>
+        </div>
+        <div class="foot"><button class="btn" (click)="dialog.set('')">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="submitIssue()">Issue</button></div>
+      </div>
+    }
+
+    @if (dialog() === 'iret') {
+      <div class="mback" (click)="dialog.set('')"></div>
+      <div class="modal" role="dialog" aria-label="Initiate return">
+        <header><h2>↩ Initiate Return – {{ s.transferNumber }}</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
+        <div class="form">
+          <label class="full">Remarks<textarea rows="3" maxlength="500" [ngModel]="remarks()" (ngModelChange)="remarks.set($event)" placeholder="e.g. pickup arranged"></textarea></label>
+        </div>
+        <div class="foot"><button class="btn" (click)="dialog.set('')">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="submitInitReturn()">Initiate Return</button></div>
+      </div>
+    }
+
     @if (dialog() === 'ext') {
       <div class="mback" (click)="dialog.set('')"></div>
       <div class="modal" role="dialog" aria-label="Request extension">
-        <header><h2>⏳ Request Extension – {{ s.id }}</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
+        <header><h2>⏳ Request Extension – {{ s.transferNumber }}</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
         <div class="form">
-          <label>Current Expected Return<input type="text" [value]="fmtD(s.expected)" disabled /></label>
-          <label>New Return Date <span class="tag fe">FE</span><input type="date" [min]="s.expected" [ngModel]="extDate()" (ngModelChange)="extDate.set($event)" /></label>
-          <label class="full">Reason <span class="tag fe">FE</span><textarea rows="3" [ngModel]="extReason()" (ngModelChange)="extReason.set($event)" placeholder="Why is more time needed?"></textarea></label>
+          <label>Current Expected Return<input type="text" [value]="fmtD(s.expectedReturnDate)" disabled /></label>
+          <label>New Return Date<input type="date" [ngModel]="extDate()" (ngModelChange)="extDate.set($event)" /></label>
+          <label class="full">Reason<textarea rows="3" maxlength="500" [ngModel]="remarks()" (ngModelChange)="remarks.set($event)" placeholder="Why is more time needed?"></textarea></label>
+          @if (opts(); as o) { <p class="hint full">A loan cannot run longer than {{ o.maxDurationDays }} days from its start. The extension takes effect once approved.</p> }
         </div>
-        <div class="foot"><button class="btn" (click)="dialog.set('')">Cancel</button><button class="btn primary" (click)="submitExt()">Submit Request</button></div>
+        <div class="foot"><button class="btn" (click)="dialog.set('')">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="submitExt()">Request</button></div>
+      </div>
+    }
+
+    @if (dialog() === 'xdec' && s.pendingExtension) {
+      <div class="mback" (click)="dialog.set('')"></div>
+      <div class="modal" role="dialog" aria-label="Decide extension">
+        <header><h2>⚖ Extension – {{ s.transferNumber }}</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
+        <div class="form">
+          <label>Current Expected Return<input type="text" [value]="fmtD(s.expectedReturnDate)" disabled /></label>
+          <label>Requested Return<input type="text" [value]="fmtD(s.pendingExtension.requestedReturnDate)" disabled /></label>
+          <label class="full">Reason Given<input type="text" [value]="s.pendingExtension.reason" disabled /></label>
+          <label class="full">Remarks <small>required to reject</small><textarea rows="3" maxlength="500" [ngModel]="remarks()" (ngModelChange)="remarks.set($event)"></textarea></label>
+        </div>
+        <div class="foot"><button class="btn" (click)="dialog.set('')">Close</button><button class="btn" [disabled]="saving()" (click)="decide(false)">Reject</button><button class="btn primary" [disabled]="saving()" (click)="decide(true)">Approve</button></div>
       </div>
     }
 
     @if (dialog() === 'ret') {
       <div class="mback" (click)="dialog.set('')"></div>
       <div class="modal" role="dialog" aria-label="Confirm return">
-        <header><h2>✔ Confirm Return – {{ s.id }}</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
+        <header><h2>✔ Confirm Return – {{ s.transferNumber }}</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
         <div class="form">
-          <label>Condition at Issue<input type="text" [value]="s.condIssue || '—'" disabled /></label>
-          <label>Condition at Return <span class="tag fe">FE</span>
-            <select [ngModel]="retCond()" (ngModelChange)="retCond.set($event)">@for (c of conds; track c) { <option [value]="c">{{ c }}</option> }</select>
+          <label>Condition at Issue<input type="text" [value]="s.conditionOut || '–'" disabled /></label>
+          <label>Condition at Return
+            <select [ngModel]="condition()" (ngModelChange)="condition.set($event)">@for (c of opts()?.conditions ?? []; track c) { <option [value]="c">{{ c }}</option> }</select>
           </label>
-          <label class="full">Notes <span class="tag fe">FE</span><textarea rows="3" [ngModel]="retNotes()" (ngModelChange)="retNotes.set($event)" placeholder="Accessories, damage, missing parts..."></textarea></label>
-          @if (s.gp) { <p class="hint full">Returnable gate pass <b>{{ s.gp }}</b> will be closed on confirmation.</p> }
+          <label>Returned At<input type="datetime-local" [ngModel]="when()" (ngModelChange)="when.set($event)" /></label>
+          <label class="full">Notes<textarea rows="3" maxlength="500" [ngModel]="remarks()" (ngModelChange)="remarks.set($event)" placeholder="Accessories, damage, missing parts..."></textarea></label>
         </div>
-        <div class="foot"><button class="btn" (click)="dialog.set('')">Cancel</button><button class="btn primary" (click)="submitRet()">Confirm Return</button></div>
+        <div class="foot"><button class="btn" (click)="dialog.set('')">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="submitReturn()">Confirm Return</button></div>
+      </div>
+    }
+
+    @if (dialog() === 'cancel') {
+      <div class="mback" (click)="dialog.set('')"></div>
+      <div class="modal" role="dialog" aria-label="Cancel transfer">
+        <header><h2>✕ Cancel Transfer – {{ s.transferNumber }}</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
+        <div class="form">
+          <label class="full">Reason<textarea rows="3" maxlength="500" [ngModel]="remarks()" (ngModelChange)="remarks.set($event)"></textarea></label>
+          <p class="hint full">{{ s.movementNumber }} is cancelled with the transfer.</p>
+        </div>
+        <div class="foot"><button class="btn" (click)="dialog.set('')">Back</button><button class="btn primary" [disabled]="saving()" (click)="submitCancel()">Cancel Transfer</button></div>
+      </div>
+    }
+
+    @if (dialog() === 'del') {
+      <div class="mback" (click)="dialog.set('')"></div>
+      <div class="modal" role="dialog" aria-label="Delete transfer">
+        <header><h2>🗑 Delete {{ s.transferNumber }}?</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
+        <p class="hint">@if (s.status === 'Requested') { Its Movement Request {{ s.movementNumber }} is cancelled. } This cannot be undone.</p>
+        <div class="foot"><button class="btn" (click)="dialog.set('')">Back</button><button class="btn primary" [disabled]="saving()" (click)="submitDelete()">Delete</button></div>
       </div>
     }
   }
 
-  @if (dialog() === 'new') {
+  @if (dialog() === 'form') {
     <div class="mback" (click)="dialog.set('')"></div>
-    <div class="modal" role="dialog" aria-label="New temporary transfer">
-      <header><h2>＋ New Temporary Transfer</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
+    <div class="modal" role="dialog" aria-label="Temporary transfer form">
+      <header><h2>{{ editId() ? '✎ Edit Temporary Transfer' : '＋ New Temporary Transfer' }}</h2><button class="ic x" (click)="dialog.set('')" aria-label="Close">✕</button></header>
       <div class="form">
-        <label class="full">Asset <span class="tag fe">FE</span>
-          <select [class.invalid]="bad('asset')" [ngModel]="nf().assetId" (ngModelChange)="setNf('assetId', $event)">
-            <option value="">Select asset…</option>
-            @for (a of assets; track a.id) { <option [value]="a.id">{{ a.id }} – {{ a.name }} ({{ a.site }})</option> }
+        <label>Transfer Type
+          <select [class.invalid]="bad('type')" [ngModel]="f().transferType" (ngModelChange)="setF('transferType', $event)">
+            @for (t of opts()?.transferTypes ?? []; track t) { <option [value]="t">{{ t }}</option> }
           </select>
         </label>
-        <label>Transfer Type <span class="tag fe">FE</span>
-          <select [ngModel]="nf().type" (ngModelChange)="setNf('type', $event)">@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select>
+        <label>Transfer ID<input type="text" [value]="editId() ? (sel()?.transferNumber ?? '') : 'Auto (TT-…)'" disabled /></label>
+
+        <label>Find Asset<input type="search" [ngModel]="assetQ()" (ngModelChange)="onAssetSearch($event)" placeholder="Code, tag or name" /></label>
+        <label>Asset
+          <select [class.invalid]="bad('asset')" [ngModel]="f().assetId" (ngModelChange)="setF('assetId', $event)">
+            <option value="">Select asset…</option>
+            @for (a of assetChoices(); track a.assetId) {
+              <option [value]="a.assetId" [disabled]="!!a.openMovementNumber && a.assetId !== f().assetId">{{ a.assetCode }} – {{ a.assetName ?? '' }}@if (a.openMovementNumber) { (in {{ a.openMovementNumber }}) }</option>
+            }
+          </select>
         </label>
-        <label>From <span class="tag lm">LM</span><input type="text" [value]="nf().from || 'Current location of asset'" disabled /></label>
-        <label class="full">To (site / department / project / external party) <span class="tag fe">FE</span>
-          <input type="text" [class.invalid]="bad('to')" [ngModel]="nf().to" (ngModelChange)="setNf('to', $event)" placeholder="e.g. Central Warehouse › Zone A, Project Orion, Al Naboodah Contracting (Contractor)" />
+        @if (f().assetId) {
+          <div class="full extbox">
+            @if (source(); as src) {
+              <span><b>From:</b> {{ sourceFrom(src) }}@if (src.fromLocation.source) { ({{ src.fromLocation.source }}) }@if (src.operationalStatus) { · {{ src.operationalStatus }} }</span>
+              @if (src.available) { <span>✔ Available for these dates</span> }
+              @else { @for (b of src.blocks; track b) { <span class="bad-txt">⚠ {{ b }}</span> } }
+            } @else if (sourceErr()) { <span class="bad-txt">⚠ {{ sourceErr() }}</span> }
+            @else { <span>Checking the asset…</span> }
+          </div>
+        }
+
+        @switch (destType()) {
+          @case ('Site') {
+            <label>To – Site
+              <select [class.invalid]="bad('to')" [ngModel]="f().toSiteId" (ngModelChange)="setF('toSiteId', $event)">
+                <option value="">Select site…</option>
+                @for (o of destOpts(); track o.id) { <option [value]="o.id">{{ o.label }}</option> }
+              </select>
+            </label>
+            <label>Zone @if (f().transferType !== 'Intra-site') { <small>optional</small> }
+              <select [class.invalid]="bad('to') && f().transferType === 'Intra-site'" [ngModel]="f().toZoneId" (ngModelChange)="setF('toZoneId', $event)" [disabled]="!f().toSiteId">
+                <option value="">{{ zoneOpts().length ? 'Select zone…' : 'No zones' }}</option>
+                @for (o of zoneOpts(); track o.id) { <option [value]="o.id">{{ o.name }}</option> }
+              </select>
+            </label>
+          }
+          @case ('External Party') {
+            <label class="full">To – External Party
+              <input type="text" list="tt-parties" [class.invalid]="bad('to')" [ngModel]="f().toText" (ngModelChange)="onPartySearch($event)" placeholder="Supplier / contractor, or type a name" />
+              <datalist id="tt-parties">@for (o of destOpts(); track o.id) { <option [value]="o.name">{{ o.label }}</option> }</datalist>
+            </label>
+          }
+          @default {
+            <label class="full">To – {{ destType() }}
+              <select [class.invalid]="bad('to')" [ngModel]="f().toId" (ngModelChange)="setF('toId', $event)">
+                <option value="">Select {{ destType().toLowerCase() }}…</option>
+                @for (o of destOpts(); track o.id) { <option [value]="o.id">{{ o.label }}@if (o.status) { ({{ o.status }}) }</option> }
+              </select>
+            </label>
+          }
+        }
+
+        <label>Borrower Type
+          <select [ngModel]="f().borrowerType" (ngModelChange)="setF('borrowerType', $event)">@for (b of opts()?.borrowerTypes ?? []; track b) { <option [value]="b">{{ b }}</option> }</select>
         </label>
-        <label>Borrower / Custodian <span class="tag fe">FE</span>
-          <input type="text" [class.invalid]="bad('borrower')" [ngModel]="nf().borrower" (ngModelChange)="setNf('borrower', $event)" placeholder="Name" />
+        @if (f().borrowerType === 'External') {
+          <label>Borrower Name<input type="text" maxlength="200" [class.invalid]="bad('borrower')" [ngModel]="f().borrowerName" (ngModelChange)="setF('borrowerName', $event)" /></label>
+          <label>Company<input type="text" maxlength="200" [ngModel]="f().borrowerCompany" (ngModelChange)="setF('borrowerCompany', $event)" /></label>
+          <label>Phone<input type="text" [ngModel]="f().borrowerPhone" (ngModelChange)="setF('borrowerPhone', $event)" /></label>
+          <label>Email<input type="email" [ngModel]="f().borrowerEmail" (ngModelChange)="setF('borrowerEmail', $event)" /></label>
+        } @else {
+          <label>Find Borrower<input type="search" [ngModel]="borrowerQ()" (ngModelChange)="onBorrowerSearch($event)" placeholder="Name or email" /></label>
+          <label class="full">Borrower / Custodian
+            <select [class.invalid]="bad('borrower')" [ngModel]="f().borrowerUserId" (ngModelChange)="setF('borrowerUserId', $event)">
+              <option value="">Select user…</option>
+              @for (b of borrowerOpts(); track b.userId) { <option [value]="b.userId">{{ b.name }}@if (b.department) { · {{ b.department }} }@if (b.email) { · {{ b.email }} }</option> }
+            </select>
+          </label>
+        }
+
+        <label>Start Date<input type="date" [class.invalid]="bad('start')" [ngModel]="f().startDate" (ngModelChange)="setF('startDate', $event)" /></label>
+        <label>Expected Return<input type="date" [class.invalid]="bad('expected')" [ngModel]="f().expectedReturnDate" (ngModelChange)="setF('expectedReturnDate', $event)" /></label>
+        <label class="full">Purpose
+          <textarea rows="2" maxlength="500" [class.invalid]="bad('purpose')" [ngModel]="f().purpose" (ngModelChange)="setF('purpose', $event)" placeholder="Reason for the temporary transfer"></textarea>
         </label>
-        <label>Transfer ID <span class="tag be">BE</span><input type="text" value="Auto (TT-2026-xxxx)" disabled /></label>
-        <label>Start Date <span class="tag fe">FE</span>
-          <input type="date" [class.invalid]="bad('start')" [ngModel]="nf().start" (ngModelChange)="setNf('start', $event)" />
-        </label>
-        <label>Expected Return <span class="tag fe">FE</span>
-          <input type="date" [class.invalid]="bad('expected')" [min]="nf().start" [ngModel]="nf().expected" (ngModelChange)="setNf('expected', $event)" />
-        </label>
-        <label class="full">Purpose <span class="tag fe">FE</span>
-          <textarea rows="2" [class.invalid]="bad('purpose')" [ngModel]="nf().purpose" (ngModelChange)="setNf('purpose', $event)" placeholder="Reason for the temporary transfer"></textarea>
-        </label>
-        <label class="full chk"><input type="checkbox" [ngModel]="nf().gp" (ngModelChange)="setNf('gp', $event)" /> Generate returnable gate pass <span class="tag lm">LM</span></label>
-        <p class="hint full">A linked Movement Request (MR-2026-…) is created automatically and the transfer is routed for approval.</p>
+        <label class="full chk"><input type="checkbox" [ngModel]="f().gatePass" (ngModelChange)="setF('gatePass', $event)" /> Generate a returnable gate pass when the asset is issued</label>
+        <p class="hint full">Saving raises a Movement Request ({{ opts()?.movementTypeByTransferType?.[f().transferType] ?? 'Transfer' }}) for approval. The asset is issued once it is approved.@if (opts(); as o) { Maximum loan: {{ o.maxDurationDays }} days. }</p>
       </div>
-      <div class="foot"><button class="btn" (click)="dialog.set('')">Cancel</button><button class="btn primary" (click)="submitNew()">Submit for Approval</button></div>
+      <div class="foot"><button class="btn" (click)="dialog.set('')">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="submitForm()">{{ editId() ? 'Save Changes' : 'Request Transfer' }}</button></div>
     </div>
   }
 

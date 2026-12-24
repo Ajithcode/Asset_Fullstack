@@ -1,7 +1,7 @@
 import { mockOnly } from 'shared-ui';
 import { Channel } from '../common/notification-common.data';
 
-export type EscalationStatus = 'Active' | 'Paused';
+export type EscalationStatus = 'Active' | 'Paused' | 'Inactive';
 export type EscalationPriority = 'Critical' | 'High' | 'Medium' | 'Low';
 export type WaitUnit = 'min' | 'hours';
 
@@ -10,6 +10,8 @@ export interface EscalationLevel {
   channels: Channel[];
   /** Upper bound of the wait window; null on the last level ("> n") */
   until: number | null;
+  /** The level's own wording (api mode; not shown) */
+  template?: string;
 }
 
 export interface EscalationSettings {
@@ -22,6 +24,9 @@ export interface EscalationSettings {
 
 export interface EscalationRule {
   id: string;
+  /** Number shown for it (api mode, where `id` is the record's key) */
+  no?: string;
+  description?: string;
   name: string;
   module: string;
   trigger: string;

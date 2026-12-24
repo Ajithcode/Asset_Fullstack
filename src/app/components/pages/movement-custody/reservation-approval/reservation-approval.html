@@ -14,17 +14,18 @@
   </nav>
   <header class="head">
     <div><h1>Reservation Management – Approval / Booking</h1><p>Review, approve and confirm asset reservations, and convert approved requests into bookings.</p></div>
-    <div class="actions"><a class="btn primary" routerLink="../reservation-request">＋ New Reservation</a><button class="btn" (click)="setTab('requests')">⇄ Reservation Requests</button><button class="btn">Export ▾</button></div>
+    <div class="actions"><a class="btn primary" routerLink="../reservation-request">＋ New Reservation</a><button class="btn" (click)="setTab('requests')">⇄ Reservation Requests</button><button class="btn" (click)="exportCsv()">Export ▾</button></div>
   </header>
   <div class="kpis">@for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
 
   <div class="filters">
-    <label>Asset Category<select [ngModel]="d().category" (ngModelChange)="upd('category', $event)"><option value="">All Categories</option>@for (c of categories; track c) { <option>{{ c }}</option> }</select></label>
-    <label>Asset Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option>@for (c of names; track c) { <option>{{ c }}</option> }</select></label>
-    <label>Requestor / Department<select [ngModel]="d().req" (ngModelChange)="upd('req', $event)">@for (c of requestors; track c) { <option [value]="c === 'All' ? '' : c">{{ c }}</option> }</select></label>
-    <label>Request Type<select [ngModel]="d().rtype" (ngModelChange)="upd('rtype', $event)"><option value="">All</option><option>Asset Reservation</option></select></label>
-    <label>Status<select [ngModel]="d().status" (ngModelChange)="upd('status', $event)"><option value="">All Status</option>@for (s of statuses; track s) { <option>{{ s }}</option> }</select></label>
-    <button class="btn range">📅 {{ period.first }} – {{ period.last }}</button>
+    <label>Asset Category<select [ngModel]="d().category" (ngModelChange)="upd('category', $event)"><option value="">All Categories</option>@for (c of categories(); track c) { <option>{{ c }}</option> }</select></label>
+    <label>Asset Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option>@for (c of names(); track c) { <option>{{ c }}</option> }</select></label>
+    <label>Requestor / Department<select [ngModel]="d().req" (ngModelChange)="upd('req', $event)">@for (c of requestors(); track c) { <option [value]="c === 'All' ? '' : c">{{ c }}</option> }</select></label>
+    <label>Request Type<select [ngModel]="d().rtype" (ngModelChange)="upd('rtype', $event)"><option value="">All</option>@for (t of requestTypes(); track t) { <option>{{ t }}</option> }</select></label>
+    <label>Status<select [ngModel]="d().status" (ngModelChange)="upd('status', $event)"><option value="">All Status</option>@for (s of statuses(); track s) { <option>{{ s }}</option> }</select></label>
+    <label>From<input type="date" [ngModel]="d().from" (ngModelChange)="upd('from', $event)" /></label>
+    <label>To<input type="date" [ngModel]="d().to" (ngModelChange)="upd('to', $event)" /></label>
     <button class="btn primary" (click)="apply()">Apply</button><button class="btn" (click)="reset()">⟳ Reset</button>
   </div>
 
@@ -36,52 +37,58 @@
         <button [class.on]="tab() === 'rejected'" (click)="setTab('rejected')">Rejected ({{ counts().rej }})</button>
         <button [class.on]="tab() === 'all'" (click)="setTab('all')">All Reservations ({{ counts().all }})</button>
       </div>
-      <input class="search" type="search" placeholder="Search by Reservation No., Asset ID, Requestor..." [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+      <input class="search" type="search" placeholder="Search by Reservation No., Asset ID, Requestor..." [ngModel]="search()" (ngModelChange)="setSearch($event)" />
     </div>
     <div class="table-wrap"><table>
       <thead><tr><th>Reservation No.</th><th>Asset ID</th><th>Asset Name</th><th>Requestor</th><th>Department</th><th>Purpose</th><th>From</th><th>To</th><th>Duration</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>
-        @for (r of visible(); track r.rv) {
-          <tr [class.sel]="r.rv === selectedRv()" (click)="select(r)">
-            <td class="id">{{ r.rv }}</td><td class="id">{{ r.assetId }}</td><td>{{ r.name }}</td>
-            <td class="nowrap"><span class="av">{{ initials(r.requestor) }}</span>{{ r.requestor }}</td><td>{{ r.dept }}</td><td>{{ r.purpose }}</td>
-            <td class="nowrap">{{ dmy(r.dateKey) }}, {{ r.from }}</td><td class="nowrap">{{ dmy(r.dateKey) }}, {{ r.to }}</td><td>{{ r.duration }}</td>
+        @if (error()) { <tr><td colspan="11" class="empty">{{ error() }} <button class="btn" (click)="load()">Retry</button></td></tr> }
+        @else if (loading() && !visible().length) { <tr><td colspan="11" class="empty">Loading reservations…</td></tr> }
+        @else {
+        @for (r of visible(); track r.id) {
+          <tr [class.sel]="r.id === selectedId()" (click)="select(r)">
+            <td class="id">{{ r.reservationNumber ?? '–' }}</td><td class="id">{{ r.assetCode ?? '–' }}@if (r.assetCount > 1) { <span class="muted"> +{{ r.assetCount - 1 }}</span> }</td><td>{{ r.assetName ?? '–' }}</td>
+            <td class="nowrap"><span class="av">{{ initials(r.requestor) }}</span>{{ r.requestor ?? '–' }}</td><td>{{ r.department ?? '–' }}</td><td>{{ r.purpose ?? '–' }}</td>
+            <td class="nowrap">{{ dt(r.from) }}</td><td class="nowrap">{{ dt(r.to) }}</td><td>{{ r.duration ?? '–' }}@if (r.occurrences > 1) { <span class="muted"> × {{ r.occurrences }}</span> }</td>
             <td><span [class]="'st ' + statusClass(r.status)">{{ r.status }}</span></td>
             <td class="nowrap" (click)="$event.stopPropagation()">
-              <button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.rv" (click)="rowMenu.toggle(r.rv, $event)">⋯</button>@if (rowMenu.open() === r.rv) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="select(r)"><span class="ico">👁</span>View Details</button>@if (r.status === 'Pending Approval') { <button type="button" role="menuitem" class="ok" (click)="decide(r.rv, 'Approved')"><span class="ico">✓</span>Approve</button><button type="button" role="menuitem" class="danger" (click)="decide(r.rv, 'Rejected')"><span class="ico">✕</span>Reject</button> } @else if (r.status !== 'Rejected') { <button type="button" role="menuitem" (click)="select(r)"><span class="ico">📅</span>View in Calendar</button> } @if (r.status === 'Booked') { <button type="button" role="menuitem" (click)="convertToCheckOut(r.rv)"><span class="ico">↦</span>Convert to Check-Out</button> }</div> }
+              <button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.id" (click)="rowMenu.toggle(r.id, $event)">⋯</button>@if (rowMenu.open() === r.id) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="select(r)"><span class="ico">👁</span>View Details</button>@if (r.status === 'Pending Approval') { <button type="button" role="menuitem" class="ok" [disabled]="!r.canApprove || busy()" [title]="r.canApprove ? '' : 'Waiting for ' + (r.currentApprover ?? 'another approver')" (click)="decide(r, 'Approved')"><span class="ico">✓</span>Approve</button><button type="button" role="menuitem" class="danger" [disabled]="!r.canApprove || busy()" (click)="decide(r, 'Rejected')"><span class="ico">✕</span>Reject</button> } @else if (r.status !== 'Rejected') { <button type="button" role="menuitem" routerLink="../availability-calendar"><span class="ico">📅</span>View in Calendar</button> } @if (r.status === 'Booked') { <button type="button" role="menuitem" [disabled]="busy()" (click)="convertToCheckOut(r.id)"><span class="ico">↦</span>Convert to Check-Out</button> }</div> }
             </td>
           </tr>
         } @empty { <tr><td colspan="11" class="empty">No reservations found.</td></tr> }
+        }
       </tbody></table></div>
     <footer class="pager">
-      <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} requests</span>
+      <span>Showing {{ total() ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ total() }} requests</span>
       <span class="pages"><button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>@for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }<button (click)="go(page() + 1)" [disabled]="page() === pages()">›</button></span>
       <span>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)"><option [value]="5">5</option><option [value]="10">10</option></select></span>
     </footer>
   </div>
   @if (toast()) { <div class="toast">{{ toast() }}</div> }
 
+  @if (selected(); as s) {
   <div class="lower">
     <div class="panel card">
-      <h2>☺ Approval Workflow – {{ selected().rv }}</h2>
+      <h2>☺ Approval Workflow – {{ s.reservationNumber ?? 'Draft' }}</h2>
       <ol class="steps">
-        <li class="done"><i></i><div><b>Request Submitted</b><span>{{ dmy(selected().dateKey) }}, {{ selected().from }} | By: {{ selected().requestor }}</span></div></li>
-        @for (w of workflow(); track w.title) {
-          <li [class.cur]="w.state === 'Approved' || w.state === 'Pending'" [class.bad]="w.state === 'Rejected'"><i></i><div><b>{{ w.title }}</b><span>{{ w.who }}</span>@if (w.state === 'Approved' && w.when) { <span>{{ w.when }}</span> }</div>
-            <em [class]="'w ' + w.state.split(' ')[0].toLowerCase()">{{ w.state }}</em></li>
+        @for (w of workflow(); track w.key) {
+          <li [class.done]="w.state === 'done'" [class.cur]="w.state === 'current'" [class.bad]="w.state === 'rejected'"><i></i><div><b>{{ w.label }}</b><span>{{ w.actedBy ?? w.assigneeName ?? w.role ?? '' }}</span>@if (w.at) { <span>{{ dt(w.at) }}</span> }@if (w.remarks) { <span>{{ w.remarks }}</span> }</div>
+            @if (w.badge) { <em [class]="'w ' + stageClass(w.state)">{{ w.badge }}</em> }</li>
         }
       </ol>
     </div>
 
     <div class="panel card">
       <h2>📅 Reservation / Booking Details</h2>
-      <div class="bd-top"><div class="photo">{{ assetInfo().icon }}</div><div><h3>{{ selected().name }}</h3><p class="id">{{ selected().assetId }}</p><span class="st ok boxed">{{ assetInfo().status === 'Reserved' ? 'Reserved' : 'Available' }}</span></div></div>
+      <div class="bd-top"><div class="photo">📦</div><div><h3>{{ assetInfo()?.assetName ?? '–' }}</h3><p class="id">{{ assetInfo()?.assetCode ?? '–' }}@if (s.items.length > 1) { +{{ s.items.length - 1 }} }</p><span class="st ok boxed">{{ assetInfo()?.availability ?? '–' }}</span></div></div>
       <dl>
-        <dt>Category</dt><dd>{{ selected().category }}</dd><dt>Location</dt><dd>{{ selected().location }}</dd><dt>Request Type</dt><dd>{{ selected().requestType }}</dd>
-        <dt>Purpose</dt><dd>{{ selected().purpose }}</dd><dt>Reservation Period</dt><dd>{{ dmy(selected().dateKey) }}, {{ selected().from }} – {{ selected().to }}</dd>
-        <dt>Duration</dt><dd>{{ selected().duration }}</dd><dt>Cost Center</dt><dd>{{ selected().costCenter }}</dd><dt>Project / Reference</dt><dd>{{ selected().project }}</dd>
+        <dt>Category</dt><dd>{{ assetInfo()?.category ?? '–' }}</dd><dt>Location</dt><dd>{{ s.location?.name ?? assetInfo()?.location ?? '–' }}</dd><dt>Request Type</dt><dd>{{ s.requestType }}</dd>
+        <dt>Purpose</dt><dd>{{ s.purpose ?? '–' }}</dd><dt>Reservation Period</dt><dd>{{ dt(s.from) }} – {{ dt(s.to) }}@if (s.periods.length > 1) { ({{ s.periods.length }} occurrences) }</dd>
+        <dt>Duration</dt><dd>{{ s.duration ?? '–' }}</dd><dt>Cost Center</dt><dd>{{ s.costCenter ?? '–' }}</dd><dt>Project / Reference</dt><dd>{{ s.projectReference ?? '–' }}</dd>
         <dt>Approval Status</dt><dd><span [class]="'st ' + (approvalStatus() === 'Approved' ? 'ok' : approvalStatus() === 'Rejected' ? 'rej' : 'pend')">{{ approvalStatus() }}</span></dd>
-        <dt>Reservation Status</dt><dd><span [class]="'st ' + statusClass(selected().status)">{{ reservationStatus() }}</span></dd>
+        <dt>Reservation Status</dt><dd><span [class]="'st ' + statusClass(s.status)">{{ s.status }}</span></dd>
+        @if (s.rejectionReason) { <dt>Rejection Reason</dt><dd>{{ s.rejectionReason }}</dd> }
+        @if (s.cancellationReason) { <dt>Cancellation Reason</dt><dd>{{ s.cancellationReason }}</dd> }
       </dl>
     </div>
 
@@ -96,56 +103,38 @@
             }</div>
         </div>
         <div class="slots"><h4>Time Slots – {{ dateLabel() }}</h4>
-          @for (s of slots; track s; let i = $index) {
-            <label [class.booked]="slotBooked(i)"><input type="checkbox" [checked]="slotBooked(i) || picked().includes(i)" [disabled]="slotBooked(i)" (change)="togglePick(i)" />{{ s }} ({{ slotBooked(i) ? 'Booked' : 'Available' }})</label>
-          }</div>
+          @for (s of slots(); track s.start; let i = $index) {
+            <label [class.booked]="slotBooked(i)"><input type="checkbox" [checked]="slotBooked(i) || picked().includes(i)" [disabled]="slotBooked(i)" (change)="togglePick(i)" />{{ s.label }} ({{ s.state }}{{ s.reservationNumber ? ' · ' + s.reservationNumber : '' }})</label>
+          } @empty { <p class="muted">{{ assetInfo() ? 'No time slots for this day.' : 'No asset on this reservation.' }}</p> }</div>
       </div>
-      @if (maintOnDate()) { <div class="mnt-warn">🛠 Maintenance block on this date – {{ maintOnDate()?.note }}. Booking cannot be confirmed.</div> }
-      @if (altForSelected().length) {
-        <div class="rx-alt"><b>✦ Recommended alternative assets <i class="ds be">BE</i></b>
-          @for (a of altForSelected(); track a.asset.id) {
-            <div class="alt"><span class="sc">{{ a.score }}%</span><strong>{{ a.asset.icon }} {{ a.asset.id }} – {{ a.asset.name }}</strong><span>{{ a.why }} · 📍 {{ a.asset.location }}</span><button class="btn" (click)="useAlt(a.asset.id)">Reassign</button></div>
+      @if (maintOnDate()) { <div class="mnt-warn">🛠 Maintenance block on {{ maintOnDate()!.date }} during this reservation. Booking cannot be confirmed.</div> }
+      @if (alternatives().length) {
+        <div class="rx-alt"><b>✦ Free alternative assets in the same category <i class="ds be">BE</i></b>
+          @for (a of alternatives(); track a.assetId) {
+            <div class="alt"><span class="sc">{{ a.status }}</span><strong>📦 {{ a.assetCode }} – {{ a.assetName ?? '–' }}</strong><span>{{ a.category ?? '–' }} · 📍 {{ a.location ?? '–' }}</span><button class="btn" (click)="useAlt(a.assetId)">Reassign</button></div>
           }
         </div>
-      } @else if (maintOnDate()) { <div class="rx-alt"><span class="none">No free alternative in the same category – reschedule or add the requestor to the waitlist.</span></div> }
+      } @else if (maintOnDate()) { <div class="rx-alt"><span class="none">No free alternative in the same category – reschedule the reservation.</span></div> }
       <p class="rx-reval">🔁 Availability is re-validated when “Confirm Booking” is pressed (conflict prevention): overlapping bookings, active check-outs and maintenance blocks created after the request are caught before the booking is confirmed.</p>
-      <div class="foot"><button class="btn primary" (click)="confirm()">📅 Confirm Booking</button><button class="btn" (click)="modify()">✎ Modify Booking</button>@if (selected().status === 'Booked') { <button class="btn primary" (click)="convertToCheckOut()">↦ Convert to Check-Out</button> }</div>
-      @if (selected().status === 'Booked') { <p class="co-note">Converting creates a check-out: temporary custody moves to {{ selected().requestor }}, the asset is marked unavailable and the reservation becomes In Use.</p> }
+      <div class="foot">
+        <button class="btn primary" [disabled]="busy() || !action('confirm')?.enabled" [title]="action('confirm')?.disabledReason ?? ''" (click)="confirm()">📅 Confirm Booking</button>
+        <button class="btn" [disabled]="!action('edit')?.enabled" [title]="action('edit')?.disabledReason ?? ''" (click)="modify()">✎ Modify Booking</button>
+        @if (action('check-out'); as co) { <button class="btn primary" [disabled]="busy() || !co.enabled" [title]="co.disabledReason ?? ''" (click)="convertToCheckOut()">↦ Convert to Check-Out</button> }
+      </div>
+      @if (s.status === 'Booked') { <p class="co-note">Converting creates a check-out: temporary custody moves to {{ s.reserveFor?.custodianName ?? s.requestor?.custodianName ?? 'the requestor' }}, the asset is marked unavailable and the reservation becomes In Use.</p> }
     </div>
   </div>
+  } @else if (!loading() && !error()) {
+    <div class="panel card"><p class="empty">Select a reservation to see its approval workflow, booking details and availability.</p></div>
+  }
 
   <div class="panel card">
-    <h2 class="rx-h">⏳ Waitlist Management ({{ waitCount() }} waiting)
+    <h2 class="rx-h">⏳ Waitlist Management
       <span class="rx-sub">Requests queued for slots that are already taken – promoted in order when the slot is freed</span>
-      <span class="wl-tabs"><button class="btn" [class.primary]="wlFilter() === 'active'" (click)="wlFilter.set('active')">Waiting</button><button class="btn" [class.primary]="wlFilter() === 'all'" (click)="wlFilter.set('all')">All</button></span>
     </h2>
     <div class="table-wrap"><table class="rx-tbl">
-      <thead><tr><th>Position</th><th>Waitlist ID <i class="ds be">BE</i></th><th>Asset</th><th>Requested Slot <i class="ds fe">FE</i></th><th>Requestor <i class="ds fe">FE</i></th><th>Department</th><th>Purpose</th><th>Joined <i class="ds be">BE</i></th><th>Blocking Reservation</th><th>Slot Status <i class="ds be">BE</i></th><th>Actions</th></tr></thead>
-      <tbody>
-        @for (w of waitRows(); track w.id) {
-          <tr>
-            <td>@if (w.pos) { <span class="wl-pos">#{{ w.pos }}</span> } @else { – }</td>
-            <td class="id">{{ w.id }}</td><td class="nowrap"><span class="id">{{ w.assetId }}</span> {{ w.name }}</td>
-            <td class="nowrap">{{ dmy(w.date) }}, {{ w.start }} – {{ w.end }}</td>
-            <td class="nowrap"><span class="av">{{ initials(w.requestor) }}</span>{{ w.requestor }}</td><td>{{ w.dept }}</td><td>{{ w.purpose }}</td>
-            <td class="nowrap">{{ w.joined }}</td><td class="id">{{ w.blockingRv }}</td>
-            <td>
-              @switch (w.status) {
-                @case ('Promoted') { <span class="wl-st promoted">Promoted → {{ w.promotedRv }}</span> }
-                @case ('Withdrawn') { <span class="wl-st withdrawn">Withdrawn</span> }
-                @default { @if (w.freed) { <span class="wl-st free">Slot Freed</span> } @else { <span class="wl-st waiting">Waiting</span> } }
-              }
-            </td>
-            <td class="nowrap">
-              @if (w.status === 'Waiting') {
-                <button class="ic g" title="Promote to reservation request" [disabled]="!w.freed || w.pos !== 1" (click)="promote(w)">⤴</button>
-                <button class="ic r" title="Remove from waitlist" (click)="withdraw(w)">✕</button>
-              }
-            </td>
-          </tr>
-        } @empty { <tr><td colspan="11" class="empty">No waitlisted requests.</td></tr> }
-      </tbody>
+      <thead><tr><th>Position</th><th>Waitlist ID</th><th>Asset</th><th>Requested Slot</th><th>Requestor</th><th>Department</th><th>Purpose</th><th>Joined</th><th>Blocking Reservation</th><th>Slot Status</th><th>Actions</th></tr></thead>
+      <tbody><tr><td colspan="11" class="empty">Not available yet – the reservation service has no waitlist.</td></tr></tbody>
     </table></div>
-    <p class="rx-note">A slot is freed when its blocking reservation is rejected, cancelled or auto-cancelled as a no-show. Only position #1 can be promoted; the promoted request becomes a new reservation request (Pending Approval) and availability is re-validated at booking confirmation. Reject a pending reservation above to free its slot.</p>
   </div>
 </section>

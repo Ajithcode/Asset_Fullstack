@@ -6,7 +6,10 @@ import {
   Paperclip, Plus, Search, Target, Undo2, Upload, UserCog, Users, X
 } from 'lucide-angular';
 import { Kpi, MkKpis, MkPageHead, MkToast, Toast, inr, dateTimeLabel, downloadCsv, initials, nextId, pct, toneOf } from '../../../kit';
+import { batchText } from '../../../shared/platform-api';
+import { Choice, FileRef } from '../workflow-api';
 import { WF_ROUTES, WfTab, WfTabs, agingLabel, wfCrumbs } from '../workflow-common';
+import { WorkflowStore } from '../workflow-store';
 import {
   APPROVAL_KPI_BASE, ApprovalRequest, ApprovalStatus, CURRENT_USER, DELEGATES, Delegation, HistoryEntry, MODULES, PRIORITIES, Priority,
   SEED_DELEGATIONS, SEED_HISTORY, STAGE_APPROVERS, STATUSES, seedApprovals
@@ -14,7 +17,7 @@ import {
 
 type TabKey = 'my' | 'team' | 'all' | 'history' | 'delegation';
 type DetailTab = 'request' | 'trail' | 'sla' | 'files';
-type Decision = 'Rejected' | 'Sent Back';
+type Decision = 'Rejected' | 'Sent Back' | 'Resubmit';
 
 interface RequestForm {
   title: string;
@@ -46,6 +49,8 @@ const EMPTY_DELEGATION: DelegationForm = { to: '', scope: 'All Workflows', from:
 })
 export class ApprovalsPage {
   private readonly toast = inject(Toast);
+  protected readonly store = inject(WorkflowStore);
+  protected readonly api = this.store.api;
   /** Date range chosen in the header (requests, by submitted date) */
   private readonly dateScope = inject(DateScopeService);
   private readonly siteScope = inject(SiteScopeService);
@@ -62,21 +67,30 @@ export class ApprovalsPage {
     { label: 'Delegation', icon: UserCog, key: 'delegation' },
     { label: 'SLA & Escalation', icon: Clock, route: WF_ROUTES.sla }
   ];
-  protected readonly modules = MODULES;
-  protected readonly priorities = PRIORITIES;
-  protected readonly statuses = STATUSES;
-  protected readonly delegates = DELEGATES;
+  protected readonly modules = computed(() => (this.api ? this.store.modules() : MODULES));
+  protected readonly priorities: Priority[] = this.api ? ['Critical', ...PRIORITIES] : PRIORITIES;
+  protected readonly statuses: ApprovalStatus[] = this.api ? [...STATUSES, 'Cancelled'] : STATUSES;
+  protected readonly delegates = computed<Choice[]>(() => {
+    if (!this.api) return DELEGATES.map((d) => ({ key: d, name: d }));
+    const me = (this.store.options()?.me ?? []).map((k) => k.toLowerCase());
+    return this.store.people().filter((p) => !me.includes(p.key.toLowerCase()));
+  });
   protected readonly initials = initials;
   protected readonly aging = agingLabel;
   protected readonly inr = inr;
   protected readonly toneOf = toneOf;
 
   // ----- State -----
-  protected readonly rows = signal<ApprovalRequest[]>(seedApprovals());
+  private readonly mockRows = signal<ApprovalRequest[]>(this.api ? [] : seedApprovals());
+  protected readonly rows = computed(() => (this.api ? this.store.approvals() : this.mockRows()));
   /** Requests submitted in the header date range */
   protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => r.location), (r) => r.submitted));
-  protected readonly history = signal<HistoryEntry[]>(SEED_HISTORY);
-  protected readonly delegations = signal<Delegation[]>(SEED_DELEGATIONS);
+  /** My Approvals: requests I made or have (had) a task in; in mock mode all */
+  private readonly myRows = computed(() => (this.api ? this.scoped().filter((r) => r.mine) : this.scoped()));
+  private readonly mockHistory = signal<HistoryEntry[]>(SEED_HISTORY);
+  protected readonly history = computed(() => (this.api ? this.store.history() : this.mockHistory()));
+  private readonly mockDelegations = signal<Delegation[]>(SEED_DELEGATIONS);
+  protected readonly delegations = computed(() => (this.api ? this.store.delegations() : this.mockDelegations()));
   protected readonly tab = signal<TabKey>('my');
 
   protected readonly module = signal('All');
@@ -88,7 +102,7 @@ export class ApprovalsPage {
   protected readonly page = signal(1);
   protected readonly pageSize = signal(10);
 
-  protected readonly selectedId = signal<string | null>('WF-000874');
+  protected readonly selectedId = signal<string | null>(this.api ? null : 'WF-000874');
   protected readonly checked = signal<ReadonlySet<string>>(new Set());
   protected readonly menuId = signal<string | null>(null);
   protected readonly detailTab = signal<DetailTab>('request');
@@ -106,6 +120,7 @@ export class ApprovalsPage {
   protected readonly allQuery = signal('');
 
   constructor() {
+    this.store.open('approvals');
     // New header date range: back to page 1, and untick requests out of range
     effect(() => {
       this.dateScope.value();
@@ -119,16 +134,24 @@ export class ApprovalsPage {
 
   // ----- Derived -----
   protected readonly workflows = computed(() => [...new Set(this.rows().map((r) => r.workflow))].sort());
+  /** Workflows a new request can start, or a delegation can cover */
+  protected readonly workflowChoices = computed<Choice[]>(() =>
+    this.api ? (this.store.options()?.workflows ?? []).filter((w) => w.workflowType === 'Approval Workflow').map((w) => ({ key: w.code, name: w.name })) : this.workflows().map((w) => ({ key: w, name: w })));
+  protected readonly requestChoices = computed<Choice[]>(() => {
+    if (!this.api) return this.workflowChoices();
+    const live = new Set((this.store.options()?.workflows ?? []).filter((w) => w.status === 'Published').map((w) => w.code));
+    return [{ key: '', name: 'Chosen by module' }, ...this.workflowChoices().filter((w) => live.has(w.key))];
+  });
 
   protected readonly filtered = computed(() => {
     const q = this.query().trim().toLowerCase();
-    return this.scoped().filter(
+    return this.myRows().filter(
       (r) =>
         (this.module() === 'All' || r.module === this.module()) &&
         (this.workflow() === 'All' || r.workflow === this.workflow()) &&
         (this.status() === 'All' || r.status === this.status()) &&
         (this.priority() === 'All' || r.priority === this.priority()) &&
-        (!q || `${r.id} ${r.title} ${r.asset} ${r.requester} ${r.refNo}`.toLowerCase().includes(q))
+        (!q || `${r.no} ${r.title} ${r.asset} ${r.requester} ${r.refNo}`.toLowerCase().includes(q))
     );
   });
 
@@ -146,41 +169,65 @@ export class ApprovalsPage {
     return `Showing ${start} – ${Math.min(total, p * this.pageSize())} of ${total}`;
   });
 
-  protected readonly selected = computed(() => this.rows().find((r) => r.id === this.selectedId()) ?? null);
+  protected readonly selected = computed(() => this.rows().find((r) => r.id === this.selectedId()) ?? (this.api ? this.pageRows()[0] : null) ?? null);
   protected readonly allChecked = computed(() => this.pageRows().length > 0 && this.pageRows().every((r) => this.checked().has(r.id)));
-  protected readonly checkedPending = computed(() => this.rows().filter((r) => this.checked().has(r.id) && r.status === 'Pending'));
+  protected readonly checkedPending = computed(() => this.rows().filter((r) => this.checked().has(r.id) && this.can(r).approve));
+
+  /** What the user may do with a request now */
+  protected can(r: ApprovalRequest): NonNullable<ApprovalRequest['can']> {
+    const pending = r.status === 'Pending';
+    return r.can ?? { approve: pending, reject: pending, back: pending, resubmit: false };
+  }
 
   private count(status: ApprovalStatus): number {
     return this.scoped().filter((r) => r.status === status).length;
   }
 
-  protected readonly kpis = computed<Kpi[]>(() => [
+  protected readonly kpis = computed<Kpi[]>(() => (this.api ? this.apiKpis() : [
     { label: 'Pending Approval', value: String(this.count('Pending')), icon: Hourglass, tone: 'purple' },
     { label: 'Approved (This Month)', value: String((this.dateScope.isAll() ? APPROVAL_KPI_BASE.approvedThisMonth : 0) + this.count('Approved')), icon: CircleCheck, tone: 'green' },
     { label: 'Rejected (This Month)', value: String((this.dateScope.isAll() ? APPROVAL_KPI_BASE.rejectedThisMonth : 0) + this.count('Rejected')), icon: CircleX, tone: 'red' },
     { label: 'Avg. Approval Time', value: `${APPROVAL_KPI_BASE.avgApprovalHrs} hrs`, icon: Clock, tone: 'blue' },
     { label: 'SLA Compliant', value: pct(APPROVAL_KPI_BASE.slaCompliant), icon: Target, tone: 'green' }
-  ]);
+  ]));
+
+  private apiKpis(): Kpi[] {
+    const s = this.store.summary();
+    return [
+      { label: 'Pending Approval', value: String(this.count('Pending')), icon: Hourglass, tone: 'purple' },
+      { label: 'Approved (This Month)', value: s ? String(s.approvedThisMonth) : '—', icon: CircleCheck, tone: 'green' },
+      { label: 'Rejected (This Month)', value: s ? String(s.rejectedThisMonth) : '—', icon: CircleX, tone: 'red' },
+      { label: 'Avg. Approval Time', value: s?.averageApprovalHours == null ? '—' : `${s.averageApprovalHours} hrs`, icon: Clock, tone: 'blue' },
+      { label: 'SLA Compliant', value: s?.slaCompliantPercent == null ? '—' : pct(s.slaCompliantPercent), icon: Target, tone: 'green' }
+    ];
+  }
 
   /** SLA figures of the selected request */
   protected readonly sla = computed(() => {
     const r = this.selected();
     if (!r) return null;
-    const remaining = r.slaHrs - r.agingHrs;
-    const state = r.status !== 'Pending' ? 'Completed' : remaining < 0 ? 'Breached' : remaining <= r.slaHrs * 0.25 ? 'At Risk' : 'On Track';
-    return { remaining, used: Math.min(100, Math.round((r.agingHrs / r.slaHrs) * 100)), state };
+    const elapsed = Math.round(r.stepHrs ?? r.agingHrs);
+    if (r.slaHrs === null) return { elapsed, target: null, remaining: 0, used: 0, state: r.status !== 'Pending' ? 'Completed' : 'No SLA' };
+    const target = r.slaHrs;
+    const remaining = Math.round(target - (r.stepHrs ?? r.agingHrs));
+    const state = r.status !== 'Pending' ? 'Completed' : remaining < 0 ? 'Breached' : remaining <= target * 0.25 ? 'At Risk' : 'On Track';
+    return { elapsed, target, remaining, used: Math.min(100, Math.round((elapsed / target) * 100)), state };
   });
 
   /** Pending work per approver (Team Approvals tab) */
   protected readonly team = computed(() => {
     const groups = new Map<string, ApprovalRequest[]>();
-    for (const r of this.scoped().filter((x) => x.status === 'Pending')) groups.set(r.stage, [...(groups.get(r.stage) ?? []), r]);
+    for (const r of this.scoped().filter((x) => x.status === 'Pending')) {
+      const key = `${r.stage}|${r.approver ?? ''}`;
+      groups.set(key, [...(groups.get(key) ?? []), r]);
+    }
     return [...groups.entries()]
-      .map(([stage, list]) => ({
-        stage,
-        approver: STAGE_APPROVERS[stage] ?? '—',
+      .map(([key, list]) => ({
+        key,
+        stage: list[0].stage,
+        approver: list[0].approver ?? STAGE_APPROVERS[list[0].stage] ?? '—',
         pending: list.length,
-        high: list.filter((r) => r.priority === 'High').length,
+        high: list.filter((r) => r.priority === 'High' || r.priority === 'Critical').length,
         oldest: Math.max(...list.map((r) => r.agingHrs))
       }))
       .sort((a, b) => b.pending - a.pending);
@@ -189,7 +236,7 @@ export class ApprovalsPage {
 
   protected readonly allRows = computed(() => {
     const q = this.allQuery().trim().toLowerCase();
-    return this.scoped().filter((r) => !q || `${r.id} ${r.title} ${r.requester} ${r.status}`.toLowerCase().includes(q));
+    return this.scoped().filter((r) => !q || `${r.no} ${r.title} ${r.requester} ${r.status}`.toLowerCase().includes(q));
   });
 
   // ----- Filters / paging -----
@@ -234,6 +281,8 @@ export class ApprovalsPage {
   }
 
   protected startDecision(kind: Decision): void {
+    // The comment belongs to this request, also when the list is read again
+    this.selectedId.set(this.selected()?.id ?? null);
     this.decision.set(kind);
     this.reason = '';
     this.reasonError = false;
@@ -245,6 +294,13 @@ export class ApprovalsPage {
     if (!r || !kind) return;
     if (!this.reason.trim()) {
       this.reasonError = true;
+      return;
+    }
+    if (kind === 'Resubmit') {
+      this.store.resubmit(r, this.reason.trim(), () => {
+        this.closeDecision(r.id);
+        this.toast.show(`${r.no} sent for approval again`);
+      });
       return;
     }
     this.apply([r.id], kind, this.reason.trim());
@@ -260,10 +316,37 @@ export class ApprovalsPage {
     const ids = this.checkedPending().map((r) => r.id);
     if (!ids.length) return;
     this.apply(ids, kind, kind === 'Rejected' ? 'Bulk rejection' : '');
-    this.checked.set(new Set());
+    if (!this.api) this.checked.set(new Set());
   }
 
-  private apply(ids: string[], status: ApprovalStatus, comment: string): void {
+  private closeDecision(id: string): void {
+    if (this.selected()?.id === id) this.decision.set(null);
+    this.menuId.set(null);
+  }
+
+  private decideOnServer(ids: string[], status: 'Approved' | 'Rejected' | 'Sent Back', comment: string): void {
+    const rows = this.rows().filter((r) => ids.includes(r.id));
+    const list = this.filtered();
+    const idx = list.findIndex((r) => ids.includes(r.id));
+    const next = list.slice(idx + 1).concat(list.slice(0, Math.max(0, idx))).find((r) => !ids.includes(r.id) && r.status === 'Pending');
+    const shown = this.selected()?.id;
+    const done = (refused: string[]) => {
+      const did = status === 'Sent Back' ? 'sent back to requester' : status.toLowerCase();
+      this.toast.show(rows.length > 1 || refused.length ? batchText(rows.length, refused, `request(s) ${did}`) : `${rows[0].no} ${did}`);
+      this.checked.update((set) => new Set([...set].filter((id) => !ids.includes(id))));
+      if (rows.length === 1 && refused.length) return;
+      ids.forEach((id) => this.closeDecision(id));
+      if (this.status() !== 'All' && next && this.selected()?.id === shown && ids.includes(shown ?? '')) this.selectedId.set(next.id);
+    };
+    if (status === 'Sent Back') this.store.sendBack(rows[0], comment, () => done([]));
+    else this.store.decide(rows, status, comment, done);
+  }
+
+  private apply(ids: string[], status: Exclude<ApprovalStatus, 'Pending' | 'Cancelled'>, comment: string): void {
+    if (this.api) {
+      this.decideOnServer(ids, status, comment);
+      return;
+    }
     const at = dateTimeLabel();
     const label = status === 'Approved' ? 'Approved' : status === 'Rejected' ? 'Rejected' : 'Sent back to requester';
     const affected = this.rows().filter((r) => ids.includes(r.id) && r.status === 'Pending');
@@ -276,7 +359,7 @@ export class ApprovalsPage {
     const idx = list.findIndex((r) => r.id === this.selectedId());
     const next = list.slice(idx + 1).concat(list.slice(0, Math.max(0, idx))).find((r) => !ids.includes(r.id) && r.status === 'Pending');
 
-    this.rows.update((rows) =>
+    this.mockRows.update((rows) =>
       rows.map((r) => {
         if (!affected.includes(r)) return r;
         const trail = r.trail.map((t) =>
@@ -289,7 +372,7 @@ export class ApprovalsPage {
         return { ...r, status, trail, stage: status === 'Sent Back' ? 'Requester Rework' : r.stage };
       })
     );
-    this.history.update((h) => [...affected.map((r) => ({ id: r.id, title: r.title, action: status, by: CURRENT_USER, at, comment })), ...h]);
+    this.mockHistory.update((h) => [...affected.map((r) => ({ id: r.id, title: r.title, action: status, by: CURRENT_USER, at, comment })), ...h]);
     this.decision.set(null);
     this.menuId.set(null);
     if (this.status() !== 'All' && next) this.selectedId.set(next.id);
@@ -299,26 +382,37 @@ export class ApprovalsPage {
   // ----- Attachments -----
   protected onAttach(input: HTMLInputElement): void {
     const r = this.selected();
-    const files = Array.from(input.files ?? []).map((f) => f.name);
+    const picked = Array.from(input.files ?? []);
+    const files = picked.map((f) => ({ id: f.name, name: f.name }));
     input.value = '';
     if (!r || !files.length) return;
-    this.rows.update((rows) => rows.map((x) => (x.id === r.id ? { ...x, attachments: [...x.attachments, ...files] } : x)));
+    if (this.api) {
+      this.store.attach(r, picked, (refused) => this.toast.show(batchText(picked.length, refused, `file(s) attached to ${r.no}`)));
+      return;
+    }
+    this.mockRows.update((rows) => rows.map((x) => (x.id === r.id ? { ...x, attachments: [...x.attachments, ...files] } : x)));
     this.toast.show(`${files.length} file(s) attached to ${r.id}`);
   }
 
-  protected removeAttachment(name: string): void {
+  protected removeAttachment(file: FileRef): void {
     const r = this.selected();
     if (!r) return;
-    this.rows.update((rows) => rows.map((x) => (x.id === r.id ? { ...x, attachments: x.attachments.filter((a) => a !== name) } : x)));
+    if (this.api) {
+      this.store.removeFile(r, file, () => this.toast.show(`${file.name} removed`));
+      return;
+    }
+    this.mockRows.update((rows) => rows.map((x) => (x.id === r.id ? { ...x, attachments: x.attachments.filter((a) => a !== file) } : x)));
   }
 
-  protected download(name: string): void {
-    this.toast.show(`Downloading ${name}`);
+  protected download(file: FileRef): void {
+    const r = this.selected();
+    if (this.api && r) this.store.download(r, file);
+    else this.toast.show(`Downloading ${file.name}`);
   }
 
   // ----- New request drawer -----
   protected openDrawer(): void {
-    this.form = { ...EMPTY_REQUEST };
+    this.form = { ...EMPTY_REQUEST, workflow: this.api ? '' : EMPTY_REQUEST.workflow };
     this.formTried = false;
     this.drawerOpen.set(true);
   }
@@ -327,12 +421,25 @@ export class ApprovalsPage {
     this.formTried = true;
     const f = this.form;
     if (!f.title.trim() || !f.module || !f.requiredBy || !f.description.trim()) return;
+    if (this.api) {
+      const site = this.siteScope.isAll() ? null : this.siteScope.label();
+      const body = {
+        title: f.title.trim(), module: f.module, workflow: f.workflow || null, priority: f.priority, requiredBy: f.requiredBy, estimatedCost: f.cost, description: f.description.trim(), location: site
+      };
+      this.store.submitRequest(body, (r) => {
+        this.selectedId.set(r.id);
+        this.page.set(1);
+        this.drawerOpen.set(false);
+        this.toast.show(`Request ${r.number} submitted for approval`);
+      });
+      return;
+    }
     const id = nextId(this.rows().map((r) => r.id), 'WF-', 6);
     const submitted = dateTimeLabel().replace(',', '');
     const required = new Date(f.requiredBy).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     const stage = 'Manager Approval';
     const req: ApprovalRequest = {
-      id, title: f.title.trim(), module: f.module, workflow: f.workflow, requester: CURRENT_USER, submitted, priority: f.priority, stage, agingHrs: 0,
+      id, no: id, title: f.title.trim(), module: f.module, workflow: f.workflow, requester: CURRENT_USER, submitted, priority: f.priority, stage, agingHrs: 0,
       status: 'Pending', refLabel: 'Request No.', refNo: `REQ-${id.slice(3)}`, asset: '—', requestType: f.workflow, location: 'Tech Park Office',
       requiredBy: required, cost: f.cost ?? 0, description: f.description.trim(), slaHrs: f.priority === 'High' ? 24 : f.priority === 'Medium' ? 48 : 72,
       attachments: [],
@@ -342,8 +449,8 @@ export class ApprovalsPage {
         { label: 'Closed', by: '', time: '', state: 'todo' }
       ]
     };
-    this.rows.update((rows) => [req, ...rows]);
-    this.history.update((h) => [{ id, title: req.title, action: 'Submitted', by: CURRENT_USER, at: submitted, comment: '' }, ...h]);
+    this.mockRows.update((rows) => [req, ...rows]);
+    this.mockHistory.update((h) => [{ id, title: req.title, action: 'Submitted', by: CURRENT_USER, at: submitted, comment: '' }, ...h]);
     this.selectedId.set(id);
     this.page.set(1);
     this.drawerOpen.set(false);
@@ -355,9 +462,18 @@ export class ApprovalsPage {
     this.delegationTried = true;
     const d = this.delegation;
     if (!d.to || !d.from || !d.until || d.until < d.from) return;
+    if (this.api) {
+      const to = this.delegates().find((c) => c.key === d.to)?.name ?? d.to;
+      const body = { to: d.to, workflow: d.scope === 'All Workflows' ? null : d.scope, from: d.from, until: d.until, reason: d.reason.trim() || null };
+      this.store.addDelegation(body, () => {
+        if (this.delegation === d) this.resetDelegation();
+        this.toast.show(`Approvals delegated to ${to}`);
+      });
+      return;
+    }
     const today = new Date().toISOString().slice(0, 10);
     const status: Delegation['status'] = d.from <= today && d.until >= today ? 'Active' : d.until < today ? 'Ended' : 'Scheduled';
-    this.delegations.update((list) => [{ ...d, reason: d.reason.trim() || '—', status }, ...list]);
+    this.mockDelegations.update((list) => [{ ...d, id: `d${list.length + 1}`, reason: d.reason.trim() || '—', status }, ...list]);
     this.delegation = { ...EMPTY_DELEGATION };
     this.delegationTried = false;
     this.toast.show(`Approvals delegated to ${d.to}`);
@@ -369,7 +485,11 @@ export class ApprovalsPage {
   }
 
   protected endDelegation(d: Delegation): void {
-    this.delegations.update((list) => list.map((x) => (x === d ? { ...x, status: 'Ended' } : x)));
+    if (this.api) {
+      this.store.endDelegation(d.id, () => this.toast.show(`Delegation to ${d.to} ended`));
+      return;
+    }
+    this.mockDelegations.update((list) => list.map((x) => (x === d ? { ...x, status: 'Ended' } : x)));
     this.toast.show(`Delegation to ${d.to} ended`);
   }
 
@@ -378,7 +498,7 @@ export class ApprovalsPage {
     downloadCsv(
       'approvals',
       ['Request ID', 'Workflow / Title', 'Module', 'Requester', 'Submitted On', 'Priority', 'Current Stage', 'Aging', 'Status'],
-      this.allRows().map((r) => [r.id, r.title, r.module, r.requester, r.submitted, r.priority, r.stage, agingLabel(r.agingHrs), r.status])
+      this.allRows().map((r) => [r.no, r.title, r.module, r.requester, r.submitted, r.priority, r.stage, agingLabel(r.agingHrs), r.status])
     );
   }
 

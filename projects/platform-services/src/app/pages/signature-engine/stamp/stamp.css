@@ -9,6 +9,8 @@
 .doc-stamp { position: absolute; right: 26px; bottom: 96px; }
 .doc-card.fs { position: fixed; inset: 20px; z-index: 3001; overflow: auto; }
 
+.stamped { margin: 10px 0 0; padding-left: 18px; font-size: 13px; }
+
 .radios { gap: 24px; }
 .appearance { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; }
 .app-fields { display: flex; flex-direction: column; gap: 8px; }

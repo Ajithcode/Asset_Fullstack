@@ -1,53 +1,18 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { Subject, catchError, forkJoin, of, switchMap } from 'rxjs';
+import { DateScopeService } from 'shared-ui';
 import { MovementNav } from '../movement-nav/movement-nav';
-import { DateScopeService, SiteScopeService, siteIdOf, mockOnly, shellDates, shellAssetFacts } from 'shared-ui';
 import { RowMenu } from '../row-menu/row-menu';
+import { mcError } from '../mc-api';
+import { AssetMovement, AssetMovementApi, MovementBoardRow, fmtDate, fmtDateTime, initialsOf, placeText, rangeParams } from '../movement-request/asset-movement.api';
 
-type ReqStatus = 'Pending' | 'Approved' | 'Rejected' | 'In Progress';
-type MoveType = 'Transfer' | 'Relocation' | 'Deployment' | 'Return';
-type Priority = 'Low' | 'Normal' | 'High';
-
-interface ReqAsset { id: string; name: string; category: string; model: string; serial: string; location: string; }
-interface Activity { who: string; text: string; when: string; }
-/** One approval level in the configured chain. */
-interface Level { role: string; name: string; }
+type Tab = 'Pending' | 'Approved' | 'Rejected' | 'All';
+/** Board status sent for each tab (the approval step lists Pending Approval, Approved and Rejected requests). */
+const TAB_STATUS: Record<Tab, string | undefined> = { Pending: 'Pending Approval', Approved: 'Approved', Rejected: 'Rejected', All: undefined };
 type LevelState = 'Approved' | 'Pending' | 'Rejected' | 'Waiting' | 'Not Reached';
-interface MoveRequest {
-  no: string;
-  date: string;
-  type: MoveType;
-  qty: number;
-  from: string;
-  to: string;
-  priority: Priority;
-  by: string;
-  approver: string;
-  aging: string;
-  status: ReqStatus;
-  title: string;
-  requiredBy: string;
-  reason: string;
-  unit: string;
-  downtime: string;
-  method: string;
-  attachment: string;
-  assets: ReqAsset[];
-  activity: Activity[];
-  /** Configured approval chain (frozen once a level decides) and the index of the current level. */
-  chain?: Level[];
-  lvl?: number;
-  /** Decision time per level. */
-  stamps?: string[];
-}
-
-/** Request asset taken from the register by tag (name, category, model and serial always agree with the id). */
-const asset = (id: string, _name: string, _category: string, _model: string, _serial: string, location: string): ReqAsset => {
-  const f = shellAssetFacts(id);
-  return { id, name: f.name, category: f.category, model: f.model, serial: f.serial, location };
-};
-const PALLET_JACKS = ['AST-0034', 'AST-0015', 'AST-0036', 'AST-0035', 'AST-0016'];
-const cnc = (n: number, loc: string) => asset(PALLET_JACKS[n % PALLET_JACKS.length], '', '', '', '', loc);
+interface Activity { who: string; text: string; when: string; }
 
 @Component({
   selector: 'app-asset-movement-approval',
@@ -60,164 +25,162 @@ const cnc = (n: number, loc: string) => asset(PALLET_JACKS[n % PALLET_JACKS.leng
 export class AssetMovementApproval {
   /** Row actions (⋯) menu */
   readonly rowMenu = new RowMenu();
-  /** Site chosen in the header; records whose location names no known site stay visible. */
-  private readonly siteScope = inject(SiteScopeService);
-  /** Date range chosen in the header: requests raised in it. */
+  private readonly api = inject(AssetMovementApi);
+  private readonly destroyRef = inject(DestroyRef);
+  /** Date range chosen in the header: requests raised in it (sent to the service as from / to). */
   private readonly dateScope = inject(DateScopeService);
 
-  readonly requests = signal<MoveRequest[]>(mockOnly(() => shellDates<MoveRequest[]>([
-    { no: 'MR-2026-0118', date: '18 Nov 2026, 10:24 AM', type: 'Transfer', qty: 5, from: 'Riverside Plant › Store', to: 'Riverside Plant › Zone B', priority: 'Normal', by: 'Rohan Desai', approver: 'Isha Verma', aging: '2h 15m', status: 'Pending',
-      title: 'Transfer pallet jacks to Zone B', requiredBy: '20 Nov 2026, 06:00 PM', reason: 'Production capacity increase at Zone B.', unit: 'Manufacturing', downtime: '2h 00m', method: 'Internal Transfer', attachment: 'Movement_Plan.pdf (1.2 MB)',
-      assets: [cnc(3, 'Riverside Plant › Store'), cnc(4, 'Riverside Plant › Store'), cnc(5, 'Riverside Plant › Store'), cnc(6, 'Riverside Plant › Store'), cnc(7, 'Riverside Plant › Store')],
-      activity: [{ who: 'Rohan Desai', text: 'Submitted the request with the movement plan attached.', when: '18 Nov 2026, 10:24 AM' }] },
-    { no: 'MR-2026-0117', date: '17 Nov 2026, 04:10 PM', type: 'Relocation', qty: 12, from: 'Tech Park Office › Floor 1', to: 'Tech Park Office › Floor 1', priority: 'High', by: 'Neha Kulkarni', approver: 'Demo Admin', aging: '4h 03m', status: 'Pending', lvl: 1, stamps: ['17 Nov 2026, 06:20 PM'],
-      chain: [{ role: 'Department Head', name: 'Isha Verma' }, { role: 'Asset Manager', name: 'Demo Admin' }, { role: 'Finance Controller', name: 'Isha Verma' }],
-      title: 'Relocate IT desks to Floor 1', requiredBy: '19 Nov 2026, 09:00 AM', reason: 'Team relocation after floor refurbishment.', unit: 'IT Services', downtime: '4h 00m', method: 'Vendor Relocation', attachment: 'Floor_Plan.pdf (0.8 MB)',
-      assets: [asset('AST-0049', 'Business Laptop', 'IT Equipment', 'ThinkPad T14', 'PF3K9921', 'Tech Park Office › Floor 1'), asset('AST-0053', 'UPS 60 kVA', 'IT Accessory', 'U2723QE', 'CN0W9921', 'Tech Park Office › Floor 1')],
-      activity: [{ who: 'Neha Kulkarni', text: 'Marked the request as high priority.', when: '17 Nov 2026, 04:10 PM' }] },
-    { no: 'MR-2026-0116', date: '16 Nov 2026, 11:36 AM', type: 'Deployment', qty: 3, from: 'Central Warehouse › Store', to: 'Central Warehouse › Store', priority: 'Normal', by: 'Vikram Joshi', approver: 'Demo Admin', aging: '5h 20m', status: 'Pending',
-      title: 'Deploy tool kits to Central Warehouse', requiredBy: '21 Nov 2026, 08:00 AM', reason: 'New workshop commissioning.', unit: 'Operations', downtime: '0h 30m', method: 'Truck Delivery', attachment: 'Deployment_Checklist.pdf (0.4 MB)',
-      assets: [asset('AST-0017', 'Platform Trolley', 'Tools & Spares', 'TB-12', 'TB12-0092', 'Central Warehouse › Store')], activity: [] },
-    { no: 'MR-2026-0114', date: '14 Nov 2026, 09:05 AM', type: 'Transfer', qty: 8, from: 'Central Warehouse › Zone A', to: 'Central Warehouse › Zone C', priority: 'Normal', by: 'Meera Iyer', approver: 'Isha Verma', aging: '6h 10m', status: 'Pending',
-      title: 'Move packaging units to Zone C', requiredBy: '22 Nov 2026, 06:00 PM', reason: 'Zone A shutdown for maintenance.', unit: 'Packaging', downtime: '3h 00m', method: 'Internal Transfer', attachment: 'Movement_Plan.pdf (1.0 MB)',
-      assets: [asset('AST-0025', 'Fire Pump', 'Utility', 'WP-90', 'WP90-5521', 'Central Warehouse › Zone A')], activity: [] },
-    { no: 'MR-2026-0113', date: '14 Nov 2026, 08:40 AM', type: 'Return', qty: 1, from: 'Central Warehouse › Zone D', to: 'Riverside Plant › Store', priority: 'Low', by: 'Sanjay Patil', approver: 'Demo Admin', aging: '7h 45m', status: 'Pending',
-      title: 'Return trolley to Riverside Plant › Store', requiredBy: '23 Nov 2026, 05:00 PM', reason: 'Project completed.', unit: 'Projects', downtime: '0h 00m', method: 'Hand Carry', attachment: 'Return_Note.pdf (0.2 MB)',
-      assets: [asset('AST-0017', 'Platform Trolley', 'Operations Trolley', 'TR-200', 'TR200-3381', 'Central Warehouse › Zone D')], activity: [] },
-    { no: 'MR-2026-0112', date: '12 Nov 2026, 02:10 PM', type: 'Transfer', qty: 2, from: 'Riverside Plant › Zone A', to: 'Riverside Plant › Assembly', priority: 'Normal', by: 'Rohan Desai', approver: 'Isha Verma', aging: '—', status: 'Approved',
-      title: 'Transfer fixtures to Assembly', requiredBy: '14 Nov 2026, 10:00 AM', reason: 'Assembly station setup.', unit: 'Manufacturing', downtime: '1h 00m', method: 'Internal Transfer', attachment: 'Movement_Plan.pdf (0.9 MB)',
-      assets: [cnc(8, 'Riverside Plant › Zone A')], activity: [{ who: 'Isha Verma', text: 'Approved the request.', when: '12 Nov 2026, 04:00 PM' }] },
-    { no: 'MR-2026-0111', date: '11 Nov 2026, 09:30 AM', type: 'Relocation', qty: 4, from: 'Tech Park Office › Floor 2', to: 'Tech Park Office › Floor 1', priority: 'High', by: 'Neha Kulkarni', approver: 'Demo Admin', aging: '—', status: 'Approved',
-      title: 'Relocate meeting room equipment', requiredBy: '13 Nov 2026, 09:00 AM', reason: 'Meeting room consolidation.', unit: 'Facilities', downtime: '2h 00m', method: 'Vendor Relocation', attachment: 'Floor_Plan.pdf (0.7 MB)',
-      assets: [asset('AST-0054', 'UPS 60 kVA', 'IT Accessory', 'U2723QE', 'CN0W9922', 'Tech Park Office › Floor 2')], activity: [] },
-    { no: 'MR-2026-0109', date: '08 Nov 2026, 01:15 PM', type: 'Deployment', qty: 6, from: 'Central Warehouse › Store', to: 'Site C', priority: 'Low', by: 'Vikram Joshi', approver: 'Isha Verma', aging: '—', status: 'Rejected',
-      title: 'Deploy spare units to Site C', requiredBy: '12 Nov 2026, 08:00 AM', reason: 'Spare stock for Site C.', unit: 'Operations', downtime: '0h 00m', method: 'Truck Delivery', attachment: 'Deployment_Checklist.pdf (0.3 MB)',
-      assets: [asset('AST-0018', 'Platform Trolley', 'Tools & Spares', 'TB-12', 'TB12-0093', 'Central Warehouse › Store')], activity: [{ who: 'Isha Verma', text: 'Rejected: Site C not yet commissioned.', when: '09 Nov 2026, 10:00 AM' }] },
-    { no: 'MR-2026-0108', date: '07 Nov 2026, 11:00 AM', type: 'Transfer', qty: 3, from: 'Tech Park Office › Floor 1', to: 'Tech Park Office › Floor 1', priority: 'Normal', by: 'Sanjay Patil', approver: 'Demo Admin', aging: '1d 2h', status: 'In Progress',
-      title: 'Asset transfer within Tech Park Office', requiredBy: '16 Nov 2026, 06:00 PM', reason: 'Cooling optimisation.', unit: 'IT Infrastructure', downtime: '5h 00m', method: 'Vendor Relocation', attachment: 'Rack_Plan.pdf (1.5 MB)',
-      assets: [asset('AST-0011', 'UPS 100 kVA', 'IT Infrastructure', 'RK-42U', 'RK42-0045', 'Tech Park Office › Floor 1')], activity: [] }
-  ], '2026-11-18'), []));
+  readonly kpis = signal<{ label: string; value: string; tone: string }[]>([
+    { label: 'Pending My Approval', value: '–', tone: 'purple' }, { label: 'Approved (Awaiting Dispatch)', value: '–', tone: 'green' }, { label: 'In Progress', value: '–', tone: 'blue' },
+    { label: 'Awaiting Others', value: '–', tone: 'amber' }, { label: 'Rejected', value: '–', tone: 'red' }, { label: 'Total Requests', value: '–', tone: 'lilac' }
+  ]);
+  readonly pendingCount = signal(0);
 
-  readonly kpis = computed(() => {
-    const l = this.siteRequests();
-    const n = (st: ReqStatus) => l.filter((r) => r.status === st).length;
-    return [
-      { label: 'Pending My Approval', value: String(this.pendingCount()), tone: 'purple' },
-      { label: 'Approved', value: String(n('Approved')), tone: 'green' },
-      { label: 'In Progress', value: String(n('In Progress')), tone: 'blue' },
-      { label: 'Awaiting Others', value: String(l.filter((r) => r.status === 'Pending' && r.approver !== 'Demo Admin').length), tone: 'amber' },
-      { label: 'Rejected', value: String(n('Rejected')), tone: 'red' },
-      { label: 'Total Requests', value: String(l.length), tone: 'lilac' }
-    ];
-  });
+  readonly rows = signal<MovementBoardRow[]>([]);
+  readonly total = signal(0);
+  readonly totalPages = signal(1);
+  readonly loading = signal(false);
+  readonly error = signal('');
 
-  tab = signal<'Pending' | 'Approved' | 'Rejected' | 'All'>('Pending');
+  tab = signal<Tab>('Pending');
   search = signal('');
   pageSize = signal(5);
   page = signal(1);
-  selectedNo = signal('MR-2026-0118');
+  selectedId = signal<string | null>(null);
+  readonly selected = signal<AssetMovement | null>(null);
+  /** Whether the signed-in user may approve / reject the selected request now (from its board row). */
+  readonly selCan = signal(false);
   rightTab = signal<'workflow' | 'comments'>('workflow');
-  comment = signal('');
-  extraActivity = signal<Record<string, Activity[]>>({});
   showAllAssets = signal(false);
+  busy = signal(false);
+  toast = signal('');
+  /** Reject dialog: the service requires a reason. */
+  rejectFor = signal<{ id: string; no: string } | null>(null);
+  rejectReason = signal('');
+  approveRemarks = signal('');
 
-  /** Requests in the header site: either end names it (requests naming no known site stay visible). */
-  readonly siteRequests = computed(() => this.requests().filter((r) => { if (!this.dateScope.matches(r.date)) return false; const ends = [r.from, r.to].filter((t) => siteIdOf(t)); return !ends.length || ends.some((t) => this.siteScope.matches(t)); }));
+  private readonly reload$ = new Subject<void>();
 
   constructor() {
-    effect(() => { this.siteScope.selected(); this.dateScope.value(); untracked(() => this.page.set(1)); });
-  }
-
-  readonly pendingCount = computed(() => this.siteRequests().filter((r) => r.status === 'Pending').length);
-
-  readonly filtered = computed(() => {
-    const q = this.search().trim().toLowerCase();
-    const t = this.tab();
-    return this.siteRequests().filter(
-      (r) =>
-        (t === 'All' || r.status === t) &&
-        (!q || [r.no, r.by, r.title, r.from, r.to, ...r.assets.map((a) => a.id + a.name)].some((v) => v.toLowerCase().includes(q)))
-    );
-  });
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
-  readonly visible = computed(() => {
-    const s = (this.page() - 1) * this.pageSize();
-    return this.filtered().slice(s, s + this.pageSize());
-  });
-  readonly selected = computed(() => this.siteRequests().find((r) => r.no === this.selectedNo()) ?? this.siteRequests()[0] ?? this.requests()[0]);
-  readonly shownAssets = computed(() => (this.showAllAssets() ? this.selected().assets : this.selected().assets.slice(0, 3)));
-  readonly activity = computed(() => [...(this.extraActivity()[this.selected().no] ?? []), ...this.selected().activity]);
-
-  /** Approval chain for a request: stored chain, else the configured rule (single vs multi-level). */
-  chainOf(r: MoveRequest): Level[] {
-    if (r.chain) return r.chain;
-    const multi = r.priority === 'High' || r.qty >= 5 || r.type === 'Deployment';
-    if (!multi) return [{ role: 'Asset Manager', name: r.approver }];
-    const lv: Level[] = [{ role: 'Department Head', name: r.approver }, { role: 'Asset Manager', name: r.approver === 'Demo Admin' ? 'Isha Verma' : 'Demo Admin' }];
-    if (r.priority === 'High' || r.qty >= 10) lv.push({ role: 'Finance Controller', name: 'Isha Verma' });
-    return lv;
-  }
-  /** Which approval rule applies, shown above the chain. */
-  readonly chainRule = computed(() => {
-    const n = this.chainOf(this.selected()).length;
-    return n === 1 ? 'Single-level rule: standard movement (qty < 5, normal priority)' : n === 2 ? 'Multi-level rule: qty ≥ 5 or deployment' : 'Multi-level rule: high priority or qty ≥ 10';
-  });
-  readonly levels = computed(() => {
-    const r = this.selected(), chain = this.chainOf(r), cur = r.lvl ?? 0;
-    return chain.map((l, i) => {
-      let state: LevelState;
-      if (r.status === 'Approved' || r.status === 'In Progress') state = 'Approved';
-      else if (r.status === 'Rejected') state = i < cur ? 'Approved' : i === cur ? 'Rejected' : 'Not Reached';
-      else state = i < cur ? 'Approved' : i === cur ? 'Pending' : 'Waiting';
-      return { ...l, no: i + 1, state, when: r.stamps?.[i] ?? '', cls: state === 'Approved' ? 'done' : state === 'Rejected' ? 'bad' : state === 'Pending' ? 'cur' : '' };
+    this.reload$.pipe(
+      switchMap(() => {
+        this.loading.set(true); this.error.set('');
+        return this.api.board({ stage: 'approval', status: TAB_STATUS[this.tab()], search: this.search().trim(), page: this.page(), pageSize: this.pageSize(), ...rangeParams(this.dateScope.range()) })
+          .pipe(catchError((e) => { this.error.set(mcError(e, 'Could not load approval requests.')); return of(null); }));
+      }),
+      takeUntilDestroyed()
+    ).subscribe((res) => {
+      this.loading.set(false);
+      const rows = res?.rows ?? [];
+      this.rows.set(rows); this.total.set(res?.totalCount ?? 0); this.totalPages.set(res?.totalPages ?? 1);
+      if (res && res.page !== this.page()) this.page.set(res.page);
+      const cur = rows.find((r) => r.id === this.selectedId());
+      if (cur) this.selCan.set(cur.canApprove);
+      else if (rows.length && !this.selectedId()) this.select(rows[0]);
     });
-  });
+    effect(() => { this.dateScope.value(); untracked(() => { this.page.set(1); this.load(); }); });
+    this.loadKpis();
+  }
+
+  readonly pages = computed(() => Math.max(1, this.totalPages()));
+  readonly shownAssets = computed(() => { const a = this.selected()?.assets ?? []; return this.showAllAssets() ? a : a.slice(0, 3); });
+
+  /** Approval levels of the selected request, as stored by the service. */
+  readonly levels = computed(() =>
+    (this.selected()?.approvalSteps ?? []).map((l) => {
+      const state: LevelState = l.status === 'Approved' ? 'Approved' : l.status === 'Rejected' ? 'Rejected' : l.status === 'Pending' ? 'Pending' : l.status === 'Skipped' ? 'Not Reached' : 'Waiting';
+      return { no: l.level, role: l.role, name: l.name || l.userName || 'Any approver with this role', state, when: l.actedAt ? fmtDateTime(l.actedAt) : '', by: l.actedBy, remarks: l.remarks,
+        cls: state === 'Approved' ? 'done' : state === 'Rejected' ? 'bad' : state === 'Pending' ? 'cur' : '' };
+    })
+  );
+  readonly chainRule = computed(() => { const n = this.levels().length; return n ? `${n} approval level${n > 1 ? 's' : ''} configured for this request` : 'No approval levels: one approval decides'; });
   readonly levelText = computed(() => {
-    const r = this.selected(), n = this.chainOf(r).length;
-    if (n === 1) return 'Single-level';
-    return r.status === 'Pending' ? `Multi-level · Level ${(r.lvl ?? 0) + 1} of ${n}` : `Multi-level · ${n} levels`;
+    const l = this.levels(), n = l.length;
+    if (n <= 1) return 'Single-level';
+    const cur = l.findIndex((x) => x.state === 'Pending');
+    return cur >= 0 ? `Multi-level · Level ${cur + 1} of ${n}` : `Multi-level · ${n} levels`;
   });
-  levelClass(s: LevelState): string { return s === 'Approved' ? 'ap' : s === 'Rejected' ? 'rj' : s === 'Pending' ? 'pa' : 'un'; }
+  /** Activity from the request's own record: submission, each level's decision, rejection or cancellation. */
+  readonly activity = computed<Activity[]>(() => {
+    const s = this.selected();
+    if (!s) return [];
+    const out: { at: string; a: Activity }[] = [];
+    if (s.requestedAt) out.push({ at: s.requestedAt, a: { who: s.requestedByName || s.requestedBy || '–', text: 'Submitted the request.', when: fmtDateTime(s.requestedAt) } });
+    for (const l of s.approvalSteps) if (l.actedAt) out.push({ at: l.actedAt, a: { who: l.actedBy || l.name || '–', text: `${l.status} Level ${l.level} (${l.role})${l.remarks ? ': ' + l.remarks : '.'}`, when: fmtDateTime(l.actedAt) } });
+    if (!s.approvalSteps.length && s.approvedAt) out.push({ at: s.approvedAt, a: { who: s.approvedBy || '–', text: 'Approved the request.', when: fmtDateTime(s.approvedAt) } });
+    if (s.cancellationReason) out.push({ at: s.updatedAt ?? '', a: { who: s.updatedBy || '–', text: `Cancelled: ${s.cancellationReason}`, when: fmtDateTime(s.updatedAt) } });
+    return out.sort((x, y) => y.at.localeCompare(x.at)).map((x) => x.a);
+  });
 
-  setTab(t: 'Pending' | 'Approved' | 'Rejected' | 'All'): void {
-    this.tab.set(t);
-    this.page.set(1);
+  load(): void { this.reload$.next(); }
+  loadKpis(): void {
+    forkJoin([this.api.boardSummary(), this.api.board({ stage: 'approval', view: 'awaiting-my-approval', pageSize: 1 })]).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ([s, mine]) => {
+        const my = mine.viewCounts.awaitingMyApproval;
+        this.pendingCount.set(s.pendingApproval);
+        this.kpis.set([
+          { label: 'Pending My Approval', value: String(my), tone: 'purple' }, { label: 'Approved (Awaiting Dispatch)', value: String(s.approved), tone: 'green' }, { label: 'In Progress', value: String(s.inProgress), tone: 'blue' },
+          { label: 'Awaiting Others', value: String(Math.max(0, s.pendingApproval - my)), tone: 'amber' }, { label: 'Rejected', value: String(s.rejected), tone: 'red' }, { label: 'Total Requests', value: String(s.totalRequests), tone: 'lilac' }
+        ]);
+      },
+      error: () => undefined
+    });
   }
-  setSearch(v: string): void { this.search.set(v); this.page.set(1); }
-  setPageSize(n: string | number): void { this.pageSize.set(+n); this.page.set(1); }
-  go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); }
+
+  setTab(t: Tab): void { this.tab.set(t); this.page.set(1); this.load(); }
+  setSearch(v: string): void { this.search.set(v); this.page.set(1); this.load(); }
+  setPageSize(n: string | number): void { this.pageSize.set(+n); this.page.set(1); this.load(); }
+  go(p: number): void { const n = Math.min(this.pages(), Math.max(1, p)); if (n !== this.page()) { this.page.set(n); this.load(); } }
   pageNumbers(): number[] { return Array.from({ length: this.pages() }, (_, i) => i + 1); }
-  select(no: string): void { this.selectedNo.set(no); this.showAllAssets.set(false); }
+  select(r: MovementBoardRow): void {
+    this.selectedId.set(r.id); this.selCan.set(r.canApprove); this.showAllAssets.set(false);
+    this.api.get(r.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (m) => { if (this.selectedId() === r.id) this.selected.set(m); },
+      error: (e) => this.flash(mcError(e, 'Could not load the request.'))
+    });
+  }
 
-  decide(no: string, status: 'Approved' | 'Rejected'): void {
-    const r = this.requests().find((x) => x.no === no);
-    if (!r || r.status !== 'Pending') return;
-    const chain = this.chainOf(r), cur = r.lvl ?? 0, stamps = [...(r.stamps ?? [])];
-    stamps[cur] = this.now();
-    if (status === 'Approved' && cur < chain.length - 1) {
-      // Multi-level: this level approves and the request moves on to the next approver.
-      const nxt = chain[cur + 1];
-      this.requests.update((list) => list.map((x) => (x.no === no ? { ...x, chain, stamps, lvl: cur + 1, approver: nxt.name, aging: '0h 00m' } : x)));
-      this.log(no, `Approved Level ${cur + 1} (${chain[cur].role}). Forwarded to Level ${cur + 2} – ${nxt.role} (${nxt.name}).`);
-      return;
-    }
-    this.requests.update((list) => list.map((x) => (x.no === no ? { ...x, chain, stamps, status, aging: '—' } : x)));
-    this.log(no, `${status === 'Approved' ? 'Approved' : 'Rejected'} the request${chain.length > 1 ? ` at Level ${cur + 1} (${chain[cur].role})` : ''}.`);
-    this.page.set(Math.min(this.page(), this.pages()));
+  approve(id: string): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.api.approve(id, this.approveRemarks().trim()).subscribe({
+      next: (m) => { this.busy.set(false); this.approveRemarks.set(''); this.flash(m.status === 'Approved' ? `${m.movementNumber} approved.` : `${m.movementNumber}: level approved, forwarded to the next approver.`); this.refresh(m); },
+      error: (e) => { this.busy.set(false); this.flash(mcError(e, 'The request could not be approved.')); }
+    });
   }
-  addComment(): void {
-    const t = this.comment().trim();
-    if (!t) return;
-    this.log(this.selected().no, t);
-    this.comment.set('');
+  openReject(id: string, no: string): void {
+    const r = this.rows().find((x) => x.id === id);
+    if (r && this.selectedId() !== id) this.select(r);
+    this.rightTab.set('workflow'); this.rejectFor.set({ id, no }); this.rejectReason.set('');
   }
-  private log(no: string, text: string): void {
-    const a: Activity = { who: 'Isha Verma', text, when: this.now() };
-    this.extraActivity.update((m) => ({ ...m, [no]: [a, ...(m[no] ?? [])] }));
+  confirmReject(): void {
+    const r = this.rejectFor(), why = this.rejectReason().trim();
+    if (!r || this.busy()) return;
+    if (!why) { this.flash('A rejection reason is required.'); return; }
+    this.busy.set(true);
+    this.api.reject(r.id, why).subscribe({
+      next: (m) => { this.busy.set(false); this.rejectFor.set(null); this.flash(`${m.movementNumber} rejected.`); this.refresh(m); },
+      error: (e) => { this.busy.set(false); this.flash(mcError(e, 'The request could not be rejected.')); }
+    });
   }
-  private now(): string { return new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+  private refresh(m: AssetMovement): void {
+    if (this.selectedId() === m.id) { this.selected.set(m); this.selCan.set(false); }
+    this.loadKpis(); this.load();
+  }
 
-  initials(n: string): string { return n.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase(); }
-  typeClass(t: MoveType): string { return t === 'Transfer' ? 'tr' : t === 'Relocation' ? 'rel' : t === 'Deployment' ? 'dep' : 'ret'; }
-  prioClass(p: Priority): string { return p === 'High' ? 'high' : p === 'Low' ? 'low' : 'norm'; }
+  initials(n?: string | null): string { return initialsOf(n); }
+  dt(iso?: string | null): string { return fmtDateTime(iso); }
+  fmt(iso?: string | null): string { return fmtDate(iso); }
+  where(l: AssetMovement['fromLocation'] | undefined): string { return placeText(l); }
+  /** Time since the request was raised, e.g. "2h 15m" or "1d 2h". */
+  aging(iso?: string | null): string {
+    if (!iso) return '–';
+    const m = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+    return m >= 1440 ? `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+  }
+  levelClass(s: LevelState): string { return s === 'Approved' ? 'ap' : s === 'Rejected' ? 'rj' : s === 'Pending' ? 'pa' : 'un'; }
+  typeClass(t?: string | null): string { const k = (t ?? '').toLowerCase(); return k.startsWith('reloc') ? 'rel' : k.startsWith('deploy') ? 'dep' : k.startsWith('return') ? 'ret' : 'tr'; }
+  prioClass(p?: string | null): string { return p === 'High' || p === 'Urgent' ? 'high' : p === 'Low' ? 'low' : 'norm'; }
+  stateClass(s: string): string { return s === 'Approved' ? 'approved' : s === 'Rejected' ? 'rejected' : 'in'; }
+  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 4000); }
 }

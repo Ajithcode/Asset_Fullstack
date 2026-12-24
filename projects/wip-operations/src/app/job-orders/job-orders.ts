@@ -1,4 +1,5 @@
-import { Component, HostListener, OnDestroy, effect, inject, untracked } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnDestroy, effect, inject, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -30,54 +31,14 @@ import {
   Wrench,
   X,
 } from 'lucide-angular';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { AuthService, DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { JobOrder, OrderStatus, Priority } from './job-order.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
+import { ApiJobOrder, JobOrderSummary, JobOrdersApiService } from './job-orders-api.service';
+import { JobTemplatesApiService } from '../job-templates/job-templates-api.service';
 
 type DetailTab = 'overview' | 'tasks' | 'resources' | 'materials' | 'progress' | 'issues' | 'permits' | 'attachments' | 'costs' | 'history';
 
-const TPL: Record<string, [string, string, string]> = {
-  'JOB-TMP-001': ['Assembly Line Setup', 'Setup', 'Production'],
-  'JOB-TMP-002': ['Batch Processing', 'Operation', 'Production'],
-  'JOB-TMP-003': ['Material Replenishment', 'Material Handling', 'Logistics'],
-  'JOB-TMP-004': ['Quality Inspection', 'Inspection', 'Quality'],
-  'JOB-TMP-005': ['Packaging & Dispatch', 'Operation', 'Production'],
-  'JOB-TMP-006': ['Equipment Changeover (CoC)', 'Changeover', 'Production'],
-};
-
-function mk(o: Partial<JobOrder> & Pick<JobOrder, 'code' | 'name' | 'templateCode' | 'assetCode' | 'location' | 'priority' | 'plannedStart' | 'plannedEnd' | 'progress' | 'status'>): JobOrder {
-  const [templateName, operationType, category] = TPL[o.templateCode] ?? ['', '', ''];
-  return {
-    templateName, operationType, category, assetName: '', actualStart: '', actualEnd: '', description: '', estHours: 8, elapsedHours: 0,
-    slaHours: 8, tasksDone: 0, tasksTotal: 8, tasksInProgress: 0, tasksNotStarted: 0, issues: 0, team: '', assignedTo: '', supportingTeam: '',
-    resources: '', materials: '', tools: '', workOrder: '', linkedIssue: '', estCost: 0, actualCost: 0, remarks: '', stage: 0,
-    createdAt: '', assignedAt: '', ...o,
-  };
-}
-
-/** Demo job orders, kept in memory until the WIP API is wired up. */
-const ORDERS: JobOrder[] = mockOnly(() => [
-  mk({
-    code: 'JO-000784', name: 'Conveyor Line Changeover', templateCode: 'JOB-TMP-006', templateName: 'Equipment Changeover (CoC)', operationType: 'Changeover',
-    category: 'Production', assetCode: 'CNC-00123', assetName: 'CNC Machine', location: 'Production Line A', priority: 'High',
-    plannedStart: rd('2026-11-10T08:00'), plannedEnd: rd('2026-11-10T16:00'), actualStart: rd('2026-11-10T08:05'), progress: 75, status: 'In Progress',
-    description: 'Changeover of production line including cleaning, setup, calibration and first-article validation.',
-    estHours: 8, elapsedHours: 6.33, slaHours: 8, tasksDone: 6, tasksTotal: 8, tasksInProgress: 1, tasksNotStarted: 1, issues: 0,
-    team: 'Production Team – A', assignedTo: 'Aarav Mehta (Team Lead)', supportingTeam: '3 Members',
-    resources: '2 Technicians, 1 Operator', materials: '3 Items (1 Issued, 2 Pending)', tools: 'Changeover Kit, Calibration Tool',
-    workOrder: 'WO-02456', linkedIssue: '', estCost: 1250, actualCost: 940, stage: 2,
-    createdAt: rd('2026-11-10T07:45'), assignedAt: rd('2026-11-10T07:50'),
-    remarks: 'Changeover in progress. Calibration completed. Awaiting first-article validation.',
-  }),
-  mk({ code: 'JO-000783', name: 'Batch Processing – Lot B27', templateCode: 'JOB-TMP-002', assetCode: 'MIX-00456', location: 'Processing Area', priority: 'Medium', plannedStart: rd('2026-11-10T10:00'), plannedEnd: rd('2026-11-10T18:00'), progress: 40, status: 'In Progress', stage: 2 }),
-  mk({ code: 'JO-000782', name: 'Quality Inspection – Batch B27', templateCode: 'JOB-TMP-004', assetCode: 'INS-00211', location: 'QC Lab', priority: 'High', plannedStart: rd('2026-11-09T14:00'), plannedEnd: rd('2026-11-10T12:00'), progress: 0, status: 'Not Started' }),
-  mk({ code: 'JO-000781', name: 'Material Replenishment', templateCode: 'JOB-TMP-003', assetCode: 'WH-00012', location: 'Main Warehouse', priority: 'Medium', plannedStart: rd('2026-11-09T09:00'), plannedEnd: rd('2026-11-09T17:00'), progress: 100, status: 'Completed', stage: 4 }),
-  mk({ code: 'JO-000780', name: 'Packaging & Dispatch – Lot A15', templateCode: 'JOB-TMP-005', assetCode: 'PKG-00890', location: 'Packaging Line', priority: 'Low', plannedStart: rd('2026-11-08T08:00'), plannedEnd: rd('2026-11-08T16:00'), progress: 100, status: 'Completed', stage: 4 }),
-], []);
-
 const pad = (n: number) => String(n).padStart(2, '0');
-const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 @Component({
   selector: 'app-job-orders',
@@ -87,6 +48,11 @@ const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(
   styleUrls: ['../job-templates/job-master.css', './job-order-page.css', '../shared/wip-purple-theme.css'],
 })
 export class JobOrders implements OnDestroy {
+  private readonly api = inject(JobOrdersApiService);
+  private readonly templatesApi = inject(JobTemplatesApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+
   readonly icons = {
     ChartColumn, Check, ChevronDown, CircleCheck, CircleX, ClipboardList, Copy, Download, Eye, Flag, LayoutGrid, List, MapPin, Package, Pause,
     Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings, Users, Wrench, X,
@@ -99,19 +65,28 @@ export class JobOrders implements OnDestroy {
     { key: 'history', label: 'History' },
   ];
   readonly timeline = ['Created', 'Assigned', 'In Progress', 'QC / Validation', 'Completed'];
-  readonly statuses: OrderStatus[] = ['Not Started', 'In Progress', 'On Hold', 'Completed', 'Overdue'];
+  readonly statuses: OrderStatus[] = ['Not Started', 'In Progress', 'On Hold', 'Completed', 'Cancelled', 'Overdue'];
   readonly priorities: Priority[] = ['Low', 'Medium', 'High', 'Critical'];
-  readonly operationTypes = ['Setup', 'Operation', 'Changeover', 'Material Handling', 'Inspection'];
-  readonly categories = ['Production', 'Logistics', 'Quality', 'Maintenance', 'Service'];
+  // Defaults, merged with the values in use from GET /api/job-orders/filter-options
+  operationTypes = ['Setup', 'Operation', 'Changeover', 'Material Handling', 'Inspection'];
+  categories = ['Production', 'Logistics', 'Quality', 'Maintenance', 'Service'];
 
-  orders: JobOrder[] = ORDERS;
+  /** Orders from GET /api/job-orders */
+  orders: ApiJobOrder[] = [];
+  /** Status cards from GET /api/job-orders/summary */
+  private counts: JobOrderSummary | null = null;
+  /** Active templates (GET /api/job-masters?status=Active) for the New Job Order dialog */
+  templateOptions: { id: string; label: string }[] = [];
+  loading = true;
+  error = '';
+  busy = false;
 
   search = '';
   fStatus = '';
   fOperation = '';
   fCategory = '';
-  fFrom = rd('2026-10-01');
-  fTo = isoDate(new Date());
+  fFrom = '';
+  fTo = '';
   view: 'list' | 'grid' = 'list';
   selected = new Set<string>();
   menuFor = '';
@@ -128,6 +103,35 @@ export class JobOrders implements OnDestroy {
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
+  constructor() {
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => {
+        this.operationTypes = [...new Set([...this.operationTypes, ...(o.operationTypes ?? [])])];
+        this.categories = [...new Set([...this.categories, ...(o.categories ?? [])])];
+      },
+      error: () => undefined,
+    });
+    this.load();
+  }
+
+  /** Loads the orders and the status cards. */
+  load(): void {
+    this.loading = true;
+    this.error = '';
+    this.api.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (rows) => {
+        this.orders = rows;
+        this.loading = false;
+      },
+      error: (err) => {
+        this.orders = [];
+        this.error = this.auth.errorMessage(err, 'Could not load job orders. Check that the WIP service is running.');
+        this.loading = false;
+      },
+    });
+    this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (c) => (this.counts = c), error: () => (this.counts = null) });
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
   }
@@ -135,7 +139,7 @@ export class JobOrders implements OnDestroy {
   // ===== Counts =====
   /** Site chosen in the header; locations that name no known site stay visible. */
   private readonly siteScope = inject(SiteScopeService);
-  private get siteOrders(): JobOrder[] {
+  private get siteOrders(): ApiJobOrder[] {
     return this.orders.filter((o) => (!siteIdOf(o.location) || this.siteScope.matches(o.location)) && this.dateScope.matches(o.createdAt || o.plannedStart));
   }
   /** Date range chosen in the header: orders created in it (planned start when no created time). */
@@ -147,11 +151,20 @@ export class JobOrders implements OnDestroy {
     untracked(() => { if (this.openCode && !this.siteOrders.some((o) => o.code === this.openCode)) this.closeDetail(); });
   });
 
-  get total(): number { return this.siteOrders.length; }
-  countOf(s: OrderStatus): number { return this.siteOrders.filter((o) => o.status === s).length; }
+  get total(): number { return this.counts?.total ?? this.siteOrders.length; }
+  countOf(s: OrderStatus): number {
+    const c = this.counts;
+    if (c) {
+      const byStatus: Record<OrderStatus, number> = {
+        'Not Started': c.notStarted, 'In Progress': c.inProgress, 'On Hold': c.onHold, Completed: c.completed, Cancelled: c.cancelled, Overdue: c.overdue,
+      };
+      return byStatus[s] ?? 0;
+    }
+    return this.siteOrders.filter((o) => o.status === s).length;
+  }
 
   // ===== Filtering =====
-  get filtered(): JobOrder[] {
+  get filtered(): ApiJobOrder[] {
     const q = this.search.trim().toLowerCase();
     return this.siteOrders.filter((o) => {
       const day = o.plannedStart.slice(0, 10);
@@ -172,8 +185,8 @@ export class JobOrders implements OnDestroy {
 
   resetFilters(): void {
     this.search = this.fStatus = this.fOperation = this.fCategory = '';
-    this.fFrom = rd('2026-10-01');
-    this.fTo = isoDate(new Date());
+    this.fFrom = '';
+    this.fTo = '';
   }
 
   get allSelected(): boolean {
@@ -184,49 +197,75 @@ export class JobOrders implements OnDestroy {
   toggleRow(code: string, on: boolean): void { if (on) this.selected.add(code); else this.selected.delete(code); }
 
   // ===== Detail =====
-  get open(): JobOrder | undefined {
+  get open(): ApiJobOrder | undefined {
     return this.orders.find((o) => o.code === this.openCode);
   }
 
-  view_(o: JobOrder): void {
+  /** Opens the detail and fills it from GET /api/job-orders/{id} (tasks, actuals, remarks). */
+  view_(o: ApiJobOrder): void {
     this.openCode = o.code;
     this.tab = 'overview';
+    this.api.get(o.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (full) => (this.orders = this.orders.map((x) => (x.id === full.id ? full : x))),
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load ${o.code}.`), true),
+    });
     setTimeout(() => document.getElementById('jo-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
   closeDetail(): void { this.openCode = null; }
 
-  private patch(code: string, p: Partial<JobOrder>): void {
-    this.orders = this.orders.map((o) => (o.code === code ? { ...o, ...p } : o));
-  }
-
-  setStatus(o: JobOrder, status: OrderStatus): void {
-    const p: Partial<JobOrder> = { status };
-    if (status === 'Completed') Object.assign(p, { progress: 100, stage: 4, actualEnd: o.actualEnd || this.nowLocal() });
-    if (status === 'In Progress' && !o.actualStart) Object.assign(p, { actualStart: this.nowLocal(), stage: Math.max(o.stage, 2) });
-    this.patch(o.code, p);
+  /** PATCH /api/job-orders/{id}/status. Overdue is not a status: the API flags it when the due date passes. */
+  setStatus(o: ApiJobOrder, status: OrderStatus): void {
     this.menuFor = '';
-    this.showToast(`${o.code} is now ${status}.`);
+    if (status === 'Overdue') {
+      this.showToast('Overdue is set automatically once an open job passes its due date.', true);
+      return;
+    }
+    this.run(this.api.setStatus(o.id, status), `${o.code} is now ${status}.`, `Could not change the status of ${o.code}.`, o);
   }
 
-  updateProgress(o: JobOrder): void {
+  /** PATCH /api/job-orders/{id}/progress */
+  updateProgress(o: ApiJobOrder): void {
     const v = prompt('Overall progress (0-100%)', String(o.progress));
     if (v === null) return;
     const n = Math.max(0, Math.min(100, Math.round(Number(v))));
     if (Number.isNaN(n)) return;
-    this.patch(o.code, { progress: n, status: n === 100 ? 'Completed' : o.status === 'Not Started' && n > 0 ? 'In Progress' : o.status, stage: n === 100 ? 4 : n > 0 ? Math.max(o.stage, 2) : o.stage });
-    this.showToast(`Progress updated to ${n}%.`);
+    this.run(this.api.setProgress(o.id, n), `Progress of ${o.code} updated to ${n}%.`, `Could not update the progress of ${o.code}.`, o);
   }
 
-  duplicate(o: JobOrder): void {
-    const code = this.nextCode();
-    this.orders = [{ ...o, code, name: `${o.name} (Copy)`, progress: 0, status: 'Not Started', stage: 0, actualStart: '', actualEnd: '', tasksDone: 0 }, ...this.orders];
-    this.showToast(`${code} created from ${o.code}.`);
+  /** POST /api/job-orders/{id}/duplicate: a Not Started copy with a new JO number. */
+  duplicate(o: ApiJobOrder): void {
+    if (this.busy) return;
+    this.busy = true;
+    this.api.duplicate(o.id, `${o.name} (Copy)`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (copy) => {
+        this.busy = false;
+        this.showToast(`${copy.code} created from ${o.code}.`);
+        this.load();
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, `Could not duplicate ${o.code}.`), true);
+      },
+    });
   }
 
-  private nextCode(): string {
-    const max = Math.max(0, ...this.orders.map((o) => Number(o.code.split('-').pop()) || 0));
-    return `JO-${String(max + 1).padStart(6, '0')}`;
+  /** Runs a write, then reloads the list (and the open detail). */
+  private run(call: ReturnType<JobOrdersApiService['setStatus']>, ok: string, fail: string, o: ApiJobOrder): void {
+    if (this.busy) return;
+    this.busy = true;
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy = false;
+        this.showToast(ok);
+        this.load();
+        if (this.openCode === o.code) this.view_(o);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, fail), true);
+      },
+    });
   }
 
   // ===== Display helpers =====
@@ -252,35 +291,47 @@ export class JobOrders implements OnDestroy {
     const t = [o.createdAt, o.assignedAt, o.actualStart, '', o.actualEnd][i];
     return t ? this.fmt(t).slice(0, 6) + ' ' + t.slice(-5) : '';
   }
-  statusClass(s: OrderStatus): string { return 'st--' + s.toLowerCase().replace(/\s+/g, '-'); }
+  statusClass(s: OrderStatus | string): string { return 'st--' + s.toLowerCase().replace(/\s+/g, '-'); }
 
   // ===== Create =====
   private blankDraft() {
-    return { name: '', templateCode: '', assetCode: '', location: '', priority: 'Medium' as Priority, plannedStart: '', plannedEnd: '', assignedTo: '' };
+    return { name: '', templateId: '', assetCode: '', location: '', priority: 'Medium' as Priority, plannedStart: '', plannedEnd: '', assignedTo: '' };
   }
 
-  templateOptions = ['JOB-TMP-001', 'JOB-TMP-002', 'JOB-TMP-003', 'JOB-TMP-004', 'JOB-TMP-005', 'JOB-TMP-006'];
-
+  /** Opens the dialog and loads the Active templates a job order can be raised from. */
   openCreate(): void {
     this.draft = this.blankDraft();
     this.showErrors = false;
     this.createOpen = true;
+    this.templatesApi.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (rows) => (this.templateOptions = rows.filter((t) => t.status === 'Active').map((t) => ({ id: t.id, label: `${t.code} – ${t.name}` }))),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the job templates.'), true),
+    });
   }
 
   get draftInvalid(): boolean {
     const d = this.draft;
-    return !d.name.trim() || !d.templateCode || !d.assetCode.trim() || !d.location.trim() || !d.plannedStart || !d.plannedEnd || d.plannedEnd < d.plannedStart;
+    return !d.name.trim() || !d.templateId || !d.assetCode.trim() || !d.location.trim() || !d.plannedStart || !d.plannedEnd || d.plannedEnd < d.plannedStart;
   }
 
+  /** POST /api/job-orders: the API assigns the JO number and copies the template's tasks, resources and materials. */
   createOrder(): void {
     this.showErrors = true;
-    if (this.draftInvalid) return;
-    const d = this.draft;
-    const code = this.nextCode();
-    this.orders = [mk({ ...d, code, progress: 0, status: 'Not Started', createdAt: this.nowLocal() }), ...this.orders];
-    this.createOpen = false;
-    this.openCode = code;
-    this.showToast(`${code} created.`);
+    if (this.draftInvalid || this.busy) return;
+    this.busy = true;
+    this.api.create(this.draft).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (created) => {
+        this.busy = false;
+        this.createOpen = false;
+        this.showToast(`${created.code} created.`);
+        this.load();
+        this.openCode = created.code;
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not create the job order.'), true);
+      },
+    });
   }
 
   exportCsv(): void {
@@ -301,11 +352,6 @@ export class JobOrders implements OnDestroy {
 
   @HostListener('document:click') closeMenus(): void { this.menuFor = ''; }
   @HostListener('document:keydown.escape') onEscape(): void { this.menuFor = ''; this.createOpen = false; }
-
-  private nowLocal(): string {
-    const d = new Date();
-    return `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  }
 
   private showToast(message: string, error = false): void {
     this.toast = message;

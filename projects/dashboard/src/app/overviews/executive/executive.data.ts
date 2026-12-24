@@ -1,6 +1,6 @@
 import {
   Bell, Box, CalendarCheck, ChartColumn, CircleAlert, CircleCheck, ClipboardList, Clock, Gauge, Info, Layers, MapPin, Activity,
-  TrendingUp, TriangleAlert, Wrench, Target,
+  TriangleAlert, Wrench, Target,
 } from 'lucide-angular';
 import { OvPage } from '../../ov/board/board.model';
 import { FIG, n, p, lastDays } from '../figures';
@@ -9,7 +9,6 @@ const DAYS = lastDays(10, 3);
 
 const slice = (c: number) => ({ value: c, pct: p(c, FIG.total) });
 const maxCat = FIG.byCategory[0]?.count || 1;
-const tail = (arr: number[], last: number) => [...arr.slice(0, -1), last];
 
 export const EXECUTIVE: OvPage = {
   crumb: 'Executive Dashboard',
@@ -18,12 +17,12 @@ export const EXECUTIVE: OvPage = {
   icon: ChartColumn,
   filters: { period: 'Last 30 Days', siteIcon: 'user', siteOptions: ['All Organizations', ...FIG.orgs], refresh: true },
   kpis: [
-    { label: 'Total Assets', value: n(FIG.total), icon: Box, tone: 'blue', delta: '+4.8%' },
+    { label: 'Total Assets', value: n(FIG.total), icon: Box, tone: 'blue' },
     { label: 'Assets in Service', value: n(FIG.inService), icon: Activity, tone: 'green', suffix: `(${p(FIG.inService, FIG.total)})` },
     { label: 'Assets with Issues', value: n(FIG.withIssues), icon: TriangleAlert, tone: 'red', suffix: `(${p(FIG.withIssues, FIG.total)})` },
-    { label: 'Open Work Orders', value: n(FIG.woOpen), icon: Wrench, tone: 'purple', delta: '+12.1%', good: false },
-    { label: 'PM Compliance', value: p(FIG.pmCompleted, FIG.pmTotal), icon: CalendarCheck, tone: 'blue', delta: '+1.9%' },
-    { label: 'Asset Utilization', value: `${FIG.utilization}%`, icon: Gauge, tone: 'purple', delta: '+6.3%' },
+    { label: 'Open Work Orders', value: n(FIG.woOpen), icon: Wrench, tone: 'purple' },
+    { label: 'PM Compliance', value: p(FIG.pmCompleted, FIG.pmTotal), icon: CalendarCheck, tone: 'blue' },
+    { label: 'Asset Utilization', value: `${FIG.utilization}%`, icon: Gauge, tone: 'purple' },
   ],
   panels: [
     {
@@ -41,7 +40,7 @@ export const EXECUTIVE: OvPage = {
     {
       title: 'Work Order Summary', icon: ClipboardList, span: 4, ratio: [2, 3],
       widgets: [
-        { kind: 'lead', value: n(FIG.woOpen), label: 'Open Work Orders', delta: '+12.1%', good: false, note: 'vs. previous 30 days' },
+        { kind: 'lead', value: n(FIG.woOpen), label: 'Open Work Orders' },
         { kind: 'hbars', rows: [
           { label: 'Preventive (PM)', value: n(FIG.woOpenByKind('Preventive')), pct: 100 },
           { label: 'Corrective (CM)', value: n(FIG.woOpenByKind('Corrective')), pct: Math.round((FIG.woOpenByKind('Corrective') / (FIG.woOpenByKind('Preventive') || 1)) * 100), tone: 'violet' },
@@ -61,10 +60,10 @@ export const EXECUTIVE: OvPage = {
       ],
     },
     {
-      title: 'Asset Utilization Trend', icon: ChartColumn, span: 6, delta: '+6.3%', deltaNote: 'vs. previous 30 days',
+      title: 'Asset Utilization Trend', icon: ChartColumn, span: 6,
       widgets: [{
-        kind: 'chart', mark: 'line', labels: DAYS, min: 50, max: 100, format: 'pct', badge: `${FIG.utilization}%`, legend: false, height: 200,
-        series: [{ name: 'Utilization', values: tail([71, 71, 73, 75, 74.5, 76, 77.5, 77, 78, 78.6], FIG.utilization), area: true, tone: 'violet' }],
+        kind: 'chart', mark: 'line', labels: DAYS, min: 0, max: 100, format: 'pct', badge: `${FIG.utilization}%`, legend: false, height: 200,
+        series: [{ name: 'Utilization', values: [...DAYS.slice(1).map(() => 0), FIG.utilization], area: true, tone: 'violet' }],
       }],
     },
     {
@@ -89,9 +88,8 @@ export const EXECUTIVE: OvPage = {
     {
       title: 'Key Insights', icon: ChartColumn, span: 3,
       widgets: [{ kind: 'alerts', items: [
-        { icon: TrendingUp, tone: 'green', text: 'Asset utilization improved by 6.3%' },
-        { icon: CircleCheck, tone: 'green', text: `PM compliance at ${p(FIG.pmCompleted, FIG.pmTotal)} (↑ 1.9%)` },
-        { icon: Clock, tone: 'blue', text: 'Work orders increased by 12.1%' },
+        { icon: CircleCheck, tone: 'green', text: `PM compliance at ${p(FIG.pmCompleted, FIG.pmTotal)}` },
+        { icon: Clock, tone: 'blue', text: `${n(FIG.woOpen)} open work orders` },
         { icon: Layers, tone: 'purple', text: `${n(FIG.withIssues)} assets need attention (${p(FIG.withIssues, FIG.total)} of total)` },
       ] }],
     },

@@ -5,8 +5,8 @@
       <span class="track"></span>{{ status() }}
     </label>
     <button type="button" class="btn btn-accent-outline" (click)="testRun()"><lucide-icon [img]="icons.Play" [size]="17" />Test Run</button>
-    <button type="button" class="btn btn-accent-outline" (click)="save()"><lucide-icon [img]="icons.Save" [size]="17" />Save</button>
-    <button type="button" class="btn btn-primary" (click)="publish()"><lucide-icon [img]="icons.Check" [size]="17" />Publish</button>
+    <button type="button" class="btn btn-accent-outline" (click)="save()" [disabled]="store.saving()"><lucide-icon [img]="icons.Save" [size]="17" />Save</button>
+    <button type="button" class="btn btn-primary" (click)="publish()" [disabled]="store.saving()"><lucide-icon [img]="icons.Check" [size]="17" />Publish</button>
     <span class="menu-wrap">
       <button type="button" class="icon-btn more" (click)="menuOpen.set(!menuOpen())" aria-label="More actions"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
       @if (menuOpen()) {
@@ -30,7 +30,7 @@
       <span class="field-label">Applicable Module <span class="req">*</span></span>
       <select class="control" [(ngModel)]="form.module" [class.invalid]="formTried && !form.module">
         <option value="">Select module</option>
-        @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+        @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
       </select>
       @if (formTried && !form.module) { <span class="field-error">Module is required.</span> }
     </label>
@@ -95,6 +95,7 @@
             <button type="button" class="icon-btn" [class.on]="grid()" (click)="grid.set(!grid())" aria-label="Toggle grid" title="Toggle grid"><lucide-icon [img]="icons.LayoutGrid" [size]="18" /></button>
             <button type="button" class="icon-btn" (click)="setZoom(100)" aria-label="Reset zoom" title="Fit (100%)"><lucide-icon [img]="icons.Scan" [size]="18" /></button>
           </div>
+          @if (api && !nodes().length) { <p class="empty">{{ store.emptyText('Open a workflow from the Workflow List, or create a new one there.') }}</p> }
           <div class="canvas-scroll" [class.grid]="grid()" [class.dropping]="dropping()"
             (dragover)="$event.preventDefault(); dropping.set(true)" (dragleave)="dropping.set(false)" (drop)="onDrop($event)"
             (click)="selectedId.set(null)">
@@ -174,6 +175,24 @@
                           <input class="control" [ngModel]="n.sub" (ngModelChange)="patch('sub', $event)" />
                         </label>
                       }
+                      @if (decision(); as d) {
+                        <label class="field">
+                          <span class="field-label">Yes, when</span>
+                          <input class="control" list="wf-fields" placeholder="e.g. estimatedCost" [ngModel]="d.condition.field" (ngModelChange)="setCondition({ field: $event })" aria-label="Condition field" />
+                          <datalist id="wf-fields">@for (f of dataFields; track f) { <option [value]="f"></option> }</datalist>
+                        </label>
+                        <div class="inline">
+                          <select class="control" [ngModel]="d.condition.operator" (ngModelChange)="setCondition({ operator: $event })" aria-label="Condition operator">@for (o of operators; track o.key) { <option [value]="o.key">{{ o.name }}</option> }</select>
+                          @if (d.needsValue) { <input class="control" [ngModel]="d.condition.value" (ngModelChange)="setCondition({ value: $event })" aria-label="Condition value" /> }
+                        </div>
+                        <label class="field">
+                          <span class="field-label">If No, go to</span>
+                          <select class="control" [ngModel]="d.no" (ngModelChange)="setNo($event)">
+                            <option value="">Select element</option>
+                            @for (t of d.targets; track t.key) { <option [value]="t.key">{{ t.name }}</option> }
+                          </select>
+                        </label>
+                      }
                       <label class="field">
                         <span class="field-label">Task Description</span>
                         <textarea class="control" rows="3" [ngModel]="n.description" (ngModelChange)="patch('description', $event)"></textarea>
@@ -187,7 +206,7 @@
                       <label class="field">
                         <span class="field-label">Due In (SLA)</span>
                         <span class="input-icon"><lucide-icon [img]="icons.Clock" [size]="16" />
-                          <select class="control" [ngModel]="n.dueIn" (ngModelChange)="patch('dueIn', $event)">@for (d of dueOptions; track d) { <option [value]="d">{{ d }}</option> }</select>
+                          <select class="control" [ngModel]="n.dueIn" (ngModelChange)="patch('dueIn', $event)">@for (d of dueOptions(n); track d) { <option [value]="d">{{ d }}</option> }</select>
                         </span>
                       </label>
                       <div class="toggles">
@@ -201,12 +220,17 @@
                     <div class="stack" style="gap:12px">
                       <label class="field">
                         <span class="field-label">Assign To</span>
-                        <select class="control" [ngModel]="n.assigneeType" (ngModelChange)="patch('assigneeType', $event)">@for (a of assigneeTypes; track a) { <option [value]="a">{{ a }}</option> }</select>
+                        <select class="control" [ngModel]="n.assigneeType" (ngModelChange)="setAssigneeType($event)">@for (a of assigneeTypes; track a) { <option [value]="a">{{ a }}</option> }</select>
                       </label>
-                      <label class="field">
-                        <span class="field-label">{{ n.assigneeType }}</span>
-                        <select class="control" [ngModel]="n.assignee" (ngModelChange)="patch('assignee', $event)">@for (r of roles; track r) { <option [value]="r">{{ r }}</option> }</select>
-                      </label>
+                      @if (assigneeChoices(n); as choices) {
+                        <label class="field">
+                          <span class="field-label">{{ n.assigneeType }}</span>
+                          <select class="control" [ngModel]="n.assignee" (ngModelChange)="patch('assignee', $event)">
+                            @if (api) { <option value="">Select</option> }
+                            @for (r of choices; track r.key) { <option [value]="r.key">{{ r.name }}</option> }
+                          </select>
+                        </label>
+                      }
                       <div class="toggles">
                         <label class="switch"><span class="grow">Allow Reassignment</span><input #t4 type="checkbox" [checked]="n.allowReassignment" (change)="patch('allowReassignment', t4.checked)" /><span class="track"></span></label>
                       </div>
@@ -224,15 +248,19 @@
                     <div class="stack" style="gap:12px">
                       <label class="field">
                         <span class="field-label">Due In</span>
-                        <select class="control" [ngModel]="n.dueIn" (ngModelChange)="patch('dueIn', $event)">@for (d of dueOptions; track d) { <option [value]="d">{{ d }}</option> }</select>
+                        <select class="control" [ngModel]="n.dueIn" (ngModelChange)="patch('dueIn', $event)">@for (d of dueOptions(n); track d) { <option [value]="d">{{ d }}</option> }</select>
                       </label>
+                      @if (api && n.enableEscalation && n.dueIn.startsWith('By SLA')) { <p class="muted">Without its own due time this element follows the workflow's SLA rule, including its escalation levels.</p> }
                       <label class="field">
                         <span class="field-label">Reminder before due</span>
                         <span class="input-suffix"><input type="number" min="0" class="control" [ngModel]="n.reminderHrs" (ngModelChange)="patch('reminderHrs', +$event)" /><span>hrs</span></span>
                       </label>
                       <label class="field">
                         <span class="field-label">Escalate To</span>
-                        <select class="control" [ngModel]="n.escalateTo" (ngModelChange)="patch('escalateTo', $event)" [disabled]="!n.enableEscalation">@for (r of roles; track r) { <option [value]="r">{{ r }}</option> }</select>
+                        <select class="control" [ngModel]="n.escalateTo" (ngModelChange)="patch('escalateTo', $event)" [disabled]="!n.enableEscalation">
+                          @if (api) { <option value="">Select</option> }
+                          @for (r of roleChoices(n.escalateTo); track r.key) { <option [value]="r.key">{{ r.name }}</option> }
+                        </select>
                       </label>
                       <div class="toggles">
                         <label class="switch"><span class="grow">Enable Escalation</span><input #t5 type="checkbox" [checked]="n.enableEscalation" (change)="patch('enableEscalation', t5.checked)" /><span class="track"></span></label>
@@ -268,14 +296,14 @@
           <table class="tbl">
             <thead><tr><th>Workflow Name</th><th>Module</th><th>Type</th><th>Version</th><th>Status</th><th class="num">Instances</th><th>Last Updated</th><th></th></tr></thead>
             <tbody>
-              @for (w of filteredWorkflows(); track w.name) {
+              @for (w of filteredWorkflows(); track w.id) {
                 <tr class="clickable" (click)="openWorkflow(w)">
                   <td class="strong">{{ w.name }}</td><td>{{ w.module }}</td><td>{{ w.type }}</td><td>{{ w.version }}</td>
                   <td><span class="status" [class]="'status status--' + (w.status === 'Published' ? 'green' : w.status === 'Draft' ? 'amber' : 'grey')">{{ w.status }}</span></td>
                   <td class="num">{{ w.instances }}</td><td class="nowrap">{{ w.updated }}</td>
                   <td class="menu-cell" (click)="$event.stopPropagation()">
-                    <button type="button" class="icon-btn" (click)="listMenu.set(listMenu() === w.name ? null : w.name)" [attr.aria-label]="'Actions for ' + w.name"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
-                    @if (listMenu() === w.name) {
+                    <button type="button" class="icon-btn" (click)="listMenu.set(listMenu() === w.id ? null : w.id)" [attr.aria-label]="'Actions for ' + w.name"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                    @if (listMenu() === w.id) {
                       <div class="menu">
                         <button type="button" (click)="openWorkflow(w)">Open in builder</button>
                         <button type="button" (click)="toggleActive(w)">{{ w.status === 'Inactive' ? 'Activate' : 'Deactivate' }}</button>
@@ -284,7 +312,7 @@
                     }
                   </td>
                 </tr>
-              } @empty { <tr><td colspan="8" class="empty">No workflows found.</td></tr> }
+              } @empty { <tr><td colspan="8" class="empty">{{ store.emptyText('No workflows found.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -297,11 +325,11 @@
         <div class="form-grid settings-grid">
           <label class="field">
             <span class="field-label">Default Task SLA</span>
-            <select class="control" [(ngModel)]="settings.defaultSla">@for (d of dueOptions; track d) { <option [value]="d">{{ d }}</option> }</select>
+            <select class="control" [(ngModel)]="settings.defaultSla">@for (d of settingsSlas; track d) { <option [value]="d">{{ d }}</option> }</select>
           </label>
           <label class="field">
             <span class="field-label">Business Calendar</span>
-            <select class="control" [(ngModel)]="settings.calendar">@for (c of calendars; track c) { <option [value]="c">{{ c }}</option> }</select>
+            <select class="control" [(ngModel)]="settings.calendar">@for (c of calendars(); track c.key) { <option [value]="c.key">{{ c.name }}</option> }</select>
           </label>
           <label class="field">
             <span class="field-label">Instance Number Prefix <span class="req">*</span></span>
@@ -323,7 +351,7 @@
         </div>
         <div class="inline" style="justify-content:flex-end; margin-top:16px">
           <button type="button" class="btn btn-outline" (click)="resetSettings()">Cancel</button>
-          <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+          <button type="button" class="btn btn-primary" (click)="saveSettings()" [disabled]="store.saving()">Save Settings</button>
         </div>
       </section>
     }
@@ -348,7 +376,7 @@
           <span class="field-label">Applicable Module <span class="req">*</span></span>
           <select class="control" [(ngModel)]="newWf.module" [class.invalid]="newWfTried && !newWf.module">
             <option value="">Select module</option>
-            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+            @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
           </select>
           @if (newWfTried && !newWf.module) { <span class="field-error">Module is required.</span> }
         </label>
@@ -364,7 +392,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="createWorkflow()">Create Workflow</button>
+      <button type="button" class="btn btn-primary" (click)="createWorkflow()" [disabled]="store.saving()">Create Workflow</button>
     </div>
   </aside>
 }

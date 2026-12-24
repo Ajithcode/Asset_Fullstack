@@ -3,6 +3,7 @@
     subtitle="Investigate the root cause, analyze context and record findings for incidents, defects and exceptions.">
     <button type="button" class="btn btn-primary" (click)="openStart()"><lucide-icon [img]="icons.Plus" [size]="18" />Start Investigation</button>
   </mk-page-head>
+  @if (store.note()) { <p class="note">{{ store.note() }}</p> }
 
   <mk-kpis [items]="kpis()" />
 
@@ -27,13 +28,13 @@
           <label class="lbl">Priority:
             <select class="select-sm" [ngModel]="priority()" (ngModelChange)="setFilter(priority, $event)">
               <option value="All">All</option>
-              @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+              @for (p of priorities(); track p) { <option [value]="p">{{ p }}</option> }
             </select>
           </label>
           <label class="lbl">Status:
             <select class="select-sm" [ngModel]="phase()" (ngModelChange)="setFilter(phase, $event)">
               <option value="All">All</option>
-              @for (p of phases; track p) { <option [value]="p">{{ p }}</option> }
+              @for (p of phases(); track p) { <option [value]="p">{{ p }}</option> }
             </select>
           </label>
           <div class="view-toggle">
@@ -70,14 +71,15 @@
                       @if (menuRef() === r.ref) {
                         <div class="menu">
                           <button type="button" (click)="select(r, 'overview')">View overview</button>
-                          @if (r.inv?.phase !== 'Completed') { <button type="button" (click)="advance(r)">Move to next phase</button> }
+                          @if (r.inv?.phase !== 'Completed' && r.inv?.phase !== 'Cancelled') { <button type="button" (click)="advance(r)">Move to next phase</button> }
+                          @if (store.api && r.inv?.phase !== 'Completed' && r.inv?.phase !== 'Awaiting Input') { <button type="button" (click)="setPhase(r, 'Awaiting Input')">Mark awaiting input</button> }
                           <button type="button" [routerLink]="base + '/root-cause'" (click)="select(r)">Open RCA</button>
                         </div>
                       }
                     </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="9" class="empty">No investigations match the filters.</td></tr>
+                  <tr><td colspan="9" class="empty">{{ store.emptyText('No investigations match the filters.') }}</td></tr>
                 }
               </tbody>
             </table>
@@ -92,7 +94,7 @@
                 <span class="between muted"><span class="person"><span class="av">{{ avatarOf(r.inv?.owner ?? '') }}</span>{{ r.inv?.owner }}</span>{{ r.inv?.age }}</span>
               </button>
             } @empty {
-              <p class="empty">No investigations match the filters.</p>
+              <p class="empty">{{ store.emptyText('No investigations match the filters.') }}</p>
             }
           </div>
         }
@@ -132,7 +134,7 @@
                   <div class="field">
                     <select id="inv-owner" class="control" [class.invalid]="formSubmitted() && !form.owner" [(ngModel)]="form.owner">
                       <option value="">Select owner</option>
-                      @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+                      @for (p of people(); track p.value) { <option [value]="p.value">{{ p.label }}</option> }
                     </select>
                     @if (formSubmitted() && !form.owner) { <span class="field-error">Owner is required</span> }
                   </div>
@@ -143,15 +145,15 @@
                   </div>
                   <label for="inv-type">Investigation Type</label>
                   <select id="inv-type" class="control" [(ngModel)]="form.type">
-                    @for (t of invTypes; track t) { <option [value]="t">{{ t }}</option> }
+                    @for (t of invTypes(); track t) { <option [value]="t">{{ t }}</option> }
                   </select>
                   <label for="inv-sev">Severity</label>
                   <select id="inv-sev" class="control" [class.sev-high]="form.severity === 'High'" [(ngModel)]="form.severity">
-                    @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                    @for (p of priorities(); track p) { <option [value]="p">{{ p }}</option> }
                   </select>
                   <label for="inv-phase">Current Phase</label>
                   <select id="inv-phase" class="control" [(ngModel)]="form.currentPhase">
-                    @for (p of currentPhases; track p) { <option [value]="p">{{ p }}</option> }
+                    @for (p of currentPhases(); track p) { <option [value]="p">{{ p }}</option> }
                   </select>
                   <label for="inv-notes">Investigation Notes</label>
                   <textarea id="inv-notes" class="control" rows="3" [(ngModel)]="form.notes"></textarea>
@@ -176,14 +178,16 @@
                 }
               }
               @case ('actions') {
-                @if (r.capa; as c) {
-                  <div class="between"><strong>{{ c.id }}</strong><iee-status [value]="c.status" /></div>
-                  <p class="dp-sub">{{ c.title }} · due {{ isoDateLabel(c.due) }}</p>
-                  <ul class="checks">
-                    @for (t of c.tasks; track t.label) {
-                      <li><lucide-icon [class]="t.done ? 'tick' : 'tick-off'" [img]="icons.CircleCheck" [size]="16" />{{ t.label }} <span class="muted">· {{ t.owner }}</span></li>
-                    }
-                  </ul>
+                @if (r.capa) {
+                  @for (c of store.capasOf(r); track c.id) {
+                    <div class="between"><strong>{{ c.id }}</strong><iee-status [value]="c.status" /></div>
+                    <p class="dp-sub">{{ c.title }} · due {{ isoDateLabel(c.due) }}</p>
+                    <ul class="checks">
+                      @for (t of c.tasks; track $index) {
+                        <li><lucide-icon [class]="t.done ? 'tick' : 'tick-off'" [img]="icons.CircleCheck" [size]="16" />{{ t.label }} <span class="muted">· {{ t.owner }}</span></li>
+                      }
+                    </ul>
+                  }
                   <a class="btn btn-sm btn-accent-outline mt" [routerLink]="base + '/capa'">Open CAPA</a>
                 } @else {
                   <p class="empty">No actions yet.</p>
@@ -221,13 +225,13 @@
             <table class="tbl tbl-compact">
               <thead><tr><th>#</th><th>Evidence / Document</th><th>Source</th><th>Added On</th><th></th></tr></thead>
               <tbody>
-                @for (e of r.evidence ?? []; track e.name; let i = $index) {
+                @for (e of r.evidence ?? []; track $index; let i = $index) {
                   <tr>
                     <td>{{ i + 1 }}</td>
                     <td><span class="inline nowrap"><lucide-icon class="kind" [img]="kindIcons[e.kind]" [size]="17" />{{ e.name }}</span></td>
                     <td>{{ e.source }}</td>
                     <td class="nowrap">{{ e.addedOn }}</td>
-                    <td><button type="button" class="icon-btn" [attr.aria-label]="'Download ' + e.name" (click)="download(e.name)"><lucide-icon [img]="icons.Download" [size]="17" /></button></td>
+                    <td><button type="button" class="icon-btn" [attr.aria-label]="'Download ' + e.name" (click)="download(e.name, e.url)"><lucide-icon [img]="icons.Download" [size]="17" /></button></td>
                   </tr>
                 } @empty {
                   <tr><td colspan="5" class="empty">No evidence yet – use Add to upload.</td></tr>
@@ -250,8 +254,23 @@
         </section>
 
         <section class="card">
-          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumnIncreasing" [size]="20" />Preliminary Analysis</h2></div>
-          @if (r.prelim; as p) {
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumnIncreasing" [size]="20" />Preliminary Analysis</h2>
+            @if (store.api && prelimRef() !== r.ref) { <button type="button" class="btn btn-sm btn-outline" (click)="editPrelim(r)"><lucide-icon [img]="icons.Pencil" [size]="15" />Edit</button> }
+          </div>
+          @if (prelimRef() === r.ref) {
+            <div class="form-rows">
+              <label for="pre-state">Latest Operating State</label><input id="pre-state" class="control" maxlength="100" [(ngModel)]="prelim.state" />
+              <label for="pre-fault">Last Fault Code</label><input id="pre-fault" class="control" maxlength="100" [(ngModel)]="prelim.faultCode" />
+              <label for="pre-temp">Temperature (°C)</label><input id="pre-temp" class="control" maxlength="100" [(ngModel)]="prelim.temperature" />
+              <label for="pre-press">Pressure (bar)</label><input id="pre-press" class="control" maxlength="100" [(ngModel)]="prelim.pressure" />
+              <label for="pre-run">Run Hours (Since Service)</label><input id="pre-run" class="control" maxlength="100" [(ngModel)]="prelim.runHours" />
+              <label for="pre-obs">Observation</label><textarea id="pre-obs" class="control" rows="2" maxlength="1000" [(ngModel)]="prelim.observation"></textarea>
+            </div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-sm btn-outline" (click)="prelimRef.set(null)">Cancel</button>
+              <button type="button" class="btn btn-sm btn-primary" (click)="savePrelim(r)">Save</button>
+            </div>
+          } @else if (r.prelim; as p) {
             <table class="kv-table">
               <tr><th>Latest Operating State</th><td><span class="hl hl--good">{{ p.state }}</span></td></tr>
               <tr><th>Last Fault Code</th><td><span class="hl" [class.hl--bad]="p.faultCode !== '–'">{{ p.faultCode }}</span></td></tr>
@@ -291,19 +310,19 @@
         <label class="field"><span class="field-label">Investigation Owner <span class="req">*</span></span>
           <select class="control" [class.invalid]="startInvalid('owner')" [(ngModel)]="start.owner">
             <option value="">Select owner</option>
-            @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+            @for (p of people(); track p.value) { <option [value]="p.value">{{ p.label }}</option> }
           </select>
           @if (startInvalid('owner')) { <span class="field-error">Owner is required</span> }
         </label>
         <label class="field"><span class="field-label">Investigation Type <span class="req">*</span></span>
           <select class="control" [(ngModel)]="start.type">
-            @for (t of invTypes; track t) { <option [value]="t">{{ t }}</option> }
+            @for (t of invTypes(); track t) { <option [value]="t">{{ t }}</option> }
           </select>
         </label>
         <label class="field"><span class="field-label">Severity <span class="req">*</span></span>
           <select class="control" [class.invalid]="startInvalid('severity')" [(ngModel)]="start.severity">
             <option value="">Select severity</option>
-            @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+            @for (p of priorities(); track p) { <option [value]="p">{{ p }}</option> }
           </select>
           @if (startInvalid('severity')) { <span class="field-error">Severity is required</span> }
         </label>

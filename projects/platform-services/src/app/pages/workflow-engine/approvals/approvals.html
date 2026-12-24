@@ -12,7 +12,7 @@
         <label class="fsel">Module:
           <select [ngModel]="module()" (ngModelChange)="setFilter('module', $event)" aria-label="Module">
             <option value="All">All Modules</option>
-            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+            @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
           </select>
         </label>
         <label class="fsel">Workflow:
@@ -48,8 +48,8 @@
           @if (checkedPending().length) {
             <div class="bulk-bar" style="margin-bottom:10px">
               {{ checkedPending().length }} pending request(s) selected
-              <button type="button" class="btn btn-sm btn-primary" (click)="bulk('Approved')">Approve Selected</button>
-              <button type="button" class="btn btn-sm btn-outline" (click)="bulk('Rejected')">Reject Selected</button>
+              <button type="button" class="btn btn-sm btn-primary" (click)="bulk('Approved')" [disabled]="store.saving()">Approve Selected</button>
+              <button type="button" class="btn btn-sm btn-outline" (click)="bulk('Rejected')" [disabled]="store.saving()">Reject Selected</button>
               <button type="button" class="link" (click)="clearChecked()">Clear</button>
             </div>
           }
@@ -64,32 +64,30 @@
                 </thead>
                 <tbody>
                   @for (r of pageRows(); track r.id) {
-                    <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
-                      <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id)" [attr.aria-label]="'Select ' + r.id" /></td>
-                      <td><button type="button" class="id-link" (click)="select(r)">{{ r.id }}</button></td>
-                      <td>{{ r.title }}@if (r.status !== 'Pending') { <span class="cell-sub"><span class="status" [class]="'status status--' + toneOf(r.status)">{{ r.status }}</span></span> }</td>
+                    <tr class="clickable" [class.selected]="r.id === selected()?.id" (click)="select(r)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id)" [attr.aria-label]="'Select ' + r.no" /></td>
+                      <td><button type="button" class="id-link" (click)="select(r)">{{ r.no }}</button></td>
+                      <td>{{ r.title }}@if (r.status !== 'Pending') { <span class="cell-sub"><span class="status" [class]="'status status--' + toneOf(r.status)">{{ r.status }}</span></span> } @else if (r.actingFor) { <span class="cell-sub">On behalf of {{ r.actingFor }}</span> }</td>
                       <td>{{ r.module }}</td>
                       <td><span class="who"><span class="mini-av">{{ initials(r.requester) }}</span>{{ r.requester }}</span></td>
                       <td class="nowrap">{{ r.submitted }}</td>
                       <td><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></td>
                       <td class="nowrap">{{ r.stage }}</td>
-                      <td class="nowrap strong" [class.t-bad]="r.priority === 'High'" [class.t-warn]="r.priority !== 'High'">{{ aging(r.agingHrs) }}</td>
+                      <td class="nowrap strong" [class.t-bad]="r.priority === 'High' || r.priority === 'Critical'" [class.t-warn]="r.priority !== 'High' && r.priority !== 'Critical'">{{ aging(r.agingHrs) }}</td>
                       <td class="menu-cell" (click)="$event.stopPropagation()">
-                        <button type="button" class="icon-btn" (click)="menuId.set(menuId() === r.id ? null : r.id)" [attr.aria-label]="'Actions for ' + r.id"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                        <button type="button" class="icon-btn" (click)="menuId.set(menuId() === r.id ? null : r.id)" [attr.aria-label]="'Actions for ' + r.no"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
                         @if (menuId() === r.id) {
                           <div class="menu">
                             <button type="button" (click)="select(r)">View details</button>
-                            @if (r.status === 'Pending') {
-                              <button type="button" (click)="rowAction(r, 'Approved')">Approve</button>
-                              <button type="button" (click)="rowAction(r, 'Rejected')">Reject</button>
-                              <button type="button" (click)="rowAction(r, 'Sent Back')">Send Back</button>
-                            }
+                            @if (can(r).approve) { <button type="button" (click)="rowAction(r, 'Approved')">Approve</button> }
+                            @if (can(r).reject) { <button type="button" (click)="rowAction(r, 'Rejected')">Reject</button> }
+                            @if (can(r).back) { <button type="button" (click)="rowAction(r, 'Sent Back')">Send Back</button> }
                           </div>
                         }
                       </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="10" class="empty">No requests match the filters.</td></tr>
+                    <tr><td colspan="10" class="empty">{{ store.emptyText('No requests match the filters.') }}</td></tr>
                   }
                 </tbody>
               </table>
@@ -97,14 +95,14 @@
           } @else {
             <div class="grid-cards">
               @for (r of pageRows(); track r.id) {
-                <button type="button" class="gcard" [class.selected]="r.id === selectedId()" (click)="select(r)">
-                  <span class="between"><span class="id-link">{{ r.id }}</span><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></span>
+                <button type="button" class="gcard" [class.selected]="r.id === selected()?.id" (click)="select(r)">
+                  <span class="between"><span class="id-link">{{ r.no }}</span><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></span>
                   <strong>{{ r.title }}</strong>
                   <span class="muted">{{ r.module }} · {{ r.stage }}</span>
                   <span class="between"><span class="who"><span class="mini-av">{{ initials(r.requester) }}</span>{{ r.requester }}</span><span class="strong t-bad">{{ aging(r.agingHrs) }}</span></span>
                 </button>
               } @empty {
-                <p class="empty">No requests match the filters.</p>
+                <p class="empty">{{ store.emptyText('No requests match the filters.') }}</p>
               }
             </div>
           }
@@ -131,7 +129,7 @@
           @if (selected(); as r) {
             <div class="between">
               <h2 class="card-title"><lucide-icon [img]="icons.FileText" [size]="20" />Approval Details</h2>
-              <span class="id-chip">{{ r.id }}</span>
+              <span class="id-chip">{{ r.no }}</span>
             </div>
             <div class="between detail-title">
               <h3>{{ r.title }}</h3>
@@ -180,10 +178,10 @@
                 @case ('sla') {
                   @if (sla(); as s) {
                     <div class="tiles" style="--tiles: 2">
-                      <div class="tile"><span class="tile-label">SLA Target</span><span class="tile-box">{{ r.slaHrs }} hrs</span></div>
-                      <div class="tile"><span class="tile-label">Elapsed</span><span class="tile-box">{{ aging(r.agingHrs) }}</span></div>
+                      <div class="tile"><span class="tile-label">SLA Target</span><span class="tile-box">{{ s.target === null ? '—' : s.target + ' hrs' }}</span></div>
+                      <div class="tile"><span class="tile-label">Elapsed</span><span class="tile-box">{{ aging(s.elapsed) }}</span></div>
                       <div class="tile"><span class="tile-label">Remaining</span>
-                        <span class="tile-box" [class.bad]="s.remaining < 0" [class.good]="s.remaining >= 0">{{ s.remaining < 0 ? 'Overdue ' + aging(-s.remaining) : aging(s.remaining) }}</span></div>
+                        <span class="tile-box" [class.bad]="s.remaining < 0" [class.good]="s.remaining >= 0">{{ s.target === null ? '—' : s.remaining < 0 ? 'Overdue ' + aging(-s.remaining) : aging(s.remaining) }}</span></div>
                       <div class="tile"><span class="tile-label">SLA Status</span>
                         <span class="tile-box" [class.good]="s.state === 'On Track' || s.state === 'Completed'" [class.warn]="s.state === 'At Risk'" [class.bad]="s.state === 'Breached'">{{ s.state }}</span></div>
                     </div>
@@ -192,42 +190,46 @@
                   }
                 }
                 @case ('files') {
-                  @for (a of r.attachments; track a) {
+                  @for (a of r.attachments; track a.id) {
                     <div class="file-row">
                       <lucide-icon [img]="icons.Paperclip" [size]="16" class="t-accent" />
-                      <span class="grow">{{ a }}</span>
-                      <button type="button" class="icon-btn" (click)="download(a)" [attr.aria-label]="'Download ' + a"><lucide-icon [img]="icons.Download" [size]="16" /></button>
-                      <button type="button" class="icon-btn" (click)="removeAttachment(a)" [attr.aria-label]="'Remove ' + a"><lucide-icon [img]="icons.X" [size]="16" /></button>
+                      <span class="grow">{{ a.name }}</span>
+                      <button type="button" class="icon-btn" (click)="download(a)" [attr.aria-label]="'Download ' + a.name"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                      <button type="button" class="icon-btn" (click)="removeAttachment(a)" [attr.aria-label]="'Remove ' + a.name"><lucide-icon [img]="icons.X" [size]="16" /></button>
                     </div>
                   } @empty {
                     <p class="empty">No attachments.</p>
                   }
                   <input #fileIn type="file" multiple hidden (change)="onAttach(fileIn)" />
-                  <button type="button" class="btn btn-sm btn-accent-outline" style="margin-top:10px" (click)="fileIn.click()"><lucide-icon [img]="icons.Upload" [size]="16" />Add Attachment</button>
+                  <button type="button" class="btn btn-sm btn-accent-outline" style="margin-top:10px" (click)="fileIn.click()" [disabled]="store.saving()"><lucide-icon [img]="icons.Upload" [size]="16" />Add Attachment</button>
                 }
               }
             </div>
 
-            @if (r.status === 'Pending') {
+            @let c = can(r);
+            @if (c.approve || c.reject || c.back || c.resubmit) {
               @if (decision(); as d) {
                 <div class="decision">
                   <label class="field">
-                    <span class="field-label">{{ d === 'Rejected' ? 'Reason for rejection' : 'What should the requester change?' }} <span class="req">*</span></span>
+                    <span class="field-label">{{ d === 'Rejected' ? 'Reason for rejection' : d === 'Resubmit' ? 'What was changed?' : 'What should the requester change?' }} <span class="req">*</span></span>
                     <textarea class="control" rows="2" [(ngModel)]="reason" [class.invalid]="reasonError && !reason.trim()"></textarea>
                     @if (reasonError && !reason.trim()) { <span class="field-error">A comment is required.</span> }
                   </label>
                   <div class="inline" style="justify-content:flex-end">
                     <button type="button" class="btn btn-sm btn-outline" (click)="decision.set(null)">Cancel</button>
-                    <button type="button" class="btn btn-sm" [class.btn-danger]="d === 'Rejected'" [class.btn-primary]="d === 'Sent Back'" (click)="confirmDecision()">Confirm {{ d === 'Rejected' ? 'Reject' : 'Send Back' }}</button>
+                    <button type="button" class="btn btn-sm" [class.btn-danger]="d === 'Rejected'" [class.btn-primary]="d !== 'Rejected'" (click)="confirmDecision()" [disabled]="store.saving()">Confirm {{ d === 'Rejected' ? 'Reject' : d === 'Resubmit' ? 'Resubmit' : 'Send Back' }}</button>
                   </div>
                 </div>
               } @else {
                 <div class="actions">
-                  <button type="button" class="act act--approve" (click)="approve(r)"><lucide-icon [img]="icons.CircleCheck" [size]="20" />Approve</button>
-                  <button type="button" class="act act--reject" (click)="startDecision('Rejected')"><lucide-icon [img]="icons.X" [size]="20" />Reject</button>
-                  <button type="button" class="act act--back" (click)="startDecision('Sent Back')"><lucide-icon [img]="icons.Undo2" [size]="20" />Send Back</button>
+                  @if (c.approve) { <button type="button" class="act act--approve" (click)="approve(r)" [disabled]="store.saving()"><lucide-icon [img]="icons.CircleCheck" [size]="20" />Approve</button> }
+                  @if (c.reject) { <button type="button" class="act act--reject" (click)="startDecision('Rejected')"><lucide-icon [img]="icons.X" [size]="20" />Reject</button> }
+                  @if (c.back) { <button type="button" class="act act--back" (click)="startDecision('Sent Back')"><lucide-icon [img]="icons.Undo2" [size]="20" />Send Back</button> }
+                  @if (c.resubmit) { <button type="button" class="act act--approve" (click)="startDecision('Resubmit')"><lucide-icon [img]="icons.CircleCheck" [size]="20" />Resubmit</button> }
                 </div>
               }
+            } @else if (r.status === 'Pending') {
+              <div class="note" style="margin-top:14px">Waiting for {{ r.approver }}.</div>
             } @else {
               <div class="note" [class.note--good]="r.status === 'Approved'" [class.note--bad]="r.status === 'Rejected'" [class.note--warn]="r.status === 'Sent Back'" style="margin-top:14px">
                 This request was {{ r.status === 'Sent Back' ? 'sent back to the requester' : r.status.toLowerCase() }}.
@@ -247,7 +249,7 @@
           <table class="tbl">
             <thead><tr><th>Approver</th><th>Stage</th><th>Pending</th><th style="width:30%">Workload</th><th>High Priority</th><th>Oldest Request</th></tr></thead>
             <tbody>
-              @for (t of team(); track t.stage) {
+              @for (t of team(); track t.key) {
                 <tr>
                   <td><span class="who"><span class="mini-av">{{ initials(t.approver) }}</span>{{ t.approver }}</span></td>
                   <td>{{ t.stage }}</td>
@@ -257,7 +259,7 @@
                   <td class="strong" [class.t-bad]="t.oldest >= 24">{{ aging(t.oldest) }}</td>
                 </tr>
               } @empty {
-                <tr><td colspan="6" class="empty">No pending approvals in the team.</td></tr>
+                <tr><td colspan="6" class="empty">{{ store.emptyText('No pending approvals in the team.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -280,13 +282,13 @@
             <tbody>
               @for (r of allRows(); track r.id) {
                 <tr class="clickable" (click)="select(r); status.set('All'); tab.set('my')">
-                  <td><span class="id-link">{{ r.id }}</span></td>
+                  <td><span class="id-link">{{ r.no }}</span></td>
                   <td>{{ r.title }}</td><td>{{ r.module }}</td><td>{{ r.requester }}</td><td class="nowrap">{{ r.submitted }}</td>
                   <td><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></td>
                   <td>{{ r.stage }}</td>
                   <td><span class="status" [class]="'status status--' + toneOf(r.status)">{{ r.status }}</span></td>
                 </tr>
-              }
+              } @empty { <tr><td colspan="8" class="empty">{{ store.emptyText('No requests found.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -312,7 +314,7 @@
                   <td>{{ h.by }}</td>
                   <td class="muted">{{ h.comment || '—' }}</td>
                 </tr>
-              }
+              } @empty { <tr><td colspan="6" class="empty">{{ store.emptyText('No decisions yet.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -328,7 +330,7 @@
               <span class="field-label">Delegate To <span class="req">*</span></span>
               <select class="control" [(ngModel)]="delegation.to" [class.invalid]="delegationTried && !delegation.to">
                 <option value="">Select user</option>
-                @for (d of delegates; track d) { <option [value]="d">{{ d }}</option> }
+                @for (d of delegates(); track d.key) { <option [value]="d.key">{{ d.name }}</option> }
               </select>
               @if (delegationTried && !delegation.to) { <span class="field-error">Select a delegate.</span> }
             </label>
@@ -336,7 +338,7 @@
               <span class="field-label">Scope</span>
               <select class="control" [(ngModel)]="delegation.scope">
                 <option>All Workflows</option>
-                @for (w of workflows(); track w) { <option [value]="w">{{ w }}</option> }
+                @for (w of workflowChoices(); track w.key) { <option [value]="w.key">{{ w.name }}</option> }
               </select>
             </label>
             <label class="field">
@@ -357,7 +359,7 @@
           </div>
           <div class="inline" style="justify-content:flex-end; margin-top:14px">
             <button type="button" class="btn btn-outline" (click)="resetDelegation()">Cancel</button>
-            <button type="button" class="btn btn-primary" (click)="addDelegation()">Save Delegation</button>
+            <button type="button" class="btn btn-primary" (click)="addDelegation()" [disabled]="store.saving()">Save Delegation</button>
           </div>
         </section>
         <section class="card">
@@ -371,9 +373,9 @@
                     <td><span class="who"><span class="mini-av">{{ initials(d.to) }}</span>{{ d.to }}</span></td>
                     <td>{{ d.scope }}</td><td class="nowrap">{{ d.from }}</td><td class="nowrap">{{ d.until }}</td><td>{{ d.reason }}</td>
                     <td><span class="status" [class]="'status status--' + (d.status === 'Active' ? 'green' : d.status === 'Scheduled' ? 'blue' : 'grey')">{{ d.status }}</span></td>
-                    <td>@if (d.status !== 'Ended') { <button type="button" class="link" (click)="endDelegation(d)">End</button> }</td>
+                    <td>@if (d.status !== 'Ended') { <button type="button" class="link" (click)="endDelegation(d)" [disabled]="store.saving()">End</button> }</td>
                   </tr>
-                }
+                } @empty { <tr><td colspan="7" class="empty">{{ store.emptyText('No delegations.') }}</td></tr> }
               </tbody>
             </table>
           </div>
@@ -402,14 +404,14 @@
           <span class="field-label">Module <span class="req">*</span></span>
           <select class="control" [(ngModel)]="form.module" [class.invalid]="formTried && !form.module">
             <option value="">Select module</option>
-            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+            @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
           </select>
           @if (formTried && !form.module) { <span class="field-error">Module is required.</span> }
         </label>
         <label class="field">
           <span class="field-label">Workflow</span>
           <select class="control" [(ngModel)]="form.workflow">
-            @for (w of workflows(); track w) { <option [value]="w">{{ w }}</option> }
+            @for (w of requestChoices(); track w.key) { <option [value]="w.key">{{ w.name }}</option> }
           </select>
         </label>
         <label class="field">
@@ -436,7 +438,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="submitRequest()">Submit Request</button>
+      <button type="button" class="btn btn-primary" (click)="submitRequest()" [disabled]="store.saving()">Submit Request</button>
     </div>
   </aside>
 }

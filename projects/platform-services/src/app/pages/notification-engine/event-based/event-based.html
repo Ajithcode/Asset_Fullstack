@@ -20,13 +20,13 @@
             <label class="inline">Module:
               <select class="select-sm" [ngModel]="module()" (ngModelChange)="setFilter('module', $event)">
                 <option value="All">All Modules</option>
-                @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+                @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
               </select>
             </label>
             <label class="inline">Event Type:
               <select class="select-sm" [ngModel]="eventType()" (ngModelChange)="setFilter('eventType', $event)">
                 <option value="All">All Types</option>
-                @for (t of eventTypes; track t) { <option [value]="t">{{ t }}</option> }
+                @for (t of eventTypes(); track t) { <option [value]="t">{{ t }}</option> }
               </select>
             </label>
             <label class="inline">Status:
@@ -97,7 +97,7 @@
                       </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="9" class="empty">No event rules match the filters.</td></tr>
+                    <tr><td colspan="9" class="empty">{{ store.emptyText('No event rules match the filters.') }}</td></tr>
                   }
                 </tbody>
               </table>
@@ -112,7 +112,7 @@
                   <ne-channels [channels]="channelsOf(r)" />
                 </button>
               } @empty {
-                <p class="empty">No event rules match the filters.</p>
+                <p class="empty">{{ store.emptyText('No event rules match the filters.') }}</p>
               }
             </div>
           }
@@ -159,6 +159,7 @@
                     <option value="">Select event…</option>
                     @for (e of eventOptions(); track e) { <option [value]="e">{{ e }}</option> }
                   </select>
+                  @if (store.eventNote(draft.event); as note) { <span class="field-hint">{{ note }}</span> }
                   @if (submitted() && errors().event) { <span class="field-error">{{ errors().event }}</span> }
                 </div>
                 <label for="ne-er-priority">Priority</label>
@@ -177,13 +178,14 @@
             @case ('Conditions') {
               <p class="muted" style="margin: 0 0 8px">The rule fires when <strong>all</strong> conditions are true for the selected event. Use the window for sustained or counted conditions.</p>
               <ng-container [ngTemplateOutlet]="conditionsEditor" />
+              @if (api) { <p class="field-hint" style="margin: 8px 0 0">The module that sends the event measures the window; the engine compares the values it is sent. A rule without conditions fires every time.</p> }
               <div class="note" style="margin-top: 10px">{{ summary(draft.conditions) || 'No complete conditions yet.' }}</div>
             }
             @case ('Actions') {
               <ng-container [ngTemplateOutlet]="actionsEditor" />
               <div class="ne-form" style="margin-top: 14px">
                 <label for="ne-er-throttle">Suppress repeats</label>
-                <select id="ne-er-throttle" class="control" name="throttle" [(ngModel)]="draft.throttle">@for (t of throttles; track t) { <option>{{ t }}</option> }</select>
+                <select id="ne-er-throttle" class="control" name="throttle" [(ngModel)]="draft.throttle">@if (!throttles.includes(draft.throttle)) { <option>{{ draft.throttle }}</option> }@for (t of throttles; track t) { <option>{{ t }}</option> }</select>
                 <label for="ne-er-status">Status</label>
                 <select id="ne-er-status" class="control" name="status" [(ngModel)]="draft.status"><option>Active</option><option>Paused</option><option>Inactive</option></select>
               </div>
@@ -200,14 +202,14 @@
                   <dt>Suppress Repeats</dt><dd>{{ s.throttle }}</dd>
                   <dt>Channels</dt><dd><ne-channels [channels]="channelsOf(s)" [labels]="true" /></dd>
                 </dl>
-                <div class="ne-foot"><button type="button" class="btn btn-accent-outline btn-sm" (click)="runTest()"><lucide-icon [img]="icons.Zap" [size]="14" />Run Test Event</button></div>
+                <div class="ne-foot"><button type="button" class="btn btn-accent-outline btn-sm" [disabled]="store.saving()" (click)="runTest()"><lucide-icon [img]="icons.Zap" [size]="14" />Run Test Event</button></div>
               } @else {
                 <p class="empty">Execution statistics appear once the rule is saved.</p>
               }
             }
             @case ('History') {
               <ul class="vtl">
-                @for (h of draft.history; track $index) {
+                @for (h of historyRows(); track $index) {
                   <li [class.done]="h.ok" [class.current]="!h.ok">
                     <span class="vtl-dot" [class.ne-dot-bad]="!h.ok"></span>
                     <div><strong style="font-size: 13px">{{ h.text }}</strong><span class="cell-sub">{{ h.time }}</span></div>
@@ -220,7 +222,7 @@
           @if (detailTab() !== 'Execution' && detailTab() !== 'History') {
             <div class="ne-foot">
               <button type="button" class="btn btn-outline btn-sm" (click)="cancel()">Cancel</button>
-              <button type="submit" class="btn btn-primary btn-sm">{{ selectedId() ? 'Save Rule' : 'Create Rule' }}</button>
+              <button type="submit" class="btn btn-primary btn-sm" [disabled]="store.saving()">{{ selectedId() ? 'Save Rule' : 'Create Rule' }}</button>
             </div>
           }
 
@@ -231,10 +233,10 @@
                 <div class="ne-cond">
                   <select class="select-sm" [name]="'cf' + i" aria-label="Field" [(ngModel)]="c.field">
                     <option value="">Field…</option>
-                    @if (c.field && !fields.includes(c.field)) { <option [value]="c.field">{{ c.field }}</option> }
-                    @for (f of fields; track f) { <option [value]="f">{{ f }}</option> }
+                    @if (c.field && !fields().includes(c.field)) { <option [value]="c.field">{{ c.field }}</option> }
+                    @for (f of fields(); track f) { <option [value]="f">{{ f }}</option> }
                   </select>
-                  <select class="select-sm ne-op" [name]="'co' + i" aria-label="Operator" [(ngModel)]="c.op">@for (o of operators; track o) { <option [value]="o">{{ o }}</option> }</select>
+                  <select class="select-sm ne-op" [name]="'co' + i" aria-label="Operator" [(ngModel)]="c.op">@if (!operators.includes(c.op)) { <option [value]="c.op">{{ c.op }}</option> }@for (o of operators; track o) { <option [value]="o">{{ o }}</option> }</select>
                   <input class="select-sm ne-val" [name]="'cv' + i" aria-label="Value" list="ne-er-values" placeholder="Value" [(ngModel)]="c.value" />
                   <input class="select-sm ne-win" [name]="'cw' + i" aria-label="Window" placeholder="Window" [(ngModel)]="c.window" />
                   <button type="button" class="icon-btn" aria-label="Remove condition" title="Remove" (click)="removeCondition(i)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button>
@@ -253,9 +255,10 @@
                 <label class="check"><input type="checkbox" [name]="'ao' + ch" [(ngModel)]="draft.actions[ch].on" />{{ ch }}</label>
                 <input class="control" [name]="'at' + ch" [attr.list]="'ne-er-rcp-' + ch" [disabled]="!draft.actions[ch].on" [attr.aria-label]="ch + ' recipient'"
                   [class.invalid]="submitted() && draft.actions[ch].on && !draft.actions[ch].to.trim()" [(ngModel)]="draft.actions[ch].to" />
-                <datalist [id]="'ne-er-rcp-' + ch">@for (r of recipients[ch]; track r) { <option [value]="r"></option> }</datalist>
+                <datalist [id]="'ne-er-rcp-' + ch">@for (r of recipientOptions(ch); track r.value) { <option [value]="r.value">{{ r.label }}</option> }</datalist>
               }
             </div>
+            @if (api) { <span class="field-hint">Groups, roles, people, addresses or numbers; separate several with commas.</span> }
             @if (submitted() && errors().actions) { <span class="field-error">{{ errors().actions }}</span> }
           </ng-template>
         </form>

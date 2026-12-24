@@ -18,7 +18,7 @@ export const DETAIL_TABS: { key: DetailTab; label: string }[] = [
 export const WORKFLOW_STEPS: RecStatus[] = ['Open', 'In Progress', 'Pending Action', 'Resolved', 'Closed'];
 
 /** SLA targets (hours) by priority, used for new records and the SLA tab */
-export const SLA_HOURS: Record<Priority, number> = { High: 4, Medium: 8, Low: 48 };
+export const SLA_HOURS: Record<Priority, number> = { Critical: 2, High: 4, Medium: 8, Low: 48 };
 
 /** Escalation matrix shown on the SLA & Escalation tabs */
 export const ESCALATION_LEVELS = [

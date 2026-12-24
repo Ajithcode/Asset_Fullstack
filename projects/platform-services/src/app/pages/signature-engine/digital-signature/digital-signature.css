@@ -11,6 +11,7 @@
 
 /* Signature boxes on the mock document */
 .sig-boxes { position: absolute; left: 30px; right: 30px; bottom: 74px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.sig-boxes.below { position: static; margin-top: 12px; }
 .sig-box { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border: 1px solid #d9d4ea; border-radius: 6px; background: #fff; font-size: 11px; color: #1c1442; }
 .sig-cap { font-weight: 600; }
 .sig-script { margin: 2px 0; font-family: 'Brush Script MT', 'Segoe Script', 'Lucida Handwriting', cursive; font-size: 24px; color: #1e3a8a; line-height: 1.1; white-space: nowrap; overflow: hidden; }

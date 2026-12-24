@@ -1,7 +1,8 @@
 import { sampleDMY } from 'shared-ui';
+import type { StampLook } from '../signature-common';
 /** Approval page: approval requests and figures from the design */
 
-export type ApprovalStatus = 'Approved' | 'Pending' | 'Rejected' | 'Sent Back';
+export type ApprovalStatus = 'Approved' | 'Pending' | 'Rejected' | 'Sent Back' | 'Cancelled';
 
 export interface ApprovalStep {
   label: string;
@@ -13,6 +14,8 @@ export interface ApprovalStep {
 
 export interface ApprovalRequest {
   id: string;
+  /** Number shown, when the id is the server's */
+  no?: string;
   document: string;
   /** Heading on the document preview */
   docTitle: string;
@@ -26,6 +29,14 @@ export interface ApprovalRequest {
   stampAt: string;
   comment?: string;
   steps: ApprovalStep[];
+  /** Api mode: the stored file, its stamp and what the signed-in user may do */
+  documentId?: string;
+  file?: { name: string; size: number };
+  look?: StampLook;
+  stamped?: boolean;
+  myTurn?: boolean;
+  canResubmit?: boolean;
+  requester?: string;
 }
 
 export const APPROVAL_FIGURES = { total: 1248, approved: 1082, rejected: 46, pending: 120, avgTime: '4.2 Hours' };

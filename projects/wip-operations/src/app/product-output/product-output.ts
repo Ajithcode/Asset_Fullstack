@@ -1,5 +1,7 @@
-import { Component, HostListener, OnDestroy, inject } from '@angular/core';
-import { DateScopeService, SiteScopeService } from 'shared-ui';
+import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable, catchError, forkJoin, of } from 'rxjs';
+import { AuthService, DateScopeService, SiteScopeService } from 'shared-ui';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -30,50 +32,19 @@ import {
   X,
 } from 'lucide-angular';
 import { Production, ProductionStatus } from './production.model';
-import { rd } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
-import { wipJobSite, wipSiteOf } from '../shared/wip-site';
+import { wipJobSite } from '../shared/wip-site';
+import { ProductOutputApiService, ProductionRow } from './product-output-api.service';
 
 type Tab = 'overview' | 'output' | 'material' | 'resource' | 'quality' | 'waste' | 'cost' | 'attachments' | 'history';
 type Dialog = 'record' | 'reject' | 'adjust' | 'add' | null;
 
+/** Defaults until GET /api/production-records/filter-options answers */
 const PROCESSES = ['Fabrication', 'Assembly', 'Machining', 'Casting'];
-const LINES = ['Line A', 'Line B', 'Line C', 'CNC Line'];
-const STATUSES: ProductionStatus[] = ['Completed', 'In Progress', 'At Risk', 'Planned'];
+const STATUSES: ProductionStatus[] = ['Planned', 'In Progress', 'On Hold', 'At Risk', 'Completed', 'Cancelled'];
 const PERIODS = ['Today', 'This Week', 'This Month', 'All Time'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
 
-function make(p: Pick<Production, 'id' | 'job' | 'product' | 'process' | 'line' | 'planned' | 'actual' | 'rejects' | 'status' | 'start' | 'end'> & Partial<Production>): Production {
-  const day = p.start.slice(0, 10);
-  return {
-    expectedEnd: p.end || `${day}T18:00`, owner: 'Vikram Joshi', unit: 'Units',
-    trend: [
-      { day: '07-Nov', planned: 2000, actual: 2020 }, { day: '08-Nov', planned: 2000, actual: 1880 }, { day: '09-Nov', planned: 2200, actual: 2100 },
-      { day: '10-Nov', planned: 2700, actual: 2350 }, { day: '11-Nov', planned: 2200, actual: 1950 },
-    ],
-    resources: [{ resource: 'Operators', planned: 40, actual: 38 }, { resource: 'Machines', planned: 40, actual: 36 }, { resource: 'Tools / Fixtures', planned: 8, actual: 8 }],
-    materials: [
-      { material: 'Steel Sheet 2mm', planned: p.planned, used: p.actual + p.rejects, uom: 'pcs' }, { material: 'Fastener Set', planned: p.planned, used: p.actual + p.rejects, uom: 'set' },
-      { material: 'Seal (Rubber)', planned: p.planned, used: p.actual, uom: 'pcs' },
-    ],
-    rejectLog: p.rejects ? [{ at: `${day}T11:30`, reason: 'Dimensional deviation', qty: Math.ceil(p.rejects * 0.6), by: 'QA' }, { at: `${day}T15:10`, reason: 'Surface defect', qty: Math.floor(p.rejects * 0.4), by: 'QA' }] : [],
-    oee: { availability: 91.2, performance: 87.8, quality: 94.1 },
-    cost: { material: 148000, labor: 62000, overhead: 31000 },
-    attachments: [`Production Sheet – ${p.id}.pdf`, `QC Report – ${p.id}.pdf`],
-    history: [{ at: p.start, by: 'Vikram Joshi', text: 'Production started.' }, { at: `${day}T07:45`, by: 'Vikram Joshi', text: 'Production order released.' }],
-    ...p,
-  };
-}
-
-/** Demo production records, kept in memory until the production API is wired up. */
-const RECORDS: Production[] = mockOnly(() => [
-  make({ id: 'PRO-2026-0148', job: 'JO-000784', product: 'Conveyor Assembly', process: 'Fabrication', line: 'Line A', planned: 3000, actual: 2970, rejects: 30, status: 'Completed', start: rd('2026-11-10T08:00'), end: rd('2026-11-10T16:30'), oee: { availability: 94.5, performance: 92.1, quality: 99 } }),
-  make({ id: 'PRO-2026-0147', job: 'JO-000783', product: 'Air Filter Unit', process: 'Assembly', line: 'Line B', planned: 2500, actual: 2340, rejects: 160, status: 'In Progress', start: rd('2026-11-11T08:00'), end: '', expectedEnd: rd('2026-11-11T18:00') }),
-  make({ id: 'PRO-2026-0146', job: 'JO-000782', product: 'Pump Housing', process: 'Machining', line: 'CNC Line', planned: 2000, actual: 1982, rejects: 18, status: 'Completed', start: rd('2026-11-09T08:00'), end: rd('2026-11-09T15:45'), owner: 'Meera Iyer' }),
-  make({ id: 'PRO-2026-0145', job: 'JO-000781', product: 'Valve Body', process: 'Casting', line: 'Line C', planned: 3000, actual: 2610, rejects: 390, status: 'At Risk', start: rd('2026-11-09T08:00'), end: rd('2026-11-10T18:00'), owner: 'Ravi Menon', oee: { availability: 82, performance: 80.4, quality: 87 } }),
-  make({ id: 'PRO-2026-0144', job: 'JO-000780', product: 'Bracket (Type-B)', process: 'Fabrication', line: 'Line A', planned: 2000, actual: 1958, rejects: 42, status: 'Completed', start: rd('2026-11-08T08:00'), end: rd('2026-11-08T16:20'), owner: 'Maya Das' }),
-], []);
 
 @Component({
   selector: 'app-product-output',
@@ -84,14 +55,17 @@ const RECORDS: Production[] = mockOnly(() => [
 })
 export class ProductOutput implements OnDestroy {
   private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(ProductOutputApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly icons = {
     ChartColumn, Check, CircleCheck, CircleX, ClipboardList, Cog, Copy, Download, Eye, Hammer, LayoutGrid, List, Pencil, Plus, RotateCcw, Search, Settings, ShieldCheck,
     SlidersHorizontal, Target, User, Users, Wrench, X,
   };
 
-  readonly processes = PROCESSES;
-  readonly lines = LINES;
-  readonly statuses = STATUSES;
+  processes = PROCESSES;
+  lines: string[] = [];
+  statuses: ProductionStatus[] = STATUSES;
   readonly periods = PERIODS;
   readonly detailTabs: { key: Tab; label: string }[] = [
     { key: 'overview', label: 'Overview' }, { key: 'output', label: 'Output Details' }, { key: 'material', label: 'Material Usage' }, { key: 'resource', label: 'Resource & Asset' },
@@ -99,10 +73,16 @@ export class ProductOutput implements OnDestroy {
     { key: 'history', label: 'History' },
   ];
 
-  /** Plant-wide figures for the header (the list holds only recent records). */
-  readonly summary = { planned: 12500, actual: 11860, yield: 94.9, rejectRate: 1.8, oee: 83.6 };
+  /** Plant-wide figures for the header, from GET /api/production-records/summary */
+  summary = { planned: 0, actual: 0, yield: 0, rejectRate: 0, oee: 0 };
 
-  records: Production[] = RECORDS;
+  /** Production runs from GET /api/production-records */
+  records: ProductionRow[] = [];
+  /** Run shown in the detail panel, with its trend / materials / cost / history (GET /{id}/detail) */
+  private detail: ProductionRow | null = null;
+  loading = true;
+  error = '';
+  busy = false;
 
   search = '';
   fPeriod = 'This Week';
@@ -126,8 +106,72 @@ export class ProductOutput implements OnDestroy {
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
+  constructor() {
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => {
+        if (o.processes?.length) this.processes = o.processes;
+        this.lines = o.lines ?? [];
+        if (o.statuses?.length) this.statuses = o.statuses as ProductionStatus[];
+      },
+      error: () => undefined,
+    });
+    this.load();
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
+  }
+
+  /** Loads the runs and the header figures. */
+  load(): void {
+    this.loading = true;
+    this.error = '';
+    forkJoin({ list: this.api.list(), summary: this.api.summary() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ list, summary }) => {
+          this.records = list;
+          this.summary = { planned: summary.plannedOutput ?? 0, actual: summary.goodOutput ?? 0, yield: summary.yield ?? 0, rejectRate: summary.rejectRate ?? 0, oee: summary.oee ?? 0 };
+          this.loading = false;
+          if (this.openId) this.loadDetail(this.openId);
+        },
+        error: (err) => {
+          this.error = this.auth.errorMessage(err, 'Could not load production records. Check that the WIP service is running.');
+          this.loading = false;
+        },
+      });
+  }
+
+  private loadDetail(id: string): void {
+    const row = this.records.find((r) => r.id === id);
+    if (!row) return;
+    this.api.detail(row.uid).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => {
+        if (this.openId === id) this.detail = d;
+      },
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load ${id}.`), true),
+    });
+  }
+
+  /** Runs a write, then reloads the list (and the open run). */
+  private run(call: Observable<unknown>, message: string, after?: () => void): void {
+    if (this.busy) return;
+    this.busy = true;
+    call
+      .pipe(
+        catchError((err) => {
+          this.showToast(this.auth.errorMessage(err), true);
+          return of(undefined);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((res) => {
+        this.busy = false;
+        if (res === undefined) return;
+        after?.();
+        this.showToast(message);
+        this.load();
+      });
   }
 
   // ===== Filtering =====
@@ -141,7 +185,7 @@ export class ProductOutput implements OnDestroy {
     const q = this.search.trim().toLowerCase();
     return this.records.filter(
       (r) =>
-        this.dateScope.matches(r.start) && this.siteScope.matches(wipJobSite(r.job)) &&
+        (!r.start || this.dateScope.matches(r.start)) && (!wipJobSite(r.job) || this.siteScope.matches(wipJobSite(r.job))) &&
         (!this.fProcess || r.process === this.fProcess) && (!this.fProduct || r.product === this.fProduct) && (!this.fLine || r.line === this.fLine) && (!this.fStatus || r.status === this.fStatus) &&
         (!q || `${r.id} ${r.job} ${r.product}`.toLowerCase().includes(q)),
     );
@@ -169,15 +213,19 @@ export class ProductOutput implements OnDestroy {
   costPerUnit(r: Production): number { return r.actual ? Math.round(this.totalCost(r) / r.actual) : 0; }
   n(v: number): string { return v.toLocaleString('en-US'); }
 
-  get open(): Production | null { return this.records.find((r) => r.id === this.openId) ?? null; }
+  get open(): Production | null {
+    const row = this.records.find((r) => r.id === this.openId) ?? null;
+    return row && this.detail?.id === row.id ? this.detail : row;
+  }
 
   // ===== Display helpers =====
 
-  statusClass(s: ProductionStatus): string { return 'pst--' + s.toLowerCase().replace(/\s+/g, '-'); }
+  statusClass(s: ProductionStatus): string { return 'pst--' + (s ?? '').toLowerCase().replace(/\s+/g, '-'); }
   yieldClass(y: number): string { return y >= 90 ? 'yl--good' : y >= 80 ? 'yl--mid' : 'yl--low'; }
   utilClass(u: number): string { return u >= 90 ? 'yl--good' : 'yl--mid'; }
   processIcon(p: string) { return ({ Fabrication: Wrench, Assembly: Settings, Machining: ClipboardList, Casting: Hammer } as Record<string, typeof Wrench>)[p] ?? Cog; }
   fmtDate(s: string): string {
+    if (!s) return '–';
     const [y, m, d] = s.slice(0, 10).split('-').map(Number);
     return `${pad(d)}-${MONTHS[m - 1]}-${y}`;
   }
@@ -205,23 +253,23 @@ export class ProductOutput implements OnDestroy {
 
   view_(r: Production, tab: Tab = 'overview'): void {
     this.openId = r.id;
+    this.detail = null;
     this.tab = tab;
     this.menuFor = '';
+    this.loadDetail(r.id);
     setTimeout(() => document.getElementById('po-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
   closeDetail(): void { this.openId = null; }
 
-  private log(r: Production, text: string): void {
-    const d = new Date();
-    r.history = [{ at: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`, by: r.owner, text }, ...r.history];
+  private uidOf(r: Production): string {
+    return this.records.find((x) => x.id === r.id)?.uid ?? '';
   }
 
+  /** PATCH /{id}/status */
   setStatus(r: Production, s: ProductionStatus): void {
-    r.status = s;
     this.menuFor = '';
-    this.log(r, `Status changed to ${s}.`);
-    this.showToast(`${r.id} marked as ${s}.`);
+    this.run(this.api.setStatus(this.uidOf(r), s), `${r.id} marked as ${s}.`);
   }
 
   openDialog(d: Dialog): void {
@@ -236,75 +284,47 @@ export class ProductOutput implements OnDestroy {
     const r = this.open;
     this.showErrors = true;
     if (!r || this.qty.good < 0 || this.qty.reject < 0 || this.qty.good + this.qty.reject <= 0) return;
-    r.actual += this.qty.good;
-    r.rejects += this.qty.reject;
-    this.log(r, `Recorded ${this.qty.good} good and ${this.qty.reject} rejected units.`);
-    this.dialog = null;
-    this.showToast(`Output recorded for ${r.id}.`);
+    this.run(this.api.recordOutput(this.uidOf(r), this.qty.good, this.qty.reject), `Output recorded for ${r.id}.`, () => (this.dialog = null));
   }
 
   saveReject(): void {
     const r = this.open;
     this.showErrors = true;
     if (!r || this.qty.reject <= 0 || !this.qty.reason.trim()) return;
-    const move = Math.min(this.qty.reject, r.actual);
-    r.actual -= move;
-    r.rejects += this.qty.reject;
-    r.rejectLog = [{ at: this.nowStamp(), reason: this.qty.reason.trim(), qty: this.qty.reject, by: r.owner }, ...r.rejectLog];
-    this.log(r, `Logged ${this.qty.reject} rejected units: ${this.qty.reason.trim()}.`);
-    this.dialog = null;
-    this.showToast(`${this.qty.reject} rejected units logged for ${r.id}.`);
+    const qty = this.qty.reject;
+    this.run(this.api.logRejects(this.uidOf(r), qty, this.qty.reason.trim()), `${qty} rejected units logged for ${r.id}.`, () => (this.dialog = null));
   }
 
   saveAdjust(): void {
     const r = this.open;
     this.showErrors = true;
     if (!r || this.qty.planned <= 0) return;
-    this.log(r, `Planned quantity changed from ${r.planned} to ${this.qty.planned}.`);
-    r.planned = this.qty.planned;
-    this.dialog = null;
-    this.showToast(`Planned quantity for ${r.id} updated.`);
+    this.run(this.api.update(this.uidOf(r), { plannedQty: this.qty.planned }), `Planned quantity for ${r.id} updated.`, () => (this.dialog = null));
   }
 
   closeProduction(r: Production): void {
     if (r.status === 'Completed') return;
-    r.status = 'Completed';
-    r.end = this.nowStamp();
-    this.log(r, 'Production closed.');
-    this.showToast(`${r.id} closed.`);
+    this.run(this.api.setStatus(this.uidOf(r), 'Completed'), `${r.id} closed.`);
   }
 
   clone(r: Production): void {
-    const copy: Production = { ...structuredClone(r), id: this.nextId(), status: 'Planned', actual: 0, rejects: 0, start: this.nowStamp(), end: '', rejectLog: [], history: [] };
-    this.records = [copy, ...this.records];
     this.menuFor = '';
-    this.showToast(`${copy.id} created as a copy of ${r.id}.`);
-    this.view_(copy);
+    this.run(
+      this.api.create({ jobOrderNo: r.job, product: r.product, process: r.process || undefined, line: r.line || undefined, plannedQty: r.planned, unit: r.unit, owner: r.owner || undefined }),
+      `Copy of ${r.id} created.`,
+    );
   }
 
   private blankAdd() {
-    return { job: '', product: '', process: PROCESSES[0], line: LINES[0], planned: 0, owner: 'Vikram Joshi' };
+    return { job: '', product: '', process: this.processes?.[0] ?? PROCESSES[0], line: this.lines?.[0] ?? '', planned: 0, owner: '' };
   }
 
   saveAdd(): void {
     const f = this.addForm;
     this.showErrors = true;
     if (!f.job.trim() || !f.product.trim() || f.planned <= 0) return;
-    const r = make({ id: this.nextId(), job: f.job.trim().toUpperCase(), product: f.product.trim(), process: f.process, line: f.line, planned: f.planned, actual: 0, rejects: 0, status: 'Planned', start: this.nowStamp(), end: '', owner: f.owner });
-    this.records = [r, ...this.records];
-    this.dialog = null;
-    this.showToast(`${r.id} added.`);
-    this.view_(r);
-  }
-
-  private nextId(): string {
-    const n = Math.max(0, ...this.records.map((r) => Number(r.id.split('-')[2]) || 0)) + 1;
-    return `PRO-2026-${String(n).padStart(4, '0')}`;
-  }
-
-  private nowStamp(): string {
-    const d = new Date();
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const body = { jobOrderNo: f.job.trim().toUpperCase(), product: f.product.trim(), process: f.process || undefined, line: f.line || undefined, plannedQty: f.planned, owner: f.owner.trim() || undefined };
+    this.run(this.api.create(body), `Production run for ${body.jobOrderNo} added.`, () => (this.dialog = null));
   }
 
   toggleMenu(id: string, e: Event): void { e.stopPropagation(); this.menuFor = this.menuFor === id ? '' : id; }

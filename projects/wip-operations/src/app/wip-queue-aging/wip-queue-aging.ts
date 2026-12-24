@@ -1,5 +1,7 @@
-import { SiteScopeService } from 'shared-ui';
-import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
+import { AuthService, SiteScopeService } from 'shared-ui';
+import { Component, DestroyRef, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable } from 'rxjs';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -21,14 +23,16 @@ import {
   TriangleAlert,
   Zap
 } from 'lucide-angular';
-import { WORK_CENTERS, carrierRef, jobRef, workCenterRef } from '../shared/wip-reference.data';
-import { QUEUE_ENTRIES, QUEUE_NOW, QUEUE_SLAS, QueueEntry, QueuePriority, STATION_MAX_DWELL } from './wip-queue-aging.data';
-import { wipJobSite, wipSiteOf } from '../shared/wip-site';
+import { WorkCenterRef, jobRef } from '../shared/wip-reference.data';
+import { WipApiService } from '../shared/wip-api.service';
+import { QUEUE_SLAS, QueuePriority, QueueSla } from './wip-queue-aging.data';
+import { ApiQueueEntry, WipQueueAgingApiService } from './wip-queue-aging-api.service';
+import { wipJobSite } from '../shared/wip-site';
 
 type SlaState = 'Within SLA' | 'Start SLA breached' | 'Dwell exceeded' | 'Buffer breached';
 
 interface Row {
-  e: QueueEntry;
+  e: ApiQueueEntry;
   wait: number;
   maxDwell: number;
   sla: SlaState;
@@ -58,15 +62,8 @@ interface Bucket {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const START_SLA = QUEUE_SLAS[0]?.limitMin ?? 0;
-const BUFFER_SLA = QUEUE_SLAS[1].limitMin;
-
-function toMin(s: string): number {
-  const [d, t] = s.split('T');
-  const [y, m, dd] = d.split('-').map(Number);
-  const [h, mi] = t.split(':').map(Number);
-  return Date.UTC(y, m - 1, dd, h, mi) / 60_000;
-}
+/** Default max dwell at a station when the work center does not set one (same default as the WIP service). */
+const DEFAULT_MAX_DWELL = 30;
 
 @Component({
   selector: 'app-wip-queue-aging',
@@ -77,17 +74,34 @@ function toMin(s: string): number {
 })
 export class WipQueueAging implements OnDestroy {
   private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(WipQueueAgingApiService);
+  private readonly wipApi = inject(WipApiService);
+  private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
   readonly icons = { ArrowDown, ArrowUp, ChartColumn, Clock, Flag, Hourglass, Info, ListOrdered, MapPin, RadioTower, RotateCcw, Search, Target, Timer, TriangleAlert, Zap };
 
-  readonly workCenters = WORK_CENTERS;
-  readonly slas = QUEUE_SLAS;
+  /** Work centers from GET /api/work-centers */
+  readonly workCenters = signal<WorkCenterRef[]>([]);
+  /** Queue SLAs from the queue board (defaults until it loads) */
+  readonly slas = signal<QueueSla[]>(QUEUE_SLAS);
+  private readonly startSla = computed(() => this.slas().find((s) => s.code === 'SLA-Q-START')?.limitMin ?? 15);
+  private readonly bufferSla = computed(() => this.slas().find((s) => s.code === 'SLA-Q-BUFFER')?.limitMin ?? 120);
   readonly priorities: QueuePriority[] = ['High', 'Medium', 'Low'];
 
   // ===== State =====
-  readonly entries = signal<QueueEntry[]>(QUEUE_ENTRIES.map((e) => ({ ...e })));
-  /** Minutes added to the sample clock by "Simulate +5 min" */
+  /** Queued items from GET /api/live-wip/queue-board */
+  readonly entries = signal<ApiQueueEntry[]>([]);
+  private readonly boardStations = signal<string[]>([]);
+  private readonly stationMaxDwell = signal<Record<string, number>>({});
+  /** When the WIP service calculated the waits */
+  private readonly asOf = signal(Date.now());
+  readonly loading = signal(true);
+  readonly error = signal('');
+  readonly busy = signal(false);
+  /** Minutes added to the board time by "+5 min" to preview how the queue ages */
   readonly offset = signal(0);
-  readonly wc = signal('WC-ASM-01');
+  /** Selected work center code ('' = all work centers) */
+  readonly wc = signal('');
   readonly station = signal('');
   readonly fPriority = signal('');
   readonly overOnly = signal(false);
@@ -96,37 +110,73 @@ export class WipQueueAging implements OnDestroy {
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
-  private issueNo = 1046;
+
+  constructor() {
+    this.wipApi
+      .workCenters()
+      .pipe(takeUntilDestroyed())
+      .subscribe({ next: (list) => this.workCenters.set(list), error: () => undefined });
+    this.load();
+  }
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
   }
 
+  /** Loads the queue board for the selected work center. */
+  load(): void {
+    this.loading.set(true);
+    this.error.set('');
+    this.api
+      .board(this.wc())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (b) => {
+          this.entries.set(b.entries);
+          this.boardStations.set(b.stations);
+          this.stationMaxDwell.set(b.stationMaxDwell);
+          if (b.slas.length) this.slas.set(b.slas);
+          const at = Date.parse(b.asOf);
+          this.asOf.set(Number.isNaN(at) ? Date.now() : at);
+          this.offset.set(0);
+          this.loading.set(false);
+        },
+        error: (err) => {
+          this.entries.set([]);
+          this.boardStations.set([]);
+          this.error.set(this.auth.errorMessage(err, 'Could not load the WIP queues. Check that the WIP service is running.'));
+          this.loading.set(false);
+        },
+      });
+  }
+
   // ===== Derived =====
 
-  readonly now = computed(() => toMin(QUEUE_NOW) + this.offset());
   readonly nowLabel = computed(() => {
-    const d = new Date(this.now() * 60_000);
-    return `${pad(d.getUTCDate())}-${MONTHS[d.getUTCMonth()]}-${d.getUTCFullYear()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+    const d = new Date(this.asOf() + this.offset() * 60_000);
+    return `${pad(d.getDate())}-${MONTHS[d.getMonth()]}-${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   });
-  readonly stations = computed(() => {
-    const w = workCenterRef(this.wc());
-    return w ? w.stations : [];
-  });
+  /** Stations of the work center (all stations with queued items when no work center is chosen) */
+  readonly stations = computed(() => this.boardStations());
 
   /** Every queued item of the work center with its wait and SLA state, in queue order per station. */
   readonly wcRows = computed<Row[]>(() => {
-    const now = this.now();
+    const offset = this.offset();
+    const start = this.startSla();
+    const buffer = this.bufferSla();
     const list = this.entries()
-      .filter((e) => e.workCenter === this.wc() && this.siteScope.matches(wipJobSite(e.jobCode)))
+      .filter((e) => {
+        const site = wipJobSite(e.jobCode);
+        return !site || this.siteScope.matches(site);
+      })
       .sort((a, b) => this.stations().indexOf(a.station) - this.stations().indexOf(b.station) || a.seq - b.seq);
     const counts = new Map<string, number>();
     list.forEach((e) => counts.set(e.station, (counts.get(e.station) || 0) + 1));
     const seen = new Map<string, number>();
     return list.map((e) => {
-      const wait = Math.max(0, now - toMin(e.arrival));
-      const maxDwell = STATION_MAX_DWELL[e.station] || 30;
-      const sla: SlaState = wait > BUFFER_SLA ? 'Buffer breached' : wait > maxDwell ? 'Dwell exceeded' : wait > START_SLA ? 'Start SLA breached' : 'Within SLA';
+      const wait = Math.round(e.waitMin) + offset;
+      const maxDwell = e.maxDwellMin || DEFAULT_MAX_DWELL;
+      const sla: SlaState = wait > buffer ? 'Buffer breached' : wait > maxDwell ? 'Dwell exceeded' : wait > start ? 'Start SLA breached' : 'Within SLA';
       const pos = (seen.get(e.station) || 0) + 1;
       seen.set(e.station, pos);
       return { e, wait, maxDwell, sla, pos, count: counts.get(e.station) || 0 };
@@ -139,7 +189,7 @@ export class WipQueueAging implements OnDestroy {
       (r) =>
         (!this.station() || r.e.station === this.station()) &&
         (!this.fPriority() || r.e.priority === this.fPriority()) &&
-        (!this.overOnly() || r.wait > START_SLA) &&
+        (!this.overOnly() || r.wait > this.startSla()) &&
         (!q || `${r.e.itemId} ${r.e.jobCode} ${r.e.carrier} ${r.e.productCode}`.toLowerCase().includes(q))
     );
   });
@@ -154,8 +204,8 @@ export class WipQueueAging implements OnDestroy {
         count: at.length,
         avg: at.length ? Math.round(waits.reduce((a, b) => a + b, 0) / at.length) : 0,
         oldest: at.length ? Math.max(...waits) : 0,
-        overSla: at.filter((r) => r.wait > START_SLA).length,
-        maxDwell: STATION_MAX_DWELL[s] || 30,
+        overSla: at.filter((r) => r.wait > this.startSla()).length,
+        maxDwell: this.stationMaxDwell()[s] || DEFAULT_MAX_DWELL,
         bottleneck: false,
         oldestFlag: false
       };
@@ -193,8 +243,8 @@ export class WipQueueAging implements OnDestroy {
       avg: rows.length ? Math.round(rows.reduce((s, r) => s + r.wait, 0) / rows.length) : 0,
       oldestWait: oldest ? oldest.wait : 0,
       oldestId: oldest ? oldest.e.itemId : '–',
-      overSla: rows.filter((r) => r.wait > START_SLA).length,
-      buffer: rows.filter((r) => r.wait > BUFFER_SLA).length,
+      overSla: rows.filter((r) => r.wait > this.startSla()).length,
+      buffer: rows.filter((r) => r.wait > this.bufferSla()).length,
       dwell: rows.filter((r) => r.wait > r.maxDwell).length
     };
   });
@@ -221,20 +271,20 @@ export class WipQueueAging implements OnDestroy {
     return !!j && !!j.externalRef;
   }
   carrierType(id: string): string {
-    const c = carrierRef(id);
-    return c ? `${c.type} · ${c.trackerTech}` : 'Carrier';
+    return this.entries().find((e) => e.carrier === id)?.carrierType || 'Carrier';
   }
   slaClass(s: SlaState): string {
     return 'sla--' + s.toLowerCase().replace(/\s+/g, '-');
   }
   waitPct(r: Row): number {
-    return Math.min(100, Math.round((r.wait / BUFFER_SLA) * 100));
+    const buffer = this.bufferSla();
+    return buffer ? Math.min(100, Math.round((r.wait / buffer) * 100)) : 0;
   }
   stationShort(s: string): string {
     return s.split(' ')[0];
   }
   pct(n: number, max: number): number {
-    return Math.round((n / max) * 100);
+    return max ? Math.round((n / max) * 100) : 0;
   }
 
   // ===== Actions =====
@@ -242,6 +292,7 @@ export class WipQueueAging implements OnDestroy {
   pickWc(code: string): void {
     this.wc.set(code);
     this.station.set('');
+    this.load();
   }
   pickStation(s: string): void {
     this.station.set(this.station() === s ? '' : s);
@@ -259,28 +310,52 @@ export class WipQueueAging implements OnDestroy {
     this.offset.set(0);
   }
 
-  /** Swap the item with its neighbour in the same station queue. */
+  /** Move the item one place up / down in its station queue (POST /api/live-wip/queues/{station}/move). */
   move(r: Row, dir: -1 | 1): void {
-    const same = this.wcRows().filter((x) => x.e.station === r.e.station);
-    const i = same.findIndex((x) => x.e.itemId === r.e.itemId);
-    const other = same[i + dir];
-    if (!other) return;
-    const a = r.e.seq;
-    const b = other.e.seq;
-    this.entries.update((list) => list.map((e) => (e.itemId === r.e.itemId ? { ...e, seq: b } : e.itemId === other.e.itemId ? { ...e, seq: a } : e)));
-    this.showToast(`${r.e.itemId} moved ${dir < 0 ? 'up' : 'down'} to position ${i + 1 + dir} at ${r.e.station}.`);
+    this.run(this.api.move(r.e.station, r.e.uid, dir < 0 ? 'up' : 'down'), `${r.e.itemId} moved ${dir < 0 ? 'up' : 'down'} at ${r.e.station}.`, `Could not move ${r.e.itemId}.`);
   }
 
+  /** Put the item first in its station queue with High priority (POST /api/live-wip/queues/{station}/expedite). */
   expedite(r: Row): void {
-    const min = Math.min(...this.entries().map((e) => e.seq));
-    this.entries.update((list) => list.map((e) => (e.itemId === r.e.itemId ? { ...e, seq: min - 1, expedited: true, priority: 'High' } : e)));
-    this.showToast(`${r.e.itemId} expedited – now first in the ${r.e.station} queue.`);
+    this.run(this.api.expedite(r.e.station, r.e.uid, `Expedited from WIP Queue & Aging (${r.sla})`), `${r.e.itemId} expedited – now first in the ${r.e.station} queue.`, `Could not expedite ${r.e.itemId}.`);
   }
 
+  /** Raise a queue-delay issue in Issues & Delays (POST /api/wip-issues). */
   raiseIssue(r: Row): void {
-    const id = `ISS-${this.issueNo++}`;
-    this.entries.update((list) => list.map((e) => (e.itemId === r.e.itemId ? { ...e, issue: id } : e)));
-    this.showToast(`Issue ${id} created in Issues & Delays – ${r.e.itemId} waiting ${this.dur(r.wait)} at ${r.e.station} (${r.sla}).`);
+    const title = `${r.e.itemId} waiting ${this.dur(r.wait)} at ${r.e.station}`;
+    const description = `Queue delay: ${r.sla}. Max dwell ${r.maxDwell} min; position ${r.pos} of ${r.count}.`;
+    const severity = r.sla === 'Buffer breached' ? 'High' : r.sla === 'Within SLA' ? 'Low' : 'Medium';
+    this.busy.set(true);
+    this.api
+      .raiseIssue(r.e, title, description, severity)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (id) => {
+          this.busy.set(false);
+          this.showToast(`Issue ${id || ''} created in Issues & Delays – ${r.e.itemId} waiting ${this.dur(r.wait)} at ${r.e.station} (${r.sla}).`.replace('Issue  ', 'Issue '));
+          this.load();
+        },
+        error: (err) => {
+          this.busy.set(false);
+          this.showToast(this.auth.errorMessage(err, `Could not raise an issue for ${r.e.itemId}.`), true);
+        },
+      });
+  }
+
+  private run(call: Observable<string>, done: string, failed: string): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (message) => {
+        this.busy.set(false);
+        this.showToast(message || done);
+        this.load();
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.showToast(this.auth.errorMessage(err, failed), true);
+      },
+    });
   }
 
   @HostListener('document:keydown.escape')

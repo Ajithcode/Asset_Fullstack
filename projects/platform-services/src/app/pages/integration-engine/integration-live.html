@@ -1,0 +1,366 @@
+@switch (key()) {
+  <!-- ===== Connectors ===== -->
+  @case ('connectors') {
+    <mk-card [title]="title()" [icon]="icon()" [note]="countText()">
+      <div card-actions><button type="button" class="btn btn-primary btn-sm" (click)="newConnector()"><lucide-icon [img]="i.Plus" [size]="16" />Add Connector</button></div>
+      <div class="toolbar">
+        <div class="search"><lucide-icon [img]="i.Search" [size]="16" /><input placeholder="Search connectors (name, system, protocol)..." [ngModel]="conQuery()" (ngModelChange)="conQuery.set($event)" /></div>
+        <select class="select-sm" [ngModel]="conHealth()" (ngModelChange)="conHealth.set($event)" aria-label="Health">
+          <option value="">All Health</option><option>Healthy</option><option>Degraded</option><option>Down</option><option>Not Checked</option>
+        </select>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Connector</th><th>System</th><th>Protocol</th><th>Version</th><th>Health</th><th>Last Check</th><th>Enabled</th><th class="right">Actions</th></tr></thead>
+          <tbody>
+            @for (c of conRows(); track c.id) {
+              <tr>
+                <td><strong>{{ c.name }}</strong><span class="cell-sub">{{ c.code }} · {{ c.baseUrl ?? 'no address yet' }}</span></td>
+                <td>{{ c.system }}<span class="cell-sub">{{ c.environment }}</span></td>
+                <td>@if (c.protocol) { <span class="pill pill--purple">{{ c.protocol }}</span> } @else { – }</td>
+                <td>{{ c.version ? 'v' + c.version : '–' }}</td>
+                <td>
+                  <span class="status" [class]="'status status--' + healthTone(c.health)">{{ c.health }}</span>
+                  @if (c.healthReason) { <span class="cell-sub">{{ c.healthReason }}</span> }
+                  @else if (c.calls24Hours) { <span class="cell-sub">{{ percent(c.successRate) }} of {{ num(c.calls24Hours) }} calls today went well</span> }
+                </td>
+                <td class="nowrap">{{ when(c.lastCheckAt) }}@if (c.latencyMs !== null) { <span class="cell-sub">{{ num(c.latencyMs) }} ms</span> }</td>
+                <td><label class="switch"><input type="checkbox" [checked]="c.enabled" (change)="toggleConnector(c)" [attr.aria-label]="'Enable ' + c.name" /><span class="track"></span></label></td>
+                <td class="right nowrap">
+                  <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="store.saving()" (click)="testConnector(c)"><lucide-icon [img]="i.Zap" [size]="14" />Test</button>
+                  <button type="button" class="icon-btn" (click)="editConnector(c)" [attr.aria-label]="'Edit ' + c.name"><lucide-icon [img]="i.Pencil" [size]="16" /></button>
+                  @if (confirming() === c.id) { <button type="button" class="link t-bad" (click)="removeConnector(c)">Click again to remove</button> }
+                  @else { <button type="button" class="icon-btn" (click)="removeConnector(c)" [attr.aria-label]="'Remove ' + c.name"><lucide-icon [img]="i.Trash2" [size]="16" /></button> }
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="8" class="empty">{{ store.emptyText('connectors', connectors().length ? 'No connectors match the filters.' : 'No connectors yet.') }}</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  <!-- ===== Data Mapping ===== -->
+  @case ('data-mapping') {
+    <mk-card [title]="title()" [icon]="icon()" [note]="countText()">
+      <div class="sec-form">
+        <label class="field"><span class="field-label">Sync Job <span class="req">*</span></span>
+          <select class="control" [class.invalid]="mapErrors()['job']" [ngModel]="mapForm.job" (ngModelChange)="chooseMapJob($event)">
+            <option value="">Choose…</option>@for (f of flows(); track f.id) { <option [value]="f.id">{{ f.name }} ({{ f.sourceSystemName }})</option> }
+          </select>
+          @if (mapErrors()['job']) { <span class="field-error">{{ mapErrors()['job'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Asset360 Field <span class="req">*</span></span>
+          <input class="control" list="ie-map-fields" [class.invalid]="mapErrors()['source']" [(ngModel)]="mapForm.field" placeholder="e.g. serialNumber" />
+          <datalist id="ie-map-fields">@for (f of mapFields(); track f.key) { <option [value]="f.key">{{ f.label }}</option> }</datalist>
+          @if (mapErrors()['source']) { <span class="field-error">{{ mapErrors()['source'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">External Field <span class="req">*</span></span>
+          <input class="control" [class.invalid]="mapErrors()['target']" [(ngModel)]="mapForm.external" placeholder="e.g. SERIAL_NO" />
+          @if (mapErrors()['target']) { <span class="field-error">{{ mapErrors()['target'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Transformation</span>
+          <select class="control" [(ngModel)]="mapForm.transform">@for (t of transforms; track t.key) { <option [value]="t.key">{{ t.label }}</option> }</select>
+        </label>
+        @if (transformHint(mapForm.transform)) {
+          <label class="field"><span class="field-label">Value</span><input class="control" [(ngModel)]="mapForm.value" [placeholder]="transformHint(mapForm.transform)" /></label>
+        }
+        <div class="sec-form-actions"><button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="addMapping()"><lucide-icon [img]="i.Plus" [size]="16" />Add Mapping</button></div>
+      </div>
+      <div class="toolbar">
+        <div class="search"><lucide-icon [img]="i.Search" [size]="16" /><input placeholder="Search fields..." [ngModel]="mapQuery()" (ngModelChange)="mapQuery.set($event)" /></div>
+        <select class="select-sm" [ngModel]="mapSystem()" (ngModelChange)="mapSystem.set($event)" aria-label="System">
+          <option value="">All Systems</option>@for (s of mapSystems(); track s.id) { <option [value]="s.id">{{ s.name }}</option> }
+        </select>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Asset360 Field</th><th></th><th>External Field</th><th>System</th><th>Transformation</th><th class="right">Actions</th></tr></thead>
+          <tbody>
+            @for (m of mapRows(); track m.jobId + '|' + m.asset360Field + '|' + m.externalField) {
+              <tr>
+                <td><strong>{{ m.asset360Label ?? m.asset360Field ?? '–' }}</strong>@if (m.isKey) { <span class="pill pill--blue">Key</span> }</td>
+                <td class="t-accent">{{ m.direction === 'Inbound' ? '←' : m.direction === 'Outbound' ? '→' : '↔' }}</td>
+                <td><code>{{ m.externalField ?? '–' }}</code></td>
+                <td>{{ m.systemName }}<span class="cell-sub">{{ m.jobName }}</span></td>
+                <td>
+                  <span class="pill" [class.pill--purple]="transformLabel(m.transform) !== 'Direct'" [class.pill--green]="transformLabel(m.transform) === 'Direct'">{{ transformLabel(m.transform) }}</span>
+                  @if (m.value) { <span class="cell-sub">{{ m.value }}</span> }
+                </td>
+                <td class="right nowrap">
+                  <button type="button" class="icon-btn" (click)="setupFor.set(m.jobId)" [attr.aria-label]="'Edit the mapping of ' + m.jobName"><lucide-icon [img]="i.Pencil" [size]="16" /></button>
+                  @if (confirming() === m.jobId + '|' + m.asset360Field + '|' + m.externalField) { <button type="button" class="link t-bad" (click)="removeMapping(m)">Click again to remove</button> }
+                  @else { <button type="button" class="icon-btn" (click)="removeMapping(m)" [attr.aria-label]="'Remove mapping ' + (m.asset360Field ?? m.externalField)"><lucide-icon [img]="i.Trash2" [size]="16" /></button> }
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="6" class="empty">{{ store.emptyText('mappings', mappings().length ? 'No mappings match the filters.' : 'No fields are mapped yet.') }}</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  <!-- ===== Integration Flows ===== -->
+  @case ('integration-flows') {
+    <mk-card [title]="title()" [icon]="icon()" [note]="countText()">
+      <div card-actions><button type="button" class="btn btn-primary btn-sm" (click)="flowAdding.set(!flowAdding())"><lucide-icon [img]="i.Plus" [size]="16" />Create Flow</button></div>
+      @if (flowAdding()) {
+        <div class="sec-form">
+          <label class="field"><span class="field-label">Flow Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="flowErrors()['name']" [(ngModel)]="flowForm.name" placeholder="e.g. Sync Vendors" />
+            @if (flowErrors()['name']) { <span class="field-error">{{ flowErrors()['name'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">System <span class="req">*</span></span>
+            <select class="control" [class.invalid]="flowErrors()['system']" [(ngModel)]="flowForm.system"><option value="">Choose…</option>@for (s of options().sourceSystems; track s.id) { <option [value]="s.id">{{ s.name }}</option> }</select>
+            @if (flowErrors()['system']) { <span class="field-error">{{ flowErrors()['system'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Data Object <span class="req">*</span></span>
+            <select class="control" [class.invalid]="flowErrors()['object']" [(ngModel)]="flowForm.object"><option value="">Choose…</option>@for (d of options().dataObjects; track d.name) { <option [value]="d.name">{{ d.name }}</option> }</select>
+            @if (flowErrors()['object']) { <span class="field-error">{{ flowErrors()['object'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Direction</span>
+            <select class="control" [(ngModel)]="flowForm.direction">@for (d of options().syncTypes; track d) { <option [value]="d">{{ d }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Trigger</span>
+            <select class="control" [(ngModel)]="flowForm.schedule">@for (t of options().schedules; track t) { <option [value]="t">{{ t === 'Manual' ? 'Event-based (when records arrive, or by hand)' : t }}</option> }</select>
+          </label>
+          <div class="sec-form-actions"><button type="button" class="btn btn-outline btn-sm" (click)="flowAdding.set(false)">Cancel</button><button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="addFlow()">Create</button></div>
+        </div>
+      }
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Flow</th><th>System</th><th>Trigger</th><th class="num">Steps</th><th>Last Run</th><th>Status</th><th class="right">Actions</th></tr></thead>
+          <tbody>
+            @for (f of flows(); track f.id) {
+              <tr>
+                <td><strong>{{ f.name }}</strong><span class="cell-sub">{{ f.code }} · {{ f.syncType }} · {{ f.entity }}</span></td>
+                <td>{{ f.sourceSystemName }}</td>
+                <td><span class="pill" [class.pill--blue]="f.trigger === 'Scheduled'" [class.pill--sky]="f.trigger === 'Event-based'" [class.pill--purple]="f.trigger === 'Real-time'">{{ f.trigger }}</span>
+                  @if (f.trigger === 'Scheduled') { <span class="cell-sub">{{ f.schedule }}</span> }</td>
+                <td class="num" [title]="f.steps.join(' → ')">{{ f.steps.length }}</td>
+                <td class="nowrap">{{ when(f.lastRunAt) }}@if (f.lastRunAt) { <span class="cell-sub">{{ f.lastRunStatus }}</span> }</td>
+                <td><span class="status" [class]="'status status--' + (f.status === 'Active' ? 'green' : 'amber')">{{ f.status === 'Disabled' ? 'Paused' : f.status }}</span>
+                  @if (f.missing.length) { <span class="cell-sub">Needs {{ f.missing.join(', ') }}</span> }</td>
+                <td class="right nowrap">
+                  <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="store.saving()" (click)="runFlow(f)"><lucide-icon [img]="i.Play" [size]="14" />Run now</button>
+                  <button type="button" class="icon-btn" (click)="setupFor.set(f.id)" [attr.aria-label]="'Mapping and API of ' + f.name"><lucide-icon [img]="i.Pencil" [size]="16" /></button>
+                  <button type="button" class="icon-btn" (click)="toggleFlow(f)" [attr.aria-label]="(f.status === 'Disabled' ? 'Resume ' : 'Pause ') + f.name"><lucide-icon [img]="f.status === 'Disabled' ? i.Play : i.Pause" [size]="16" /></button>
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="7" class="empty">{{ store.emptyText('flows', 'No flows yet.') }}</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  <!-- ===== Message Broker ===== -->
+  @case ('message-broker') {
+    <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)">
+      <mk-card [title]="title()" [icon]="icon()" [note]="countText()">
+        <div class="tiles" style="--tiles: 4; margin-bottom: 12px">
+          <div class="tile"><span class="tile-label">Topics / Queues</span><span class="tile-box">{{ channels().length }}</span></div>
+          <div class="tile"><span class="tile-label">Throughput (last hour)</span><span class="tile-box">{{ num(throughput(), throughput() % 1 ? 1 : 0) }}/min</span></div>
+          <div class="tile"><span class="tile-label">Consumers</span><span class="tile-box">{{ consumers() }}</span></div>
+          <div class="tile"><span class="tile-label">Failed or Lagging</span><span class="tile-box" [class.warn]="stuck() > 0" [class.good]="stuck() === 0">{{ stuck() }}</span></div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Name</th><th>Type</th><th class="num">Msgs / min</th><th class="num">Consumers</th><th class="num">Lag</th><th class="num">Failed</th><th class="num">Published</th><th class="right">Actions</th></tr></thead>
+            <tbody>
+              @for (t of channels(); track t.id) {
+                <tr>
+                  <td><code>{{ t.name }}</code><span class="cell-sub">{{ t.consumer }}{{ t.oldestWaitingAt ? ' · waiting since ' + when(t.oldestWaitingAt) : '' }}</span>
+                    @if (t.lastError) { <span class="cell-sub t-bad">{{ t.lastError }}</span> }</td>
+                  <td><span class="pill" [class.pill--purple]="t.kind === 'Topic'" [class.pill--blue]="t.kind === 'Queue'">{{ t.kind }}</span></td>
+                  <td class="num">{{ num(t.ratePerMinute, t.ratePerMinute % 1 ? 1 : 0) }}</td>
+                  <td class="num">{{ t.consumers }}</td>
+                  <td class="num" [class.t-bad]="t.waiting >= 1000" [class.t-warn]="t.waiting >= 100 && t.waiting < 1000">{{ num(t.waiting) }}@if (t.held) { <span class="cell-sub">{{ num(t.held) }} to review</span> }</td>
+                  <td class="num" [class.t-bad]="t.failed > 0">{{ num(t.failed) }}</td>
+                  <td class="num">{{ num(t.published) }}</td>
+                  <td class="right nowrap">
+                    @if (t.waiting > 0) { <button type="button" class="link" [disabled]="store.saving()" (click)="work(t.id, 'send')">Catch up</button> }
+                    @if (t.failed > 0) { <button type="button" class="link" [disabled]="store.saving()" (click)="work(t.id, 'retry')">Retry failed</button> }
+                    @if (!t.waiting && !t.failed) { <span class="muted">—</span> }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="8" class="empty">{{ store.emptyText('broker', 'No queues.') }}</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+      <mk-card title="Publish Message" [icon]="i.Send">
+        <div class="stack" style="gap: 12px">
+          <label class="field"><span class="field-label">Topic / Queue</span>
+            <select class="control" [(ngModel)]="pubTopic">@for (t of publishable(); track t.id) { <option [value]="t.id">{{ t.name }}</option> }</select>
+            <span class="field-hint">{{ pubTopic === 'alerts' ? 'Sends a test alert to the Notification Engine.' : 'These records are really sent to the system, with their Asset360 field names.' }}</span>
+          </label>
+          <label class="field"><span class="field-label">{{ pubTopic === 'alerts' ? 'Alert' : 'Payload (JSON)' }} <span class="req">*</span></span>
+            <textarea class="control sec-textarea" [class.invalid]="pubError()" rows="7" [(ngModel)]="pubPayload"></textarea>
+            @if (pubError()) { <span class="field-error">{{ pubError() }}</span> }
+          </label>
+          <button type="button" class="btn btn-primary" [disabled]="!pubTopic || store.saving()" (click)="publish()"><lucide-icon [img]="i.Send" [size]="16" />Publish</button>
+        </div>
+      </mk-card>
+    </div>
+  }
+
+  <!-- ===== Logs & Monitoring ===== -->
+  @case ('logs') {
+    <mk-card [title]="title()" [icon]="icon()" [note]="countText()">
+      <div card-actions><button type="button" class="btn btn-outline btn-sm" (click)="exportLogs()"><lucide-icon [img]="i.Download" [size]="16" />Export</button></div>
+      <div class="tiles" style="--tiles: 3; margin-bottom: 12px">
+        <div class="tile"><span class="tile-label">Info</span><span class="tile-box good">{{ num(logs().info) }}</span></div>
+        <div class="tile"><span class="tile-label">Warnings</span><span class="tile-box warn">{{ num(logs().warn) }}</span></div>
+        <div class="tile"><span class="tile-label">Errors</span><span class="tile-box bad">{{ num(logs().error) }}</span></div>
+      </div>
+      <div class="toolbar">
+        <div class="search"><lucide-icon [img]="i.Search" [size]="16" /><input placeholder="Search source or message..." [ngModel]="logQuery()" (ngModelChange)="filterLogs('query', $event)" /></div>
+        <select class="select-sm" [ngModel]="logLevel()" (ngModelChange)="filterLogs('level', $event)" aria-label="Level">
+          <option value="">All Levels</option><option>INFO</option><option>WARN</option><option>ERROR</option>
+        </select>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th><th class="num">Duration</th></tr></thead>
+          <tbody>
+            @for (l of logs().items; track l.id) {
+              <tr>
+                <td class="nowrap">{{ when(l.time) }}</td>
+                <td><span class="status" [class]="'status status--' + (l.level === 'INFO' ? 'blue' : l.level === 'WARN' ? 'amber' : 'red')">{{ l.level }}</span></td>
+                <td>{{ l.source }}</td>
+                <td>{{ l.message }}@if (l.reference) { <span class="cell-sub">{{ l.reference }}</span> }</td>
+                <td class="num nowrap">{{ duration(l.ms) }}</td>
+              </tr>
+            } @empty { <tr><td colspan="5" class="empty">{{ store.emptyText('logs', 'No log entries match the filters.') }}</td></tr> }
+          </tbody>
+        </table>
+      </div>
+      @if (logPages() > 1) {
+        <div class="sec-foot">
+          <span class="muted">Page {{ logPage() }} of {{ logPages() }}</span>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="logPage() <= 1" (click)="logPage.set(logPage() - 1)">Newer</button>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="logPage() >= logPages()" (click)="logPage.set(logPage() + 1)">Older</button>
+        </div>
+      }
+    </mk-card>
+  }
+
+  <!-- ===== Settings ===== -->
+  @case ('settings') {
+    <mk-card [title]="title()" [icon]="icon()" [note]="countText()">
+      @if (setForm; as f) {
+        <div class="form-grid">
+          <div class="form-section">Runtime</div>
+          <label class="field"><span class="field-label">Environment</span>
+            <select class="control" [(ngModel)]="f.environment">@for (e of settingChoices().environments; track e) { <option [value]="e">{{ e }}</option> }</select>
+            <span class="field-hint">Alert emails say so when it isn't Production</span>
+          </label>
+          <label class="field"><span class="field-label">Request Timeout <span class="req">*</span></span>
+            <div class="input-suffix"><input class="control" type="number" [class.invalid]="setErrors()['timeout']" [(ngModel)]="f.timeoutSec" /><span>sec</span></div>
+            @if (setErrors()['timeout']) { <span class="field-error">{{ setErrors()['timeout'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Retry Attempts <span class="req">*</span></span>
+            <input class="control" type="number" [class.invalid]="setErrors()['retries']" [(ngModel)]="f.retries" />
+            @if (setErrors()['retries']) { <span class="field-error">{{ setErrors()['retries'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Retry Backoff</span>
+            <select class="control" [(ngModel)]="f.backoff">@for (b of settingChoices().backoffs; track b) { <option [value]="b">{{ b }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Default Rate Limit <span class="req">*</span></span>
+            <div class="input-suffix"><input class="control" type="number" [class.invalid]="setErrors()['rate']" [(ngModel)]="f.rateLimit" /><span>req / min</span></div>
+            <span class="field-hint">To one system; more calls wait for the next minute</span>
+            @if (setErrors()['rate']) { <span class="field-error">{{ setErrors()['rate'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Alert Email</span>
+            <input class="control" type="email" [class.invalid]="setErrors()['email']" [(ngModel)]="f.alertEmail" />
+            <span class="field-hint">Empty: no emails</span>
+            @if (setErrors()['email']) { <span class="field-error">{{ setErrors()['email'] }}</span> }
+          </label>
+          <div class="form-section">Logging & Reliability</div>
+          <div class="span-2 sec-switches">
+            <label class="switch"><input type="checkbox" [(ngModel)]="f.auditLogging" /><span class="track"></span>Audit logging (off: only failed calls are logged)</label>
+            <label class="switch"><input type="checkbox" [(ngModel)]="f.payloadLogging" /><span class="track"></span>Log request / response payloads</label>
+            <label class="switch"><input type="checkbox" [(ngModel)]="f.deadLetter" /><span class="track"></span>Dead-letter queue for failed messages (off: every run tries them again)</label>
+          </div>
+        </div>
+        <div class="sec-foot">
+          <button type="button" class="btn btn-outline" (click)="resetSettings()">Cancel</button>
+          <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveSettings()">Save Settings</button>
+        </div>
+      } @else { <p class="empty">{{ store.emptyText('settings', 'No settings.') }}</p> }
+    </mk-card>
+  }
+}
+
+@if (conEditing(); as c) {
+  <div class="backdrop" (click)="conEditing.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="c === 'new' ? 'Add Connector' : 'Edit Connector'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ c === 'new' ? 'Add Connector' : 'Edit Connector' }}</h2>
+      <button type="button" class="icon-btn" (click)="conEditing.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Connector Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="conErrors()['name']" [(ngModel)]="conForm.name" placeholder="e.g. Maximo REST Connector" />
+          @if (conErrors()['name']) { <span class="field-error">{{ conErrors()['name'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Code</span><input class="control" [disabled]="c !== 'new'" [(ngModel)]="conForm.code" placeholder="Numbered when empty" /></label>
+        <label class="field"><span class="field-label">Target System</span><input class="control" [(ngModel)]="conForm.vendor" placeholder="e.g. IBM Maximo" /></label>
+        <label class="field"><span class="field-label">System Type</span>
+          <select class="control" [(ngModel)]="conForm.systemType">@for (t of conOptions().systemTypes; track t) { <option [value]="t">{{ t }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Protocol</span><input class="control" [(ngModel)]="conForm.integrationType" placeholder="REST API, SOAP, OData..." /></label>
+        <label class="field"><span class="field-label">Version</span><input class="control" [(ngModel)]="conForm.connectorVersion" placeholder="e.g. 1.0.0" /></label>
+        <label class="field span-2"><span class="field-label">Base URL</span>
+          <input class="control" [class.invalid]="conErrors()['url']" [(ngModel)]="conForm.baseUrl" placeholder="https://maximo.example.com/api" />
+          @if (conErrors()['url']) { <span class="field-error">{{ conErrors()['url'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Health Path</span><input class="control" [(ngModel)]="conForm.healthPath" placeholder="/health" />
+          <span class="field-hint">Checked on a schedule when given</span></label>
+        <label class="field"><span class="field-label">Environment</span>
+          <select class="control" [(ngModel)]="conForm.environment">@for (e of conOptions().environments; track e) { <option [value]="e">{{ e }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Timeout</span>
+          <div class="input-suffix"><input class="control" type="number" min="1" max="300" [(ngModel)]="conForm.timeoutSeconds" placeholder="Engine setting" /><span>sec</span></div>
+        </label>
+        <div class="form-section">Sign-in</div>
+        <label class="field span-2"><span class="field-label">Sign-in Type</span>
+          <select class="control" [(ngModel)]="conForm.authType">@for (a of conOptions().authTypes; track a) { <option [value]="a">{{ authNames[a] }}</option> }</select>
+        </label>
+        @if (conForm.authType === 'Basic' || conForm.authType === 'OAuth2') {
+          <label class="field"><span class="field-label">{{ conForm.authType === 'Basic' ? 'User Name' : 'Client ID' }} <span class="req">*</span></span>
+            <input class="control" autocomplete="off" [class.invalid]="conErrors()['user']" [(ngModel)]="conForm.authUserName" />
+            @if (conErrors()['user']) { <span class="field-error">{{ conErrors()['user'] }}</span> }
+          </label>
+        }
+        @if (conForm.authType === 'ApiKey') {
+          <label class="field"><span class="field-label">Header</span><input class="control" [(ngModel)]="conForm.apiKeyHeader" placeholder="X-API-Key" /></label>
+        }
+        @if (conForm.authType === 'OAuth2') {
+          <label class="field"><span class="field-label">Token URL <span class="req">*</span></span>
+            <input class="control" [class.invalid]="conErrors()['token']" [(ngModel)]="conForm.tokenUrl" />
+            @if (conErrors()['token']) { <span class="field-error">{{ conErrors()['token'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Scope</span><input class="control" [(ngModel)]="conForm.tokenScope" /></label>
+        }
+        @if (conForm.authType !== 'None') {
+          <label class="field span-2"><span class="field-label">{{ secretLabel() }} <span class="req">*</span></span>
+            <input class="control" type="password" autocomplete="new-password" [class.invalid]="conErrors()['secret']" [(ngModel)]="conForm.secret" [placeholder]="secretKept()" />
+            @if (conErrors()['secret']) { <span class="field-error">{{ conErrors()['secret'] }}</span> }
+            @else { <span class="field-hint">{{ conOptions().secretsAvailable ? 'Stored encrypted and never shown again' : 'The service has no encryption key configured, so secrets cannot be stored yet' }}</span> }
+          </label>
+        }
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="conEditing.set(null)">Cancel</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveConnector()">{{ c === 'new' ? 'Add' : 'Save Changes' }}</button>
+    </div>
+  </aside>
+}
+
+@if (setupFor(); as id) {
+  <ie-job-setup [jobId]="id" (closed)="setupFor.set(null)" (saved)="saved()" />
+}

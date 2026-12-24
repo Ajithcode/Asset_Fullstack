@@ -12,6 +12,13 @@
           @for (t of policyTypes; track t) { <option [value]="t">{{ t }}</option> }
         </select>
       </div>
+      @if (deletingRule(); as d) {
+        <div class="confirm" role="alert">
+          <span>Delete the rule "{{ d.name }}"? What it limited is allowed again.</span>
+          <button type="button" class="btn btn-outline btn-sm" (click)="deletingRule.set(null)">Keep</button>
+          <button type="button" class="btn btn-primary btn-sm" (click)="deleteRule(d)">Delete</button>
+        </div>
+      }
       @if (adding) {
         <div class="inline-form">
           <label class="field grow"><span class="field-label">Rule Name <span class="req">*</span></span>
@@ -22,14 +29,48 @@
             <select class="control" [(ngModel)]="ruleDraft.type">@for (t of policyTypes; track t) { <option [value]="t">{{ t }}</option> }</select>
           </label>
           <label class="field"><span class="field-label">Applies To</span>
-            <select class="control" [(ngModel)]="ruleDraft.appliesTo">@for (r of roleNames; track r) { <option [value]="r">{{ r }}</option> }</select>
+            @if (api) {
+              <select class="control" [(ngModel)]="ruleMore.role"><option value="">All Roles</option>@for (r of ruleOptions().roles; track r.code) { <option [value]="r.code">{{ r.name }}</option> }</select>
+            } @else {
+              <select class="control" [(ngModel)]="ruleDraft.appliesTo">@for (r of roleNames; track r) { <option [value]="r">{{ r }}</option> }</select>
+            }
           </label>
-          <label class="field"><span class="field-label">Effect</span>
-            <select class="control" [(ngModel)]="ruleDraft.effect"><option value="Allow">Allow</option><option value="Deny">Deny</option></select>
-          </label>
+          @if (!api || (ruleDraft.type !== 'Session' && ruleDraft.type !== 'Device')) {
+            <label class="field"><span class="field-label">Effect</span>
+              <select class="control" [(ngModel)]="ruleDraft.effect"><option value="Allow">{{ api ? 'Allow (only then)' : 'Allow' }}</option><option value="Deny">Deny</option></select>
+            </label>
+          }
+          @if (api) {
+            <div class="rule-more">
+              @switch (ruleDraft.type) {
+                @case ('IP Restriction') {
+                  <label class="field"><span class="field-label">Addresses or Ranges <span class="req">*</span></span>
+                    <input class="control" [(ngModel)]="ruleMore.ranges" placeholder="10.20.0.0/16, 192.168.1.5" /></label>
+                }
+                @case ('Time Access') {
+                  <label class="field"><span class="field-label">When</span>
+                    <select class="control" [(ngModel)]="ruleMore.hours"><option value="BusinessHours">Business hours</option><option value="Custom">Chosen days and hours</option></select></label>
+                  @if (ruleMore.hours === 'Custom') { <sps-rbac-hours [hours]="ruleMore.custom" /> }
+                }
+                @case ('Data Scope') {
+                  <label class="field"><span class="field-label">Module <span class="req">*</span></span>
+                    <select class="control" [(ngModel)]="ruleMore.moduleKey" (ngModelChange)="ruleMore.fields = []"><option value="">Select…</option>
+                      @for (m of ruleOptions().modules; track m.key) { <option [value]="m.key">{{ m.name }}</option> }</select></label>
+                  <div class="inline method-list">
+                    @for (f of ruleFields(); track f.key) { <label class="check"><input type="checkbox" [checked]="ruleMore.fields.includes(f.key)" (change)="toggleRuleField(f.key)" />{{ f.label }}</label> }
+                  </div>
+                }
+                @case ('Session') {
+                  <label class="field"><span class="field-label">Sessions at Once <span class="req">*</span></span><input class="control" type="number" min="1" max="100" [(ngModel)]="ruleMore.sessions" /></label>
+                }
+                @case ('Device') { <span class="muted">The role works only from devices approved on the user's Security tab.</span> }
+              }
+              @if (ruleTried && ruleError()) { <span class="field-error">{{ ruleError() }}</span> }
+            </div>
+          }
           <div class="inline-form-actions">
             <button type="button" class="btn btn-outline btn-sm" (click)="adding = false">Cancel</button>
-            <button type="button" class="btn btn-primary btn-sm" (click)="saveRule()">Save Rule</button>
+            <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveRule()">Save Rule</button>
           </div>
         </div>
       }
@@ -39,14 +80,14 @@
           <tbody>
             @for (r of filteredRules(); track r.id) {
               <tr>
-                <td><strong>{{ r.name }}</strong><span class="cell-sub">{{ r.id }}</span></td>
+                <td><strong>{{ r.name }}</strong><span class="cell-sub">{{ r.id }}{{ ruleDetail(r) ? ' · ' + ruleDetail(r) : '' }}</span></td>
                 <td>{{ r.type }}</td>
                 <td>{{ r.appliesTo }}</td>
                 <td><span class="status" [class]="'status status--' + (r.effect === 'Allow' ? 'green' : 'red')">{{ r.effect }}</span></td>
                 <td><label class="switch"><input type="checkbox" [checked]="r.enabled" (change)="toggleRule(r)" [attr.aria-label]="'Enable ' + r.name" /><span class="track"></span></label></td>
                 <td><button type="button" class="icon-btn" (click)="deleteRule(r)" [attr.aria-label]="'Delete ' + r.name"><lucide-icon [img]="Trash2" [size]="16" /></button></td>
               </tr>
-            } @empty { <tr><td colspan="6" class="empty">No rules match.</td></tr> }
+            } @empty { <tr><td colspan="6" class="empty">{{ store.emptyText('rules', api && !rules().length ? 'No rules yet.' : 'No rules match.') }}</td></tr> }
           </tbody>
         </table>
       </div>
@@ -56,21 +97,22 @@
   @case ('authentication') {
     <section class="card">
       <div class="card-head">
-        <h2 class="card-title">Authentication Settings</h2>
+        <h2 class="card-title">Authentication Settings @if (api && !loadedAuth) { <small>{{ store.emptyText('authentication', 'Not loaded') }}</small> }</h2>
         <div class="inline">
           <button type="button" class="btn btn-outline btn-sm" (click)="resetAuth()">Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" (click)="saveAuth()">Save Changes</button>
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="api && (!loadedAuth || store.saving())" (click)="saveAuth()">Save Changes</button>
         </div>
       </div>
       <div class="form-grid">
         <div class="form-section">Multi-factor Authentication</div>
         <div class="field span-2">
           <label class="switch"><input type="checkbox" [(ngModel)]="auth.mfaRequired" /><span class="track"></span>Require MFA for all users</label>
+          @if (api && !auth.mfaRequired) { <span class="field-hint">{{ loadedAuth?.mfa?.enforcement === 'Roles' ? 'Required for some roles, and for users with MFA switched on.' : 'Required for users with MFA switched on.' }}</span> }
           <div class="inline method-list">
-            <label class="check"><input type="checkbox" [(ngModel)]="auth.authenticatorApp" [disabled]="!auth.mfaRequired" />Authenticator app</label>
-            <label class="check"><input type="checkbox" [(ngModel)]="auth.smsOtp" [disabled]="!auth.mfaRequired" />SMS one-time code</label>
-            <label class="check"><input type="checkbox" [(ngModel)]="auth.emailOtp" [disabled]="!auth.mfaRequired" />Email one-time code</label>
-            <label class="check"><input type="checkbox" [(ngModel)]="auth.biometric" [disabled]="!auth.mfaRequired" />Biometric (device)</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="auth.authenticatorApp" [disabled]="!api && !auth.mfaRequired" />Authenticator app</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="auth.smsOtp" [disabled]="!api && !auth.mfaRequired" />SMS one-time code</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="auth.emailOtp" [disabled]="!api && !auth.mfaRequired" />Email one-time code</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="auth.biometric" [disabled]="!api && !auth.mfaRequired" />Biometric (device)</label>
           </div>
           @if (authTried && authErrors().mfaRequired) { <span class="field-error">{{ authErrors().mfaRequired }}</span> }
         </div>
@@ -81,6 +123,11 @@
           <input class="control" type="number" [(ngModel)]="auth.sessionTimeout" [class.invalid]="authTried && authErrors().sessionTimeout" />
           @if (authTried && authErrors().sessionTimeout) { <span class="field-error">{{ authErrors().sessionTimeout }}</span> }
         </label>
+        @if (api && auth.sso !== 'None') {
+          <label class="field"><span class="field-label">Provider Address (metadata) <span class="req">*</span></span><input class="control" type="url" [(ngModel)]="ssoUrl" placeholder="https://…" /></label>
+          <label class="field"><span class="field-label">Client ID</span><input class="control" [(ngModel)]="ssoClient" /></label>
+          @if (authTried && authErrors().sso) { <span class="field-error span-2">{{ authErrors().sso }}</span> }
+        }
         <div class="form-section">Password Policy</div>
         <label class="field"><span class="field-label">Minimum Length <span class="req">*</span></span>
           <input class="control" type="number" [(ngModel)]="auth.minLength" [class.invalid]="authTried && authErrors().minLength" />
@@ -109,10 +156,10 @@
   @case ('security-settings') {
     <section class="card">
       <div class="card-head">
-        <h2 class="card-title">Security Settings</h2>
+        <h2 class="card-title">Security Settings @if (api && !loadedSec) { <small>{{ store.emptyText('security', 'Not loaded') }}</small> }</h2>
         <div class="inline">
           <button type="button" class="btn btn-outline btn-sm" (click)="resetSec()">Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" (click)="saveSec()">Save Changes</button>
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="api && (!loadedSec || store.saving())" (click)="saveSec()">Save Changes</button>
         </div>
       </div>
       <div class="form-grid">
@@ -127,11 +174,13 @@
             <input class="control ip-input" [(ngModel)]="newIp" placeholder="10.20.0.0/16" (keydown.enter)="addIp()" aria-label="IP range" [class.invalid]="ipError" />
             <button type="button" class="btn btn-outline btn-sm" (click)="addIp()"><lucide-icon [img]="Plus" [size]="16" />Add</button>
           </div>
+          @if (api && sec.allowlist.length) { <span class="field-hint">Nobody can sign in or use a role from anywhere else. Make sure your own address is in the list.</span> }
           @if (ipError) { <span class="field-error">{{ ipError }}</span> }
         </div>
         <div class="form-section">Devices & Sessions</div>
         <div class="field span-2 stack-sm">
           <label class="switch"><input type="checkbox" [(ngModel)]="sec.approveNewDevices" /><span class="track"></span>Approve new devices before first login</label>
+          @if (api && sec.approveNewDevices) { <span class="field-hint">New devices wait on the user's Security tab. This needs the sign-in service to say which device is used.</span> }
           <label class="switch"><input type="checkbox" [(ngModel)]="sec.notifyPrivilegeChange" /><span class="track"></span>Notify security team on privilege changes</label>
           <label class="switch"><input type="checkbox" [(ngModel)]="sec.maskPersonalData" /><span class="track"></span>Mask personal data (Aadhaar, mobile) for non-HR roles</label>
         </div>
@@ -140,7 +189,7 @@
           @if (secTried && secError()) { <span class="field-error">{{ secError() }}</span> }
         </label>
         <label class="field"><span class="field-label">Audit Log Retention</span>
-          <select class="control" [(ngModel)]="sec.retentionDays">@for (d of retentionOptions; track d) { <option [value]="d">{{ d }} days</option> }</select>
+          <select class="control" [(ngModel)]="sec.retentionDays">@if (api) { <option value="0">Keep everything</option> }@for (d of retentionOptions; track d) { <option [value]="d">{{ d }} days</option> }</select>
         </label>
       </div>
     </section>

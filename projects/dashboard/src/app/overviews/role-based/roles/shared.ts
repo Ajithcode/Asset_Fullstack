@@ -1,4 +1,4 @@
-import { SAMPLE_ASSETS, SAMPLE_PEOPLE, SAMPLE_WORK_ORDERS, sampleAssetByTag } from 'shared-ui';
+import type { SampleAsset, SampleSite, SampleWorkOrder } from 'shared-ui';
 import { Filters } from '../../../ov/board/board.model';
 import { FIG, lastDays } from '../../figures';
 
@@ -16,11 +16,16 @@ export const ALL_SITES = ['All Sites', ...FIG.sites];
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
-/** Per-site figures from the shared sample dataset. */
+/** Sources of the role boards. Empty until the dashboard APIs are connected (no sample data). */
+export const ASSETS: SampleAsset[] = [];
+export const SITES: SampleSite[] = [];
+export const WORK_ORDERS: SampleWorkOrder[] = [];
+
+/** Per-site figures. */
 export function siteStats(siteId: string) {
-  const assets = SAMPLE_ASSETS.filter((a) => a.siteId === siteId);
+  const assets = ASSETS.filter((a) => a.siteId === siteId);
   const live = assets.filter((a) => a.status !== 'Disposed');
-  const wos = SAMPLE_WORK_ORDERS.filter((w) => sampleAssetByTag(w.assetTag)?.siteId === siteId);
+  const wos = WORK_ORDERS.filter((w) => ASSETS.find((a) => a.tag === w.assetTag)?.siteId === siteId);
   const open = wos.filter((w) => w.status !== 'Completed');
   const active = assets.filter((a) => a.status === 'Active');
   return {
@@ -38,14 +43,14 @@ export function siteStats(siteId: string) {
 
 /** Technicians with their work orders (assigned / completed), most first. */
 export function technicianRows() {
-  return [...new Set(SAMPLE_WORK_ORDERS.map((w) => w.assignee))]
+  return [...new Set(WORK_ORDERS.map((w) => w.assignee))]
     .map((name) => {
-      const mine = SAMPLE_WORK_ORDERS.filter((w) => w.assignee === name);
+      const mine = WORK_ORDERS.filter((w) => w.assignee === name);
       return { name, assigned: mine.length, completed: mine.filter((w) => w.status === 'Completed').length, wos: mine };
     })
     .sort((a, b) => b.assigned - a.assigned);
 }
 
 export const initialsOf = (name: string): string => name.split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
-export const PEOPLE = SAMPLE_PEOPLE;
+export const PEOPLE = FIG.people;
 export const pct1 = (a: number, b: number): number => (b ? r1((a / b) * 100) : 0);

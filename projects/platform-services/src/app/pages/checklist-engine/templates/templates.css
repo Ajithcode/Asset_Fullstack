@@ -14,3 +14,4 @@
 .ccard.lib { cursor: default; }
 .area { height: auto; padding: 8px 10px; resize: vertical; }
 @media (max-width: 640px) { .dgrid { grid-template-columns: minmax(0, 1fr); } }
+.pick-box { max-height: 240px; margin-bottom: 8px; border: 1px solid var(--mp-border); border-radius: 8px; }

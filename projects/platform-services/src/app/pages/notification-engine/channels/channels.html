@@ -66,7 +66,7 @@
                 </thead>
                 <tbody>
                   @for (r of rows(); track r.id) {
-                    <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                    <tr class="clickable" [class.selected]="r.id === selected()?.id" (click)="select(r)">
                       <td class="ne-check" (click)="$event.stopPropagation()">
                         <input type="checkbox" [attr.aria-label]="'Select ' + r.name" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id, $any($event.target).checked); select(r)" />
                       </td>
@@ -91,7 +91,7 @@
                       </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="8" class="empty">No notification rules match the filters.</td></tr>
+                    <tr><td colspan="8" class="empty">{{ store.emptyText('No notification rules match the filters.') }}</td></tr>
                   }
                 </tbody>
               </table>
@@ -99,14 +99,14 @@
           } @else {
             <div class="ne-grid">
               @for (r of rows(); track r.id) {
-                <button type="button" class="ne-gcard" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                <button type="button" class="ne-gcard" [class.selected]="r.id === selected()?.id" (click)="select(r)">
                   <span class="between"><strong>{{ r.name }}</strong><span [class]="statusPill(r.status)">{{ r.status }}</span></span>
                   <span class="muted">{{ r.event }}</span>
                   <ne-channels [channels]="r.channels" />
                   <span class="between muted"><span>{{ r.template }}</span><span>{{ r.lastExecuted }}</span></span>
                 </button>
               } @empty {
-                <p class="empty">No notification rules match the filters.</p>
+                <p class="empty">{{ store.emptyText('No notification rules match the filters.') }}</p>
               }
             </div>
           }
@@ -172,7 +172,7 @@
                 </div>
                 <div class="inline" style="flex-wrap: nowrap">
                   <input class="control" list="ne-recipient-groups" placeholder="Add recipient or group…" aria-label="Recipient" [(ngModel)]="newRecipient" (keyup.enter)="addRecipient()" />
-                  <datalist id="ne-recipient-groups">@for (g of recipientGroups; track g) { <option [value]="g"></option> }</datalist>
+                  <datalist id="ne-recipient-groups">@for (g of recipientGroups(); track g.value) { <option [value]="g.value">{{ g.label }}</option> }</datalist>
                   <button type="button" class="btn btn-primary btn-sm" [disabled]="!newRecipient.trim()" (click)="addRecipient()">Add</button>
                 </div>
               }
@@ -237,21 +237,22 @@
               <label class="switch"><input type="checkbox" name="emailEnabled" [(ngModel)]="settings.emailEnabled" /><span class="track"></span></label>
             </div>
             <label class="field"><span class="field-label">SMTP Host <span class="req">*</span></span>
-              <input class="control" name="smtpHost" [disabled]="!settings.emailEnabled" [class.invalid]="hasError('smtpHost')" [(ngModel)]="settings.smtpHost" />
+              <input class="control" name="smtpHost" [disabled]="api || !settings.emailEnabled" [class.invalid]="hasError('smtpHost')" [(ngModel)]="settings.smtpHost" />
               @if (hasError('smtpHost')) { <span class="field-error">SMTP host is required</span> }
             </label>
             <label class="field"><span class="field-label">Port <span class="req">*</span></span>
-              <input class="control" type="number" name="smtpPort" [disabled]="!settings.emailEnabled" [class.invalid]="hasError('smtpPort')" [(ngModel)]="settings.smtpPort" />
+              <input class="control" type="number" name="smtpPort" [disabled]="api || !settings.emailEnabled" [class.invalid]="hasError('smtpPort')" [(ngModel)]="settings.smtpPort" />
               @if (hasError('smtpPort')) { <span class="field-error">Enter a valid port</span> }
+              @if (api && store.setup(); as s) { <span class="field-hint">{{ s.server.emailConfigured ? 'Set in the server configuration.' : 'Email is not set up in the server configuration: no email goes out.' }}</span> }
             </label>
             <label class="field"><span class="field-label">Sender Name</span>
-              <input class="control" name="senderName" [disabled]="!settings.emailEnabled" [(ngModel)]="settings.senderName" />
+              <input class="control" name="senderName" [placeholder]="store.setup()?.server?.senderName ?? ''" [disabled]="!settings.emailEnabled" [(ngModel)]="settings.senderName" />
             </label>
-            <label class="field"><span class="field-label">Sender Email <span class="req">*</span></span>
-              <input class="control" type="email" name="senderEmail" [disabled]="!settings.emailEnabled" [class.invalid]="hasError('senderEmail')" [(ngModel)]="settings.senderEmail" />
+            <label class="field"><span class="field-label">Sender Email @if (!api) { <span class="req">*</span> }</span>
+              <input class="control" type="email" name="senderEmail" [placeholder]="store.setup()?.server?.senderAddress ?? ''" [disabled]="!settings.emailEnabled" [class.invalid]="hasError('senderEmail')" [(ngModel)]="settings.senderEmail" />
               @if (hasError('senderEmail')) { <span class="field-error">Enter a valid email address</span> }
             </label>
-            <label class="check"><input type="checkbox" name="useTls" [disabled]="!settings.emailEnabled" [(ngModel)]="settings.useTls" />Use TLS</label>
+            @if (!api) { <label class="check"><input type="checkbox" name="useTls" [disabled]="!settings.emailEnabled" [(ngModel)]="settings.useTls" />Use TLS</label> }
             <button type="button" class="btn btn-outline btn-sm" [disabled]="!settings.emailEnabled" (click)="testChannel('Email')">Send Test Email</button>
           </section>
 
@@ -261,12 +262,17 @@
               <label class="switch"><input type="checkbox" name="smsEnabled" [(ngModel)]="settings.smsEnabled" /><span class="track"></span></label>
             </div>
             <label class="field"><span class="field-label">Provider</span>
-              <select class="control" name="smsProvider" [disabled]="!settings.smsEnabled" [(ngModel)]="settings.smsProvider">
-                @for (p of smsProviders; track p) { <option>{{ p }}</option> }
-              </select>
+              @if (api) {
+                <input class="control" name="smsProvider" disabled [ngModel]="settings.smsProvider" />
+                @if (store.setup(); as s) { <span class="field-hint">{{ s.server.smsConfigured ? 'Set in the server configuration.' : 'No SMS provider in the server configuration: no SMS goes out.' }}</span> }
+              } @else {
+                <select class="control" name="smsProvider" [disabled]="!settings.smsEnabled" [(ngModel)]="settings.smsProvider">
+                  @for (p of smsProviders; track p) { <option>{{ p }}</option> }
+                </select>
+              }
             </label>
-            <label class="field"><span class="field-label">Sender ID <span class="req">*</span></span>
-              <input class="control" name="smsSenderId" maxlength="11" [disabled]="!settings.smsEnabled" [class.invalid]="hasError('smsSenderId')" [(ngModel)]="settings.smsSenderId" />
+            <label class="field"><span class="field-label">Sender ID @if (!api) { <span class="req">*</span> }</span>
+              <input class="control" name="smsSenderId" [attr.maxlength]="api ? 16 : 11" [placeholder]="store.setup()?.server?.smsSenderId ?? ''" [disabled]="!settings.smsEnabled" [class.invalid]="hasError('smsSenderId')" [(ngModel)]="settings.smsSenderId" />
               @if (hasError('smsSenderId')) { <span class="field-error">Sender ID is required</span> }
             </label>
             <label class="field"><span class="field-label">Daily Limit</span>
@@ -280,15 +286,17 @@
               <h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="18" />In-App</h2>
               <label class="switch"><input type="checkbox" name="inAppEnabled" [(ngModel)]="settings.inAppEnabled" /><span class="track"></span></label>
             </div>
-            <label class="field"><span class="field-label">Keep Notifications For (days) <span class="req">*</span></span>
+            <label class="field"><span class="field-label">Keep Notifications For (days) @if (!api) { <span class="req">*</span> }</span>
               <input class="control" type="number" name="retentionDays" [disabled]="!settings.inAppEnabled" [class.invalid]="hasError('retentionDays')" [(ngModel)]="settings.retentionDays" />
               @if (hasError('retentionDays')) { <span class="field-error">Enter the number of days</span> }
+              @if (api) { <span class="field-hint">Left empty, they are kept.</span> }
             </label>
-            <label class="check"><input type="checkbox" name="pushToMobile" [disabled]="!settings.inAppEnabled" [(ngModel)]="settings.pushToMobile" />Also push to the mobile app</label>
+            @if (!api) { <label class="check"><input type="checkbox" name="pushToMobile" [disabled]="!settings.inAppEnabled" [(ngModel)]="settings.pushToMobile" />Also push to the mobile app</label> }
             <div class="form-grid">
               <label class="field"><span class="field-label">Quiet Hours From</span><input class="control" type="time" name="quietStart" [(ngModel)]="settings.quietStart" /></label>
               <label class="field"><span class="field-label">To</span><input class="control" type="time" name="quietEnd" [(ngModel)]="settings.quietEnd" /></label>
             </div>
+            @if (api) { <span class="field-hint">SMS and in-app notifications wait for the end of the quiet hours ({{ store.setup()?.timeZone }}); critical ones do not.</span> }
             <button type="button" class="btn btn-outline btn-sm" [disabled]="!settings.inAppEnabled" (click)="testChannel('In-App')">Send Test Notification</button>
           </section>
         </div>
@@ -296,7 +304,7 @@
           <span class="muted">Last saved {{ lastSaved() }}</span>
           <div class="inline">
             <button type="button" class="btn btn-outline" (click)="cancelSettings()">Cancel</button>
-            <button type="submit" class="btn btn-primary">Save Settings</button>
+            <button type="submit" class="btn btn-primary" [disabled]="store.saving() || (api && !store.setup())">Save Settings</button>
           </div>
         </div>
       </form>
@@ -312,17 +320,17 @@
       <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)">
         <section class="card">
           <div class="card-head"><h2 class="card-title">Notifications Sent – Last 7 Days <small>by channel</small></h2></div>
-          <ra-cartesian-chart [labels]="dailyLabels" [series]="dailySeries" [stacked]="true" kind="bar" [height]="260" yTitle="Notifications" />
+          <ra-cartesian-chart [labels]="dailyLabels()" [series]="dailySeries()" [stacked]="true" kind="bar" [height]="260" yTitle="Notifications" />
         </section>
         <section class="card">
           <div class="card-head"><h2 class="card-title">Channel Mix</h2></div>
-          <ra-donut-chart [slices]="mixSlices" centerLabel="Last 7 days" legend="bottom" [size]="170" />
+          <ra-donut-chart [slices]="mixSlices()" centerLabel="Last 7 days" legend="bottom" [size]="170" />
         </section>
       </div>
       <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 2fr)">
         <section class="card">
           <div class="card-head"><h2 class="card-title">Delivery Status</h2></div>
-          <ra-donut-chart [slices]="statusSlices" [centerValue]="successRate" centerLabel="Success" legend="bottom" [size]="170" />
+          <ra-donut-chart [slices]="statusSlices()" [centerValue]="successRate()" centerLabel="Success" legend="bottom" [size]="170" />
         </section>
         <section class="card">
           <div class="card-head"><h2 class="card-title">Rule Coverage by Channel</h2></div>
@@ -362,12 +370,20 @@
           <label class="field"><span class="field-label">Event / Trigger <span class="req">*</span></span>
             <select class="control" name="event" [class.invalid]="submitted() && !form.event" [(ngModel)]="form.event">
               <option value="">Select event…</option>
-              @for (e of events; track e) { <option>{{ e }}</option> }
+              @for (e of events(); track e) { <option>{{ e }}</option> }
             </select>
+            @if (store.eventNote(form.event); as note) { <span class="field-hint">{{ note }}</span> }
             @if (submitted() && !form.event) { <span class="field-error">Choose an event</span> }
           </label>
           <label class="field"><span class="field-label">Template <span class="req">*</span></span>
-            <input class="control" name="template" placeholder="e.g. WO_Created_v1" [class.invalid]="submitted() && !form.template.trim()" [(ngModel)]="form.template" />
+            @if (api) {
+              <select class="control" name="template" [class.invalid]="submitted() && !form.template" [(ngModel)]="form.template">
+                <option value="">Select template…</option>
+                @for (t of store.options()?.templates ?? []; track t.code) { <option [value]="t.code">{{ t.code }} – {{ t.name }}{{ t.status === 'Draft' ? ' (draft)' : '' }}</option> }
+              </select>
+            } @else {
+              <input class="control" name="template" placeholder="e.g. WO_Created_v1" [class.invalid]="submitted() && !form.template.trim()" [(ngModel)]="form.template" />
+            }
             @if (submitted() && !form.template.trim()) { <span class="field-error">Template is required</span> }
           </label>
           <div class="field span-2"><span class="field-label">Channels <span class="req">*</span></span>
@@ -380,17 +396,18 @@
           </div>
           <div class="field span-2"><span class="field-label">Recipients <span class="req">*</span></span>
             <div class="ne-checks">
-              @for (g of recipientGroups; track g) {
-                <label class="check"><input type="checkbox" [checked]="form.recipients.includes(g)" (change)="toggleFormRecipient(g, $any($event.target).checked)" />{{ g }}</label>
+              @for (g of formRecipients(); track g.value) {
+                <label class="check"><input type="checkbox" [checked]="form.recipients.includes(g.value)" (change)="toggleFormRecipient(g.value, $any($event.target).checked)" />{{ g.label }}</label>
               }
             </div>
+            @if (api) { <span class="field-hint">Name single people, addresses or numbers on the rule's Recipients tab.</span> }
             @if (submitted() && !form.recipients.length) { <span class="field-error">Pick at least one recipient</span> }
           </div>
           <label class="field"><span class="field-label">Execution</span>
-            <select class="control" name="execution" [(ngModel)]="form.execution">@for (e of executions; track e) { <option>{{ e }}</option> }</select>
+            <select class="control" name="execution" [(ngModel)]="form.execution">@for (e of executions(); track e) { <option>{{ e }}</option> }</select>
           </label>
           <label class="field"><span class="field-label">Retry Policy</span>
-            <select class="control" name="retryPolicy" [(ngModel)]="form.retryPolicy">@for (p of retryPolicies; track p) { <option>{{ p }}</option> }</select>
+            <select class="control" name="retryPolicy" [(ngModel)]="form.retryPolicy">@for (p of retryPolicies(); track p) { <option>{{ p }}</option> }</select>
           </label>
           <label class="field"><span class="field-label">Status</span>
             <select class="control" name="status" [(ngModel)]="form.status"><option>Active</option><option>Draft</option><option>Inactive</option></select>
@@ -402,7 +419,7 @@
       </div>
       <div class="drawer-foot">
         <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-        <button type="submit" class="btn btn-primary">{{ editingId() ? 'Save Changes' : 'Create Rule' }}</button>
+        <button type="submit" class="btn btn-primary" [disabled]="store.saving()">{{ editingId() ? 'Save Changes' : 'Create Rule' }}</button>
       </div>
     </form>
   }

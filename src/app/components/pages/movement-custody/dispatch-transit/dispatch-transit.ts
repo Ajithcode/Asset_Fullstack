@@ -1,31 +1,20 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService, SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText, shellStamp, shellAssetFacts, shellMovableTags } from 'shared-ui';
+import { Subject, catchError, forkJoin, of, switchMap } from 'rxjs';
+import { DateScopeService } from 'shared-ui';
 import { MovementNav } from '../movement-nav/movement-nav';
 import { RowMenu } from '../row-menu/row-menu';
+import { mcError, mcSaveFile } from '../mc-api';
+import { AssetMovement, AssetMovementApi, MovementAssetTracking, MovementTracking, fmtDate, fmtDateTime, placeText, rangeParams, typeKey } from '../movement-request/asset-movement.api';
 
-type MType = 'Transfer' | 'Relocation' | 'Deployment' | 'Return';
-type DStatus = 'Ready for Dispatch' | 'Partially Dispatched' | 'Dispatched' | 'In Transit' | 'Delayed' | 'Received' | 'Exception';
+/** Display status: stored Approved shows as Ready for Dispatch. */
+type DStatus = 'Ready for Dispatch' | 'In Transit' | 'Received' | 'Cancelled';
 type Tab = 'transit' | 'received' | 'exception' | 'all';
 type Pane = 'tracking' | 'assets' | 'docs' | 'log';
-type ScanMethod = 'Barcode' | 'QR' | 'RFID';
-type Cond = 'Good' | 'Fair' | 'Damaged';
-interface Dis {
-  req: string; dis: string; type: MType; qty: number; from: string; to: string; out: string; carrier: string; eta: string; status: DStatus;
-  priority: string; driver: string; where: string; speed: number; dist: number; log: string[];
-  /** Assets already dispatched (partial dispatch when < qty). */
-  sent: number;
-  /** Last position fix: when and from which source. */
-  ping: string; src: string;
-  /** Route / geofence alert on this movement. */
-  flag?: string;
-}
-interface Scan { id: string; name: string; method: ScanMethod; cond: Cond; note: string; at: string; }
-interface Alert { id: string; asset: string; where: string; when: string; how: string; text: string; }
-interface GatePass { no: string; req: string; kind: 'Returnable' | 'Non-Returnable'; issued: string; validTo: string; vehicle: string; driver: string; from: string; to: string; by: string; assets: string[]; returnBy: string; }
-
-const MOVABLE = mockOnly(() => shellMovableTags(), [] as string[]);
-const TRANSIT: DStatus[] = ['Ready for Dispatch', 'Partially Dispatched', 'Dispatched', 'In Transit', 'Delayed'];
+/** Stored statuses this page lists. */
+const SHOWN = ['Approved', 'In Transit', 'Received'];
+const DAY = 86400000;
 
 @Component({
   selector: 'app-dispatch-transit',
@@ -38,196 +27,183 @@ const TRANSIT: DStatus[] = ['Ready for Dispatch', 'Partially Dispatched', 'Dispa
 export class DispatchTransit {
   /** Row actions (⋯) menu */
   readonly rowMenu = new RowMenu();
-  /** Site chosen in the header; records whose location names no known site stay visible. */
-  private readonly siteScope = inject(SiteScopeService);
-  /** Date range chosen in the header: dispatches sent out in it. */
+  private readonly api = inject(AssetMovementApi);
+  private readonly destroyRef = inject(DestroyRef);
+  /** Date range chosen in the header: requests raised in it (sent to the service as from / to). */
   private readonly dateScope = inject(DateScopeService);
 
-  readonly rows = signal<Dis[]>(mockOnly(() => shellDates<Dis[]>([
-    { req: 'MR-2026-0118', dis: 'DIS-000456', type: 'Transfer', qty: 5, from: 'Riverside Plant › Store', to: 'Riverside Plant › Zone B', out: '18 Nov 2026, 10:45 AM', carrier: 'Fleet Van 01', eta: '18 Nov, 01:30 PM', status: 'In Transit', priority: 'Normal', driver: 'Vikram Joshi | +91 98200 10137', where: 'E311, Sample City', speed: 62, dist: 14.8, log: ['Request approved – Rohan Desai', 'Dispatched – Operations Head', 'In transit – E311, Sample City'], sent: 5, ping: '18 Nov 2026, 11:58 AM (2 min ago)', src: 'GPS (vehicle tracker)' },
-    { req: 'MR-2026-0117', dis: 'DIS-000455', type: 'Relocation', qty: 12, from: 'Tech Park Office › Floor 1', to: 'Tech Park Office › Floor 1', out: '18 Nov 2026, 09:20 AM', carrier: 'Northwind Equipment Co.', eta: '18 Nov, 02:00 PM', status: 'In Transit', priority: 'High', driver: 'Rohan Desai | +91 98200 10274', where: 'Tech Park Office › Lift Lobby', speed: 12, dist: 0.2, log: ['Dispatched', 'In transit'], sent: 12, ping: '18 Nov 2026, 11:52 AM (8 min ago)', src: 'BLE gateway – Lift Lobby' },
-    { req: 'MR-2026-0116', dis: 'DIS-000454', type: 'Deployment', qty: 3, from: 'Central Warehouse › Store', to: 'Central Warehouse › Store', out: '17 Nov 2026, 04:30 PM', carrier: 'Fleet Van 02', eta: '18 Nov, 11:00 AM', status: 'Dispatched', priority: 'Normal', driver: 'Vikram Joshi | +91 98200 10411', where: 'Central Warehouse › Store', speed: 0, dist: 28.4, log: ['Dispatched'], sent: 3, ping: '17 Nov 2026, 04:31 PM', src: 'RFID gate reader – Store exit' },
-    { req: 'MR-2026-0115', dis: 'DIS-000453', type: 'Transfer', qty: 8, from: 'Central Warehouse › Zone A', to: 'Central Warehouse › Zone C', out: '17 Nov 2026, 02:10 PM', carrier: 'Fleet Van 03', eta: '18 Nov, 10:30 AM', status: 'Delayed', priority: 'Normal', driver: 'Aarav Mehta | +91 98200 10548', where: 'Central Warehouse › Store', speed: 0, dist: 1.1, log: ['Dispatched', 'Delayed – gate queue'], sent: 8, ping: '18 Nov 2026, 10:05 AM (1h 55m ago)', src: 'GPS (vehicle tracker)', flag: 'Vehicle stopped outside approved route for 45 min' },
-    { req: 'MR-2026-0114', dis: 'DIS-000452', type: 'Return', qty: 1, from: 'Central Warehouse › Zone D', to: 'Riverside Plant › Store', out: '16 Nov 2026, 11:15 AM', carrier: 'Northwind Equipment Co.', eta: '17 Nov, 04:00 PM', status: 'In Transit', priority: 'Low', driver: 'Northwind Equipment Co. | +91 98200 10685', where: 'NH48', speed: 48, dist: 6.4, log: ['Dispatched', 'In transit'], sent: 1, ping: '18 Nov 2026, 11:40 AM (20 min ago)', src: 'Courier API' },
-    { req: 'MR-2026-0111', dis: 'DIS-000457', type: 'Relocation', qty: 4, from: 'Tech Park Office › Floor 2', to: 'Tech Park Office › Floor 1', out: '18 Nov 2026, 08:30 AM', carrier: 'Fleet Van 04', eta: '18 Nov, 03:00 PM', status: 'Ready for Dispatch', priority: 'High', driver: 'Rohan Desai | +91 98200 10822', where: 'Tech Park Office › Floor 2', speed: 0, dist: 0.3, log: ['Request approved – Demo Admin', 'Ready for dispatch'], sent: 0, ping: '—', src: '—' }
-  ], '2026-11-18'), []));
-  readonly kpis = computed(() => {
-    const l = this.siteRows();
-    const n = (st: DStatus) => l.filter((r) => r.status === st).length;
-    const todayTxt = shellStamp(0).slice(0, 11);
-    return [
-      { label: 'Dispatched (Today)', value: String(l.filter((r) => r.out.startsWith(todayTxt)).length), tone: 'purple' }, { label: 'In Transit', value: String(n('In Transit')), tone: 'green' },
-      { label: 'Expected (This Week)', value: String(l.filter((r) => TRANSIT.includes(r.status)).length), tone: 'blue' },
-      { label: 'Delayed', value: String(n('Delayed')), tone: 'amber' }, { label: 'Exception', value: String(n('Exception')), tone: 'red' }, { label: 'Completed', value: String(n('Received')), tone: 'lilac' }
-    ];
-  });
-  readonly requests = this.rows().map((r) => r.req);
-  readonly locs = [...new Set(this.rows().flatMap((r) => [r.from, r.to]))];
-  readonly statuses: DStatus[] = ['Ready for Dispatch', 'Partially Dispatched', 'Dispatched', 'In Transit', 'Delayed', 'Received', 'Exception'];
-  readonly methods: ScanMethod[] = ['Barcode', 'QR', 'RFID'];
-  readonly conds: Cond[] = ['Good', 'Fair', 'Damaged'];
+  /** Every movement in the date range (for the cards and filter lists). */
+  readonly all = signal<AssetMovement[]>([]);
+  /** Movements matching the server-side filters (status, type, search). */
+  readonly rows = signal<AssetMovement[]>([]);
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly types = signal<string[]>([]);
+  readonly statuses: { label: DStatus; value: string }[] = [
+    { label: 'Ready for Dispatch', value: 'Approved' }, { label: 'In Transit', value: 'In Transit' }, { label: 'Received', value: 'Received' }
+  ];
 
   d = signal({ req: '', type: '', status: '', from: '', to: '' });
   applied = signal({ req: '', type: '', status: '', from: '', to: '' });
-  tab = signal<Tab>('transit'); pane = signal<Pane>('tracking'); search = signal(''); pageSize = signal(5); page = signal(1); selectedReq = signal('MR-2026-0118'); toast = signal('');
+  tab = signal<Tab>('transit'); pane = signal<Pane>('tracking'); search = signal(''); pageSize = signal(5); page = signal(1); selectedId = signal<string | null>(null); toast = signal('');
+  busy = signal(false);
+  readonly tracking = signal<MovementTracking | null>(null);
+  readonly trackingError = signal('');
 
-  /** Dispatch execution: scan method, input, scans per request and the condition checklist. */
-  method = signal<ScanMethod>('Barcode'); code = signal('');
-  scans = signal<Record<string, Scan[]>>({});
+  /** Dispatch form (POST /{id}/dispatch) and the condition checklist done before it. */
+  carrier = signal(''); trackingRef = signal(''); dispatchAt = signal(''); dispatchRemarks = signal('');
   checks = signal({ physical: false, accessories: false, photos: false });
-  /** Unauthorized movement detections (RFID gate / geofence / scan of an asset not on an approved request). */
-  alerts = signal<Alert[]>(mockOnly(() => shellDates<Alert[]>([
-    { id: 'UA-0012', asset: 'AST-0012 · Electric Forklift 2 Ton', where: 'Central Warehouse › Store (exit)', when: '18 Nov 2026, 09:12 AM', how: 'RFID gate reader', text: 'Asset left site with no approved movement request.' }
-  ], '2026-11-18'), []));
-  gatePasses = signal<Record<string, GatePass>>({});
-  gpOpen = signal<string | null>(null);
 
-  /** Records in the header site: either end names it (records naming no known site stay visible). */
-  readonly siteRows = computed(() => this.rows().filter((r) => { if (!this.dateScope.matches(r.out)) return false; const ends = [r.from, r.to].filter((t) => siteIdOf(t)); return !ends.length || ends.some((t) => this.siteScope.matches(t)); }));
+  private readonly reload$ = new Subject<void>();
 
   constructor() {
-    effect(() => { this.siteScope.selected(); this.dateScope.value(); untracked(() => this.page.set(1)); });
+    this.reload$.pipe(
+      switchMap(() => {
+        const f = this.applied(), range = rangeParams(this.dateScope.range());
+        this.loading.set(true); this.error.set('');
+        return forkJoin([
+          this.api.list({ ...range }),
+          this.api.list({ ...range, status: f.status || undefined, movementType: f.type || undefined, search: this.search().trim() || undefined })
+        ]).pipe(catchError((e) => { this.error.set(mcError(e, 'Could not load movements.')); return of(null); }));
+      }),
+      takeUntilDestroyed()
+    ).subscribe((res) => {
+      this.loading.set(false);
+      this.all.set(res?.[0] ?? []); this.rows.set(res?.[1] ?? []);
+      const sel = this.selectedId();
+      if (!sel || !this.rows().some((r) => r.id === sel)) { const first = this.filtered()[0]; if (first) this.select(first.id); else { this.selectedId.set(null); this.tracking.set(null); } }
+    });
+    effect(() => { this.dateScope.value(); untracked(() => { this.page.set(1); this.load(); }); });
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({ next: (o) => this.types.set(o.movementTypes), error: () => this.types.set([]) });
   }
 
-  readonly counts = computed(() => ({ transit: this.siteRows().filter((r) => TRANSIT.includes(r.status)).length }));
+  private readonly today = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
+  private ms(iso?: string | null): number { return iso ? new Date(iso).getTime() : NaN; }
+  /** In transit and past the date the assets were required at the destination. */
+  late(r: AssetMovement): boolean { return r.status === 'In Transit' && this.ms(r.requiredBy) < this.today; }
+
+  readonly kpis = computed(() => {
+    const l = this.all(), month = new Date(new Date(this.today).getFullYear(), new Date(this.today).getMonth(), 1).getTime();
+    const transit = l.filter((r) => r.status === 'In Transit');
+    const n = (v: number) => String(v).padStart(2, '0');
+    return [
+      { label: 'Dispatched (Today)', value: n(l.filter((r) => this.ms(r.dispatchedAt) >= this.today).length), tone: 'purple' },
+      { label: 'In Transit', value: n(transit.length), tone: 'green' },
+      { label: 'Expected (This Week)', value: n(transit.filter((r) => { const t = this.ms(r.requiredBy); return t >= this.today && t < this.today + 7 * DAY; }).length), tone: 'blue' },
+      { label: 'Delayed', value: n(transit.filter((r) => this.late(r)).length), tone: 'amber' },
+      { label: 'Exception', value: '–', tone: 'red' },
+      { label: 'Completed (MTD)', value: n(l.filter((r) => r.status === 'Received' && this.ms(r.receivedAt) >= month).length), tone: 'lilac' }
+    ];
+  });
+  readonly requests = computed(() => this.all().filter((r) => SHOWN.includes(r.status ?? '')).map((r) => r.movementNumber));
+  readonly locs = computed(() => [...new Set(this.all().flatMap((r) => [placeText(r.fromLocation), placeText(r.toLocation)]).filter((x) => x !== '–'))].sort());
   readonly filtered = computed(() => {
-    const f = this.applied(), q = this.search().trim().toLowerCase(), t = this.tab();
-    return this.siteRows().filter((r) =>
-      (t === 'all' || (t === 'transit' && TRANSIT.includes(r.status)) || (t === 'received' && r.status === 'Received') || (t === 'exception' && (r.status === 'Exception' || !!r.flag))) &&
-      (!f.req || r.req === f.req) && (!f.type || r.type === f.type) && (!f.status || r.status === f.status) && (!f.from || r.from === f.from) && (!f.to || r.to === f.to) &&
-      (!q || [r.req, r.dis, r.carrier].some((v) => v.toLowerCase().includes(q))));
+    const f = this.applied(), t = this.tab();
+    return this.rows().filter((r) =>
+      SHOWN.includes(r.status ?? '') &&
+      (t === 'all' || (t === 'transit' && (r.status === 'Approved' || r.status === 'In Transit')) || (t === 'received' && r.status === 'Received')) &&
+      (!f.req || r.movementNumber === f.req) && (!f.from || placeText(r.fromLocation) === f.from) && (!f.to || placeText(r.toLocation) === f.to));
   });
   readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
   readonly visible = computed(() => { const s = (this.page() - 1) * this.pageSize(); return this.filtered().slice(s, s + this.pageSize()); });
-  readonly sel = computed(() => this.siteRows().find((r) => r.req === this.selectedReq()) ?? this.siteRows()[0] ?? this.rows()[0]);
+  readonly sel = computed(() => this.rows().find((r) => r.id === this.selectedId()) ?? this.all().find((r) => r.id === this.selectedId()) ?? null);
   readonly progress = computed(() => {
-    const r = this.sel(), s = r.status, rank = s === 'Ready for Dispatch' ? 0 : s === 'Dispatched' || s === 'Partially Dispatched' ? 1 : s === 'Received' ? 3 : 2;
+    const r = this.sel();
+    if (!r) return [];
+    const tr = this.tracking(), seen = tr?.assets.find((a) => a.observedLocation)?.observedLocation;
     return [
-      { t: 'Request Approved', n: r.log[0] ?? '', done: true },
-      { t: s === 'Partially Dispatched' ? `Partially Dispatched (${r.sent}/${r.qty})` : 'Dispatched', n: rank >= 1 ? `${r.out} – Operations Head` : 'Pending – scan assets to dispatch', done: rank >= 1 },
-      { t: s === 'Delayed' ? 'Delayed' : 'In Transit', n: rank >= 2 ? `Current Location: ${r.where}` : 'Pending', done: rank >= 2, cur: rank === 2 },
-      { t: 'Received', n: rank === 3 ? 'Completed' : 'Pending', done: rank === 3 }
+      { t: 'Request Approved', n: r.approvedAt ? `${fmtDateTime(r.approvedAt)}${r.approvedBy ? ' – ' + r.approvedBy : ''}` : 'Approved', done: true },
+      { t: 'Dispatched', n: r.dispatchedAt ? `${fmtDateTime(r.dispatchedAt)}${r.dispatchedBy ? ' – ' + r.dispatchedBy : ''}` : 'Pending – confirm dispatch below', done: !!r.dispatchedAt },
+      { t: this.late(r) ? 'Delayed' : 'In Transit', n: r.status === 'In Transit' ? (seen ? `Current Location: ${seen}` : 'No location reported yet') : r.status === 'Received' ? 'Completed' : 'Pending', done: r.status === 'In Transit' || r.status === 'Received' },
+      { t: 'Received', n: r.receivedAt ? `${fmtDateTime(r.receivedAt)}${r.receivedBy ? ' – ' + r.receivedBy : ''}` : 'Pending', done: r.status === 'Received' }
     ];
   });
-
-  /** Assets on the approved request (sample IDs). */
-  readonly expected = computed(() => Array.from({ length: this.sel().qty }, (_, i) => ({ id: MOVABLE[i % MOVABLE.length], name: shellAssetFacts(MOVABLE[i % MOVABLE.length]).name, sent: i < this.sel().sent })));
-  readonly selScans = computed(() => this.scans()[this.sel().req] ?? []);
-  /** Scanned, not damaged and not already dispatched: what "Confirm Dispatch" will send. */
-  readonly dispatchable = computed(() => this.selScans().filter((s) => s.cond !== 'Damaged'));
-  readonly remaining = computed(() => this.sel().qty - this.sel().sent);
-  readonly canScan = computed(() => this.remaining() > 0 && ['Ready for Dispatch', 'Partially Dispatched'].includes(this.sel().status));
-  readonly checksDone = computed(() => { const c = this.checks(); return c.physical && c.accessories && c.photos; });
-  readonly gp = computed(() => { const k = this.gpOpen(); return k ? this.gatePasses()[k] ?? null : null; });
-  /** QR placeholder: 25×25 module grid derived from the gate pass no., with the three finder squares. */
-  readonly qrCells = computed(() => {
-    const g = this.gp();
-    if (!g) return [] as { x: number; y: number }[];
-    const n = 25, out: { x: number; y: number }[] = [];
-    let h = 0;
-    for (const ch of g.no + g.req) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const finder = (x: number, y: number) => [[0, 0], [n - 7, 0], [0, n - 7]].some(([fx, fy]) => x >= fx && x < fx + 7 && y >= fy && y < fy + 7);
-    const finderOn = (x: number, y: number) => { for (const [fx, fy] of [[0, 0], [n - 7, 0], [0, n - 7]]) { const dx = x - fx, dy = y - fy; if (dx >= 0 && dx < 7 && dy >= 0 && dy < 7) return dx === 0 || dx === 6 || dy === 0 || dy === 6 || (dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4); } return false; };
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      if (finder(x, y)) { if (finderOn(x, y)) out.push({ x, y }); continue; }
-      h = (h * 1103515245 + 12345) >>> 0;
-      if ((h >>> 16) & 1) out.push({ x, y });
-    }
-    return out;
+  /** Activity from the movement's own timestamps. */
+  readonly log = computed(() => {
+    const r = this.sel();
+    if (!r) return [];
+    return [
+      r.requestedAt && `Requested – ${r.requestedByName || r.requestedBy || '–'} · ${fmtDateTime(r.requestedAt)}`,
+      r.approvedAt && `Approved – ${r.approvedBy || '–'} · ${fmtDateTime(r.approvedAt)}`,
+      r.dispatchedAt && `Dispatched – ${r.dispatchedBy || '–'}${r.carrier ? ' via ' + r.carrier : ''} · ${fmtDateTime(r.dispatchedAt)}`,
+      r.receivedAt && `Received – ${r.receivedBy || '–'}${r.receivedCondition ? ' (' + r.receivedCondition + ')' : ''} · ${fmtDateTime(r.receivedAt)}`,
+      r.remarks && `Remarks: ${r.remarks}`
+    ].filter((x): x is string => !!x);
   });
-  readonly qrPath = computed(() => this.qrCells().map((c) => `M${c.x} ${c.y}h1v1h-1z`).join(''));
+  /** First asset with a reported position: what the Live Tracking stats show. */
+  readonly fix = computed<MovementAssetTracking | null>(() => { const a = this.tracking()?.assets ?? []; return a.find((x) => x.observedLocation || x.latitude != null) ?? a[0] ?? null; });
+  readonly checksDone = computed(() => { const c = this.checks(); return c.physical && c.accessories && c.photos; });
+  readonly canDispatch = computed(() => this.sel()?.status === 'Approved');
 
+  load(): void { this.reload$.next(); }
   upd(k: 'req' | 'type' | 'status' | 'from' | 'to', v: string): void { this.d.update((x) => ({ ...x, [k]: v })); }
-  apply(): void { this.applied.set(this.d()); this.page.set(1); }
-  reset(): void { const e = { req: '', type: '', status: '', from: '', to: '' }; this.d.set(e); this.applied.set(e); this.search.set(''); this.page.set(1); }
+  apply(): void { this.applied.set(this.d()); this.page.set(1); this.load(); }
+  reset(): void { const e = { req: '', type: '', status: '', from: '', to: '' }; this.d.set(e); this.applied.set(e); this.search.set(''); this.page.set(1); this.load(); }
+  setSearch(v: string): void { this.search.set(v); this.page.set(1); this.load(); }
   setTab(t: Tab): void { this.tab.set(t); this.page.set(1); }
   go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); }
   pageNumbers(): number[] { return Array.from({ length: this.pages() }, (_, i) => i + 1); }
-  statusClass(s: DStatus): string { return { 'Ready for Dispatch': 'rd', 'Partially Dispatched': 'pt', Dispatched: 'ds', 'In Transit': 'ip', Delayed: 'pa', Received: 'ap', Exception: 'rj' }[s]; }
-  advanceLabel(): string { const s = this.sel().status; return s === 'Ready for Dispatch' || s === 'Partially Dispatched' ? 'Dispatch via scan' : s === 'Dispatched' ? 'Mark In Transit' : 'Mark Received'; }
-  canAdvance(): boolean { return ['Dispatched', 'In Transit', 'Delayed'].includes(this.sel().status); }
-  advance(): void {
-    const r = this.sel(), next: DStatus = r.status === 'Dispatched' ? 'In Transit' : 'Received';
-    if (!this.canAdvance()) return;
-    this.rows.update((l) => l.map((x) => (x.req === r.req ? { ...x, status: next, where: next === 'Received' ? x.to : x.where, dist: next === 'Received' ? 0 : x.dist, speed: 0, log: [...x.log, next] } : x)));
-    this.flash(`${r.dis} marked ${next}.`);
-  }
-  dispatchNew(): void {
-    const n = this.rows().length, now = this.now();
-    const base = this.rows()[0];
-    this.rows.update((l) => [{ ...base, req: `MR-2026-${String(119 + n).padStart(4, '0')}`, dis: `DIS-${String(457 + n).padStart(6, '0')}`, out: now, status: 'Dispatched' as const, speed: 0, log: ['Dispatched'], flag: undefined, sent: base.qty }, ...l]);
-    this.selectedReq.set(this.rows()[0].req); this.flash('New movement dispatched.');
-  }
+  status(r: AssetMovement): DStatus { return r.status === 'Approved' ? 'Ready for Dispatch' : (r.status as DStatus); }
+  statusClass(s: DStatus): string { return ({ 'Ready for Dispatch': 'rd', 'In Transit': 'ip', Received: 'ap', Cancelled: 'un' } as Record<string, string>)[s] ?? 'un'; }
+  typeKey(t?: string | null): string { return typeKey(t); }
+  where(l: AssetMovement['fromLocation'] | undefined): string { return placeText(l); }
+  dt(iso?: string | null): string { return fmtDateTime(iso); }
+  fmt(iso?: string | null): string { return fmtDate(iso); }
+  num(v: number | null | undefined, unit: string): string { return v == null ? '–' : `${Math.round(v * 10) / 10} ${unit}`; }
 
-  /** Scan an asset tag; an asset not on the approved request raises an unauthorized-movement alert. */
-  scan(raw?: string): void {
-    const r = this.sel(), id = (raw ?? this.code()).trim().toUpperCase();
-    if (!id) return;
-    this.code.set('');
-    if (!this.canScan()) { this.flash(`${r.req} has nothing left to dispatch.`); return; }
-    const item = this.expected().find((a) => a.id === id);
-    if (!item) {
-      this.alerts.update((l) => [{ id: 'UA-' + String(13 + l.length).padStart(4, '0'), asset: id, where: r.from, when: this.now(), how: `${this.method()} scan at dispatch`, text: `Not on approved request ${r.req} – blocked from dispatch.` }, ...l]);
-      this.flash(`⚠ ${id} is not on ${r.req}: unauthorized movement flagged.`);
-      return;
-    }
-    if (item.sent) { this.flash(`${id} was already dispatched.`); return; }
-    if (this.selScans().some((s) => s.id === id)) { this.flash(`${id} already scanned.`); return; }
-    this.scans.update((m) => ({ ...m, [r.req]: [...(m[r.req] ?? []), { id, name: item.name, method: this.method(), cond: 'Good', note: '', at: this.now() }] }));
-  }
-  /** Demo helper: scan the next asset that is still to be dispatched. */
-  scanNext(): void {
-    const next = this.expected().find((a) => !a.sent && !this.selScans().some((s) => s.id === a.id));
-    if (next) this.scan(next.id); else this.flash('All remaining assets are scanned.');
-  }
-  setCond(id: string, cond: Cond): void { this.patchScan(id, { cond }); }
-  setNote(id: string, note: string): void { this.patchScan(id, { note }); }
-  removeScan(id: string): void { const k = this.sel().req; this.scans.update((m) => ({ ...m, [k]: (m[k] ?? []).filter((s) => s.id !== id) })); }
-  setCheck(k: 'physical' | 'accessories' | 'photos', v: boolean): void { this.checks.update((c) => ({ ...c, [k]: v })); }
-
-  /** Dispatch the scanned (non-damaged) assets; fewer than remaining = partial dispatch. */
-  confirmDispatch(): void {
-    const r = this.sel(), go = this.dispatchable();
-    if (!go.length) { this.flash('Scan at least one asset in acceptable condition.'); return; }
-    if (!this.checksDone()) { this.flash('Complete the condition verification checklist first.'); return; }
-    const sent = r.sent + go.length, full = sent >= r.qty, now = this.now();
-    const damaged = this.selScans().filter((s) => s.cond === 'Damaged').map((s) => s.id);
-    const status: DStatus = full ? 'Dispatched' : 'Partially Dispatched';
-    const line = `${full ? 'Dispatched' : 'Partially dispatched'} ${go.length} asset(s) (${sent}/${r.qty}) via ${go[0].method} scan` + (damaged.length ? ` – held back as damaged: ${damaged.join(', ')}` : '');
-    this.rows.update((l) => l.map((x) => (x.req === r.req ? { ...x, sent, status, out: x.sent ? x.out : now, ping: now, src: 'Dispatch scan', log: [...x.log, line] } : x)));
-    this.scans.update((m) => ({ ...m, [r.req]: [] }));
+  select(id: string): void {
+    this.selectedId.set(id); this.tracking.set(null); this.trackingError.set('');
     this.checks.set({ physical: false, accessories: false, photos: false });
-    this.makeGatePass(r.req, go.map((s) => s.id), now);
-    this.flash(`${r.dis}: ${line}. Gate pass generated.`);
+    this.carrier.set(''); this.trackingRef.set(''); this.dispatchRemarks.set(''); this.dispatchAt.set(this.localNow());
+    this.api.tracking(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (t) => { if (this.selectedId() === id) this.tracking.set(t); },
+      error: (e) => { if (this.selectedId() === id) this.trackingError.set(mcError(e, 'Tracking is not available for this movement.')); }
+    });
   }
-  /** Generate (or open) the gate pass for the selected movement. */
-  openGatePass(): void {
-    const r = this.sel();
-    if (!this.gatePasses()[r.req]) {
-      if (!r.sent) { this.flash('Dispatch at least one asset before generating a gate pass.'); return; }
-      this.makeGatePass(r.req, this.expected().filter((a) => a.sent).map((a) => a.id), r.out);
-    }
-    this.gpOpen.set(r.req);
-  }
-  setGpKind(kind: 'Returnable' | 'Non-Returnable'): void {
-    const k = this.gpOpen();
-    if (k) this.gatePasses.update((m) => ({ ...m, [k]: { ...m[k], kind, returnBy: kind === 'Returnable' ? (m[k].returnBy !== '—' ? m[k].returnBy : shellDateText('28 Feb 2027', '2026-11-18')) : '—' } }));
-  }
-  printGatePass(): void { const g = this.gp(); if (g) this.flash(`Sending ${g.no} to printer…`); }
 
-  private makeGatePass(req: string, assets: string[], issued: string): void {
-    const r = this.rows().find((x) => x.req === req);
-    if (!r) return;
-    const prev = this.gatePasses()[req];
-    // Deployments (and moves to another site) are expected back: returnable pass by default.
-    const kind: GatePass['kind'] = r.type === 'Deployment' || (r.type === 'Relocation' && r.from.split(' ›')[0] !== r.to.split(' ›')[0]) ? 'Returnable' : 'Non-Returnable';
-    const g: GatePass = {
-      no: 'GP-2026-' + r.dis.slice(-4), req, kind: prev?.kind ?? kind, issued, validTo: issued.split(',')[0] + ', 11:59 PM',
-      vehicle: r.carrier, driver: r.driver, from: r.from, to: r.to, by: 'Operations Head', assets: [...new Set([...(prev?.assets ?? []), ...assets])], returnBy: (prev?.kind ?? kind) === 'Returnable' ? '28 Feb 2027' : '—'
-    };
-    this.gatePasses.update((m) => ({ ...m, [req]: g }));
+  advanceLabel(): string { const s = this.sel()?.status; return s === 'Approved' ? 'Dispatch (below)' : s === 'In Transit' ? 'Mark Received' : 'Completed'; }
+  canAdvance(): boolean { return this.sel()?.status === 'In Transit'; }
+  /** In Transit → Received (condition and remarks are recorded on the Receipt / History page). */
+  advance(): void {
+    const r = this.sel();
+    if (!r || !this.canAdvance() || this.busy()) return;
+    this.busy.set(true);
+    this.api.receive(r.id, { receivedAt: new Date().toISOString() }).subscribe({
+      next: (m) => { this.busy.set(false); this.flash(`${m.movementNumber} marked Received.`); this.load(); },
+      error: (e) => { this.busy.set(false); this.flash(mcError(e, 'The movement could not be marked received.')); }
+    });
   }
-  private patchScan(id: string, p: Partial<Scan>): void { const k = this.sel().req; this.scans.update((m) => ({ ...m, [k]: (m[k] ?? []).map((s) => (s.id === id ? { ...s, ...p } : s)) })); }
-  private now(): string { return new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
-  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 3000); }
+  /** Picks the first movement ready for dispatch. */
+  dispatchNew(): void {
+    const next = this.rows().find((r) => r.status === 'Approved') ?? this.all().find((r) => r.status === 'Approved');
+    if (!next) { this.flash('No approved movement is waiting for dispatch.'); return; }
+    this.tab.set('transit'); this.select(next.id);
+  }
+  setCheck(k: 'physical' | 'accessories' | 'photos', v: boolean): void { this.checks.update((c) => ({ ...c, [k]: v })); }
+  confirmDispatch(): void {
+    const r = this.sel();
+    if (!r || !this.canDispatch() || this.busy()) return;
+    if (!this.checksDone()) { this.flash('Complete the condition verification checklist first.'); return; }
+    const at = this.dispatchAt() ? new Date(this.dispatchAt()) : null;
+    this.busy.set(true);
+    this.api.dispatch(r.id, {
+      carrier: this.carrier().trim() || null, trackingReference: this.trackingRef().trim() || null,
+      dispatchedAt: at && !isNaN(at.getTime()) ? at.toISOString() : null, remarks: this.dispatchRemarks().trim() || null
+    }).subscribe({
+      next: (m) => { this.busy.set(false); this.flash(`${m.movementNumber} dispatched – now In Transit.`); this.load(); this.select(m.id); },
+      error: (e) => { this.busy.set(false); this.flash(mcError(e, 'The movement could not be dispatched.')); }
+    });
+  }
+
+  exportCsv(): void {
+    const f = this.applied(), st = this.statuses.find((s) => s.value === f.status)?.label;
+    const status = st === 'Ready for Dispatch' ? 'Approved' : st === 'Received' ? 'Completed' : st;
+    this.api.boardExport({ stage: 'dispatch', movementType: f.type || undefined, status, search: this.search().trim(), ...rangeParams(this.dateScope.range()) }).subscribe({
+      next: (r) => mcSaveFile(r.body as Blob, r.headers.get('Content-Disposition'), 'movement-dispatch.csv'),
+      error: (e) => this.flash(mcError(e, 'Export failed.'))
+    });
+  }
+
+  private localNow(): string { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 4000); }
 }

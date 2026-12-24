@@ -25,83 +25,15 @@ import {
   Waypoints,
   X,
 } from 'lucide-angular';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { AuthService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { forkJoin } from 'rxjs';
+import { AssetLinkInput, AssetLinkSummary, AssetLinkingApiService, fromDmy } from './asset-linking-api.service';
 import { AssetLinkRecord, LinkedAsset, LinkStatus, RegisterAsset, RelationshipType } from './asset-link.model';
-import { rdm } from '../shared/wip-dates';
-import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'details' | 'linked' | 'hierarchy' | 'impact' | 'documents' | 'history';
 
-const asset = (code: string, name: string, type: string, location = 'Riverside Plant – Zone A'): RegisterAsset => ({ code, name, type, location, status: 'Active' });
 const child = (code: string, name: string, type: string, relationship: string, status: LinkStatus = 'Active'): LinkedAsset => ({ code, name, type, relationship, status });
 
-/** Static demo data until the asset linking API is wired up. */
-const REGISTER: RegisterAsset[] = mockOnly(() => [
-  asset('HVAC-SYS-001', 'HVAC System', 'System'),
-  asset('GEN-001', 'Diesel Generator', 'Equipment', 'Riverside Plant – Utility Yard'),
-  asset('CNC-001', 'CNC Machine', 'Equipment', 'Riverside Plant – Zone B'),
-  asset('PROD-LINE-01', 'Production Line 1', 'Line', 'Riverside Plant – Zone B'),
-  asset('PUMP-001', 'Process Pump', 'Equipment', 'Riverside Plant – Zone C'),
-  asset('AHU-01', 'Air Handling Unit', 'Equipment'),
-  asset('CH-01', 'Chiller', 'Equipment'),
-  asset('PUMP-01', 'Chilled Water Pump', 'Equipment'),
-  asset('CT-01', 'Cooling Tower', 'Equipment'),
-  asset('VFD-01', 'Variable Frequency Drive', 'Device'),
-  asset('GEN-CTRL-01', 'Generator Controller', 'Device', 'Riverside Plant – Utility Yard'),
-  asset('FUEL-01', 'Fuel Tank', 'Equipment', 'Riverside Plant – Utility Yard'),
-  asset('CNC-SP-001', 'Spindle', 'Component', 'Riverside Plant – Zone B'),
-  asset('MTR-001', 'Motor', 'Component', 'Riverside Plant – Zone C'),
-  asset('ROB-01', 'Robot Arm', 'Equipment', 'Riverside Plant – Zone B'),
-  asset('CONV-01', 'Conveyor', 'Equipment', 'Riverside Plant – Zone B'),
-], []);
-
-const find = (code: string): RegisterAsset => REGISTER.find((a) => a.code === code)!;
-const hist = (at: string, by: string, action: string) => ({ at, by, action });
-
-const LINKS: AssetLinkRecord[] = mockOnly(() => [
-  {
-    id: 'LNK-01425', primary: find('HVAC-SYS-001'), relationship: 'System → Component', level: '1 – Component', status: 'Active', createdOn: rdm('15-Nov-2026 10:24'),
-    effectiveFrom: rdm('15-Nov-2026'), effectiveTo: '', description: 'Linking major components under the HVAC system for operational and maintenance management.',
-    linked: [
-      child('AHU-01', 'Air Handling Unit', 'Equipment', 'Component'), child('CH-01', 'Chiller', 'Equipment', 'Component'), child('PUMP-01', 'Chilled Water Pump', 'Equipment', 'Component'),
-      child('CT-01', 'Cooling Tower', 'Equipment', 'Component'), child('VFD-01', 'Variable Frequency Drive', 'Device', 'Component'),
-    ],
-    usedIn: ['Maintenance (WO)', 'Inspection', 'Inventory / Spares', 'Failure Impact Analysis', 'Downtime Analysis', 'Service Planning'],
-    dependency: 'System Health, Work Order Cascade, Spare Parts Planning',
-    history: [hist(rdm('15-Nov-2026 10:24'), 'Demo Admin', 'Link created with 5 assets')],
-  },
-  {
-    id: 'LNK-01424', primary: find('GEN-001'), relationship: 'Parent → Child', level: '1 – Sub-Asset', status: 'Active', createdOn: rdm('14-Nov-2026 16:10'),
-    effectiveFrom: rdm('14-Nov-2026'), effectiveTo: '', description: 'Generator and its control and fuel sub-assets.',
-    linked: [child('GEN-CTRL-01', 'Generator Controller', 'Device', 'Child'), child('FUEL-01', 'Fuel Tank', 'Equipment', 'Child'), child('PUMP-001', 'Process Pump', 'Equipment', 'Child')],
-    usedIn: ['Maintenance (WO)', 'Inventory / Spares'], dependency: 'Fuel Supply, Start-up Sequence',
-    history: [hist(rdm('14-Nov-2026 16:10'), 'Demo Admin', 'Link created with 3 assets')],
-  },
-  {
-    id: 'LNK-01423', primary: find('CNC-001'), relationship: 'Has Component', level: '2 – Sub-Component', status: 'Active', createdOn: rdm('14-Nov-2026 11:32'),
-    effectiveFrom: rdm('14-Nov-2026'), effectiveTo: '', description: 'Spindle fitted to the CNC machine.',
-    linked: [child('CNC-SP-001', 'Spindle', 'Component', 'Component')],
-    usedIn: ['Maintenance (WO)', 'Inspection'], dependency: 'Machine Uptime, Tool Life',
-    history: [hist(rdm('14-Nov-2026 11:32'), 'Isha Verma', 'Link created with 1 asset')],
-  },
-  {
-    id: 'LNK-01422', primary: find('PROD-LINE-01'), relationship: 'Part of (Assembly)', level: '1 – Line Asset', status: 'Inactive', createdOn: rdm('12-Nov-2026 09:18'),
-    effectiveFrom: rdm('12-Nov-2026'), effectiveTo: rdm('31-Dec-2026'), description: 'Equipment forming Production Line 1; paused during retrofit.',
-    linked: [
-      child('CNC-001', 'CNC Machine', 'Equipment', 'Part of', 'Inactive'), child('ROB-01', 'Robot Arm', 'Equipment', 'Part of', 'Inactive'), child('CONV-01', 'Conveyor', 'Equipment', 'Part of', 'Inactive'),
-      child('AHU-01', 'Air Handling Unit', 'Equipment', 'Part of', 'Inactive'), child('VFD-01', 'Variable Frequency Drive', 'Device', 'Part of', 'Inactive'), child('PUMP-01', 'Chilled Water Pump', 'Equipment', 'Part of', 'Inactive'),
-    ],
-    usedIn: ['Downtime Analysis', 'Service Planning'], dependency: 'Line OEE, Production Schedule',
-    history: [hist(rdm('12-Nov-2026 09:18'), 'Isha Verma', 'Link created with 6 assets'), hist(rdm('20-Nov-2026 08:00'), 'Demo Admin', 'Status changed to Inactive')],
-  },
-  {
-    id: 'LNK-01421', primary: find('PUMP-001'), relationship: 'Drives / Depends On', level: '1 – Dependent', status: 'Active', createdOn: rdm('11-Nov-2026 14:05'),
-    effectiveFrom: rdm('11-Nov-2026'), effectiveTo: '', description: 'Process pump driven by motor MTR-001.',
-    linked: [child('MTR-001', 'Motor', 'Component', 'Driver')],
-    usedIn: ['Maintenance (WO)', 'Failure Impact Analysis'], dependency: 'Flow Rate, Motor Load',
-    history: [hist(rdm('11-Nov-2026 14:05'), 'Demo Admin', 'Link created with 1 asset')],
-  },
-], []);
 
 @Component({
   selector: 'app-asset-linking',
@@ -116,14 +48,53 @@ export class AssetLinking implements OnDestroy {
     { key: 'details', label: 'Link Details' }, { key: 'linked', label: 'Linked Assets' }, { key: 'hierarchy', label: 'Hierarchy View' },
     { key: 'impact', label: 'Dependency & Impact' }, { key: 'documents', label: 'Documents' }, { key: 'history', label: 'History' },
   ];
-  readonly relationships: RelationshipType[] = ['System → Component', 'Parent → Child', 'Has Component', 'Part of (Assembly)', 'Drives / Depends On'];
-  readonly levels = ['1 – Component', '1 – Sub-Asset', '1 – Line Asset', '1 – Dependent', '2 – Sub-Component'];
-  readonly assetTypes = ['System', 'Equipment', 'Device', 'Component', 'Line'];
-  readonly register = REGISTER;
-  /** Relationship types defined in the catalogue (shown on the KPI tile). */
-  readonly relationshipTypeCount = 36;
+  /** Dropdown values; replaced by GET /api/asset-links/form-options once loaded. */
+  relationships: RelationshipType[] = ['System → Component', 'Parent → Child', 'Has Component', 'Part of (Assembly)', 'Drives / Depends On'];
+  levels = ['1 – Component', '1 – Sub-Asset', '1 – Line Asset', '1 – Dependent', '2 – Sub-Component'];
+  assetTypes = ['System', 'Equipment', 'Device', 'Component', 'Line'];
+  /** Assets that can be linked (WIP asset register, from form-options) */
+  register: RegisterAsset[] = [];
+  private registerLocations: string[] = [];
+  /** Relationship types in the catalogue (shown on the KPI tile). */
+  get relationshipTypeCount(): number { return this.relationships.length; }
 
-  links: AssetLinkRecord[] = LINKS;
+  /** Links from GET /api/asset-links */
+  links: AssetLinkRecord[] = [];
+  summary: AssetLinkSummary | null = null;
+  loading = true;
+  error = '';
+  busy = false;
+  private readonly api = inject(AssetLinkingApiService);
+  private readonly auth = inject(AuthService);
+
+  constructor() {
+    this.load();
+  }
+
+  /** Loads links, counts and the form options; keeps the open link open. */
+  load(openId: string | null = this.openId): void {
+    this.loading = true;
+    this.error = '';
+    forkJoin({ links: this.api.list(), summary: this.api.summary(), options: this.api.options() }).subscribe({
+      next: ({ links, summary, options }) => {
+        this.links = links;
+        this.summary = summary;
+        this.register = options.register;
+        this.registerLocations = options.locations;
+        if (options.relationships.length) this.relationships = options.relationships as RelationshipType[];
+        if (options.levels.length) this.levels = options.levels;
+        if (options.assetTypes.length) this.assetTypes = options.assetTypes;
+        this.loading = false;
+        const open = openId ? links.find((l) => l.id === openId) : undefined;
+        if (open) this.view_(open, this.readOnly, this.tab, false);
+        else this.closeDetail();
+      },
+      error: (err) => {
+        this.loading = false;
+        this.error = this.auth.errorMessage(err, 'Could not load asset links. Check that the WIP service is running.');
+      },
+    });
+  }
 
   search = '';
   fRel = '';
@@ -169,7 +140,7 @@ export class AssetLinking implements OnDestroy {
   get totalLinks(): number { return this.siteLinks.length; }
   get activeCount(): number { return this.siteLinks.filter((l) => l.status === 'Active').length; }
   get inactiveCount(): number { return this.siteLinks.filter((l) => l.status === 'Inactive').length; }
-  get locations(): string[] { return [...new Set(this.register.map((a) => a.location))]; }
+  get locations(): string[] { return this.registerLocations.length ? this.registerLocations : [...new Set(this.register.map((a) => a.location).filter(Boolean))]; }
   get open(): AssetLinkRecord | undefined { return this.links.find((l) => l.id === this.openId); }
 
   linkedSummary(l: AssetLinkRecord): string {
@@ -199,12 +170,22 @@ export class AssetLinking implements OnDestroy {
   toggleRow(id: string, on: boolean): void { if (on) this.selected.add(id); else this.selected.delete(id); }
 
   // ===== Detail =====
-  view_(l: AssetLinkRecord, readOnly = false, tab: DetailTab = 'details'): void {
+  view_(l: AssetLinkRecord, readOnly = false, tab: DetailTab = 'details', scroll = true): void {
     this.readOnly = readOnly;
     this.openId = l.id;
     this.tab = tab;
     this.draft = { ...l, primary: { ...l.primary }, linked: l.linked.map((a) => ({ ...a })) };
-    setTimeout(() => document.getElementById('al-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    // History comes from GET /api/asset-links/{id}
+    if (l.uid) {
+      this.api.history(l.uid).subscribe({
+        next: (history) => {
+          l.history = history;
+          if (this.draft && this.openId === l.id) this.draft.history = history;
+        },
+        error: () => undefined,
+      });
+    }
+    if (scroll) setTimeout(() => document.getElementById('al-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
   closeDetail(): void { this.openId = null; this.draft = null; }
@@ -230,38 +211,62 @@ export class AssetLinking implements OnDestroy {
   save(): void {
     const o = this.open;
     const d = this.draft;
-    if (!o || !d) return;
+    if (!o || !d || !o.uid || this.busy) return;
     if (!d.linked.length) return this.showToast('Link at least one asset.', true);
-    if (!d.effectiveFrom.trim()) return this.showToast('Enter an effective-from date.', true);
-    Object.assign(o, d, { history: [...d.history, { at: this.stamp(), by: 'Demo Admin', action: 'Link details updated' }] });
-    this.readOnly = true;
-    this.showToast(`${o.id} saved.`);
+    if (!fromDmy(d.effectiveFrom)) return this.showToast('Enter the effective-from date as DD-Mmm-YYYY.', true);
+    this.busy = true;
+    this.api.update(o.uid, this.input(d)).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.readOnly = true;
+        this.showToast(`${saved.id} saved.`);
+        this.load(saved.id);
+      },
+      error: (err) => this.fail(err, `Could not save ${o.id}.`),
+    });
   }
 
   clone(l: AssetLinkRecord): void {
-    const copy: AssetLinkRecord = { ...l, id: this.nextId(), createdOn: this.stamp(), history: [{ at: this.stamp(), by: 'Demo Admin', action: `Cloned from ${l.id}` }], linked: l.linked.map((a) => ({ ...a })) };
-    this.links = [copy, ...this.links];
-    this.view_(copy);
-    this.showToast(`Cloned as ${copy.id}.`);
+    if (!l.uid || this.busy) return;
+    this.busy = true;
+    this.api.clone(l.uid).subscribe({
+      next: (copy) => {
+        this.busy = false;
+        this.readOnly = false;
+        this.tab = 'details';
+        this.showToast(`Cloned as ${copy.id}.`);
+        this.load(copy.id);
+      },
+      error: (err) => this.fail(err, `Could not clone ${l.id}.`),
+    });
   }
 
   remove(l: AssetLinkRecord): void {
-    this.links = this.links.filter((x) => x.id !== l.id);
-    this.selected.delete(l.id);
-    if (this.openId === l.id) this.closeDetail();
-    this.showToast(`${l.id} deleted.`);
+    if (!l.uid || this.busy) return;
+    if (!confirm(`Delete ${l.id}?`)) return;
+    this.busy = true;
+    this.api.remove(l.uid).subscribe({
+      next: () => {
+        this.busy = false;
+        this.selected.delete(l.id);
+        if (this.openId === l.id) this.closeDetail();
+        this.showToast(`${l.id} deleted.`);
+        this.load(this.openId);
+      },
+      error: (err) => this.fail(err, `Could not delete ${l.id}.`),
+    });
   }
 
-  private nextId(): string {
-    const n = Math.max(0, ...this.links.map((l) => Number(l.id.replace('LNK-', '')) || 0)) + 1;
-    return `LNK-${String(n).padStart(5, '0')}`;
+  private input(d: AssetLinkRecord): AssetLinkInput {
+    return {
+      primary: d.primary, linked: d.linked, relationship: d.relationship, level: d.level, effectiveFrom: d.effectiveFrom,
+      effectiveTo: d.effectiveTo, description: d.description, status: d.status, usedIn: d.usedIn, dependency: d.dependency,
+    };
   }
 
-  private stamp(): string {
-    const d = new Date();
-    const mon = d.toLocaleString('en-GB', { month: 'short' });
-    const p = (n: number) => String(n).padStart(2, '0');
-    return `${p(d.getDate())}-${mon}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  private fail(err: unknown, fallback: string): void {
+    this.busy = false;
+    this.showToast(this.auth.errorMessage(err, fallback), true);
   }
 
   // ===== New linking =====
@@ -279,18 +284,23 @@ export class AssetLinking implements OnDestroy {
     const d = this.addDraft;
     this.showErrors = true;
     const primary = this.register.find((a) => a.code === d.primary);
-    if (!primary || !d.linked.size || !d.from) return;
+    if (this.busy || !primary || !d.linked.size || !d.from) return;
+    if (!fromDmy(d.from)) return this.showToast('Enter the effective-from date as DD-Mmm-YYYY.', true);
     const role = d.relationship.split(' ').pop()!.replace(/[()]/g, '');
-    const created: AssetLinkRecord = {
-      id: this.nextId(), primary: { ...primary }, relationship: d.relationship, level: d.level, status: 'Active', createdOn: this.stamp(),
-      effectiveFrom: d.from, effectiveTo: d.to, description: d.description.trim(), usedIn: [], dependency: '',
-      linked: [...d.linked].map((c) => { const a = this.register.find((x) => x.code === c)!; return child(a.code, a.name, a.type, role); }),
-      history: [{ at: this.stamp(), by: 'Demo Admin', action: `Link created with ${d.linked.size} asset${d.linked.size > 1 ? 's' : ''}` }],
-    };
-    this.links = [created, ...this.links];
-    this.createOpen = false;
-    this.view_(created);
-    this.showToast(`${created.id} created.`);
+    const linked = [...d.linked].map((c) => { const a = this.register.find((x) => x.code === c)!; return child(a.code, a.name, a.type, role); });
+    this.busy = true;
+    this.api.create({
+      primary, linked, relationship: d.relationship, level: d.level, effectiveFrom: d.from, effectiveTo: d.to,
+      description: d.description, status: 'Active', usedIn: [], dependency: '',
+    }).subscribe({
+      next: (created) => {
+        this.busy = false;
+        this.createOpen = false;
+        this.showToast(`${created.id} created.`);
+        this.load(created.id);
+      },
+      error: (err) => this.fail(err, 'Could not create the link.'),
+    });
   }
 
   // ===== Export =====

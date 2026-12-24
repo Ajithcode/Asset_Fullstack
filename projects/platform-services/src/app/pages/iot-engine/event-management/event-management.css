@@ -24,6 +24,7 @@
 .sev--High { background: #ffe8d6; color: #c2410c; }
 .sev--Medium { background: #fff3c4; color: #a16207; }
 .sev--Low { background: #e3ebff; color: #1d4ed8; }
+.sev--Info { background: #f0eff4; color: #6b6880; }
 .st--Active { background: #fde2e2; color: #dc2626; }
 .st--Acknowledged { background: #e6f7ec; color: #15803d; }
 .st--InProgress { background: #ede7ff; color: #5b21b6; }

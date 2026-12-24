@@ -66,7 +66,7 @@
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="10" class="empty">No gate inspections match the filters.</td></tr>
+            <tr><td colspan="10" class="empty">@if (loading()) { Loading inspections… } @else if (error()) { {{ error() }} <button type="button" class="link-btn" (click)="load()">Retry</button> } @else if (!inspections().length) { No gate inspections yet. } @else { No gate inspections match the filters. }</td></tr>
           }
         </tbody>
       </table>
@@ -150,10 +150,10 @@
               <td class="num"><b [class.c-bad]="r.count >= 2">{{ r.count }}</b></td>
               <td class="actions">
                 @if (r.status === 'Open' || r.status === 'In Progress') {
-                  <button type="button" class="btn btn-sm btn-outline" (click)="advance(r)">Step done</button>
+                  <button type="button" class="btn btn-sm btn-outline" [disabled]="busy()" (click)="advance(r)">Step done</button>
                 } @else if (r.status === 'Awaiting Re-inspection') {
-                  <button type="button" class="icon-btn icon-btn--ok" (click)="reinspect(r, true)" aria-label="Re-inspection pass" title="Re-inspection pass"><lucide-icon [img]="icons.CircleCheck" [size]="18"></lucide-icon></button>
-                  <button type="button" class="icon-btn icon-btn--danger" (click)="reinspect(r, false)" aria-label="Re-inspection fail" title="Re-inspection fail"><lucide-icon [img]="icons.CircleX" [size]="18"></lucide-icon></button>
+                  <button type="button" class="icon-btn icon-btn--ok" [disabled]="busy()" (click)="reinspect(r, true)" aria-label="Re-inspection pass" title="Re-inspection pass"><lucide-icon [img]="icons.CircleCheck" [size]="18"></lucide-icon></button>
+                  <button type="button" class="icon-btn icon-btn--danger" [disabled]="busy()" (click)="reinspect(r, false)" aria-label="Re-inspection fail" title="Re-inspection fail"><lucide-icon [img]="icons.CircleX" [size]="18"></lucide-icon></button>
                 } @else if (r.status === 'Escalated') {
                   <span class="muted-inline"><lucide-icon [img]="icons.TriangleAlert" [size]="14"></lucide-icon> QE review</span>
                 } @else {
@@ -162,7 +162,7 @@
               </td>
             </tr>
           } @empty {
-            <tr><td colspan="9" class="empty">No rework orders.</td></tr>
+            <tr><td colspan="9" class="empty">{{ loading() ? 'Loading…' : 'No rework orders.' }}</td></tr>
           }
         </tbody>
       </table>
@@ -217,6 +217,8 @@
                   </td>
                   <td><span class="res" [ngClass]="'res--' + slug(draftEval()[i])">{{ draftEval()[i] }}</span></td>
                 </tr>
+              } @empty {
+                <tr><td colspan="4" class="empty">{{ detailLoading() ? 'Loading checklist…' : 'This gate has no checklist lines.' }}</td></tr>
               }
             </tbody>
           </table>
@@ -281,8 +283,8 @@
         <div class="dr-foot">
           @if (decision() && decisionError()) {<span class="dr-err"><lucide-icon [img]="icons.TriangleAlert" [size]="14"></lucide-icon>{{ decisionError() }}</span>}
           <span class="grow"></span>
-          <button type="button" class="btn btn-sm btn-outline" (click)="saveProgress()">Save progress</button>
-          <button type="button" class="btn btn-sm btn-primary" [disabled]="!decision() || !!decisionError()" (click)="confirm()">Confirm {{ decision() || 'decision' }}</button>
+          <button type="button" class="btn btn-sm btn-outline" [disabled]="busy() || detailLoading()" (click)="saveProgress()">Save progress</button>
+          <button type="button" class="btn btn-sm btn-primary" [disabled]="!decision() || !!decisionError() || busy() || detailLoading()" (click)="confirm()">Confirm {{ decision() || 'decision' }}</button>
         </div>
       }
     </aside>

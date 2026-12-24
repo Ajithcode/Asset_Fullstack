@@ -2,12 +2,13 @@
 export type KpiStatus = 'Active' | 'Paused' | 'Inactive';
 export type KpiCategory = 'Production / Output' | 'Maintenance' | 'Operations (WIP)' | 'Asset Performance' | 'SLA & Service';
 /** How the latest reading compares with the target. */
-export type KpiHealth = 'on-track' | 'within' | 'below';
+export type KpiHealth = 'on-track' | 'within' | 'below' | 'no-data';
 
 export interface Kpi {
   code: string;
   name: string;
-  category: KpiCategory;
+  /** One of KpiCategory or a category the API added. */
+  category: string;
   metric: string;
   /** Target as a percentage, shown as "≥ n%" */
   target: number;

@@ -86,7 +86,7 @@
                         <button type="button" class="btn btn-sm btn-outline" (click)="confirmDelete.set(null)">Cancel</button></div></td></tr>
                     }
                   } @empty {
-                    <tr><td colspan="9" class="empty">No templates match the filters.</td></tr>
+                    <tr><td colspan="9" class="empty">{{ store.emptyText('No templates match the filters.') }}</td></tr>
                   }
                 </tbody>
               </table>
@@ -100,7 +100,7 @@
                   <span class="meta"><span>{{ t.items }} items · {{ t.version }}</span><span>{{ t.applicableTo }}</span></span>
                   <span class="meta"><span>Updated {{ stamp(t.updated) }}</span></span>
                 </button>
-              } @empty { <p class="empty">No templates match the filters.</p> }
+              } @empty { <p class="empty">{{ store.emptyText('No templates match the filters.') }}</p> }
             </div>
           }
 
@@ -129,6 +129,7 @@
           </div>
           @if (selected(); as s) {
             <div class="detail-name"><h3>{{ s.name }}</h3><span [class]="statusPill(s.status)">{{ s.status }}</span></div>
+            @if (s.unpublished) { <p class="muted small">The draft has changes that are not live yet. Create a version to publish them.</p> }
             <div class="dtabs" role="tablist">
               @for (d of detailTabs; track d) {
                 <button type="button" class="dtab" [class.active]="detailTab() === d" (click)="detailTab.set(d)">{{ d }}@if (d === 'Checklist Items') { ({{ s.items }}) }</button>
@@ -140,18 +141,18 @@
                 <div class="dgrid">
                   <dl class="kvs">
                     <dt>Category</dt><dd><span [class]="catPill(s.category)">{{ s.category }}</span></dd>
-                    <dt>Applicable To</dt><dd>{{ s.applicableTo }}</dd>
+                    <dt>Applicable To</dt><dd>{{ s.applicableTo || '—' }}</dd>
                     <dt>Version</dt><dd>{{ s.version }}</dd>
                   </dl>
                   <dl class="kvs">
                     <dt>Created By</dt><dd>{{ s.createdBy }}</dd>
                     <dt>Created On</dt><dd>{{ stamp(s.createdOn) }}</dd>
                     <dt>Last Updated</dt><dd>{{ stamp(s.updated.slice(0, 10)) }}</dd>
-                    <dt>SLA / Frequency</dt><dd>{{ s.frequency }}</dd>
+                    <dt>SLA / Frequency</dt><dd>{{ s.frequency || '—' }}</dd>
                   </dl>
                 </div>
                 <div class="field-label desc-label">Description</div>
-                <p class="desc">{{ s.description }}</p>
+                <p class="desc">{{ s.description || '—' }}</p>
                 <h4 class="sub-head">Checklist Items (Preview)</h4>
                 <table class="tbl tbl-compact">
                   <thead><tr><th>#</th><th>Checklist Item</th><th>Type</th><th class="center">Mandatory</th></tr></thead>
@@ -162,7 +163,7 @@
                         <td><span class="type-cell"><lucide-icon [img]="typeIcons[it.type]" [size]="15" />{{ it.type }}</span></td>
                         <td class="center"><lucide-icon [class]="it.mandatory ? 'mand-yes' : 'mand-no'" [img]="I.CircleCheck" [size]="18" /></td>
                       </tr>
-                    }
+                    } @empty { <tr><td colspan="4" class="empty">{{ noItemsText() }}</td></tr> }
                   </tbody>
                 </table>
               }
@@ -177,7 +178,7 @@
                           <td><span class="type-cell"><lucide-icon [img]="typeIcons[it.type]" [size]="15" />{{ it.type }}</span></td>
                           <td class="center"><lucide-icon [class]="it.mandatory ? 'mand-yes' : 'mand-no'" [img]="I.CircleCheck" [size]="18" /></td>
                         </tr>
-                      }
+                      } @empty { <tr><td colspan="4" class="empty">{{ noItemsText() }}</td></tr> }
                     </tbody>
                   </table>
                 </div>
@@ -186,7 +187,7 @@
                 <p class="muted small">{{ s.assignments }} active assignment(s)</p>
                 <div class="scroll-box">
                   <table class="tbl tbl-compact">
-                    <thead><tr><th>Assigned To</th><th>Site</th><th>Next Due</th></tr></thead>
+                    <thead><tr><th>Assigned To</th><th>{{ store.api ? 'Asset Category' : 'Site' }}</th><th>Next Due</th></tr></thead>
                     <tbody>
                       @for (u of usage(); track $index) { <tr><td>{{ u.name }}</td><td>{{ u.site }}</td><td class="nowrap">{{ u.due }}</td></tr> }
                       @empty { <tr><td colspan="3" class="empty">Not assigned yet{{ s.status === 'Draft' ? ' – publish the draft to assign it' : '' }}.</td></tr> }
@@ -202,12 +203,12 @@
                       <div><strong>{{ v.version }}</strong>@if (first) { <span class="pill pill--green tiny">Current</span> }
                         <span class="cell-sub">{{ stamp(v.date) }} · {{ v.by }} · {{ v.note }}</span></div>
                     </li>
-                  }
+                  } @empty { <li class="empty">Not published yet.</li> }
                 </ul>
               }
               @case ('History') {
                 <ul class="vtl">
-                  @for (h of s.history; track $index) {
+                  @for (h of history(); track $index) {
                     <li class="done"><span class="vtl-dot"></span><div>{{ h.text }}<span class="cell-sub">{{ stamp(h.at) }} · {{ h.by }}</span></div></li>
                   }
                 </ul>
@@ -222,7 +223,7 @@
               </button>
             </div>
           } @else {
-            <p class="empty">Select a template to see its details.</p>
+            <p class="empty">{{ store.emptyText('Select a template to see its details.') }}</p>
           }
         </section>
       </div>
@@ -250,7 +251,7 @@
                 <button type="button" class="link" (click)="select(t); tab.set('templates')">View</button>
               </div>
             </div>
-          } @empty { <p class="empty">No published templates in this category.</p> }
+          } @empty { <p class="empty">{{ store.emptyText('No published templates in this category.') }}</p> }
         </div>
       </section>
     }
@@ -311,7 +312,7 @@
                   <td>{{ v.template }}</td><td><strong>{{ v.version }}</strong></td><td class="nowrap">{{ stamp(v.date) }}</td><td>{{ v.by }}</td><td>{{ v.note }}</td>
                   <td><span class="pill" [class.pill--green]="v.current">{{ v.current ? 'Current' : 'Superseded' }}</span></td>
                 </tr>
-              } @empty { <tr><td colspan="6" class="empty">No versions match.</td></tr> }
+              } @empty { <tr><td colspan="6" class="empty">{{ store.emptyText('No versions match.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -342,7 +343,7 @@
               @for (j of jobs(); track $index) {
                 <tr><td>{{ j.file }}</td><td>{{ j.direction }}</td><td class="num">{{ j.rows }}</td><td class="nowrap">{{ stamp(j.at) }}</td><td>{{ j.by }}</td>
                   <td><span class="pill" [class.pill--green]="j.status === 'Completed'" [class.pill--red]="j.status === 'Failed'">{{ j.status }}</span></td></tr>
-              }
+              } @empty { <tr><td colspan="6" class="empty">{{ store.emptyText('No imports or exports yet.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -373,10 +374,10 @@
         </label>
         <label class="field"><span class="field-label">Applicable To <span class="req">*</span></span>
           <select class="control" [ngModel]="form().applicableTo" (ngModelChange)="patchForm({ applicableTo: $event })">
-            @for (a of applicableTo; track a) { <option [value]="a">{{ a }}</option> }
+            @for (a of store.options().applicableTo; track a) { <option [value]="a">{{ a }}</option> }
           </select>
         </label>
-        <label class="field"><span class="field-label">Version <span class="req">*</span></span>
+        <label class="field"><span class="field-label">{{ store.api && drawer() === 'edit' ? 'Next Version' : 'Version' }} <span class="req">*</span></span>
           <input class="control" [class.invalid]="tried() && formErrors().version" [ngModel]="form().version" (ngModelChange)="patchForm({ version: $event })" />
           @if (tried() && formErrors().version) { <span class="field-error">{{ formErrors().version }}</span> }
         </label>
@@ -387,21 +388,50 @@
         </label>
         <label class="field"><span class="field-label">SLA / Frequency</span>
           <select class="control" [ngModel]="form().frequency" (ngModelChange)="patchForm({ frequency: $event })">
-            @for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }
+            @if (store.api) { <option value="">Not set</option> }
+            @for (f of store.options().frequencies; track f) { <option [value]="f">{{ f }}</option> }
           </select>
         </label>
         <label class="field"><span class="field-label">Number of Items <span class="req">*</span></span>
-          <input class="control" type="number" min="1" [class.invalid]="tried() && formErrors().items" [ngModel]="form().items" (ngModelChange)="patchForm({ items: +$event })" />
+          <input class="control" type="number" min="1" max="500" [readOnly]="formItems().length > 0" [class.invalid]="tried() && formErrors().items" [ngModel]="form().items" (ngModelChange)="patchForm({ items: +$event })" />
           @if (tried() && formErrors().items) { <span class="field-error">{{ formErrors().items }}</span> }
         </label>
         <label class="field span-2"><span class="field-label">Description</span>
           <textarea class="control area" rows="4" [ngModel]="form().description" (ngModelChange)="patchForm({ description: $event })"></textarea>
         </label>
+        @if (store.api) {
+          <div class="field span-2"><span class="field-label">Checklist Items <small class="muted">needed before the template can be Active</small></span>
+            @if (formItems().length) {
+              <div class="scroll-box pick-box">
+                <table class="tbl tbl-compact">
+                  <tbody>
+                    @for (it of formItems(); track it.section + '.' + it.index) {
+                      <tr>
+                        <td>{{ $index + 1 }}</td><td>{{ it.name }}</td><td><span class="type-cell"><lucide-icon [img]="typeIcons[it.type]" [size]="15" />{{ it.type }}</span></td>
+                        <td class="nowrap">
+                          <button type="button" class="icon-btn" (click)="moveItem(it.section, it.index, -1)" title="Move up" aria-label="Move up"><lucide-icon [img]="I.ArrowUp" [size]="14" /></button>
+                          <button type="button" class="icon-btn" (click)="moveItem(it.section, it.index, 1)" title="Move down" aria-label="Move down"><lucide-icon [img]="I.ArrowDown" [size]="14" /></button>
+                          <button type="button" class="icon-btn" (click)="removeItem(it.section, it.index)" title="Remove" aria-label="Remove item"><lucide-icon [img]="I.Trash2" [size]="14" /></button>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+            <input class="control" type="search" placeholder="Search the item library to add items..." [ngModel]="itemSearch()" (ngModelChange)="itemSearch.set($event)" aria-label="Search the item library" />
+            <div class="chips">
+              @for (i of itemMatches(); track i.id) {
+                <button type="button" class="chip chip-btn" (click)="addItem(i.id)" [title]="i.code">+ {{ i.name }}</button>
+              } @empty { <span class="muted small">{{ store.items().length ? 'No other active items match.' : 'The library is empty – add items under Checklist Items first.' }}</span> }
+            </div>
+          </div>
+        }
       </div>
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="resetForm()">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="save()">{{ drawer() === 'new' ? 'Create Template' : 'Save Changes' }}</button>
+      <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="save()">{{ drawer() === 'new' ? 'Create Template' : 'Save Changes' }}</button>
     </div>
   </aside>
 }

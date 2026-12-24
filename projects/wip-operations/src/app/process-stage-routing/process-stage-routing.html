@@ -5,7 +5,7 @@
       <h1>Process Stage / Routing <lucide-icon [img]="icons.Info" [size]="16"></lucide-icon></h1>
     </div>
     <div class="wip-kpis">
-      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Settings" [size]="22"></lucide-icon></span><div><strong>{{ processes.length }}</strong><span>Processes</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Settings" [size]="22"></lucide-icon></span><div><strong>{{ processCount }}</strong><span>Processes</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Database" [size]="22"></lucide-icon></span><div><strong>{{ totalStages }}</strong><span>Stages</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Route" [size]="22"></lucide-icon></span><div><strong>{{ routingRules }}</strong><span>Routing Rules</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="22"></lucide-icon></span><div><strong>{{ activeCount }}</strong><span>Active</span></div></div>
@@ -35,6 +35,7 @@
         </tr>
       </thead>
       <tbody>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">{{ loading ? 'Loading stages…' : error ? error : !processes.length ? 'No processes yet. Create one in Process Master.' : 'No stages for this process yet.' }}</td></tr>
         <tr *ngFor="let s of filtered" [class.is-editing]="openNo === s.no">
           <td class="chk"><input type="checkbox" [checked]="selected.has(s.no)" (change)="toggleRow(s.no, $any($event.target).checked)" [attr.aria-label]="'Select ' + s.no" /></td>
           <td class="code">{{ s.no }}</td>
@@ -77,8 +78,8 @@
         <span class="grow"></span>
         <button type="button" class="btn btn-outline btn-sm" (click)="backToProcess()"><lucide-icon [img]="icons.ArrowLeft" [size]="16"></lucide-icon>Back to Process</button>
         <button type="button" class="btn btn-outline btn-sm" (click)="clone(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone Stage</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="toggleActive()"><lucide-icon [img]="icons.Power" [size]="16"></lucide-icon>{{ o.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
-        <button type="button" class="btn btn-primary btn-sm" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="toggleActive()"><lucide-icon [img]="icons.Power" [size]="16"></lucide-icon>{{ o.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+        <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
         <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
       </div>
 
@@ -153,7 +154,7 @@
       <label class="row"><span class="lbl">Planned Duration</span><input class="control" [(ngModel)]="addDraft.duration" name="aDur" placeholder="HH:MM" /></label>
       <label class="row"><span class="lbl">Entry Criteria</span><input class="control" [(ngModel)]="addDraft.entry" name="aEntry" /></label>
       <label class="row"><span class="lbl">Exit Criteria</span><input class="control" [(ngModel)]="addDraft.exit" name="aExit" /></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="createStage()">Add Stage</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="createStage()">Add Stage</button></div>
     </div>
   </div>
 

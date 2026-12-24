@@ -3,6 +3,7 @@
     subtitle="Verify resolution, capture evidence, obtain approvals and formally close the incident, defect or issue.">
     <button type="button" class="btn btn-primary" (click)="closeRecord()"><lucide-icon [img]="icons.CircleCheck" [size]="18" />Close Record</button>
   </mk-page-head>
+  @if (store.note()) { <p class="note">{{ store.note() }}</p> }
 
   <mk-kpis [items]="kpis()" />
 
@@ -27,7 +28,7 @@
           <label class="lbl">Priority:
             <select class="select-sm" [ngModel]="priority()" (ngModelChange)="setFilter(priority, $event)">
               <option value="All">All</option>
-              @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+              @for (p of priorities(); track p) { <option [value]="p">{{ p }}</option> }
             </select>
           </label>
           <label class="lbl">Status:
@@ -65,12 +66,17 @@
                       <td class="menu-cell" (click)="$event.stopPropagation()">
                         <span class="actions">
                           <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + r.ref" (click)="select(r, 'resolution')"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
-                          <button type="button" class="icon-btn" aria-label="More actions" (click)="menuRef.set(menuRef() === r.ref ? null : r.ref)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                          <button type="button" class="icon-btn" aria-label="More actions" (click)="menuRef.set(menuRef() === r.ref ? null : r.ref); reopening.set(null)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
                         </span>
                         @if (menuRef() === r.ref) {
                           <div class="menu">
                             @if (c.status !== 'Closed') { <button type="button" (click)="select(r); closeRecord()">Close record</button> }
-                            @else { <button type="button" (click)="reopen(r)">Reopen</button> }
+                            @else {
+                              @if (reopening() === r.ref) {
+                                <div class="confirm"><input class="control" placeholder="Why is it reopened?" [ngModel]="reason()" (ngModelChange)="reason.set($event)" aria-label="Reason for reopening" />
+                                  <button type="button" class="btn btn-sm btn-primary" [disabled]="!reason().trim()" (click)="reopen(r)">Reopen</button></div>
+                              } @else { <button type="button" (click)="askReopen(r)">Reopen</button> }
+                            }
                             <button type="button" (click)="select(r, 'approvals')">Approvals</button>
                             <button type="button" (click)="select(r, 'history')">History</button>
                           </div>
@@ -79,7 +85,7 @@
                     </tr>
                   }
                 } @empty {
-                  <tr><td colspan="9" class="empty">No records match the filters.</td></tr>
+                  <tr><td colspan="9" class="empty">{{ store.emptyText('No records match the filters.') }}</td></tr>
                 }
               </tbody>
             </table>
@@ -95,7 +101,7 @@
                 </button>
               }
             } @empty {
-              <p class="empty">No records match the filters.</p>
+              <p class="empty">{{ store.emptyText('No records match the filters.') }}</p>
             }
           </div>
         }
@@ -117,6 +123,9 @@
             <div class="dp-body">
               @switch (detailTab()) {
                 @case ('resolution') {
+                  @if (c.blockers?.length) {
+                    <div class="note"><span><strong>Before it can be closed:</strong> {{ c.blockers!.join(' ') }}</span></div>
+                  }
                   <div class="form-rows">
                     <label for="cl-summary">Resolution Summary <span class="req">*</span></label>
                     <div class="field">
@@ -127,7 +136,7 @@
                     <div class="field">
                       <select id="cl-method" class="control" [class.invalid]="invalid('method')" [(ngModel)]="form.method">
                         <option value="">Select method</option>
-                        @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+                        @for (m of methods(); track m) { <option [value]="m">{{ m }}</option> }
                       </select>
                       @if (invalid('method')) { <span class="field-error">Verification method is required</span> }
                     </div>
@@ -135,7 +144,7 @@
                     <div class="field">
                       <select id="cl-by" class="control" [class.invalid]="invalid('verifiedBy')" [(ngModel)]="form.verifiedBy">
                         <option value="">Select person</option>
-                        @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+                        @for (p of people(); track p.value) { <option [value]="p.value">{{ p.label }}</option> }
                       </select>
                       @if (invalid('verifiedBy')) { <span class="field-error">Verifier is required</span> }
                     </div>
@@ -165,7 +174,7 @@
                         @if (a.state === 'Approved') { <iee-status value="Approved" /> }
                         @else { <button type="button" class="btn btn-sm btn-primary" (click)="approve(i)">Approve</button> }
                       </li>
-                    }
+                    } @empty { <li class="empty">No approvals are needed.</li> }
                   </ul>
                 }
                 @case ('info') {
@@ -218,12 +227,12 @@
             <label class="btn btn-sm btn-outline upload"><lucide-icon [img]="icons.Upload" [size]="15" />Upload<input type="file" hidden (change)="upload($event)" /></label>
           </div>
           <ul class="files">
-            @for (a of c.attachments; track a.name) {
+            @for (a of c.attachments; track $index) {
               <li>
                 <lucide-icon [class]="a.kind === 'pdf' ? 'pdf' : 'kind'" [img]="kindIcons[a.kind]" [size]="19" />
                 <span>{{ a.name }}</span>
                 <span class="muted">{{ a.size }}</span>
-                <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + a.name" (click)="download(a.name)"><lucide-icon [img]="icons.Download" [size]="17" /></button>
+                <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + a.name" (click)="download(a.name, a.url)"><lucide-icon [img]="icons.Download" [size]="17" /></button>
               </li>
             } @empty {
               <li class="empty">No attachments yet.</li>

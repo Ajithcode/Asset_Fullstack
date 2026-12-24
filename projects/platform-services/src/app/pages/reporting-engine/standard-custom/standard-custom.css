@@ -38,6 +38,12 @@
 .preview-charts.no-donut { grid-template-columns: minmax(0, 1fr); }
 .chart-title { display: block; text-align: center; font-size: 13px; color: var(--mp-ink); }
 .preview-tbl { margin-top: 10px; }
+.result-tbl { max-height: 360px; overflow: auto; }
+.result-charts { display: grid; gap: 12px; }
+.result-charts.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.span-all { grid-column: 1 / -1; }
+.chips { margin-top: 8px; }
+.viz:disabled { opacity: 0.5; cursor: default; }
 
 /* Inline add forms */
 .inline-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 14px; align-items: end; margin-bottom: 14px; padding: 12px; border-radius: 10px; background: var(--mp-bg-soft); }

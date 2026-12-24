@@ -20,7 +20,7 @@
             <label class="inline">Module:
               <select class="select-sm" [ngModel]="module()" (ngModelChange)="setFilter('module', $event)">
                 <option value="All">All Modules</option>
-                @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+                @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
               </select>
             </label>
             <label class="inline">Priority:
@@ -31,7 +31,7 @@
             </label>
             <label class="inline">Status:
               <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)">
-                <option value="All">All</option><option>Active</option><option>Paused</option>
+                <option value="All">All</option><option>Active</option><option>Paused</option>@if (api) { <option>Inactive</option> }
               </select>
             </label>
             <div class="ne-views">
@@ -71,7 +71,7 @@
                 </thead>
                 <tbody>
                   @for (r of rows(); track r.id) {
-                    <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                    <tr class="clickable" [class.selected]="r.id === selected()?.id" (click)="select(r)">
                       <td class="ne-check" (click)="$event.stopPropagation()">
                         <input type="checkbox" [attr.aria-label]="'Select ' + r.name" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id, $any($event.target).checked); select(r)" />
                       </td>
@@ -94,7 +94,7 @@
                       </td>
                     </tr>
                   } @empty {
-                    <tr><td colspan="7" class="empty">No escalation rules match the filters.</td></tr>
+                    <tr><td colspan="7" class="empty">{{ store.emptyText('No escalation rules match the filters.') }}</td></tr>
                   }
                 </tbody>
               </table>
@@ -102,14 +102,14 @@
           } @else {
             <div class="ne-grid">
               @for (r of rows(); track r.id) {
-                <button type="button" class="ne-gcard" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                <button type="button" class="ne-gcard" [class.selected]="r.id === selected()?.id" (click)="select(r)">
                   <span class="between"><strong>{{ r.name }}</strong><span [class]="statusPill(r.status)">{{ r.status }}</span></span>
                   <span><span [class]="modulePill(r.module)">{{ r.module }}</span></span>
                   <span class="muted">{{ r.trigger }}</span>
                   <span class="strong">{{ levelsLabel(r) }}</span>
                 </button>
               } @empty {
-                <p class="empty">No escalation rules match the filters.</p>
+                <p class="empty">{{ store.emptyText('No escalation rules match the filters.') }}</p>
               }
             </div>
           }
@@ -123,7 +123,7 @@
             <div class="ne-flow">
               <div class="ne-flow-box ne-flow-event">
                 <lucide-icon [img]="icons.Bell" [size]="26" />
-                <span>Event Triggered<small>(e.g., {{ s.event }})</small></span>
+                <span>Event Triggered<small>({{ api ? s.event || s.trigger : 'e.g., ' + s.event }})</small></span>
               </div>
               @for (f of flow(); track $index) {
                 <lucide-icon class="ne-flow-arrow" [img]="icons.ArrowDown" [size]="18" />
@@ -175,8 +175,8 @@
                           }
                         </td>
                         <td class="ne-actions">
-                          <button type="button" class="icon-btn" title="Save" aria-label="Save level" (click)="saveLevel()"><lucide-icon [img]="icons.Check" [size]="17" /></button>
-                          <button type="button" class="icon-btn" title="Cancel" aria-label="Cancel edit" (click)="levelEdit.set(null); levelError.set('')"><lucide-icon [img]="icons.X" [size]="17" /></button>
+                          <button type="button" class="icon-btn" title="Save" aria-label="Save level" [disabled]="store.saving()" (click)="saveLevel()"><lucide-icon [img]="icons.Check" [size]="17" /></button>
+                          <button type="button" class="icon-btn" title="Cancel" aria-label="Cancel edit" (click)="cancelLevel()"><lucide-icon [img]="icons.X" [size]="17" /></button>
                         </td>
                       </tr>
                     } @else {
@@ -194,7 +194,7 @@
                   }
                 </tbody>
               </table>
-              <datalist id="ne-esc-to">@for (t of escalateTo; track t) { <option [value]="t"></option> }</datalist>
+              <datalist id="ne-esc-to">@for (t of escalateTo(); track t.value) { <option [value]="t.value">{{ t.label }}</option> }</datalist>
             </div>
           </section>
 
@@ -203,11 +203,11 @@
             <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Escalation Settings</h2></div>
             <div class="ne-settings">
               <label for="ne-esc-type">Escalation Type</label>
-              <select id="ne-esc-type" class="control" name="type" [(ngModel)]="settingsDraft.type">@for (t of escalationTypes; track t) { <option>{{ t }}</option> }</select>
+              <select id="ne-esc-type" class="control" name="type" [(ngModel)]="settingsDraft.type">@for (t of escalationTypes(); track t) { <option>{{ t }}</option> }</select>
               <label for="ne-esc-reset">Reset Escalation On</label>
-              <select id="ne-esc-reset" class="control" name="resetOn" [(ngModel)]="settingsDraft.resetOn">@for (t of resetOptions; track t) { <option>{{ t }}</option> }</select>
+              <select id="ne-esc-reset" class="control" name="resetOn" [(ngModel)]="settingsDraft.resetOn">@for (t of resetOptions(); track t) { <option>{{ t }}</option> }</select>
               <label for="ne-esc-hours">Work Hours</label>
-              <select id="ne-esc-hours" class="control" name="workHours" [(ngModel)]="settingsDraft.workHours">@for (t of workHours; track t) { <option>{{ t }}</option> }</select>
+              <select id="ne-esc-hours" class="control" name="workHours" [(ngModel)]="settingsDraft.workHours">@for (t of workHours(); track t.value) { <option [value]="t.value">{{ t.label }}</option> }</select>
               <span>Skip Weekends &amp; Holidays</span>
               <label class="switch ne-switch-end"><input type="checkbox" name="skipWeekends" aria-label="Skip weekends and holidays" [(ngModel)]="settingsDraft.skipWeekends" /><span class="track"></span></label>
               <span class="inline">Notify All Previous Levels
@@ -217,7 +217,7 @@
             </div>
             <div class="ne-foot">
               <button type="button" class="btn btn-outline btn-sm" (click)="cancelSettings()">Cancel</button>
-              <button type="submit" class="btn btn-primary btn-sm">Save Settings</button>
+              <button type="submit" class="btn btn-primary btn-sm" [disabled]="store.saving()">Save Settings</button>
             </div>
           </form>
         </div>
@@ -244,7 +244,7 @@
           <label class="field"><span class="field-label">Module <span class="req">*</span></span>
             <select class="control" name="module" [class.invalid]="submitted() && formErrors().module" [(ngModel)]="form.module">
               <option value="">Select module…</option>
-              @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+              @for (m of modules(); track m) { <option [value]="m">{{ m }}</option> }
             </select>
             @if (submitted() && formErrors().module) { <span class="field-error">Choose a module</span> }
           </label>
@@ -255,14 +255,17 @@
             <input class="control" name="trigger" placeholder="e.g. Approval not actioned within 4 hours" [class.invalid]="submitted() && formErrors().trigger" [(ngModel)]="form.trigger" />
             @if (submitted() && formErrors().trigger) { <span class="field-error">Trigger is required</span> }
           </label>
-          <label class="field"><span class="field-label">Triggering Event</span>
-            <input class="control" name="event" placeholder="e.g. WO Approval Pending" [(ngModel)]="form.event" />
+          <label class="field"><span class="field-label">Triggering Event @if (api) { <span class="req">*</span> }</span>
+            <input class="control" name="event" placeholder="e.g. WO Approval Pending" [attr.list]="api ? 'ne-esc-events' : null" [class.invalid]="submitted() && formErrors().event" [(ngModel)]="form.event" />
+            @if (api) { <datalist id="ne-esc-events">@for (e of events(); track e) { <option [value]="e"></option> }</datalist> }
+            @if (store.eventNote(form.event); as note) { <span class="field-hint">{{ note }}</span> }
+            @if (submitted() && formErrors().event) { <span class="field-error">Name the event that starts the escalation</span> }
           </label>
           <label class="field"><span class="field-label">Wait Time Unit</span>
             <select class="control" name="unit" [(ngModel)]="form.unit"><option value="min">Minutes</option><option value="hours">Hours</option></select>
           </label>
           <label class="field"><span class="field-label">Status</span>
-            <select class="control" name="status" [(ngModel)]="form.status"><option>Active</option><option>Paused</option></select>
+            <select class="control" name="status" [(ngModel)]="form.status"><option>Active</option><option>Paused</option>@if (form.status === 'Inactive') { <option>Inactive</option> }</select>
           </label>
 
           <div class="form-section">Escalation Levels</div>
@@ -285,7 +288,7 @@
                 <button type="button" class="icon-btn ne-del" aria-label="Remove level" [disabled]="form.levels.length === 1" (click)="removeFormLevel(i)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button>
               </div>
             }
-            <datalist id="ne-esc-to-form">@for (t of escalateTo; track t) { <option [value]="t"></option> }</datalist>
+            <datalist id="ne-esc-to-form">@for (t of escalateTo(); track t.value) { <option [value]="t.value">{{ t.label }}</option> }</datalist>
             @if (submitted() && formErrors().levels) { <span class="field-error">{{ formErrors().levels }}</span> }
             @if (form.levels.length < 5) { <button type="button" class="link" style="align-self: flex-start" (click)="addFormLevel()">+ Add level</button> }
           </div>
@@ -293,7 +296,7 @@
       </div>
       <div class="drawer-foot">
         <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-        <button type="submit" class="btn btn-primary">{{ editingId() ? 'Save Changes' : 'Create Rule' }}</button>
+        <button type="submit" class="btn btn-primary" [disabled]="store.saving()">{{ editingId() ? 'Save Changes' : 'Create Rule' }}</button>
       </div>
     </form>
   }

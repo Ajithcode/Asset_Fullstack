@@ -14,7 +14,7 @@
   </nav>
   <header class="head">
     <div><h1>Reservation Management – Reservation Request</h1><p>Create a new reservation for assets, specify purpose, duration and approval workflow.</p></div>
-    <div class="actions"><a class="btn" routerLink="../availability-calendar">← Back to Calendar</a><a class="btn" routerLink="../approval-booking">📅 Reservation List</a><button class="btn">Export ▾</button></div>
+    <div class="actions"><a class="btn" routerLink="../availability-calendar">← Back to Calendar</a><a class="btn" routerLink="../approval-booking">📅 Reservation List</a></div>
   </header>
 
   <div class="stepper">@for (s of steps; track s.n) { <button [class.on]="step() === s.n" (click)="step.set(s.n)"><i>{{ s.n }}</i><div><b>{{ s.t }}</b><span>{{ s.s }}</span></div></button> }</div>
@@ -23,15 +23,16 @@
     <div class="col">
       <div class="panel card"><h2>📅 Request Details</h2>
         <div class="form">
-          <label>Reservation ID<input type="text" value="Auto-generated" disabled /></label>
-          <label>Request Type *<select [ngModel]="requestType()" (ngModelChange)="requestType.set($event)"><option>Asset Reservation</option></select></label>
-          <label>Purpose *<select [ngModel]="purpose()" (ngModelChange)="purpose.set($event)">@for (p of purposes; track p) { <option>{{ p }}</option> }</select></label>
-          <label>Requested By *<select [ngModel]="requestor()" (ngModelChange)="setRequestor($event)">@for (p of people; track p.name) { <option>{{ p.name }}</option> }</select></label>
-          <label>Department *<select [ngModel]="dept()" (ngModelChange)="dept.set($event)">@for (p of departments; track p) { <option>{{ p }}</option> }</select></label>
-          <label>Priority *<select [ngModel]="priority()" (ngModelChange)="priority.set($event)">@for (p of priorities; track p) { <option>{{ p }}</option> }</select></label>
+          <label>Reservation ID<input type="text" [value]="editNumber() || 'Auto-generated'" disabled /></label>
+          <label>Request Type *<select [ngModel]="requestType()" (ngModelChange)="requestType.set($event)">@for (t of requestTypes(); track t) { <option>{{ t }}</option> }</select></label>
+          <label>Purpose *<input type="text" maxlength="200" [ngModel]="purpose()" (ngModelChange)="purpose.set($event)" placeholder="e.g. Client presentation" /></label>
+          <label>Requested By *<input type="text" list="rq-people" [ngModel]="requestor()" (ngModelChange)="setRequestor($event)" placeholder="Name" /></label>
+          <label>Department<input type="text" list="rq-depts" [ngModel]="dept()" (ngModelChange)="dept.set($event)" /></label>
           <label>Cost Center<input type="text" [ngModel]="costCenter()" (ngModelChange)="costCenter.set($event)" /></label>
           <label>Project / Work Order<input type="text" [ngModel]="project()" (ngModelChange)="project.set($event)" /></label>
           <label>Remarks<textarea rows="3" maxlength="500" [ngModel]="remarks()" (ngModelChange)="remarks.set($event)"></textarea><small>{{ remarks().length }} / 500</small></label>
+          <datalist id="rq-people">@for (p of people(); track p) { <option [value]="p"></option> }</datalist>
+          <datalist id="rq-depts">@for (p of departments(); track p) { <option [value]="p"></option> }</datalist>
         </div>
       </div>
     </div>
@@ -39,17 +40,20 @@
     <div class="col">
       <div class="panel card"><h2>📅 Reservation Period</h2>
         <div class="form">
-          <label>Reservation From (Start) *<input type="datetime-local" [ngModel]="from()" (ngModelChange)="from.set($event)" /></label>
-          <label>Reservation To (End) *<input type="datetime-local" [ngModel]="to()" (ngModelChange)="to.set($event)" /></label>
+          <label>Reservation From (Start) *<input type="datetime-local" [ngModel]="from()" (ngModelChange)="setPeriod('from', $event)" /></label>
+          <label>Reservation To (End) *<input type="datetime-local" [ngModel]="to()" (ngModelChange)="setPeriod('to', $event)" /></label>
           <label>Duration<div class="ro" [class.err]="!valid()">{{ durationText() }}</div></label>
-          <label class="chk"><input type="checkbox" [ngModel]="recurring()" (ngModelChange)="recurring.set($event)" />Recurring Reservation</label>
+          <label class="chk"><input type="checkbox" [ngModel]="recurring()" (ngModelChange)="setRecurring($event)" />Recurring Reservation</label>
+          @if (recurring()) {
+            <label>Repeat<select [ngModel]="pattern()" (ngModelChange)="pattern.set($event); recheck()">@for (p of patterns(); track p) { <option>{{ p }}</option> }</select></label>
+            <label>Occurrences (incl. the first)<input type="number" min="2" [max]="options()?.policy?.maxOccurrences ?? 52" [ngModel]="occurrences()" (ngModelChange)="occurrences.set(+$event); recheck()" /></label>
+          }
         </div>
       </div>
       <div class="panel card"><h2>📍 Location &amp; Custody</h2>
         <div class="form">
-          <label>Pickup Location *<select [ngModel]="location()" (ngModelChange)="location.set($event)">@for (l of locations; track l) { <option>{{ l }}</option> }</select></label>
-          <label>Return Location *<select [ngModel]="returnLocation()" (ngModelChange)="returnLocation.set($event)">@for (l of locations; track l) { <option>{{ l }}</option> }</select></label>
-          <label>Requested For (Custodian / User) *<select [ngModel]="reserveFor()" (ngModelChange)="reserveFor.set($event)">@for (p of people; track p.name) { <option>{{ p.name }}</option> }</select></label>
+          <label>Pickup Location<select [ngModel]="location()" (ngModelChange)="location.set($event)"><option value="">– Not specified –</option>@for (l of locations(); track l) { <option>{{ l }}</option> }</select></label>
+          <label>Requested For (Custodian / User)<input type="text" list="rq-people" [ngModel]="reserveFor()" (ngModelChange)="reserveFor.set($event)" placeholder="Defaults to the requestor" /></label>
           <label class="chk"><input type="checkbox" [ngModel]="autoOut()" (ngModelChange)="autoOut.set($event)" />Auto Check-Out at Start Time</label>
           <label class="chk"><input type="checkbox" [ngModel]="autoIn()" (ngModelChange)="autoIn.set($event)" />Auto Check-In at End Time</label>
         </div>
@@ -59,102 +63,79 @@
     <div class="col">
       <div class="panel card"><h2>📦 Asset or Asset Category</h2>
         <div class="form">
-          <div class="seg-row">
-            <label class="chk"><input type="radio" name="reserveBy" [checked]="reserveBy() === 'asset'" (change)="reserveBy.set('asset')" />Specific Asset(s)</label>
-            <label class="chk"><input type="radio" name="reserveBy" [checked]="reserveBy() === 'category'" (change)="reserveBy.set('category')" />Asset Category</label>
-          </div>
-          @if (reserveBy() === 'category') {
-            <label>Asset Category *<select [ngModel]="category()" (ngModelChange)="category.set($event)">@for (c of categories; track c) { <option>{{ c }}</option> }</select></label>
-            <label>Required Quantity *<input type="number" min="1" [ngModel]="qty()" (ngModelChange)="qty.set(+$event)" /></label>
-          } @else {
-            <label>Required Quantity<input type="text" [value]="requiredQty() + ' (selected assets)'" disabled /></label>
-          }
-          <label>Alternative Asset Preference<select [ngModel]="altPref()" (ngModelChange)="altPref.set($event)">@for (a of altPrefs; track a) { <option>{{ a }}</option> }</select></label>
+          <label>Asset Category (filters the asset list)<select [ngModel]="category()" (ngModelChange)="setCategory($event)"><option value="">All Categories</option>@for (c of categories(); track c) { <option>{{ c }}</option> }</select></label>
+          <label>Required Quantity<input type="text" [value]="requiredQty() + ' (selected assets)'" disabled /></label>
         </div>
       </div>
-      @if (reserveBy() === 'asset') {
-        <div class="panel card"><h2>📦 Selected Assets ({{ assets().length }})
-          <select class="add" (change)="addAsset($any($event.target).value); $any($event.target).value = ''"><option value="">＋ Add Assets</option>@for (a of addable(); track a.id) { <option [value]="a.id">{{ a.id }} – {{ a.name }}</option> }</select></h2>
-          <table><thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-            @for (a of assets(); track a.id; let i = $index) {
-              <tr><td>{{ i + 1 }}</td><td class="id">{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.category }}</td><td><span [class]="'st ' + (a.status === 'Available' ? 'ok' : 'warn')">{{ a.status }}</span>@if (isBlocked(a.id)) { <span class="flag" title="Overlap or maintenance block in the chosen period">⚠</span> }</td><td><button class="ic r" (click)="removeAsset(a.id)">🗑</button></td></tr>
-            } @empty { <tr><td colspan="6" class="empty">No assets selected.</td></tr> }</tbody></table>
-          <p class="src-note">Asset info from the common Asset Master.</p>
-        </div>
-      } @else {
-        <div class="panel card"><h2>📦 {{ category() }} – {{ freeInCategory().length }} of {{ categoryAssets().length }} free</h2>
-          <table><thead><tr><th>Asset ID</th><th>Asset Name</th><th>Availability (Period)</th></tr></thead><tbody>
-            @for (a of categoryAssets(); track a.id) {
-              <tr><td class="id">{{ a.id }}</td><td>{{ a.name }}</td><td><span [class]="'st ' + (isBlocked(a.id) || a.status !== 'Available' ? 'warn' : 'ok')">{{ isBlocked(a.id) || a.status !== 'Available' ? 'Not Available' : 'Available' }}</span></td></tr>
-            }</tbody></table>
-        </div>
-      }
+      <div class="panel card"><h2>📦 Selected Assets ({{ assets().length }})
+        <select class="add" (change)="addAsset($any($event.target).value); $any($event.target).value = ''"><option value="">＋ Add Assets</option>@for (a of addable(); track a.assetId) { <option [value]="a.assetId">{{ a.assetCode }} – {{ a.assetName ?? '–' }} ({{ a.status }})</option> }</select></h2>
+        <table><thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+          @for (a of assets(); track a.id; let i = $index) {
+            <tr><td>{{ i + 1 }}</td><td class="id">{{ a.code }}</td><td>{{ a.name }}</td><td>{{ a.category }}</td><td><span [class]="'st ' + (a.status === 'Available' ? 'ok' : 'warn')">{{ a.status }}</span>@if (isBlocked(a.id)) { <span class="flag" title="Overlap or maintenance block in the chosen period">⚠</span> }</td><td><button class="ic r" (click)="removeAsset(a.id)">🗑</button></td></tr>
+          } @empty { <tr><td colspan="6" class="empty">{{ addable().length ? 'No assets selected.' : 'No reservable assets found.' }}</td></tr> }</tbody></table>
+        <p class="src-note">Asset info from the common Asset Master.</p>
+      </div>
       <div class="panel card"><h2>☺ Approval Workflow</h2>
         <ol class="steps">
-          <li class="cur"><i></i><div><b>Level 1 – Department Head</b><span>Neha Kulkarni (IT Head)</span></div><em class="w ok">Approved</em></li>
-          <li><i></i><div><b>Level 2 – Asset Manager</b><span>Vikram Joshi (Asset Manager)</span></div><em class="w pend">Pending</em></li>
-          <li><i></i><div><b>Level 3 – Operations (Optional)</b><span>Sanjay Patil (Operations)</span></div><em class="w">Not Required</em></li>
+          @for (a of approvers(); track a.level) {
+            <li><i></i><div><b>Level {{ a.level }} – {{ a.role }}{{ a.optional ? ' (Optional)' : '' }}</b><span>{{ a.name ?? a.userName ?? 'Any ' + a.role }}{{ a.condition ? ' · when ' + a.condition : '' }}</span></div><em class="w">{{ a.optional ? 'If required' : 'Required' }}</em></li>
+          } @empty { <li><i></i><div><b>Approval levels</b><span>Could not be loaded.</span></div></li> }
         </ol>
       </div>
-      <div class="panel card"><h2>📎 Attachments <label class="btn up">＋ Upload<input type="file" multiple hidden (change)="upload($event)" /></label></h2>
-        @for (f of attachments(); track $index; let i = $index) { <div class="att"><span class="file {{ f.type }}">▤</span><span class="id">{{ f.name }}</span><small>({{ f.size }})</small><button class="ic r" (click)="removeAttachment(i)">🗑</button></div> }
+      <div class="panel card"><h2>📎 Attachments</h2>
+        <p class="src-note">Not available yet – attachments are uploaded through the Media service, which this form is not connected to.</p>
       </div>
     </div>
 
     <div class="col">
       <div class="panel card"><h2>✓ Availability Check</h2>
-        @if (reserveBy() === 'asset' && !assets().length) { <div class="msg warn">No assets selected.</div> }
+        @if (!assets().length) { <div class="msg warn">No assets selected.</div> }
         @else if (!valid()) { <div class="msg warn">Invalid reservation period.</div> }
-        @else if (unavailable().length) { <div class="msg warn">Not available: {{ unavailable()[0].id }}{{ unavailable().length > 1 ? ' +' + (unavailable().length - 1) : '' }} for the requested period.</div> }
-        @else if (!hasBlocking()) { <div class="msg ok">✔ {{ reserveBy() === 'asset' ? 'All selected assets are' : requiredQty() + ' asset(s) of ' + category() + ' are' }} available for the requested period.</div> }
-        @if (valid()) {
+        @else if (checking()) { <div class="msg">Checking availability…</div> }
+        @else if (checkError()) { <div class="msg warn">{{ checkError() }}</div> }
+        @else if (check(); as c) { <div [class]="'msg ' + (c.allAvailable ? 'ok' : 'warn')">{{ c.allAvailable ? '✔ ' : '' }}{{ c.message }}@if (c.periods.length > 1) { ({{ c.periods.length }} occurrences) }</div> }
+        @if (valid() && check()) {
           @for (c of conflicts(); track c.text) { <div class="msg warn line">⚠ <b>Overlap:</b> {{ c.text }}</div> }
           @for (m of maintWarnings(); track m.text) { <div class="msg maint line">🛠 <b>Maintenance block:</b> {{ m.text }}</div> }
-          @if (shortfall()) { <div class="msg warn line">⚠ Only {{ freeInCategory().length }} of {{ requiredQty() }} required {{ category() }} asset(s) are free in this period.</div> }
-          @for (p of policyWarnings(); track p) { <div class="msg warn line">📘 <b>Policy:</b> {{ p }}</div> }
-          @if (hasBlocking()) { <p class="hint">{{ allowAlternative() ? 'An alternative asset will be proposed by the approver (' + altPref() + ').' : 'Submission is blocked – change the dates or allow an alternative asset.' }}</p> }
-          @for (c of conflicts(); track c.text) {
-            @if (myWait(c); as w) {
-              <div class="rx-wl on"><span>⏳ On waitlist for {{ c.assetId }} – position <span class="wl-pos">#{{ position(w) }}</span> ({{ w.id }}). You are promoted automatically if {{ w.blockingRv }} is cancelled or rejected.</span><button class="btn" (click)="leaveWaitlist(w)">Leave Waitlist</button></div>
-            } @else {
-              <div class="rx-wl"><span>⏳ Slot taken for {{ c.assetId }}{{ c.rv ? ' (' + c.rv + ')' : '' }} – {{ queueLength(c) }} already waiting.</span><button class="btn" (click)="joinWaitlist(c)">＋ Join Waitlist</button></div>
-            }
-          }
+          @for (w of warnings(); track w.text) { <div class="msg line">ℹ <b>Note:</b> {{ w.text }}</div> }
+          @if (hasBlocking()) { <p class="hint">Submission is blocked – change the dates or choose an alternative asset.</p> }
           @if (alternatives().length) {
-            <div class="rx-alt"><b>✦ Recommended alternative assets <i class="ds be">BE</i></b>
-              @for (a of alternatives(); track a.forId + a.asset.id) {
-                <div class="alt"><span class="sc">{{ a.score }}%</span><strong>{{ a.asset.icon }} {{ a.asset.id }} – {{ a.asset.name }}</strong><span>{{ reserveBy() === 'asset' ? 'Instead of ' + a.forId + ' · ' : '' }}{{ a.why }} · 📍 {{ a.asset.location }}</span><button class="btn" (click)="useAlternative(a)">Use this</button></div>
+            <div class="rx-alt"><b>✦ Free alternative assets <i class="ds be">BE</i></b>
+              @for (a of alternatives(); track a.forId + a.asset.assetId) {
+                <div class="alt"><span class="sc">{{ a.asset.status }}</span><strong>📦 {{ a.asset.assetCode }} – {{ a.asset.assetName ?? '–' }}</strong><span>Instead of {{ code(a.forId) }} · same category · 📍 {{ a.asset.location ?? '–' }}</span><button class="btn" (click)="useAlternative(a)">Use this</button></div>
               }
-              @for (id of altBlocked(); track id) { <span class="none">No free alternative for {{ id }} in this period – join the waitlist or change the dates.</span> }
+              @for (id of altBlocked(); track id) { <span class="none">No free alternative for {{ code(id) }} in this period – change the dates.</span> }
             </div>
-          } @else if (hasBlocking() && allowAlternative()) {
-            <div class="rx-alt"><span class="none">No free alternative asset found in this period – join the waitlist or change the dates.</span></div>
+          } @else if (hasBlocking()) {
+            <div class="rx-alt"><span class="none">No free alternative asset found in this period – change the dates.</span></div>
           }
         }
-        <p class="rx-reval">🔁 Availability is checked now and re-validated at booking confirmation (conflict prevention): if the slot was taken or blocked in the meantime, the booking is not confirmed and an alternative or the waitlist is offered.</p>
+        <p class="rx-reval">🔁 Availability is checked now and re-validated at booking confirmation (conflict prevention): if the slot was taken or blocked in the meantime, the booking is not confirmed.</p>
       </div>
       <div class="panel card"><h2>✦ Asset Utilization (Selected)</h2>
-        <div class="util"><div class="gauge"><strong>72%</strong><span>Reservation<br />Utilization</span></div><dl class="mini"><dt>Total Assets</dt><dd>10</dd><dt>Reserved</dt><dd>3</dd><dt>In Use</dt><dd>4</dd><dt>Available</dt><dd>3</dd><dt>Actual Utilization</dt><dd>58%</dd></dl></div>
-        <p class="u-meta"><b>Period:</b> {{ util.period }}<br /><b>Reservation:</b> {{ util.reservationMethod }}<br /><b>Actual:</b> {{ util.actualMethod }}<br />{{ util.basis }}.</p>
+        @if (util(); as u) {
+          <div class="util"><div class="gauge"><strong>{{ u.utilizationPercent }}%</strong><span>Reservation<br />Utilization</span></div><dl class="mini"><dt>Total Assets</dt><dd>{{ u.totalAssets }}</dd><dt>Reserved</dt><dd>{{ u.reserved }}</dd><dt>In Use</dt><dd>{{ u.inUse }}</dd><dt>Maintenance</dt><dd>{{ u.underMaintenance }}</dd><dt>Available</dt><dd>{{ u.available }}</dd></dl></div>
+          <p class="u-meta"><b>Period:</b> {{ u.from.slice(0, 10) }} – {{ u.to.slice(0, 10) }} (UTC)<br /><b>Scope:</b> {{ u.categories.length ? u.categories.join(', ') : 'All reservable assets' }}<br />Reserved and in-use working hours ÷ all working hours of the month.</p>
+        } @else { <p class="u-meta">Utilization is not loaded.</p> }
       </div>
       <div class="panel card"><h2>📘 Reservation Policy <button class="ic" (click)="showPolicy.set(!showPolicy())">{{ showPolicy() ? '▴' : '▾' }}</button></h2>
-        @if (showPolicy()) { <dl class="pol">@for (p of policy; track p.label) { <dt>{{ p.label }}</dt><dd>{{ p.value }}</dd> }</dl> }
-        @else { <p class="u-meta">Max 3 days · Up to 30 days ahead · Max 3 active per user · 2 hr pickup grace, then auto no-show cancellation.</p> }
-        <p class="u-meta">🔒 Source: Administration – Reservation Policy master <i class="ds lm">LM</i> · inherits Company → Site → Category → Asset. <a routerLink="../availability-calendar">View full configuration</a></p>
+        @if (showPolicy()) { <dl class="pol">@for (p of policy(); track p.label) { <dt>{{ p.label }}</dt><dd>{{ p.value }}</dd> }</dl> }
+        @else if (policy().length) { <p class="u-meta">{{ policy()[0].value }} · {{ options()?.policy?.maxAdvanceDays }} days ahead · max {{ options()?.policy?.maxAssets }} assets per reservation.</p> }
+        <p class="u-meta">🔒 Source: Reservation settings of the Movement &amp; Custody service. <a routerLink="../availability-calendar">View full configuration</a></p>
       </div>
       <div class="panel card"><h2>🗒 Reservation Summary</h2>
         <dl>
-          <dt>Request Type</dt><dd>{{ requestType() }}</dd><dt>Purpose</dt><dd>{{ purpose() }}</dd><dt>Priority</dt><dd>{{ priority() }}</dd>
-          <dt>{{ reserveBy() === 'asset' ? 'Assets' : 'Category' }}</dt><dd>{{ reserveBy() === 'asset' ? assets().length : category() + ' × ' + requiredQty() }}</dd>
-          <dt>From</dt><dd>{{ fmt(from()) }}</dd><dt>To</dt><dd>{{ fmt(to()) }}</dd><dt>Duration</dt><dd>{{ durationText() }}</dd>
-          <dt>Pickup / Return</dt><dd>{{ location() }} / {{ returnLocation() }}</dd><dt>Requested By / For</dt><dd>{{ requestor() }} / {{ reserveFor() }}</dd>
-          <dt>Project / WO</dt><dd>{{ project() }}</dd><dt>Approval</dt><dd>2 Level(s)</dd>
-          <dt>Approval Status</dt><dd><span [class]="'st ' + (status() === 'Draft' ? 'draft' : 'warn')">{{ status() }}</span></dd>
+          <dt>Request Type</dt><dd>{{ requestType() || '–' }}</dd><dt>Purpose</dt><dd>{{ purpose() || '–' }}</dd>
+          <dt>Assets</dt><dd>{{ assets().length }}</dd>
+          <dt>From</dt><dd>{{ fmt(from()) }}</dd><dt>To</dt><dd>{{ fmt(to()) }}</dd><dt>Duration</dt><dd>{{ durationText() }}{{ recurring() ? ' × ' + occurrences() : '' }}</dd>
+          <dt>Pickup Location</dt><dd>{{ location() || '–' }}</dd><dt>Requested By / For</dt><dd>{{ requestor() || '–' }} / {{ reserveFor() || requestor() || '–' }}</dd>
+          <dt>Project / WO</dt><dd>{{ project() || '–' }}</dd><dt>Approval</dt><dd>{{ approvers().length }} Level(s)</dd>
+          <dt>Status</dt><dd><span [class]="'st ' + (status() === 'Draft' ? 'draft' : 'warn')">{{ status() }}</span></dd>
         </dl>
       </div>
     </div>
   </div>
 
   @if (toast()) { <div class="toast">{{ toast() }}</div> }
-  <div class="foot"><button class="btn" (click)="cancel()">Cancel</button><button class="btn" (click)="saveDraft()">Save as Draft</button><button class="btn primary" (click)="submit()">➤ Submit for Approval</button></div>
+  <div class="foot"><button class="btn" (click)="cancel()">Cancel</button><button class="btn" [disabled]="saving()" (click)="saveDraft()">{{ isDraft() ? 'Save as Draft' : 'Save Changes' }}</button>@if (isDraft()) { <button class="btn primary" [disabled]="saving()" (click)="submit()">➤ Submit for Approval</button> }</div>
 </section>

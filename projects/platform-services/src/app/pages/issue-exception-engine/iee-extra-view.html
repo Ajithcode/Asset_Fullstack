@@ -15,17 +15,17 @@
           <table class="tbl">
             <thead><tr><th>#</th><th>Record</th><th>Evidence / Document</th><th>Source</th><th>Added On</th><th></th></tr></thead>
             <tbody>
-              @for (e of evidence(); track e.ref + e.name; let i = $index) {
+              @for (e of evidence(); track $index; let i = $index) {
                 <tr class="clickable" [class.selected]="e.ref === store.selectedRef()" (click)="select(e.ref)">
                   <td>{{ i + 1 }}</td>
                   <td class="link">{{ e.ref }}</td>
                   <td><span class="inline"><lucide-icon class="kind" [img]="kindIcons[e.kind]" [size]="17" />{{ e.name }}</span></td>
                   <td>{{ e.source }}</td>
                   <td class="nowrap">{{ e.addedOn }}</td>
-                  <td><button type="button" class="icon-btn" aria-label="Download" (click)="$event.stopPropagation(); download(e.name, e.ref)"><lucide-icon [img]="Download" [size]="17" /></button></td>
+                  <td><button type="button" class="icon-btn" aria-label="Download" (click)="$event.stopPropagation(); download(e.name, e.ref, e.url)"><lucide-icon [img]="Download" [size]="17" /></button></td>
                 </tr>
               } @empty {
-                <tr><td colspan="6" class="empty">No evidence matches the filter.</td></tr>
+                <tr><td colspan="6" class="empty">{{ store.emptyText('No evidence matches the filter.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -52,9 +52,11 @@
         </mk-card>
       }
     </div>
+    @if (telemetry) {
     <mk-card title="Telemetry Trend – AST-0011 (UPS 100 kVA)" note="27 Nov 2026">
       <ra-cartesian-chart [labels]="telemetryLabels" [series]="telemetrySeries" [height]="240" yTitle="°C" [rightMax]="10" />
     </mk-card>
+    }
   }
 
   @case ('findings') {
@@ -64,16 +66,19 @@
           <table class="tbl">
             <thead><tr><th>Ref. No.</th><th>Finding (Root Cause)</th><th>RCA</th><th>Action (CAPA)</th><th>Owner</th><th>Due Date</th><th>Status</th></tr></thead>
             <tbody>
-              @for (r of store.lifecycle(); track r.ref) {
+              @for (f of findings(); track f.key) {
+                @let r = f.r;
                 <tr class="clickable" [class.selected]="r.ref === store.selectedRef()" (click)="select(r.ref)">
                   <td class="link nowrap">{{ r.ref }}</td>
                   <td>{{ r.rca?.rootCause || '–' }}</td>
                   <td>@if (r.rca) { <iee-status [value]="r.rca.status" /> } @else { – }</td>
-                  <td>@if (r.capa) { <span class="strong">{{ r.capa.id }}</span><span class="cell-sub">{{ r.capa.title }}</span> } @else { – }</td>
-                  <td class="nowrap">{{ r.capa?.owner || r.inv?.owner }}</td>
-                  <td class="nowrap">{{ r.capa ? isoDateLabel(r.capa.due) : '–' }}</td>
-                  <td>@if (r.capa) { <iee-status [value]="r.capa.status" /> }</td>
+                  <td>@if (f.c; as c) { <span class="strong">{{ c.id }}</span><span class="cell-sub">{{ c.title }}</span> } @else { – }</td>
+                  <td class="nowrap">{{ f.c?.owner || r.inv?.owner }}</td>
+                  <td class="nowrap">{{ f.c ? isoDateLabel(f.c.due) : '–' }}</td>
+                  <td>@if (f.c; as c) { <iee-status [value]="c.status" /> }</td>
                 </tr>
+              } @empty {
+                <tr><td colspan="7" class="empty">{{ store.emptyText('No findings yet.') }}</td></tr>
               }
             </tbody>
           </table>
@@ -96,7 +101,7 @@
                 <td><a class="link" [routerLink]="base + '/incidents'" (click)="select(r.ref)">{{ r.ref }}</a><span class="cell-sub">{{ r.title }}</span></td>
                 <td><iee-type [type]="r.type" /></td>
                 <td>{{ r.asset }}</td>
-                <td><a class="link" [routerLink]="base + '/investigation'" (click)="select(r.ref)">{{ r.inv?.phase }}</a></td>
+                <td><a class="link" [routerLink]="base + '/investigation'" (click)="select(r.ref)">{{ r.inv?.phase ?? '–' }}</a></td>
                 <td>@if (r.rca) { <a class="link" [routerLink]="base + '/root-cause'" (click)="select(r.ref)">{{ r.rca.id }}</a><span class="cell-sub">{{ r.rca.status }}</span> }</td>
                 <td>@if (r.capa) { <a class="link" [routerLink]="base + '/capa'" (click)="select(r.ref)">{{ r.capa.id }}</a><span class="cell-sub">{{ r.capa.status }}</span> }</td>
                 <td>@if (r.closure) { <a class="link" [routerLink]="base + '/closure'" (click)="select(r.ref)"><iee-status [value]="r.closure.status" /></a> }</td>
@@ -117,7 +122,7 @@
         <ra-cartesian-chart [labels]="stageLabels" [series]="stageSeries()" [height]="230" [showValues]="true" [legend]="false" />
       </mk-card>
       <mk-card title="Reported vs Closed" note="Last 6 months">
-        <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries" [height]="230" />
+        <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries()" [height]="230" />
       </mk-card>
     </div>
     <mk-card title="Lifecycle Summary">

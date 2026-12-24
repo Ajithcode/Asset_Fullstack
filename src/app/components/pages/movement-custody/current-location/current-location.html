@@ -9,43 +9,39 @@
       <label class="live">Live Tracking
         <button type="button" class="switch" [class.on]="live()" (click)="live.set(!live())" aria-label="Toggle live tracking"><span></span></button>
       </label>
-      <button type="button" class="btn">Refresh (10s)</button>
+      <button type="button" class="btn" (click)="refresh()">Refresh (10s)</button>
       <button type="button" class="btn" (click)="view.set('map')">Map View</button>
-      <button type="button" class="btn">Export</button>
+      <button type="button" class="btn" [disabled]="exporting()" (click)="exportCsv()">{{ exporting() ? 'Exporting…' : 'Export' }}</button>
     </div>
   </header>
 
   <div class="kpis">
-    @for (k of kpis; track k.label) {
+    @for (k of kpis(); track k.label) {
       <div class="kpi" [class]="'kpi ' + k.tone">
         <strong>{{ k.value }}</strong>
         <span>{{ k.label }}</span>
       </div>
     }
   </div>
-  <p class="kpi-note">{{ breakdown }}</p>
-  <p class="kpi-note">The "Last Seen &gt; 24h" bucket uses a configurable threshold – it is evaluated per asset type / tracking technology by the Location Freshness Policy.
+  @if (breakdown()) { <p class="kpi-note">{{ breakdown() }}</p> }
+  <p class="kpi-note">The "Last Seen &gt; {{ summary()?.freshnessHours ?? 24 }}h" bucket uses a configurable threshold – it is evaluated per asset type by the Location Freshness Policy.
     <button type="button" class="linkbtn" (click)="showPolicy.set(!showPolicy())">{{ showPolicy() ? 'Hide' : 'View' }} Location Freshness Policy</button>
   </p>
   @if (showPolicy()) {
     <div class="panel policy">
       <div class="pol-head">
         <h2>Location Freshness Policy <span class="dsrc be">BE</span></h2>
-        <small class="muted">Fresh ≤ fresh threshold · Aging ≤ stale threshold · Stale beyond. Edit a value to re-evaluate freshness.</small>
+        <small class="muted">Fresh ≤ freshness threshold · Stale ("Last Seen &gt; threshold") beyond.</small>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Tracking Technology</th><th>Asset Type</th><th>Fresh up to (min)</th><th>Stale after (min)</th><th>Summary</th></tr></thead>
+          <thead><tr><th>Scope</th><th>Stale after</th><th>Summary</th></tr></thead>
           <tbody>
-            @for (p of policies(); track p.key) {
-              <tr>
-                <td class="id">{{ p.tech }}</td>
-                <td>{{ p.assetType }}</td>
-                <td><input class="num" type="number" min="1" [ngModel]="p.freshMin" (ngModelChange)="setPolicy(p.key, 'freshMin', $event)" [attr.aria-label]="p.tech + ' fresh threshold'" /></td>
-                <td><input class="num" type="number" min="1" [ngModel]="p.staleMin" (ngModelChange)="setPolicy(p.key, 'staleMin', $event)" [attr.aria-label]="p.tech + ' stale threshold'" /></td>
-                <td class="muted">Fresh ≤ {{ fmtMin(p.freshMin) }}, Stale &gt; {{ fmtMin(p.staleMin) }}</td>
-              </tr>
-            }
+            <tr>
+              <td class="id">Default (server setting)</td>
+              <td>{{ summary() ? summary()!.freshnessHours + ' h' : '–' }}</td>
+              <td class="muted">Policies per site, category or asset type are configured on the server and override this default. Viewing and editing them here is not available yet.</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -53,24 +49,34 @@
   }
 
   <div class="filters">
-    <label>Asset Type<select><option>All Types</option></select></label>
+    <label>Asset Type
+      <select [ngModel]="assetType()" (ngModelChange)="setFilter(assetType, $event)">
+        <option value="">All Types</option>
+        @for (t of filters()?.assetTypes ?? []; track t) { <option [value]="t">{{ t }}</option> }
+      </select>
+    </label>
     <label>Category
-      <select [ngModel]="category()" (ngModelChange)="category.set($event)">
+      <select [ngModel]="category()" (ngModelChange)="setFilter(category, $event)">
         <option value="">All Categories</option>
-        @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+        @for (c of filters()?.categories ?? []; track c) { <option [value]="c">{{ c }}</option> }
       </select>
     </label>
     <label>Location / Site
-      <select [ngModel]="site()" (ngModelChange)="site.set($event)">
+      <select [ngModel]="site()" (ngModelChange)="setFilter(site, $event)">
         <option value="">All Locations</option>
-        @for (s of sites; track s) { <option [value]="s">{{ s }}</option> }
+        @for (s of filters()?.locations ?? []; track s) { <option [value]="s">{{ s }}</option> }
       </select>
     </label>
-    <label>Custodian<select><option>All Custodians</option></select></label>
+    <label>Custodian
+      <select [ngModel]="custodian()" (ngModelChange)="setFilter(custodian, $event)">
+        <option value="">All Custodians</option>
+        @for (c of filters()?.custodians ?? []; track c) { <option [value]="c">{{ c }}</option> }
+      </select>
+    </label>
     <label>Status
-      <select [ngModel]="status()" (ngModelChange)="status.set($event)">
+      <select [ngModel]="status()" (ngModelChange)="setFilter(status, $event)">
         <option value="">All Status</option>
-        @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+        @for (s of filters()?.statuses ?? []; track s) { <option [value]="s">{{ s === 'Stale' ? 'Last Seen > ' + (summary()?.freshnessHours ?? 24) + 'h' : s }}</option> }
       </select>
     </label>
     <label>Reconciliation
@@ -79,53 +85,64 @@
         @for (r of reconResults; track r) { <option [value]="r">{{ r }}</option> }
       </select>
     </label>
-    <input class="search" type="search" placeholder="Search by Asset ID, Name, Serial, Tag..." [ngModel]="search()" (ngModelChange)="search.set($event)" />
+    <input class="search" type="search" placeholder="Search by Asset ID, Name, Serial, Tag..." [ngModel]="search()" (ngModelChange)="onSearch($event)" />
   </div>
+  @if (error()) { <div class="alert">{{ error() }}</div> }
 
   <div class="grid">
     <div class="panel table-panel">
       <div class="tabs">
         <button type="button" [class.on]="listTab() === 'list'" (click)="listTab.set('list')">Asset List</button>
         <button type="button" [class.on]="listTab() === 'recon'" (click)="listTab.set('recon')">Location Reconciliation
-          @if (reconSummary()[1].value) { <span class="count-badge">{{ reconSummary()[1].value }}</span> }
+          @if (summary()?.locationMismatches) { <span class="count-badge">{{ summary()!.locationMismatches }}</span> }
         </button>
       </div>
       @if (listTab() === 'list') {
-        <h2>Assets ({{ filtered().length === assets.length ? totalLabel : filtered().length }})</h2>
+        <h2>Assets ({{ totalCount().toLocaleString('en-US') }})</h2>
         <div class="table-wrap">
           <table>
             <thead>
               <tr><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Current Location</th><th>Location Source</th><th>Custodian</th><th>Last Seen</th><th>Status</th></tr>
             </thead>
             <tbody>
-              @for (a of filtered(); track a.id) {
-                <tr [class.sel]="a.id === selectedId()" (click)="select(a.id)">
-                  <td class="id">{{ a.id }}</td>
-                  <td>{{ a.name }}</td>
-                  <td>{{ a.category }}</td>
-                  <td>
-                    <b>{{ a.site }}</b> › {{ a.area }}
-                    @if (reconOf(a) === 'Mismatch') { <span class="flag bad" title="Observed location differs from expected location: {{ a.expectedLocation }}">⚠ Mismatch</span> }
-                    @if (reconOf(a) === 'Mismatch Confirmed') { <span class="flag warn" title="Mismatch confirmed by manual verification">⚠ Confirmed</span> }
-                  </td>
-                  <td class="nowrap">{{ a.locSource }} <span [class]="'conf ' + confClass(a.confidence)">{{ a.confidence }}%</span></td>
-                  <td>
-                    @if (a.custodian !== '—') { <span class="av">{{ initials(a.custodian) }}</span> }
-                    {{ a.custodian }}
-                  </td>
-                  <td>{{ a.lastSeen }} <span [class]="'conf ' + freshClass(freshnessOf(a))">{{ freshnessOf(a) }}</span></td>
-                  <td><span class="st" [class]="'st ' + statusClass(a.status)">● {{ a.status }}</span></td>
-                </tr>
-              } @empty {
-                <tr><td colspan="8" class="empty">No assets match the filters.</td></tr>
+              @if (loading() && !rows().length) {
+                <tr><td colspan="8" class="empty">Loading assets…</td></tr>
+              } @else {
+                @for (a of filtered(); track a.assetId) {
+                  <tr [class.sel]="a.assetId === selectedId()" (click)="select(a.assetId)">
+                    <td class="id">{{ a.assetCode }}</td>
+                    <td>{{ a.assetName || '–' }}</td>
+                    <td>{{ a.category || '–' }}</td>
+                    <td>
+                      {{ a.currentLocation || '–' }}
+                      @if (reconOf(a) === 'Mismatch') { <span class="flag bad" title="Seen at another site than the registered location: {{ a.registeredLocation }}">⚠ Mismatch</span> }
+                      @if (reconOf(a) === 'Mismatch Confirmed') { <span class="flag warn" title="Mismatch confirmed by manual verification">⚠ Confirmed</span> }
+                    </td>
+                    <td class="nowrap">{{ a.locationSource }}</td>
+                    <td>
+                      @if (a.custodian) { <span class="av">{{ initials(a.custodian) }}</span> }
+                      {{ a.custodian || '–' }}
+                    </td>
+                    <td>{{ fmtDateTime(a.lastSeenAt) }} @if (freshnessOf(a); as f) { <span [class]="'conf ' + freshClass(f)">{{ f }}</span> }</td>
+                    <td><span class="st" [class]="'st ' + statusClass(a.status)">● {{ a.statusLabel }}</span></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="8" class="empty">{{ error() ? 'Assets could not be loaded.' : 'No assets match the filters.' }}</td></tr>
+                }
               }
             </tbody>
           </table>
         </div>
         <footer class="pager">
-          <span>Showing 1 – {{ filtered().length }} of {{ totalLabel }}</span>
-          <span class="pages"><button class="on">1</button><button>2</button><button>3</button><button>4</button><button>5</button><button>…</button><button>5,000</button></span>
-          <span>Rows per page: <select><option>10</option><option>25</option><option>50</option></select></span>
+          <span>Showing {{ rangeLabel() }} of {{ totalCount().toLocaleString('en-US') }}</span>
+          <span class="pages">
+            <button type="button" (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>
+            @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="go(p)">{{ p.toLocaleString('en-US') }}</button> }
+            <button type="button" (click)="go(page() + 1)" [disabled]="page() >= totalPages()">›</button>
+          </span>
+          <span>Rows per page:
+            <select [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)"><option [value]="10">10</option><option [value]="25">25</option><option [value]="50">50</option></select>
+          </span>
         </footer>
       } @else {
         <div class="recon-sum">
@@ -133,33 +150,41 @@
             <div [class]="'kpi sm ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div>
           }
         </div>
-        <p class="recon-hint">Assigned, expected, observed, last known and verified locations are kept separately. A device seeing an asset elsewhere never changes its assigned location – mismatches are resolved by manual verification or a movement request.</p>
+        <p class="recon-hint">Registered (expected), observed, last known and verified locations are kept separately. A device seeing an asset elsewhere never changes its registered location – mismatches are resolved by manual verification or a movement request. Counts above are for the assets on this page.</p>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Asset ID</th><th>Assigned Location</th><th>Expected Location</th><th>Observed Location</th><th>Last Known Location</th><th>Verified Location</th><th>Source / Confidence</th><th>Result</th><th>Action</th></tr>
+              <tr><th>Asset ID</th><th>Assigned Location</th><th>Expected Location</th><th>Observed Location</th><th>Last Known Location</th><th>Verified Location</th><th>Source</th><th>Result</th><th>Action</th></tr>
             </thead>
             <tbody>
-              @for (a of filtered(); track a.id) {
-                <tr [class.sel]="a.id === selectedId()" (click)="select(a.id)">
-                  <td class="id">{{ a.id }}</td>
-                  <td>{{ a.assignedLocation }}</td>
-                  <td>{{ a.expectedLocation }}</td>
-                  <td [class.diff]="isMismatch(a)">{{ observed(a) || '—' }}</td>
-                  <td>{{ a.lastKnownLocation }}</td>
+              @for (a of filtered(); track a.assetId) {
+                <tr [class.sel]="a.assetId === selectedId()" (click)="select(a.assetId)">
+                  <td class="id">{{ a.assetCode }}</td>
+                  <td>{{ a.registeredLocation || '–' }}</td>
+                  <td>{{ a.registeredLocation || '–' }}</td>
+                  <td [class.diff]="!!observed(a) && a.locationMismatch">{{ observed(a) || '—' }}</td>
+                  <td>{{ lastKnown(a) }}</td>
                   <td>
-                    @if (verificationOf(a); as v) { {{ v.location }}<br /><small class="muted">{{ v.by }} · {{ v.at }}</small> } @else { — }
+                    @if (isVerified(a)) { {{ a.currentLocation }}<br /><small class="muted">{{ a.locationSource }} · {{ fmtDateTime(a.lastSeenAt) }}</small> } @else { — }
                   </td>
-                  <td class="nowrap">{{ a.locSource }} · {{ a.accuracy }} <span [class]="'conf ' + confClass(a.confidence)">{{ a.confidence }}%</span></td>
+                  <td class="nowrap">{{ a.locationSource }}</td>
                   <td><span [class]="'st ' + reconClass(reconOf(a))">● {{ reconOf(a) }}</span></td>
                   <td><button type="button" class="btn sm" (click)="$event.stopPropagation(); openReconciliation(a)">Verify Location</button></td>
                 </tr>
               } @empty {
-                <tr><td colspan="9" class="empty">No assets match the filters.</td></tr>
+                <tr><td colspan="9" class="empty">{{ loading() ? 'Loading assets…' : 'No assets match the filters.' }}</td></tr>
               }
             </tbody>
           </table>
         </div>
+        <footer class="pager">
+          <span>Showing {{ rangeLabel() }} of {{ totalCount().toLocaleString('en-US') }}</span>
+          <span class="pages">
+            <button type="button" (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>
+            @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="go(p)">{{ p.toLocaleString('en-US') }}</button> }
+            <button type="button" (click)="go(page() + 1)" [disabled]="page() >= totalPages()">›</button>
+          </span>
+        </footer>
       }
     </div>
 
@@ -168,19 +193,41 @@
         <div class="tabs">
           <button [class.on]="view() === 'map'" (click)="view.set('map')">Map View</button>
           <button [class.on]="view() === 'floor'" (click)="view.set('floor')">Floor Plan</button>
-          <select class="floor"><option>Riverside Plant – Zone A</option></select>
+          @if (mapData()?.floorPlans?.length) {
+            <select class="floor" [ngModel]="mapData()!.floorPlanId ?? ''" (ngModelChange)="setFloor($event)" aria-label="Floor plan">
+              @for (f of mapData()!.floorPlans; track f.floorPlanId) { <option [value]="f.floorPlanId">{{ floorLabel(f) }} ({{ f.visitCount }})</option> }
+            </select>
+          }
         </div>
-        <div class="plan">
-          <div class="z store">Store</div>
-          <div class="z line1">Zone A</div>
-          <div class="z line2">Zone B<i class="pin"></i></div>
-          <div class="z line3">Zone C</div>
-          <div class="z maint">Maintenance</div>
-          <div class="z asm">Assembly</div>
-          <div class="callout"><b>{{ selected().id }}</b><br />{{ selected().area.split('› ').pop() }}
-            @if (isMismatch(selected())) { <br /><span class="flag bad">⚠ Expected: {{ selected().expectedLocation.split('› ').pop() }}</span> }
+        @if (mapData()?.map; as m) {
+          <div class="plan plan-img">
+            @if (m.fileUrl) { <img class="plan-bg" [src]="m.fileUrl" [alt]="m.name ?? 'Floor plan'" /> }
+            <svg class="plan-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              @for (zn of m.zones; track zn.zoneId) {
+                @if (zn.points.length > 2) {
+                  <polygon [attr.points]="zonePoints(zn.points)" [attr.fill]="(zn.color || '#6d28d9') + '33'" [attr.stroke]="zn.color || '#6d28d9'" vector-effect="non-scaling-stroke" />
+                } @else if (zn.radius) {
+                  <ellipse [attr.cx]="zn.x + zn.w / 2" [attr.cy]="zn.y + zn.h / 2" [attr.rx]="zn.w / 2" [attr.ry]="zn.h / 2" [attr.fill]="(zn.color || '#6d28d9') + '33'" [attr.stroke]="zn.color || '#6d28d9'" vector-effect="non-scaling-stroke" />
+                } @else {
+                  <rect [attr.x]="zn.x" [attr.y]="zn.y" [attr.width]="zn.w" [attr.height]="zn.h" [attr.fill]="(zn.color || '#6d28d9') + '33'" [attr.stroke]="zn.color || '#6d28d9'" vector-effect="non-scaling-stroke" />
+                }
+              }
+            </svg>
+            @for (zn of m.zones; track zn.zoneId) { <span class="zlabel" [style.left.%]="zn.x + zn.w / 2" [style.top.%]="zn.y">{{ zn.name }}</span> }
+            @for (mk of mapData()!.markers; track mk.assetId) {
+              <i class="pin mk" [class.on]="mk.assetId === selectedId()" [style.left.%]="mk.x" [style.top.%]="mk.y" [title]="mk.assetCode + ' – ' + (mk.zoneName ?? '') + ' (' + mk.status + ')'" (click)="select(mk.assetId)"></i>
+            }
+            @if (selectedMarker(); as mk) {
+              <div class="callout" [style.left.%]="mk.x" [style.top.%]="mk.y"><b>{{ mk.assetCode }}</b><br />{{ mk.zoneName || '–' }}
+                @if (selectedRow()?.locationMismatch) { <br /><span class="flag bad">⚠ Expected: {{ shortName(selectedRow()?.registeredLocation) }}</span> }
+              </div>
+            }
           </div>
-        </div>
+        } @else {
+          <div class="plan plan-empty">
+            <p class="empty">{{ mapLoading() ? 'Loading floor plan…' : mapError() || 'No located assets on a floor plan for these filters.' }}</p>
+          </div>
+        }
       </div>
 
       <div class="panel">
@@ -188,147 +235,129 @@
           <button [class.on]="tab() === 'details'" (click)="tab.set('details')">Asset Details</button>
           <button [class.on]="tab() === 'history'" (click)="tab.set('history')">Location History</button>
         </div>
-        @if (tab() === 'details') {
+        @if (!selectedRow()) {
+          <div class="detail"><p class="empty">{{ detailsLoading() || loading() ? 'Loading…' : detailsError() || 'Select an asset to see its details.' }}</p></div>
+        } @else if (tab() === 'details') {
+          @let a = selectedRow()!;
+          @let d = details();
           <div class="detail">
             <div class="d-head">
               <div>
-                <h3>{{ selected().id }}</h3>
-                <p>{{ selected().name }}</p>
-                <span class="st" [class.ok]="selected().custodian !== '—'" [class.warn]="selected().custodian === '—'">{{ custodyOf(selected()) }}</span>
-                @if (isMismatch(selected())) { <span class="flag bad">⚠ Location Mismatch</span> }
+                <h3>{{ a.assetCode }}</h3>
+                <p>{{ a.assetName || '–' }}</p>
+                @if (d) { <span class="st" [class.ok]="d.custodyStatus !== 'Not In Custody'" [class.warn]="d.custodyStatus === 'Not In Custody'">{{ d.custodyStatus }}</span> }
+                @if (a.locationMismatch) { <span class="flag bad">⚠ Location Mismatch</span> }
               </div>
-              <div class="d-btns"><button class="btn">Move Asset</button><button class="btn">Transfer Custody</button></div>
+              <div class="d-btns">
+                <a class="btn" routerLink="/movement-custody/asset-movement" [class.disabled]="actionOf('move-asset')?.enabled === false" [title]="actionOf('move-asset')?.disabledReason ?? ''">Move Asset</a>
+                <a class="btn" routerLink="/movement-custody/custody-management" [class.disabled]="actionOf('transfer-custody')?.enabled === false" [title]="actionOf('transfer-custody')?.disabledReason ?? ''">Transfer Custody</a>
+              </div>
             </div>
             <div class="d-btns cmd-row">
-              <button type="button" class="btn sm" (click)="openManual()">Manual Location Update</button>
-              <button type="button" class="btn sm" [disabled]="!canFlash(selected())" (click)="flashLed(selected())"
-                [title]="canFlash(selected()) ? 'Send a Flash LED command to the tag' : 'Only available for online BLE trackers with an LED'">Locate Asset / Flash LED</button>
-              @if (ledState()[selected().id]; as s) {
-                <span [class]="'cmd ' + (s === 'Sent' ? 'warn' : 'ok')">{{ s === 'Sent' ? '⟳ Command Sent' : '✓ Acknowledged by tag' }}</span>
-              }
+              <button type="button" class="btn sm" [disabled]="saving()" (click)="openManual()">Manual Location Update</button>
             </div>
+            @if (detailsError()) { <div class="alert">{{ detailsError() }}</div> }
+            @if (actionError() && !manualOpen()) { <div class="alert">{{ actionError() }}</div> }
             <dl>
-              <dt>Category</dt><dd>{{ selected().category }}</dd>
-              <dt>Model</dt><dd>{{ selected().model }}</dd>
-              <dt>Serial No.</dt><dd>{{ selected().serial }}</dd>
-              <dt>Tag ID</dt><dd>{{ selected().tagId }}</dd>
-              <dt>Custodian</dt><dd>{{ selected().custodian }}</dd>
-              <dt>Current Location</dt><dd>{{ selected().site }} › {{ selected().area }}</dd>
-              <dt>Last Seen</dt><dd>{{ selected().lastSeen }}</dd>
-              <dt>Status</dt><dd>{{ selected().status }}</dd>
-              <dt>Movement</dt><dd>{{ selected().movement }}</dd>
-              <dt>Source</dt><dd>{{ selected().source }}</dd>
-              <dt>Condition</dt><dd>{{ selected().condition }}</dd>
-              <dt>Location Source</dt><dd>{{ selected().locSource }}</dd>
-              <dt>Confidence</dt><dd><span [class]="'conf ' + confClass(selected().confidence)">{{ selected().confidence }}%</span></dd>
-              <dt>Accuracy</dt><dd>{{ selected().accuracy }}</dd>
-              <dt>Location Freshness</dt><dd>{{ selected().freshness }} <span [class]="'conf ' + freshClass(freshnessOf(selected()))">{{ freshnessOf(selected()) }}</span>
-                @if (policyOf(selected()); as p) { <small class="muted">(policy {{ p.tech }}: fresh ≤ {{ fmtMin(p.freshMin) }}, stale &gt; {{ fmtMin(p.staleMin) }})</small> } <span class="dsrc be">BE</span></dd>
-              <dt>Device Health</dt><dd><span [class]="'st ' + healthClass(selected().deviceHealth)">● {{ selected().deviceHealth }}</span></dd>
-              <dt>Battery Level</dt><dd>{{ batteryLabel(selected()) }}</dd>
-              <dt>Tracking Technology</dt><dd>{{ trackingOf(selected()).tech }} <span class="dsrc fd">FD</span></dd>
-              <dt>Tracking Device</dt>
-              <dd><span [class]="'st ' + (trackingOf(selected()).online ? 'ok' : 'bad')">● {{ trackingOf(selected()).online ? 'Online' : 'Offline' }}</span>
-                <small class="muted">– last communication {{ trackingOf(selected()).lastComm }}</small> <span class="dsrc fd">FD</span></dd>
-              <dt>Tracking</dt>
-              <dd>
-                <button type="button" class="switch sm" [class.on]="isTracking(selected())" (click)="toggleTracking(selected())" aria-label="Toggle tracking"><span></span></button>
-                {{ isTracking(selected()) ? 'Enabled' : 'Disabled' }} <span class="dsrc fe">FE</span>
-              </dd>
-              <dt>Last Verified By / Date</dt><dd>{{ lastVerified(selected()) }} <span class="dsrc fe">FE</span></dd>
-              @if (manualUpdates()[selected().id]; as m) {
-                <dt>Manual Location Update</dt>
-                <dd>{{ m.location }} <small class="muted">– {{ m.reason }}@if (m.note) { · {{ m.note }} } ({{ m.by }}, {{ m.at }})</small> <span class="dsrc fe">FE</span></dd>
+              <dt>Category</dt><dd>{{ a.category || '–' }}</dd>
+              <dt>Asset Type</dt><dd>{{ a.assetType || '–' }}</dd>
+              <dt>Model</dt><dd>{{ a.model || '–' }}</dd>
+              <dt>Serial No.</dt><dd>{{ a.serialNumber || '–' }}</dd>
+              <dt>Tag ID</dt><dd>{{ a.tagIds.length ? a.tagIds.join(', ') : '–' }}</dd>
+              <dt>Custodian</dt><dd>{{ a.custodian || '–' }}</dd>
+              <dt>Current Location</dt><dd>{{ a.currentLocation || '–' }}</dd>
+              <dt>Last Seen</dt><dd>{{ fmtDateTime(a.lastSeenAt) }}</dd>
+              <dt>Status</dt><dd>{{ a.statusLabel }}</dd>
+              <dt>Movement</dt><dd>{{ d?.movement ?? a.movementStatus }}</dd>
+              @if (d?.previousLocation) {
+                <dt>Previous Location</dt><dd>{{ d!.previousLocation }} <small class="muted">(left {{ fmtDateTime(d!.previousLeftAt) }})</small></dd>
               }
+              <dt>Condition</dt><dd>{{ d?.condition || '–' }}</dd>
+              <dt>Location Source</dt><dd>{{ a.locationSource }}</dd>
+              <dt>Location Freshness</dt><dd>
+                @if (freshnessOf(a); as f) { <span [class]="'conf ' + freshClass(f)">{{ f }}</span> } @else { – }
+                @if (summary(); as s) { <small class="muted">(stale after {{ s.freshnessHours }} h)</small> } <span class="dsrc be">BE</span></dd>
+              <dt>Device Health</dt><dd>@if (a.connectivity) { <span [class]="'st ' + healthClass(a.connectivity)">● {{ a.connectivity }}</span> } @else { – }</dd>
+              <dt>Battery Level</dt><dd>{{ batteryLabel(a) }}</dd>
+              <dt>Tracking Technology</dt><dd>{{ d?.tracking?.technology || '–' }} <span class="dsrc fd">FD</span></dd>
+              <dt>Tracking Device</dt>
+              <dd>
+                @if (d?.tracking; as t) {
+                  {{ t.gatewayName || t.gatewayId || '–' }} <small class="muted">– last communication {{ fmtDateTime(t.lastSeenAt) }}@if (t.rssi !== null) { · RSSI {{ t.rssi }} dBm }</small> <span class="dsrc fd">FD</span>
+                } @else { – }
+              </dd>
+              <dt>Last Verified By / Date</dt>
+              <dd>@if (d?.verification; as v) { {{ v.verifiedBy || '–' }} · {{ fmtDateTime(v.verifiedAt) }} } @else { Not verified } <span class="dsrc be">BE</span></dd>
             </dl>
 
             <h4 class="sec">Location Reconciliation</h4>
-            @if (reconOf(selected()) === 'Mismatch') {
-              <div class="alert">⚠ Observed location differs from the expected location. The assignment is unchanged – verify the location manually.</div>
+            @if (reconOf(a) === 'Mismatch') {
+              <div class="alert">⚠ Observed location differs from the registered location. The registration is unchanged – verify the location manually.</div>
             }
             <dl>
-              <dt>Assigned Location</dt><dd>{{ selected().assignedLocation }} <small class="muted">({{ selected().assignedTo }})</small></dd>
-              <dt>Expected Location</dt><dd>{{ selected().expectedLocation }} <small class="muted">({{ selected().expectedReason }})</small></dd>
-              <dt>Observed Location</dt><dd [class.diff]="isMismatch(selected())">{{ observed(selected()) || 'Not located' }}</dd>
-              <dt>Last Known Location</dt><dd>{{ selected().lastKnownLocation }} <small class="muted">({{ selected().lastSeen }})</small></dd>
+              <dt>Assigned Location</dt><dd>{{ a.registeredLocation || '–' }}</dd>
+              <dt>Expected Location</dt><dd>{{ a.registeredLocation || '–' }} <small class="muted">(registered location)</small></dd>
+              <dt>Observed Location</dt><dd [class.diff]="a.locationMismatch && !!d?.tracking">{{ d?.tracking?.locationPath || 'Not located' }}</dd>
+              <dt>Last Known Location</dt><dd>{{ lastKnown(a) }} @if (a.lastSeenAt) { <small class="muted">({{ fmtDateTime(a.lastSeenAt) }})</small> }</dd>
               <dt>Verified Location</dt>
               <dd>
-                @if (verificationOf(selected()); as v) {
-                  {{ v.location }} <small class="muted">– {{ v.by }}, {{ v.at }}@if (v.note) { · {{ v.note }} }</small>
+                @if (d?.verification; as v) {
+                  {{ v.location }} <small class="muted">– {{ v.method }}, {{ v.verifiedBy || '–' }}, {{ fmtDateTime(v.verifiedAt) }}@if (v.remarks) { · {{ v.remarks }} }</small>
                 } @else { Not verified }
               </dd>
-              <dt>Result</dt><dd><span [class]="'st ' + reconClass(reconOf(selected()))">● {{ reconOf(selected()) }}</span></dd>
+              <dt>Result</dt><dd><span [class]="'st ' + reconClass(reconOf(a))">● {{ reconOf(a) }}</span></dd>
             </dl>
             @if (verifying()) {
               <div class="verify">
                 <label>Asset physically found at
-                  <select [ngModel]="verifyLocation()" (ngModelChange)="verifyLocation.set($event)">
-                    @for (o of verifyOptions(); track o) { <option [value]="o">{{ o }}</option> }
-                  </select>
+                  <input type="text" list="cl-verify-locations" [ngModel]="verifyLocation()" (ngModelChange)="verifyLocation.set($event)" placeholder="Choose or type a location" />
+                  <datalist id="cl-verify-locations">
+                    @for (o of verifyOptions(); track o) { <option [value]="o"></option> }
+                  </datalist>
                 </label>
                 <label>Note
-                  <input type="text" placeholder="Optional remark" [ngModel]="verifyNote()" (ngModelChange)="verifyNote.set($event)" />
+                  <input type="text" placeholder="Optional remark" maxlength="500" [ngModel]="verifyNote()" (ngModelChange)="verifyNote.set($event)" />
                 </label>
                 <div class="d-btns">
-                  <button type="button" class="btn primary" (click)="confirmVerify()">Confirm Verification</button>
+                  <button type="button" class="btn primary" [disabled]="saving() || !verifyLocation().trim()" (click)="confirmVerify()">{{ saving() ? 'Saving…' : 'Confirm Verification' }}</button>
                   <button type="button" class="btn" (click)="verifying.set(false)">Cancel</button>
                 </div>
               </div>
             } @else {
-              <div class="d-btns verify-btns"><button type="button" class="btn primary" (click)="startVerify()">Verify Location</button></div>
+              <div class="d-btns verify-btns">
+                <button type="button" class="btn primary" [disabled]="actionOf('verify-location')?.enabled === false" [title]="actionOf('verify-location')?.disabledReason ?? ''" (click)="startVerify()">Verify Location</button>
+                @if (d?.verification) { <button type="button" class="btn" [disabled]="saving()" (click)="clearVerification()">Clear Verification</button> }
+              </div>
             }
 
             <h4 class="sec">Status Dimensions</h4>
             <dl>
-              <dt>Location</dt><dd>{{ selected().status }}</dd>
-              <dt>Motion</dt><dd>{{ motionOf(selected()) }}</dd>
-              <dt>Tracking</dt><dd>{{ selected().deviceHealth }}</dd>
-              <dt>Assignment</dt><dd>Assigned – {{ selected().assignedTo }}</dd>
-              <dt>Custody</dt><dd>{{ custodyOf(selected()) }}</dd>
-              <dt>Usage</dt><dd>{{ selected().condition }}</dd>
-              <dt>Lifecycle</dt><dd>Active <span class="dsrc lm">LM</span></dd>
-              <dt>Movement</dt><dd>{{ reconOf(selected()) === 'Mismatch' ? 'No authorized movement' : 'Authorized / not moving' }} <span class="dsrc be">BE</span></dd>
-              <dt>Maintenance</dt><dd>Operational <span class="dsrc lm">LM</span></dd>
-              <dt>Availability</dt><dd>{{ selected().status === 'Not Located' ? 'Unavailable' : 'Available' }} <span class="dsrc be">BE</span></dd>
+              <dt>Location</dt><dd>{{ a.statusLabel }}</dd>
+              <dt>Motion</dt><dd>{{ a.movementStatus }}</dd>
+              <dt>Tracking</dt><dd>{{ a.connectivity || (a.tagIds.length ? '–' : 'No tag mapped') }}</dd>
+              <dt>Custody</dt><dd>{{ d?.custodyStatus ?? '–' }}</dd>
+              <dt>Lifecycle</dt><dd>{{ d?.lifecycleStatus || '–' }} <span class="dsrc lm">LM</span></dd>
             </dl>
-            <p class="muted small-note">Each status dimension is independent and owned by its module – see the multi-status example below.
-              <button type="button" class="linkbtn" (click)="selectExample()">Open AST-0012</button></p>
           </div>
         } @else {
-          <div class="detail"><p class="empty">Location history for {{ selected().id }} is shown on the Location History page.</p></div>
+          <div class="detail"><p class="empty">Location history for {{ selectedRow()!.assetCode }} is shown on the
+            <a routerLink="/movement-custody/location-history" [queryParams]="{ asset: selectedRow()!.assetId }">Location History</a> page.</p></div>
         }
       </div>
     </div>
   </div>
-
-  <div class="panel multi">
-    <div class="pol-head">
-      <h2>Multi-Status Example – AST-0012 Electric Forklift 2 Ton</h2>
-      <small class="muted">An asset holds independent status dimensions; each one is maintained by its owning module.</small>
-    </div>
-    <div class="ms-grid">
-      @for (m of multiStatus; track m.dim) {
-        <div class="ms">
-          <span class="ms-dim">{{ m.dim }} <span [class]="'dsrc ' + m.src.toLowerCase()">{{ m.src }}</span></span>
-          <strong>{{ m.value }}</strong>
-          <small class="muted">{{ m.owner }}</small>
-        </div>
-      }
-    </div>
-    <div class="alert ms-alert">⚠ System exception: Asset detected outside its expected location without an authorized movement record.</div>
-  </div>
 </section>
 
-@if (manualOpen()) {
+@if (manualOpen() && selectedRow(); as a) {
   <div class="modal-bg" (click)="manualOpen.set(false)">
     <div class="modal" role="dialog" aria-modal="true" aria-label="Manual Location Update" (click)="$event.stopPropagation()">
-      <h3>Manual Location Update – {{ selected().id }}</h3>
-      <p class="muted">Records where the asset is now (source: Manual). The assigned location is not changed. The update is written to the audit trail.</p>
-      <label>New Location <span class="dsrc fe">FE</span>
-        <select [ngModel]="manualLocation()" (ngModelChange)="manualLocation.set($event)">
-          @for (o of manualLocations; track o) { <option [value]="o">{{ o }}</option> }
-          @if (!manualLocations.includes(manualLocation()) && manualLocation()) { <option [value]="manualLocation()">{{ manualLocation() }}</option> }
-        </select>
+      <h3>Manual Location Update – {{ a.assetCode }}</h3>
+      <p class="muted">Records where the asset is now (source: Manual). The registered location is not changed. The update is written to the audit trail and shown until a newer tag reading arrives.</p>
+      <label>New Location <span class="req">*</span>
+        <input type="text" list="cl-manual-locations" maxlength="300" [ngModel]="manualLocation()" (ngModelChange)="manualLocation.set($event)" placeholder="Choose or type a location" />
+        <datalist id="cl-manual-locations">
+          @for (o of verifyOptions(); track o) { <option [value]="o"></option> }
+        </datalist>
       </label>
       <label>Reason <span class="req">*</span>
         <select [ngModel]="manualReason()" (ngModelChange)="manualReason.set($event)">
@@ -337,15 +366,15 @@
         </select>
       </label>
       <label>Audit Note
-        <textarea rows="3" placeholder="Visible in the audit trail" [ngModel]="manualNote()" (ngModelChange)="manualNote.set($event)"></textarea>
+        <textarea rows="3" maxlength="450" placeholder="Visible in the audit trail" [ngModel]="manualNote()" (ngModelChange)="manualNote.set($event)"></textarea>
       </label>
       <dl class="audit">
-        <dt>Updated By</dt><dd>You <span class="dsrc be">BE</span></dd>
-        <dt>Previous Location</dt><dd>{{ observed(selected()) || 'Not located' }}</dd>
+        <dt>Previous Location</dt><dd>{{ a.currentLocation || 'Not located' }}</dd>
         <dt>Source</dt><dd>Manual</dd>
       </dl>
+      @if (actionError()) { <div class="alert">{{ actionError() }}</div> }
       <div class="d-btns">
-        <button type="button" class="btn primary" [disabled]="!manualReason() || !manualLocation()" (click)="saveManual()">Save Update</button>
+        <button type="button" class="btn primary" [disabled]="saving() || !manualReason() || !manualLocation().trim()" (click)="saveManual()">{{ saving() ? 'Saving…' : 'Save Update' }}</button>
         <button type="button" class="btn" (click)="manualOpen.set(false)">Cancel</button>
       </div>
     </div>

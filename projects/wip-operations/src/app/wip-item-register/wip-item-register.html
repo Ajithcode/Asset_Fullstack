@@ -48,9 +48,9 @@
   <!-- Filters -->
   <div class="card filters">
     <label class="search"><input class="control" [ngModel]="search()" (ngModelChange)="search.set($event)" name="search" placeholder="Search item ID, serial, barcode, RFID EPC, job, carrier, tracker..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
-    <label class="filter"><span>WIP Status</span><select [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event)" name="fStatus"><option value="">All</option>@for (s of statuses; track s) {<option [value]="s">{{ s }}</option>}</select></label>
-    <label class="filter"><span>Quality</span><select [ngModel]="fQuality()" (ngModelChange)="fQuality.set($event)" name="fQuality"><option value="">All</option>@for (s of qualities; track s) {<option [value]="s">{{ s }}</option>}</select></label>
-    <label class="filter"><span>Job Order</span><select [ngModel]="fJob()" (ngModelChange)="fJob.set($event)" name="fJob"><option value="">All Jobs</option>@for (j of jobs; track j.code) {<option [value]="j.code">{{ j.code }}</option>}</select></label>
+    <label class="filter"><span>WIP Status</span><select [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event)" name="fStatus"><option value="">All</option>@for (s of statuses(); track s) {<option [value]="s">{{ s }}</option>}</select></label>
+    <label class="filter"><span>Quality</span><select [ngModel]="fQuality()" (ngModelChange)="fQuality.set($event)" name="fQuality"><option value="">All</option>@for (s of qualities(); track s) {<option [value]="s">{{ s }}</option>}</select></label>
+    <label class="filter"><span>Job Order</span><select [ngModel]="fJob()" (ngModelChange)="fJob.set($event)" name="fJob"><option value="">All Jobs</option>@for (j of jobs(); track j.code) {<option [value]="j.code">{{ j.code }}</option>}</select></label>
     <label class="filter"><span>Station</span><select [ngModel]="fStation()" (ngModelChange)="fStation.set($event)" name="fStation"><option value="">All Stations</option>@for (s of stations(); track s) {<option [value]="s">{{ s }}</option>}</select></label>
     <label class="filter"><span>Priority</span><select [ngModel]="fPriority()" (ngModelChange)="fPriority.set($event)" name="fPriority"><option value="">All</option><option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option></select></label>
     <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
@@ -83,7 +83,7 @@
           <tr [class.is-editing]="openId() === i.id">
             <td class="code"><a class="link" (click)="view(i)">{{ i.id }}</a><span class="sub">{{ i.mesRef || 'No MES ref' }}</span></td>
             <td>{{ i.productCode }}<span class="sub">{{ i.description }}</span></td>
-            <td>{{ i.serial }}<span class="sub">Batch {{ i.batch }}</span></td>
+            <td>{{ i.serial }}<span class="sub">@if (i.batch) { Batch {{ i.batch }} }</span></td>
             <td class="r">{{ i.qty }} {{ i.uom }}</td>
             <td><span class="link">{{ i.jobCode }}</span><span class="sub">{{ jobTitle(i.jobCode) }}</span></td>
             <td>
@@ -93,7 +93,7 @@
             <td>{{ i.stage }}<span class="sub">{{ i.station }}</span></td>
             <td>{{ i.lastLocation }}<span class="sub"><span class="ds" [attr.data-ds]="locationDs(i)">{{ locationDs(i) }}</span> {{ i.locationSource }}</span></td>
             <td>{{ fmt(i.lastSeen) }}</td>
-            <td><span [class]="'pill pill--' + dwellTone(i)">{{ i.dwellMin }} / {{ i.maxDwellMin }} min</span></td>
+            <td><span [class]="'pill pill--' + dwellTone(i)">{{ i.dwellMin }}{{ i.maxDwellMin ? ' / ' + i.maxDwellMin : '' }} min</span></td>
             <td>{{ i.nextStation }}</td>
             <td><span [class]="'pill pill--' + qualityTone(i.quality)">{{ i.quality }}</span></td>
             <td><span [class]="'pill pill--' + statusTone(i.status)">{{ i.status }}</span></td>
@@ -101,7 +101,7 @@
             <td class="actions"><button type="button" class="icon-btn" (click)="view(i)" aria-label="View details" title="View details"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></td>
           </tr>
         } @empty {
-          <tr><td colspan="15" class="empty">No WIP items match the filters.</td></tr>
+          <tr><td colspan="15" class="empty">@if (loading()) { Loading WIP items… } @else if (error()) { {{ error() }} <button type="button" class="link-btn" (click)="load()">Retry</button> } @else if (!items().length) { No WIP items registered yet. } @else { No WIP items match the filters. }</td></tr>
         }
       </tbody>
     </table>
@@ -182,7 +182,7 @@
               <lucide-icon [img]="icons.Truck" [size]="16"></lucide-icon>
               <span>Location is <b>inherited from {{ i.carrier }}</b> while the item is linked. Unlinking keeps the last confirmed location.</span>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" (click)="unlink(i)"><lucide-icon [img]="icons.Link2Off" [size]="16"></lucide-icon>Unlink from {{ i.carrier }}</button>
+            <button type="button" class="btn btn-outline btn-sm" [disabled]="busy()" (click)="unlink(i)"><lucide-icon [img]="icons.Link2Off" [size]="16"></lucide-icon>Unlink from {{ i.carrier }}</button>
           } @else {
             <div class="wr-note">
               <lucide-icon [img]="icons.CircleAlert" [size]="16"></lucide-icon>

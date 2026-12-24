@@ -5,8 +5,7 @@ import {
 } from 'lucide-angular';
 import { MkCard, Toast, dateLabel } from '../../../kit';
 import {
-  DUR_UNITS, DurUnit, ESCALATION_CHANNELS, ESCALATION_ROLES, RECORD_TYPES, RecordType, SlaPriority, WorkDay,
-  fmtDur, priorityTone, slaStatusTone, splitDur, toMinutes
+  DUR_UNITS, DurUnit, RecordType, SlaPolicy, SlaPriority, WorkDay, fmtDur, priorityTone, slaStatusTone, splitDur, toMinutes
 } from './sla-common.data';
 import { SlaView } from './sla-common';
 import { SlaStore } from './sla-store';
@@ -32,20 +31,22 @@ interface TargetDraft {
 export class SlaConfig {
   @Input({ required: true }) view!: SlaView;
 
-  private readonly store = inject(SlaStore);
+  protected readonly store = inject(SlaStore);
   private readonly toast = inject(Toast);
 
   protected readonly icons = { CalendarDays, CalendarX, Clock, Network, Plus, Save, Search, Target, Trash2, Undo2, Workflow };
   protected readonly units = DUR_UNITS;
-  protected readonly recordTypes = RECORD_TYPES;
-  protected readonly roles = ESCALATION_ROLES;
-  protected readonly channels = ESCALATION_CHANNELS;
+  protected readonly recordTypes = this.store.recordTypes;
+  protected readonly roles = this.store.roles;
+  protected readonly channels = this.store.channels;
   protected readonly fmtDur = fmtDur;
   protected readonly priorityTone = priorityTone;
   protected readonly slaStatusTone = slaStatusTone;
 
   // ===== Rules & Targets =====
-  protected readonly targetDraft = signal<TargetDraft[]>(this.targetsToDraft());
+  // Drafts hold unsaved edits only (null: none), so data read again shows at once without losing an edit
+  private readonly targetEdit = signal<TargetDraft[] | null>(null);
+  protected readonly targetDraft = computed(() => this.targetEdit() ?? this.targetsToDraft());
   protected readonly targetErrors = signal<string[]>([]);
   protected readonly policySearch = signal('');
   protected readonly policyRows = computed(() => {
@@ -62,7 +63,7 @@ export class SlaConfig {
   }
 
   patchTarget(i: number, patch: Partial<TargetDraft>): void {
-    this.targetDraft.update((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+    this.targetEdit.set(this.targetDraft().map((r, j) => (j === i ? { ...r, ...patch } : r)));
   }
 
   saveTargets(): void {
@@ -77,61 +78,47 @@ export class SlaConfig {
     });
     this.targetErrors.set(errors);
     if (errors.length) return;
-    this.store.targets.set(rows.map((r) => ({
+    this.store.saveTargets(rows.map((r) => ({
       priority: r.priority, response: toMinutes(r.respVal, r.respUnit), resolution: toMinutes(r.resVal, r.resUnit), atRisk: r.atRisk, pauseOnHold: r.pauseOnHold
-    })));
-    this.toast.show('Priority targets saved');
+    })), () => { this.targetEdit.set(null); this.toast.show('Priority targets saved'); });
   }
 
   resetTargets(): void {
-    this.targetDraft.set(this.targetsToDraft());
+    this.targetEdit.set(null);
     this.targetErrors.set([]);
   }
 
   // ===== Applicability =====
-  protected readonly applyDraft = signal<Record<string, RecordType[]>>(this.applyFromStore());
+  /** Changed SLAs only */
+  private readonly applyDraft = signal<Record<string, RecordType[]>>({});
   protected readonly applySubmitted = signal(false);
-  protected readonly applyMissing = computed(() => Object.entries(this.applyDraft()).filter(([, v]) => !v.length).map(([k]) => k));
+  protected readonly policies = this.store.policies;
+  protected readonly applyMissing = computed(() => this.policies().filter((p) => !this.typesOf(p).length));
   protected readonly coverage = computed(() => {
-    const draft = this.applyDraft();
     const active = this.store.activePolicies();
-    return this.recordTypes.map((t) => {
-      const count = active.filter((p) => (draft[p.id] ?? []).includes(t)).length;
+    return this.recordTypes().map((t) => {
+      const count = active.filter((p) => this.typesOf(p).includes(t)).length;
       return { type: t, count, pct: active.length ? (count / active.length) * 100 : 0 };
     });
   });
-  protected readonly policies = this.store.policies;
 
-  private applyFromStore(): Record<string, RecordType[]> {
-    return Object.fromEntries(this.store.policies().map((p) => [p.id, [...p.applicableTo]]));
+  protected typesOf(p: SlaPolicy): RecordType[] {
+    return this.applyDraft()[p.id] ?? p.applicableTo;
   }
 
-  applies(id: string, type: RecordType): boolean {
-    return (this.applyDraft()[id] ?? []).includes(type);
-  }
-
-  applyCount(id: string): number {
-    return (this.applyDraft()[id] ?? []).length;
-  }
-
-  toggleApply(id: string, type: RecordType): void {
-    this.applyDraft.update((d) => {
-      const cur = d[id] ?? [];
-      return { ...d, [id]: cur.includes(type) ? cur.filter((t) => t !== type) : [...cur, type] };
-    });
+  toggleApply(p: SlaPolicy, type: RecordType): void {
+    const cur = this.typesOf(p);
+    this.applyDraft.update((d) => ({ ...d, [p.id]: cur.includes(type) ? cur.filter((t) => t !== type) : [...cur, type] }));
   }
 
   saveApplicability(): void {
     this.applySubmitted.set(true);
     if (this.applyMissing().length) return;
-    const draft = this.applyDraft();
-    this.store.policies.update((list) => list.map((p) => ({ ...p, applicableTo: [...(draft[p.id] ?? p.applicableTo)] })));
-    this.applySubmitted.set(false);
-    this.toast.show('Applicability saved');
+    this.store.saveApplicability(this.applyDraft(), () => { this.resetApplicability(); this.toast.show('Applicability saved'); });
   }
 
   resetApplicability(): void {
-    this.applyDraft.set(this.applyFromStore());
+    this.applyDraft.set({});
     this.applySubmitted.set(false);
   }
 
@@ -158,20 +145,28 @@ export class SlaConfig {
     const e = this.levelErrors();
     if (e.trigger || e.notify || e.action) return;
     const l = this.newLevel();
-    this.store.escalation.update((list) => [...list, { level: list.length + 1, trigger: l.trigger, notify: l.notify, channel: l.channel, action: l.action.trim() }]);
-    this.newLevel.set({ trigger: 0, notify: '', channel: 'Email', action: '' });
-    this.levelSubmitted.set(false);
-    this.toast.show(`Escalation level ${this.levels().length} added`);
+    this.store.addLevel({ trigger: l.trigger, notify: l.notify, channel: l.channel, action: l.action.trim() }, () => {
+      this.newLevel.set({ trigger: 0, notify: '', channel: 'Email', action: '' });
+      this.levelSubmitted.set(false);
+      this.toast.show(`Escalation level ${this.levels().length} added`);
+    });
   }
 
   removeLevel(level: number): void {
-    this.store.escalation.update((list) => list.filter((l) => l.level !== level).map((l, i) => ({ ...l, level: i + 1 })));
-    this.toast.show(`Escalation level ${level} removed`);
+    this.store.removeLevel(level, () => this.toast.show(`Escalation level ${level} removed`));
   }
 
   // ===== SLA calendar =====
-  protected readonly hoursDraft = signal<WorkDay[]>(this.store.hours().map((h) => ({ ...h })));
-  protected readonly pauseDraft = signal(this.store.pauseOutsideHours());
+  private readonly hoursEdit = signal<WorkDay[] | null>(null);
+  protected readonly pauseEdit = signal<boolean | null>(null);
+  protected readonly zoneEdit = signal<string | null>(null);
+  protected readonly hoursDraft = computed(() => this.hoursEdit() ?? this.store.hours());
+  protected readonly pauseDraft = computed(() => this.pauseEdit() ?? this.store.pauseOutsideHours());
+  protected readonly zoneDraft = computed(() => this.zoneEdit() ?? this.store.timeZone());
+  protected readonly zones = computed(() => {
+    const all = this.store.api ? Intl.supportedValuesOf('timeZone') : [];
+    return all.includes(this.store.timeZone()) ? all : [this.store.timeZone(), ...all];
+  });
   protected readonly hoursError = signal('');
   protected readonly holidays = this.store.holidays;
   protected readonly newHoliday = signal({ date: '', name: '' });
@@ -186,21 +181,20 @@ export class SlaConfig {
   }
 
   patchDay(i: number, patch: Partial<WorkDay>): void {
-    this.hoursDraft.update((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+    this.hoursEdit.set(this.hoursDraft().map((r, j) => (j === i ? { ...r, ...patch } : r)));
   }
 
   saveCalendar(): void {
     const bad = this.hoursDraft().find((d) => d.working && (!d.start || !d.end || this.mins(d.end) <= this.mins(d.start)));
     this.hoursError.set(bad ? `${bad.day}: end time must be after start time.` : '');
     if (bad) return;
-    this.store.hours.set(this.hoursDraft().map((h) => ({ ...h })));
-    this.store.pauseOutsideHours.set(this.pauseDraft());
-    this.toast.show('SLA calendar saved');
+    this.store.saveCalendar(this.hoursDraft(), this.pauseDraft(), this.zoneDraft(), () => { this.resetCalendar(); this.toast.show('SLA calendar saved'); });
   }
 
   resetCalendar(): void {
-    this.hoursDraft.set(this.store.hours().map((h) => ({ ...h })));
-    this.pauseDraft.set(this.store.pauseOutsideHours());
+    this.hoursEdit.set(null);
+    this.pauseEdit.set(null);
+    this.zoneEdit.set(null);
     this.hoursError.set('');
   }
 
@@ -212,15 +206,15 @@ export class SlaConfig {
     this.holidaySubmitted.set(true);
     const h = this.newHoliday();
     if (!h.date || !h.name.trim()) return;
-    this.store.holidays.update((list) => [...list, { date: h.date, name: h.name.trim() }].sort((a, b) => a.date.localeCompare(b.date)));
-    this.newHoliday.set({ date: '', name: '' });
-    this.holidaySubmitted.set(false);
-    this.toast.show('Holiday added');
+    this.store.addHoliday({ date: h.date, name: h.name.trim() }, () => {
+      this.newHoliday.set({ date: '', name: '' });
+      this.holidaySubmitted.set(false);
+      this.toast.show('Holiday added');
+    });
   }
 
   removeHoliday(date: string): void {
-    this.store.holidays.update((list) => list.filter((h) => h.date !== date));
-    this.toast.show('Holiday removed');
+    this.store.removeHoliday(date, () => this.toast.show('Holiday removed'));
   }
 
   holidayLabel(iso: string): string {

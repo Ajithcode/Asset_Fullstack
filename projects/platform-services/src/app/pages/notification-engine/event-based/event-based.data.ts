@@ -1,8 +1,8 @@
 import { mockOnly, sampleDMY } from 'shared-ui';
 import { Channel } from '../common/notification-common.data';
 
-export type EventRuleStatus = 'Active' | 'Paused' | 'Inactive';
-export type Priority = 'High' | 'Medium' | 'Low';
+export type EventRuleStatus = 'Active' | 'Paused' | 'Inactive' | 'Draft';
+export type Priority = 'Critical' | 'High' | 'Medium' | 'Low';
 export type Operator = '=' | '!=' | '>' | '>=' | '<' | '<=' | 'is';
 
 export interface Condition {
@@ -28,6 +28,10 @@ export interface HistoryEntry {
 
 export interface EventRule {
   id: string;
+  /** Number shown for it (api mode, where `id` is the record's key) */
+  no?: string;
+  /** What the server keeps for it and this page doesn't show (api mode) */
+  kept?: { execution: string; template: string | null; retryPolicy: string };
   name: string;
   event: string;
   eventType: string;

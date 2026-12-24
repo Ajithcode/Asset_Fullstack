@@ -24,7 +24,7 @@
             <input placeholder="Search integration (system, type, etc.)" [ngModel]="query()" (ngModelChange)="setQuery($event)" />
           </div>
           <select class="select-sm" [ngModel]="category()" (ngModelChange)="setCategory($event)" aria-label="Category">
-            <option value="">All Categories</option>@for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+            <option value="">All Categories</option>@for (c of options().categories; track c) { <option [value]="c">{{ c }}</option> }
           </select>
           @if (kind()) {
             <span class="chip">{{ kindLabel(kind()) }}<button type="button" (click)="kind.set(''); page.set(1)" aria-label="Clear system filter"><lucide-icon [img]="i.X" [size]="13" /></button></span>
@@ -45,7 +45,7 @@
                   <td class="nowrap"><span class="row-icon"><lucide-icon [img]="iconOf(r.kind)" [size]="18" />{{ r.name }}</span></td>
                   <td><span class="cat" [class]="'cat cat--' + categoryTone(r.category)">{{ r.category }}</span></td>
                   <td class="nowrap">{{ r.type }}</td>
-                  <td><span class="status" [class]="'status status--' + statusTone(r.status)"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ r.status }}</span></td>
+                  <td><span class="status" [class]="'status status--' + statusTone(r.status)" [title]="r.row?.statusReason ?? ''"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ r.status }}</span></td>
                   <td class="nowrap">{{ r.lastSync }}</td>
                   <td class="menu-cell">
                     <button type="button" class="icon-btn" (click)="openMenu(r.id, $event)" [attr.aria-label]="'Actions for ' + r.name"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
@@ -58,12 +58,12 @@
                         } @else if (r.status !== 'Failed') {
                           <button type="button" (click)="setStatus(r, 'Active'); menuFor.set(null)">{{ r.status === 'In Progress' ? 'Go live' : 'Enable' }}</button>
                         }
-                        <button type="button" class="danger" (click)="remove(r); menuFor.set(null)">Remove</button>
+                        <button type="button" class="danger" (click)="remove(r)">{{ confirmRemove() === r.id ? 'Click again to remove' : 'Remove' }}</button>
                       </div>
                     }
                   </td>
                 </tr>
-              } @empty { <tr><td colspan="7" class="empty">No integrations match the filters.</td></tr> }
+              } @empty { <tr><td colspan="7" class="empty">{{ live.emptyText('tp-rows', 'No integrations match the filters.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -136,10 +136,14 @@
               <dt>Integration Type</dt><dd>{{ s.type }}</dd>
               <dt>Direction</dt><dd>{{ s.direction }}</dd>
               <dt>Data</dt><dd>{{ s.data }}</dd>
-              <dt>Status</dt><dd><span class="status" [class]="'status status--' + statusTone(s.status)"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ s.status }}</span></dd>
+              <dt>Status</dt><dd><span class="status" [class]="'status status--' + statusTone(s.status)"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ s.status }}</span>@if (s.row?.statusReason) { <span class="cell-sub">{{ s.row?.statusReason }}</span> }</dd>
+              @if (s.row; as x) {
+                <dt>Address</dt><dd>{{ x.baseUrl ?? 'Not set yet' }}</dd>
+                <dt>Records (30 Days)</dt><dd>{{ num(x.records30Days) }}</dd>
+              }
             </dl>
             <div class="use-cases">
-              <h3>Integrated Use Cases</h3>
+              <h3>{{ api ? 'Typical Use Cases' : 'Integrated Use Cases' }}</h3>
               <ul class="checks">
                 @for (u of useCases(s.kind); track u) { <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="16" />{{ u }}</li> }
               </ul>
@@ -163,10 +167,10 @@
                   <td>{{ j.system }}</td>
                   <td>{{ j.type }}</td>
                   <td class="num">{{ num(j.records) }}</td>
-                  <td><span class="status" [class]="'status status--' + (j.success ? 'green' : 'red')"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ j.success ? 'Success' : 'Failed' }}</span></td>
+                  <td><span class="status" [class]="'status status--' + (j.status ? runTone(j.status) : j.success ? 'green' : 'red')" [title]="j.message ?? ''"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ j.status ?? (j.success ? 'Success' : 'Failed') }}</span></td>
                   <td class="nowrap">{{ j.time }}</td>
                 </tr>
-              }
+              } @empty { <tr><td colspan="6" class="empty">{{ live.emptyText('tp-runs', 'No sync jobs in this period.') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -189,25 +193,36 @@
           @if (errors()['name']) { <span class="field-error">{{ errors()['name'] }}</span> }
         </label>
         <label class="field"><span class="field-label">Short Code <span class="req">*</span></span>
-          <input class="control" [class.invalid]="errors()['code']" [(ngModel)]="form.code" placeholder="e.g. GEN" />
+          <input class="control" [class.invalid]="errors()['code']" [disabled]="api && !!editingId()" [(ngModel)]="form.code" placeholder="e.g. GEN" />
           @if (errors()['code']) { <span class="field-error">{{ errors()['code'] }}</span> }
         </label>
         <label class="field"><span class="field-label">System Type</span>
-          <select class="control" [(ngModel)]="form.kind">@for (t of tiles; track t.kind) { <option [value]="t.kind">{{ t.label }}</option> }</select>
+          @if (api) {
+            <select class="control" [ngModel]="form.systemType" (ngModelChange)="chooseType($event)">@for (t of options().systemTypes; track t) { <option [value]="t">{{ t }}</option> }</select>
+          } @else {
+            <select class="control" [(ngModel)]="form.kind">@for (t of tiles; track t.kind) { <option [value]="t.kind">{{ t.label }}</option> }</select>
+          }
         </label>
         <label class="field"><span class="field-label">Category</span>
-          <select class="control" [(ngModel)]="form.category">@for (c of categories; track c) { <option [value]="c">{{ c }}</option> }</select>
+          <select class="control" [(ngModel)]="form.category">@for (c of options().categories; track c) { <option [value]="c">{{ c }}</option> }</select>
         </label>
         <label class="field"><span class="field-label">Integration Type <span class="req">*</span></span>
-          <input class="control" [class.invalid]="errors()['type']" [(ngModel)]="form.type" placeholder="REST API, Web Service, SNMP..." />
+          <input class="control" [class.invalid]="errors()['type']" [(ngModel)]="form.type" list="tp-types" placeholder="REST API, Web Service, SNMP..." />
+          <datalist id="tp-types">@for (t of options().integrationTypes; track t) { <option [value]="t"></option> }</datalist>
           @if (errors()['type']) { <span class="field-error">{{ errors()['type'] }}</span> }
         </label>
         <label class="field"><span class="field-label">Direction</span>
-          <select class="control" [(ngModel)]="form.direction">@for (d of directions; track d) { <option [value]="d">{{ d }}</option> }</select>
+          <select class="control" [(ngModel)]="form.direction">@for (d of options().directions; track d) { <option [value]="d">{{ d }}</option> }</select>
         </label>
         <label class="field span-2"><span class="field-label">Data Exchanged</span>
           <input class="control" [(ngModel)]="form.data" placeholder="e.g. Cameras, Events, Alarms" />
         </label>
+        @if (api) {
+          <label class="field span-2"><span class="field-label">Base URL</span>
+            <input class="control" [class.invalid]="errors()['url']" [(ngModel)]="form.baseUrl" placeholder="https://vms.example.com/api" />
+            @if (errors()['url']) { <span class="field-error">{{ errors()['url'] }}</span> } @else { <span class="field-hint">Its sign-in is set on the Connectors tab.</span> }
+          </label>
+        }
         <label class="field"><span class="field-label">Status</span>
           <select class="control" [(ngModel)]="form.status">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
         </label>
@@ -215,7 +230,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="save()">{{ editingId() ? 'Save Changes' : 'Add Integration' }}</button>
+      <button type="button" class="btn btn-primary" [disabled]="live.saving()" (click)="save()">{{ editingId() ? 'Save Changes' : 'Add Integration' }}</button>
     </div>
   </aside>
 }

@@ -12,9 +12,10 @@ export const ITEM_TABS: EngineTab[] = [
   { key: 'io', label: 'Import / Export', icon: Upload }
 ];
 
-export type DataType = 'Number' | 'Decimal' | 'Options' | 'Boolean' | 'Text' | 'File' | 'Signature';
+export type DataType = 'Number' | 'Decimal' | 'Options' | 'Boolean' | 'Text' | 'File' | 'Signature' | 'Integer' | 'Date';
 
 export interface ChecklistItem {
+  id: string;
   code: string;
   name: string;
   category: string;
@@ -43,7 +44,10 @@ export const TYPE_DEFAULTS: Record<ItemType, Pick<ChecklistItem, 'dataType' | 'm
   'Yes / No': { dataType: 'Boolean', min: null, max: null, unit: '', options: [], maxLength: null, fileTypes: '', variable: false },
   Text: { dataType: 'Text', min: null, max: null, unit: '', options: [], maxLength: 500, fileTypes: '', variable: true },
   Attachment: { dataType: 'File', min: null, max: null, unit: '', options: [], maxLength: null, fileTypes: 'Image / PDF', variable: false },
-  Signature: { dataType: 'Signature', min: null, max: null, unit: '', options: [], maxLength: null, fileTypes: '', variable: false }
+  Signature: { dataType: 'Signature', min: null, max: null, unit: '', options: [], maxLength: null, fileTypes: '', variable: false },
+  'Pass / Fail': { dataType: 'Boolean', min: null, max: null, unit: '', options: [], maxLength: null, fileTypes: '', variable: false },
+  Date: { dataType: 'Date', min: null, max: null, unit: '', options: [], maxLength: null, fileTypes: '', variable: true },
+  Photo: { dataType: 'File', min: null, max: null, unit: '', options: [], maxLength: null, fileTypes: '', variable: false }
 };
 
 export const TYPE_INFO: Record<ItemType, string> = {
@@ -52,20 +56,44 @@ export const TYPE_INFO: Record<ItemType, string> = {
   'Yes / No': 'Toggle answer, can raise a finding on "No"',
   Text: 'Free text remarks with a character limit',
   Attachment: 'Photo or document upload',
-  Signature: 'Digital signature capture'
+  Signature: 'Digital signature capture',
+  'Pass / Fail': 'Pass or fail answer',
+  Date: 'A date',
+  Photo: 'One or more photos'
 };
+
+/** Shown until an item is selected */
+export const BLANK_ITEM: ChecklistItem = { id: '', code: '', name: '', category: '', type: 'Numeric', mandatory: true, active: true, usedIn: 0, description: '', ...TYPE_DEFAULTS.Numeric };
 
 export const DATA_TYPES: DataType[] = ['Number', 'Decimal', 'Options', 'Boolean', 'Text', 'File', 'Signature'];
 
 /** "Number (0 – 20)", "Dropdown (Good / Wear / Replace)" … derived from the configuration */
 export function inputTypeLabel(i: Pick<ChecklistItem, 'type' | 'min' | 'max' | 'options' | 'maxLength' | 'fileTypes'>): string {
   switch (i.type) {
-    case 'Numeric': return `Number (${i.min ?? 0} – ${i.max ?? '∞'})`;
+    case 'Numeric': return i.min === null && i.max === null ? 'Number' : `Number (${i.min ?? '−∞'} – ${i.max ?? '∞'})`;
     case 'Single Select': return `Dropdown (${i.options.join(' / ')})`;
     case 'Yes / No': return 'Yes / No';
     case 'Text': return `Multiline Text (≤ ${i.maxLength ?? 500} chars)`;
     case 'Attachment': return `File (${i.fileTypes || 'Any'})`;
     case 'Signature': return 'Digital Signature';
+    default: return i.type;
+  }
+}
+
+/** The configuration an exported "Input Type" describes, so that an export can be imported again */
+export function configFromLabel(type: ItemType, label: string): Partial<ChecklistItem> {
+  const inner = /\((.*)\)$/.exec(label.trim())?.[1] ?? '';
+  const parts = inner.split(' / ').map((p) => p.trim()).filter(Boolean);
+  switch (type) {
+    case 'Numeric': {
+      if (label.trim() === 'Number') return { min: null, max: null };
+      const m = /^(-?[\d.]+|−∞) – (-?[\d.]+|∞)$/.exec(inner);
+      return m ? { min: m[1] === '−∞' ? null : Number(m[1]), max: m[2] === '∞' ? null : Number(m[2]) } : {};
+    }
+    case 'Single Select': return parts.length > 1 ? { options: parts } : {};
+    case 'Text': { const n = Number(/≤ (\d+)/.exec(inner)?.[1]); return n ? { maxLength: n } : {}; }
+    case 'Attachment': return inner ? { fileTypes: inner === 'Any' ? '' : inner } : {};
+    default: return {};
   }
 }
 
@@ -102,7 +130,7 @@ const GEN = TOTAL_ITEMS - DESIGN.length;
 
 function buildItems(): ChecklistItem[] {
   const design = DESIGN.map(([name, category, type, mandatory, usedIn, config, description], i): ChecklistItem => ({
-    code: `ITM-${String(154 + i).padStart(6, '0')}`, name, category, type, mandatory, active: true, usedIn, description,
+    id: `ITM-${String(154 + i).padStart(6, '0')}`, code: `ITM-${String(154 + i).padStart(6, '0')}`, name, category, type, mandatory, active: true, usedIn, description,
     ...TYPE_DEFAULTS[type], ...config
   }));
   const designMandatory = design.filter((d) => d.mandatory).length;
@@ -115,7 +143,7 @@ function buildItems(): ChecklistItem[] {
     // Variable items are numeric / text; the others fixed-answer types
     const type: ItemType = variable ? (j % 5 === 0 ? 'Text' : 'Numeric') : FIXED_TYPES[j % FIXED_TYPES.length]!;
     return {
-      code: `ITM-${String(164 + j).padStart(6, '0')}`,
+      id: `ITM-${String(164 + j).padStart(6, '0')}`, code: `ITM-${String(164 + j).padStart(6, '0')}`,
       name: `${verb} ${subject} (${area})`,
       category: CATS[(j * 3 + Math.floor(j / 7)) % CATS.length]!,
       type, mandatory: (j * 17) % GEN < 842 - designMandatory, active: (j * 7) % GEN >= 56,

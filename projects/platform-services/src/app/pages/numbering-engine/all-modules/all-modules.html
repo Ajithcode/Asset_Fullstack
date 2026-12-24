@@ -22,7 +22,7 @@
             </div>
             <select class="select-sm" [ngModel]="groupFilter()" (ngModelChange)="setFilter('group', $event)" aria-label="Module group">
               <option value="">All Modules</option>
-              @for (g of groups; track g) { <option [value]="g">{{ g }}</option> }
+              @for (g of groups(); track g) { <option [value]="g">{{ g }}</option> }
             </select>
             <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
               <option value="">All Status</option><option value="Active">Active</option><option value="Pending">Pending</option><option value="Disabled">Disabled</option>
@@ -38,10 +38,10 @@
                 <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="selectedId.set(r.id)">
                   <td>{{ pageStart() + i + 1 }}</td>
                   <td><span class="mod"><lucide-icon [img]="r.icon" [size]="18" />{{ r.module }}</span></td>
-                  <td><span class="fmt">{{ r.format }}</span></td>
+                  <td>@if (r.format) { <span class="fmt">{{ r.format }}</span> } @else { <span class="muted">{{ r.source }}</span> }</td>
                   <td class="mono">{{ next(r) }}</td>
-                  <td class="center">{{ r.padding }}</td>
-                  <td>{{ r.reset }}</td>
+                  <td class="center">{{ r.padding || '–' }}</td>
+                  <td>{{ r.reset ?? '–' }}</td>
                   <td>
                     <span class="status" [class]="'status status--' + statusTone[r.status]">
                       <lucide-icon [img]="r.status === 'Active' ? CircleCheck : r.status === 'Pending' ? Clock : Ban" [size]="14" />{{ r.status }}
@@ -61,7 +61,7 @@
                     }
                   </td>
                 </tr>
-              } @empty { <tr><td colspan="8" class="empty">No modules match the filters</td></tr> }
+              } @empty { <tr><td colspan="8" class="empty">{{ store.emptyText('No modules match the filters') }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -127,7 +127,7 @@
         <label class="field"><span class="field-label">Module Group <span class="req">*</span></span>
           <select class="control" [class.invalid]="formTried() && !form().group" [ngModel]="form().group" (ngModelChange)="setForm('group', $event)">
             <option value="">Select group</option>
-            @for (g of groups; track g) { <option [value]="g">{{ g }}</option> }
+            @for (g of groups(); track g) { <option [value]="g">{{ g }}</option> }
           </select>
           @if (formTried() && !form().group) { <span class="field-error">Group is required</span> }
         </label>

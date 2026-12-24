@@ -4,11 +4,13 @@ import {
   ArrowRight, ChartColumn, CircleAlert, CircleCheck, CircleSlash, Clock, Copy, EllipsisVertical, FilePenLine, Layers,
   LayoutGrid, List, LucideAngularModule, Pencil, Plus, Save, Search, ShieldCheck, Target, Timer, Trash2, TriangleAlert, X
 } from 'lucide-angular';
-import { DonutChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, dateLabel, downloadCsv, nextId, num } from '../../../kit';
+import { DonutChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, downloadCsv, num } from '../../../kit';
+import { batchText } from '../../../shared/platform-api';
 import { SlaTabs, SlaView } from '../common/sla-common';
+import { PolicyInput } from '../common/sla-api';
 import {
-  BUSINESS_SERVICES, DUR_UNITS, POLICY_STATUSES, PRIORITIES, PolicyStatus, RECORD_TYPES, RecordType, SlaPolicy,
-  fmtDur, priorityTone, slaStatusTone, splitDur, toMinutes, typeTone
+  DUR_UNITS, PolicyStatus, RecordType, SlaPolicy,
+  fmtDur, hoursText, percentText, priorityTone, slaStatusTone, splitDur, toMinutes, typeTone
 } from '../common/sla-common.data';
 import { SlaConfig } from '../common/sla-config';
 import { SlaStore } from '../common/sla-store';
@@ -26,7 +28,7 @@ type FormErrors = Partial<Record<'name' | 'service' | 'priority' | 'targets' | '
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../common/sla-common.css', './sla-definition.css']
 })
 export class SlaDefinitionPage {
-  private readonly store = inject(SlaStore);
+  protected readonly store = inject(SlaStore);
   private readonly toast = inject(Toast);
 
   protected readonly crumbs = [
@@ -38,15 +40,23 @@ export class SlaDefinitionPage {
     ArrowRight, ChartColumn, CircleAlert, CircleCheck, CircleSlash, Clock, Copy, EllipsisVertical, FilePenLine, Layers,
     LayoutGrid, List, Pencil, Plus, Save, Search, ShieldCheck, Target, Timer, Trash2, TriangleAlert, X
   };
-  protected readonly services = BUSINESS_SERVICES;
-  protected readonly priorities = PRIORITIES;
-  protected readonly statuses = POLICY_STATUSES;
-  protected readonly recordTypes = RECORD_TYPES;
+  protected readonly services = this.store.services;
+  protected readonly priorities = this.store.priorities;
+  protected readonly statuses = this.store.statuses;
+  protected readonly recordTypes = this.store.recordTypes;
   protected readonly units = DUR_UNITS;
   protected readonly pageSizes = PAGE_SIZES;
   protected readonly detailTabs = DETAIL_TABS;
   protected readonly flow = SLA_FLOW;
-  protected readonly c30 = COMPLIANCE_30D;
+  /** SLA Compliance (Last 30 Days): in api mode the breaches excluded from compliance are counted apart from Within SLA */
+  protected readonly c30 = computed(() => {
+    if (!this.store.api) return COMPLIANCE_30D;
+    const s = this.store.overview()?.status;
+    return {
+      within: (s?.total ?? 0) - (s?.breached ?? 0) - (s?.excluded ?? 0), breached: s?.breached ?? 0, excluded: s?.excluded ?? 0, total: s?.total ?? 0,
+      rate: percentText(s?.compliancePercent)
+    };
+  });
   protected readonly fmtDur = fmtDur;
   protected readonly num = num;
   protected readonly Math = Math;
@@ -65,8 +75,11 @@ export class SlaDefinitionPage {
   protected readonly layout = signal<'list' | 'grid'>('list');
   protected readonly page = signal(1);
   protected readonly pageSize = signal(5);
-  protected readonly checked = signal<string[]>(['SLA-001']);
-  protected readonly selectedId = signal<string | null>('SLA-001');
+  private readonly ticked = signal<string[]>(this.store.api ? [] : ['SLA-001']);
+  protected readonly checked = computed(() => this.ticked().filter((id) => this.policies().some((p) => p.id === id)));
+  private readonly picked = signal<string | null>(null);
+  protected readonly selected = computed(() => this.policies().find((p) => p.id === this.picked()) ?? this.policies()[0] ?? null);
+  protected readonly selectedId = computed(() => this.selected()?.id ?? null);
   protected readonly menuFor = signal<string | null>(null);
   protected readonly confirmDelete = signal<string[] | null>(null);
 
@@ -104,8 +117,8 @@ export class SlaDefinitionPage {
       { label: 'Active SLAs', value: num(count('Active')), icon: CircleCheck, tone: 'white' },
       { label: 'In Draft', value: num(count('Draft')), icon: FilePenLine, tone: 'white' },
       { label: 'Expired', value: num(count('Expired')), icon: Clock, tone: 'white' },
-      { label: 'Compliance Rate', value: COMPLIANCE_RATE, icon: Target, tone: 'white' },
-      { label: 'Avg. Resolution Time', value: AVG_RESOLUTION, icon: Timer, tone: 'white' }
+      { label: 'Compliance Rate', value: this.store.api ? this.c30().rate : COMPLIANCE_RATE, icon: Target, tone: 'white' },
+      { label: 'Avg. Resolution Time', value: this.store.api ? hoursText(this.store.overview()?.status.averageResolutionHours) : AVG_RESOLUTION, icon: Timer, tone: 'white' }
     ];
   });
 
@@ -124,38 +137,39 @@ export class SlaDefinitionPage {
   }
 
   select(id: string): void {
-    this.selectedId.set(id);
-    this.detailEditing.set(false);
-    this.detailForm.set(this.toForm(this.policies().find((p) => p.id === id)));
-    this.detailSubmitted.set(false);
+    this.picked.set(id);
+    this.cancelDetail();
   }
 
   toggleCheck(id: string): void {
-    this.checked.update((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+    this.ticked.update((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
     if (this.checked().includes(id)) this.select(id);
   }
 
   toggleAllOnPage(): void {
     const ids = this.pageRows().map((r) => r.id);
-    this.checked.update((c) => (this.allOnPageChecked() ? c.filter((x) => !ids.includes(x)) : [...new Set([...c, ...ids])]));
+    this.ticked.update((c) => (this.allOnPageChecked() ? c.filter((x) => !ids.includes(x)) : [...new Set([...c, ...ids])]));
   }
 
   // ===== Bulk + row actions =====
   setStatus(ids: string[], status: PolicyStatus): void {
-    const today = dateLabel(new Date());
-    this.policies.update((list) => list.map((p) => (ids.includes(p.id) ? { ...p, status, updated: today } : p)));
     this.menuFor.set(null);
-    this.toast.show(`${ids.length === 1 ? '1 policy' : ids.length + ' policies'} set to ${status}`);
-    if (this.selectedId() && ids.includes(this.selectedId()!)) this.select(this.selectedId()!);
+    this.store.setPolicyStatus(ids, status, (refused) => this.toast.show(refused.length && ids.length === 1 ? refused[0]!
+      : refused.length ? batchText(ids.length, refused, `policies set to ${status}`) : `${ids.length === 1 ? '1 policy' : ids.length + ' policies'} set to ${status}`));
+  }
+
+  clearChecked(): void {
+    this.ticked.set([]);
   }
 
   duplicate(p: SlaPolicy): void {
-    const copy: SlaPolicy = { ...p, id: this.newId(), name: `${p.name} (Copy)`, status: 'Draft', applicableTo: [...p.applicableTo], updated: dateLabel(new Date()) };
-    this.store.upsertPolicy(copy);
     this.menuFor.set(null);
-    this.page.set(1);
-    this.select(copy.id);
-    this.toast.show(`Duplicated as "${copy.name}"`);
+    const name = `${p.name} (Copy)`;
+    this.store.duplicatePolicy(p, name, (id) => {
+      this.page.set(1);
+      this.select(id);
+      this.toast.show(`Duplicated as "${name}"`);
+    });
   }
 
   askDelete(ids: string[]): void {
@@ -165,16 +179,11 @@ export class SlaDefinitionPage {
 
   doDelete(): void {
     const ids = this.confirmDelete() ?? [];
-    this.store.removePolicies(ids);
-    this.checked.update((c) => c.filter((x) => !ids.includes(x)));
-    if (this.selectedId() && ids.includes(this.selectedId()!)) {
-      const first = this.policies()[0];
-      if (first) this.select(first.id);
-      else this.selectedId.set(null);
-    }
     this.confirmDelete.set(null);
-    this.goTo(this.page());
-    this.toast.show(`${ids.length} SLA ${ids.length === 1 ? 'policy' : 'policies'} deleted`);
+    this.store.deletePolicies(ids, (refused) => {
+      this.goTo(this.page());
+      this.toast.show(refused.length && ids.length === 1 ? refused[0]! : batchText(ids.length, refused, `SLA ${ids.length === 1 ? 'policy' : 'policies'} deleted`));
+    });
   }
 
   exportCsv(): void {
@@ -186,10 +195,13 @@ export class SlaDefinitionPage {
   }
 
   // ===== Detail panel =====
-  protected readonly selected = computed(() => this.policies().find((p) => p.id === this.selectedId()) ?? null);
   protected readonly detailTab = signal<DetailTab>('details');
-  protected readonly detailEditing = signal(false);
-  protected readonly detailForm = signal<PolicyForm>(this.toForm(this.policies()[0]));
+  /** Unsaved edits of the selected SLA (null: not editing), kept when the data is read again */
+  private readonly detailEdit = signal<{ id: string; form: PolicyForm } | null>(null);
+  /** Edits belong to one SLA: they never move to another that becomes the selected one */
+  private readonly ownEdit = computed(() => (this.detailEdit()?.id === this.selectedId() ? this.detailEdit()?.form ?? null : null));
+  protected readonly detailEditing = computed(() => this.ownEdit() !== null);
+  protected readonly detailForm = computed(() => this.ownEdit() ?? this.toForm(this.selected() ?? undefined));
   protected readonly detailSubmitted = signal(false);
   protected readonly detailErrors = computed(() => this.validate(this.detailForm(), this.selectedId()));
   protected readonly defaultTarget = computed(() => {
@@ -203,7 +215,7 @@ export class SlaDefinitionPage {
   });
 
   patchDetail(patch: Partial<PolicyForm>): void {
-    this.detailForm.update((f) => ({ ...f, ...patch }));
+    this.detailEdit.update((e) => (e ? { ...e, form: { ...e.form, ...patch } } : e));
   }
 
   toggleDetailType(t: RecordType): void {
@@ -214,7 +226,10 @@ export class SlaDefinitionPage {
 
   startEdit(): void {
     this.detailTab.set('details');
-    this.detailEditing.set(true);
+    const p = this.selected();
+    if (!p) return;
+    this.picked.set(p.id);
+    this.detailEdit.set({ id: p.id, form: this.toForm(p) });
   }
 
   saveDetail(): void {
@@ -222,15 +237,15 @@ export class SlaDefinitionPage {
     if (!p) return;
     this.detailSubmitted.set(true);
     if (Object.keys(this.detailErrors()).length) return;
-    this.store.upsertPolicy(this.fromForm(this.detailForm(), p));
-    this.detailEditing.set(false);
-    this.detailSubmitted.set(false);
-    this.toast.show(`"${this.detailForm().name.trim()}" saved`);
+    const input = this.fromForm(this.detailForm());
+    this.store.savePolicy(input, p.id, () => {
+      if (this.selectedId() === p.id) this.cancelDetail();
+      this.toast.show(`"${input.name}" saved`);
+    });
   }
 
   cancelDetail(): void {
-    this.detailForm.set(this.toForm(this.selected() ?? undefined));
-    this.detailEditing.set(false);
+    this.detailEdit.set(null);
     this.detailSubmitted.set(false);
   }
 
@@ -278,36 +293,36 @@ export class SlaDefinitionPage {
     this.submitted.set(true);
     if (Object.keys(this.errors()).length) return;
     const id = this.editingId();
-    const base = id ? this.policies().find((p) => p.id === id) : undefined;
-    const policy = this.fromForm(this.form(), base);
-    this.store.upsertPolicy(policy);
-    this.drawerOpen.set(false);
-    if (!id) {
-      this.search.set('');
-      this.serviceFilter.set('All');
-      this.statusFilter.set('All');
-      this.page.set(1);
-    }
-    this.select(policy.id);
-    this.toast.show(id ? `"${policy.name}" updated` : `SLA "${policy.name}" created`);
+    const input = this.fromForm(this.form());
+    this.store.savePolicy(input, id, (saved) => {
+      this.drawerOpen.set(false);
+      if (!id) {
+        this.search.set('');
+        this.serviceFilter.set('All');
+        this.statusFilter.set('All');
+        this.page.set(1);
+      }
+      this.select(saved);
+      this.toast.show(id ? `"${input.name}" updated` : `SLA "${input.name}" created`);
+    });
+  }
+
+  constructor() {
+    this.store.open([], '30d');
   }
 
   // ===== SLA flow =====
   protected readonly flowStep = signal(0);
 
   // ===== SLA Compliance donut =====
-  protected readonly complianceSlices = [
-    { name: 'Within SLA', value: COMPLIANCE_30D.within, color: RA_COLORS.green },
-    { name: 'Breached', value: COMPLIANCE_30D.breached, color: RA_COLORS.red },
-    { name: 'Excluded', value: COMPLIANCE_30D.excluded, color: RA_COLORS.grey }
-  ];
+  protected readonly complianceSlices = computed(() => [
+    { name: 'Within SLA', value: this.c30().within, color: RA_COLORS.green },
+    { name: 'Breached', value: this.c30().breached, color: RA_COLORS.red },
+    { name: 'Excluded', value: this.c30().excluded, color: RA_COLORS.grey }
+  ]);
   protected readonly targets = this.store.targets;
 
   // ===== Helpers =====
-  private newId(): string {
-    return nextId(this.policies().map((p) => p.id), 'SLA-', 3);
-  }
-
   private toForm(p: SlaPolicy | undefined): PolicyForm {
     if (!p) return { ...EMPTY_FORM, applicableTo: [] };
     const r = splitDur(p.response);
@@ -318,18 +333,10 @@ export class SlaDefinitionPage {
     };
   }
 
-  private fromForm(f: PolicyForm, base?: SlaPolicy): SlaPolicy {
+  private fromForm(f: PolicyForm): PolicyInput {
     return {
-      id: base?.id ?? this.newId(),
-      name: f.name.trim(),
-      service: f.service,
-      priority: f.priority || 'Normal',
-      response: toMinutes(f.respVal, f.respUnit),
-      resolution: toMinutes(f.resVal, f.resUnit),
-      applicableTo: [...f.applicableTo],
-      status: f.status,
-      description: f.description.trim(),
-      updated: dateLabel(new Date())
+      name: f.name.trim(), service: f.service, priority: f.priority || 'Normal', response: toMinutes(f.respVal, f.respUnit), resolution: toMinutes(f.resVal, f.resUnit),
+      applicableTo: [...f.applicableTo], status: f.status, description: f.description.trim()
     };
   }
 

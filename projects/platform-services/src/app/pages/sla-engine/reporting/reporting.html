@@ -9,7 +9,7 @@
     <sla-export [options]="exportOptions" (pick)="exportCsv($event)" />
   </mk-page-head>
 
-  <mk-kpis [items]="kpis" />
+  <mk-kpis [items]="kpis()" />
 
   <sla-tabs page="reporting" [view]="view()" (viewChange)="view.set($event)" />
 
@@ -20,15 +20,15 @@
       <div class="stack">
         <div class="row" style="grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr)">
           <section class="card">
-            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Compliance Trend</h2><span class="badge">{{ latest() }}%</span></div>
-            <ra-cartesian-chart [labels]="trend().labels" [series]="trendSeries()" [min]="90" [max]="100" [format]="pctFmt" [height]="190" [legend]="false" ariaLabel="SLA compliance trend" />
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Compliance Trend</h2><span class="badge">{{ latest() }}</span></div>
+            <ra-cartesian-chart [labels]="trend().labels" [series]="trendSeries()" [min]="trendMin()" [max]="100" [format]="pctFmt" [height]="190" [legend]="false" ariaLabel="SLA compliance trend" />
           </section>
           <section class="card">
             <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />SLA Status Distribution</h2></div>
             <div class="donut-row">
-              <ra-donut-chart [slices]="statusSlices" [centerValue]="num(k.total)" centerLabel="Records" legend="none" [size]="150" [thickness]="18" [showPercent]="false" />
+              <ra-donut-chart [slices]="statusSlices()" [centerValue]="num(k().total)" centerLabel="Records" legend="none" [size]="150" [thickness]="18" [showPercent]="false" />
               <ul class="legend-list">
-                @for (s of statusSlices; track s.name) {
+                @for (s of statusSlices(); track s.name) {
                   <li><i [style.background]="s.color"></i>{{ s.name }}<b>{{ num(s.value) }} ({{ share(s.value) }})</b></li>
                 }
               </ul>
@@ -39,21 +39,21 @@
           <section class="card">
             <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Layers" [size]="20" />Breaches by Business Service</h2></div>
             <div class="hbars">
-              @for (b of breachesByService; track b.service) {
+              @for (b of breachesByService(); track b.service) {
                 <div class="hb-row">
                   <span class="hb-label">{{ b.service }}</span>
-                  <div class="hb-track"><span [style.width.%]="(b.value / axisMax) * 100" [style.background]="b.color"></span><b [style.left.%]="(b.value / axisMax) * 100">{{ b.value }}</b></div>
+                  <div class="hb-track"><span [style.width.%]="(b.value / axisMax()) * 100" [style.background]="b.color"></span><b [style.left.%]="(b.value / axisMax()) * 100">{{ b.value }}</b></div>
                 </div>
               }
               <div class="hb-row axis">
                 <span></span>
-                <div class="hb-axis">@for (t of breachAxis; track t) { <span>{{ t }}</span> }</div>
+                <div class="hb-axis">@for (t of breachAxis(); track t) { <span>{{ t }}</span> }</div>
               </div>
             </div>
           </section>
           <section class="card">
             <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Performance by Priority</h2></div>
-            <sla-priority-bars [items]="byPriority" [height]="160" />
+            <sla-priority-bars [items]="byPriority()" [height]="160" />
           </section>
         </div>
         <section class="card">
@@ -86,7 +86,7 @@
                     </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="7" class="empty">No reports yet – generate one from the panel above</td></tr>
+                  <tr><td colspan="7" class="empty">{{ store.emptyText('No reports yet – generate one from the Generate Report panel') }}</td></tr>
                 }
               </tbody>
             </table>
@@ -105,7 +105,7 @@
           <ul class="std-list">
             @for (r of standard; track r.kind) {
               <li>
-                <button type="button" class="std" (click)="generateStandard(r)" [title]="'Generate ' + r.name + ' for ' + range()">
+                <button type="button" class="std" [disabled]="store.saving()" (click)="generateStandard(r)" [title]="'Generate ' + r.name + ' for ' + range()">
                   <lucide-icon class="std-icon" [img]="r.icon" [size]="28" />
                   <span class="grow"><b>{{ r.name }}</b><small>{{ r.description }}</small></span>
                   <lucide-icon class="std-dl" [img]="icons.Download" [size]="22" />
@@ -131,8 +131,8 @@
             <div class="field">
               <span class="field-label">Business Services <span class="req">*</span></span>
               <div class="svc-checks">
-                @for (s of services; track s) {
-                  <label class="check"><input type="checkbox" [checked]="custom().services.includes(s)" (change)="toggleService(s)" />{{ s }}</label>
+                @for (s of services(); track s) {
+                  <label class="check"><input type="checkbox" [checked]="picked().includes(s)" (change)="toggleService(s)" />{{ s }}</label>
                 }
               </div>
               @if (customSubmitted() && customErrors().services) { <span class="field-error">{{ customErrors().services }}</span> }
@@ -151,7 +151,7 @@
             </div>
             <div class="inline end">
               <button type="button" class="btn btn-outline" (click)="resetCustom()">Cancel</button>
-              <button type="button" class="btn btn-primary" (click)="generateCustom()"><lucide-icon [img]="icons.Download" [size]="16" />Generate</button>
+              <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="generateCustom()"><lucide-icon [img]="icons.Download" [size]="16" />Generate</button>
             </div>
           </div>
         }

@@ -7,14 +7,18 @@ import {
   Pencil, Plus, RefreshCw, Search, Upload, Wrench, X, TriangleAlert
 } from 'lucide-angular';
 import { Kpi, MkKpis, MkPageHead, MkToast, Toast, dateTimeLabel, num } from '../../../kit';
-import { CURRENT_PHASES, INV_PHASES, INV_TYPES, IeeRecord, InvPhase, PEOPLE, PRIORITIES, REC_TYPES } from '../iee-data';
+import { IeeRecord, InvPhase, Preliminary, REC_TYPES } from '../iee-data';
 import {
-  IEE_BASE, IEE_CRUMBS, IeeExtraView, IeePager, IeeStatus, IeeStore, IeeTabs, IeeType, IeeView, KIND_ICONS, avatarOf, downloadText, ieeTone,
+  Filled, IEE_BASE, IEE_CRUMBS, IeeExtraView, IeePager, IeeStatus, IeeStore, IeeTabs, IeeType, IeeView, KIND_ICONS, avatarOf, downloadText, ieeTone,
   isoDateLabel, isoDateTimeLabel, pageRows, zeroBase
 } from '../iee-common';
+import { average, figure, fromLocal, lately } from '../iee-api';
 import { AVG_INVESTIGATION, EMPTY_START, INVESTIGATION_KPI_BASE, INV_DETAIL_TABS, InvDetailTab, InvForm, StartForm } from './investigation.data';
 
-const NEXT_PHASE: Record<InvPhase, InvPhase> = { Investigation: 'Analysis', Analysis: 'Audit', Audit: 'Completed', Completed: 'Completed' };
+const NEXT_PHASE: Record<InvPhase, InvPhase> = {
+  Investigation: 'Analysis', 'In Progress': 'Analysis', 'Awaiting Input': 'Analysis', Cancelled: 'Cancelled', Analysis: 'Audit', Audit: 'Completed', Completed: 'Completed'
+};
+const EMPTY_PRELIM: Preliminary = { state: '', faultCode: '', temperature: '', pressure: '', runHours: '', observation: '' };
 
 @Component({
   selector: 'sps-issue-exception-investigation',
@@ -36,11 +40,11 @@ export class InvestigationPage {
   };
   protected readonly kindIcons = KIND_ICONS;
   protected readonly types = REC_TYPES;
-  protected readonly priorities = PRIORITIES;
-  protected readonly phases = INV_PHASES;
-  protected readonly invTypes = INV_TYPES;
-  protected readonly currentPhases = CURRENT_PHASES;
-  protected readonly people = PEOPLE;
+  protected readonly priorities = this.store.priorities;
+  protected readonly phases = this.store.invPhases;
+  protected readonly invTypes = this.store.invTypes;
+  protected readonly currentPhases = this.store.currentPhases;
+  protected readonly people = this.store.people;
   protected readonly detailTabs = INV_DETAIL_TABS;
   protected readonly avatarOf = avatarOf;
   protected readonly tone = ieeTone;
@@ -61,9 +65,11 @@ export class InvestigationPage {
   protected readonly menuRef = signal<string | null>(null);
   protected readonly checked = signal<Set<string>>(new Set());
 
+  /** Records with an investigation */
+  private readonly withInv = computed(() => this.store.lifecycle().filter((r) => !!r.inv));
   protected readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
-    return this.store.lifecycle().filter((r) => this.dateScope.matches(r.createdOn) &&
+    return this.withInv().filter((r) => this.dateScope.matches(r.createdOn) &&
       (this.type() === 'All' || r.type === this.type()) &&
       (this.priority() === 'All' || r.priority === this.priority()) &&
       (this.phase() === 'All' || r.inv?.phase === this.phase()) &&
@@ -71,11 +77,23 @@ export class InvestigationPage {
     );
   });
   protected readonly paged = computed(() => pageRows(this.filtered(), this.page(), this.size()));
-  protected readonly selected = this.store.selected;
+  protected readonly selected = computed(() => (this.store.selected()?.inv ? this.store.selected() : this.withInv()[0] ?? null));
 
   protected readonly kpis = computed<Kpi[]>(() => {
-    const rows = this.store.lifecycle().filter((r) => this.dateScope.matches(r.createdOn));
+    const rows = this.withInv().filter((r) => this.dateScope.matches(r.createdOn));
     const count = (fn: (r: IeeRecord) => boolean) => rows.filter(fn).length;
+    if (this.store.api) {
+      const phases = (...p: InvPhase[]) => num(count((r) => p.includes(r.inv!.phase)));
+      const all = this.store.lifecycle().filter((r) => this.dateScope.matches(r.createdOn));
+      return [
+        { label: 'Under Investigation', value: num(count((r) => r.inv!.phase !== 'Completed' && r.inv!.phase !== 'Cancelled')), icon: Search, tone: 'white' },
+        { label: 'In Progress', value: phases('Investigation', 'In Progress', 'Analysis', 'Audit'), icon: RefreshCw, tone: 'white' },
+        { label: 'Awaiting Input', value: phases('Awaiting Input'), icon: Hourglass, tone: 'white' },
+        { label: 'Root Cause Identified', value: num(all.filter((r) => r.rca?.status === 'Completed').length), icon: CircleCheck, tone: 'white' },
+        { label: 'Avg. Investigation Time', value: figure(average(rows.filter((r) => r.inv!.phase === 'Completed').map((r) => r.inv!.hours)), ' hrs'), icon: Clock, tone: 'white' },
+        { label: 'Closed (7 Days)', value: num(all.filter((r) => lately(r.closedAt)).length), icon: Flag, tone: 'white' }
+      ];
+    }
     // The base figures are for all dates; a header date range counts only its records
     const b = this.dateScope.isAll() ? INVESTIGATION_KPI_BASE : zeroBase(INVESTIGATION_KPI_BASE);
     return [
@@ -91,15 +109,21 @@ export class InvestigationPage {
   /* ----- investigation form (detail panel) ----- */
   protected form: InvForm = this.formOf(null);
   protected readonly formSubmitted = signal(false);
+  private readonly filled = new Filled<InvForm>(this.store.api);
+
+  /* ----- preliminary analysis (typed in here in api mode) ----- */
+  protected readonly prelimRef = signal<string | null>(null);
+  protected prelim: Preliminary = { ...EMPTY_PRELIM };
 
   /* ----- start investigation drawer ----- */
   protected readonly drawerOpen = signal(false);
   protected start: StartForm = { ...EMPTY_START };
   protected readonly startSubmitted = signal(false);
   /** Records that are not under investigation yet */
-  protected readonly candidates = computed(() => this.store.records().filter((r) => !r.inv && r.status !== 'Closed'));
+  protected readonly candidates = computed(() => this.store.records().filter((r) => (!r.inv || r.inv.phase === 'Cancelled') && r.status !== 'Closed' && r.status !== 'Cancelled'));
 
   constructor() {
+    this.store.open();
     // New header date range: back to page 1
     effect(() => {
       this.dateScope.value();
@@ -109,7 +133,9 @@ export class InvestigationPage {
     effect(() => {
       const r = this.selected();
       untracked(() => {
-        this.form = this.formOf(r);
+        const form = this.filled.fill(r?.ref, this.form, this.formOf(r));
+        if (form === this.form) return;
+        this.form = form;
         this.formSubmitted.set(false);
       });
     });
@@ -143,6 +169,7 @@ export class InvestigationPage {
   protected advance(r: IeeRecord): void {
     if (!r.inv) return;
     const next = NEXT_PHASE[r.inv.phase];
+    if (this.store.api) { this.setPhase(r, next); return; }
     this.store.update(r.ref, (x) => ({
       ...x, inv: { ...x.inv!, phase: next },
       history: [...x.history, { at: dateTimeLabel(), text: `Investigation moved to ${next}`, by: 'Demo Admin' }]
@@ -151,10 +178,42 @@ export class InvestigationPage {
     this.toast.show(`${r.ref} moved to ${next}`);
   }
 
+  /** Api mode: any phase, e.g. Awaiting Input */
+  protected setPhase(r: IeeRecord, phase: InvPhase): void {
+    this.store.change('investigations', r.inv!.id!, r.id!, { status: phase }, () => {
+      this.menuRef.set(null);
+      this.toast.show(`${r.ref} moved to ${phase}`);
+    });
+  }
+
+  protected editPrelim(r: IeeRecord): void {
+    const p = r.prelim ?? EMPTY_PRELIM;
+    this.prelim = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v === '–' ? '' : v])) as unknown as Preliminary;
+    this.prelimRef.set(r.ref);
+  }
+
+  protected savePrelim(r: IeeRecord): void {
+    const p = this.prelim;
+    const preliminary = { operatingState: p.state, faultCode: p.faultCode, temperature: p.temperature, pressure: p.pressure, runHours: p.runHours, observation: p.observation };
+    this.store.change('investigations', r.inv!.id!, r.id!, { preliminary }, () => {
+      this.prelimRef.set(null);
+      this.toast.show(`Preliminary analysis of ${r.ref} saved`);
+    });
+  }
+
   protected saveForm(): void {
     this.formSubmitted.set(true);
     const r = this.selected();
     if (!r || !this.form.owner || !this.form.startTime) return;
+    if (this.store.api) {
+      const f = this.form;
+      const i = r.inv!;
+      this.store.change('investigations', i.id!, r.id!, {
+        owner: f.owner === i.ownerKey ? null : f.owner, startedAt: f.startTime === i.startTime ? null : fromLocal(f.startTime), investigationType: f.type, severity: f.severity,
+        currentPhase: f.currentPhase || null, notes: f.notes.trim()
+      }, () => { this.resetForm(); this.toast.show(`Investigation ${r.ref} saved`); });
+      return;
+    }
     this.store.update(r.ref, (x) => ({
       ...x, inv: { ...x.inv!, ...this.form },
       history: [...x.history, { at: dateTimeLabel(), text: 'Investigation details updated', by: 'Demo Admin' }]
@@ -163,7 +222,7 @@ export class InvestigationPage {
   }
 
   protected resetForm(): void {
-    this.form = this.formOf(this.selected());
+    this.form = this.filled.again(this.selected()?.ref, this.formOf(this.selected()));
     this.formSubmitted.set(false);
   }
 
@@ -172,6 +231,11 @@ export class InvestigationPage {
     const file = input.files?.[0];
     const r = this.selected();
     if (!file || !r) return;
+    if (this.store.api) {
+      input.value = '';
+      this.store.attach(r, 'investigations', file, () => this.toast.show(`${file.name} added as evidence`));
+      return;
+    }
     const added = dateTimeLabel().replace(/ \d{4},/, '');
     this.store.update(r.ref, (x) => ({
       ...x, evidence: [...(x.evidence ?? []), { name: file.name, source: 'Upload', addedOn: added, kind: file.type.startsWith('image') ? 'photo' : 'doc' }]
@@ -180,13 +244,14 @@ export class InvestigationPage {
     this.toast.show(`${file.name} added as evidence`);
   }
 
-  protected download(name: string): void {
+  protected download(name: string, url?: string | null): void {
+    if (this.store.api) { this.store.openFile({ name, url }); return; }
     downloadText(`${name.replace(/\W+/g, '_')}.txt`, `${name}\nRecord: ${this.selected()?.ref ?? ''}`);
     this.toast.show(`Downloading ${name}`);
   }
 
   protected openStart(): void {
-    this.start = { ...EMPTY_START, ref: this.candidates()[0]?.ref ?? '' };
+    this.start = { ...EMPTY_START, ref: this.candidates()[0]?.ref ?? '', ...(this.store.api ? { type: this.invTypes()[0] ?? '' } : {}) };
     this.startSubmitted.set(false);
     this.drawerOpen.set(true);
   }
@@ -200,6 +265,15 @@ export class InvestigationPage {
     const s = this.start;
     if (!s.ref || !s.owner || !s.type || !s.severity) return;
     const severity = s.severity;
+    const r = this.store.find(s.ref);
+    if (this.store.api) {
+      if (r) this.store.create('investigations', '', r.id!, { record: r.id, owner: s.owner, investigationType: s.type, severity, notes: s.notes.trim() || null }, () => {
+        this.store.selectedRef.set(s.ref);
+        this.drawerOpen.set(false);
+        this.toast.show(`Investigation started for ${s.ref}`);
+      });
+      return;
+    }
     const now = dateTimeLabel();
     this.store.update(s.ref, (x) => ({
       ...x, status: 'In Progress',
@@ -221,7 +295,7 @@ export class InvestigationPage {
   private formOf(r: IeeRecord | null): InvForm {
     const i = r?.inv;
     return {
-      owner: i?.owner ?? '', startTime: i?.startTime ?? '', type: i?.type ?? 'Technical',
+      owner: i?.ownerKey ?? i?.owner ?? '', startTime: i?.startTime ?? '', type: i?.type ?? 'Technical',
       severity: i?.severity ?? 'Medium', currentPhase: i?.currentPhase ?? 'Evidence Collection', notes: i?.notes ?? ''
     };
   }

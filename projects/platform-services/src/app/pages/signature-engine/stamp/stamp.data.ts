@@ -4,7 +4,8 @@ import { sampleDMY } from 'shared-ui';
 export type BorderStyle = 'solid' | 'dashed' | 'double' | 'dotted';
 
 export interface StampDef {
-  id: number;
+  /** 0: not saved yet; the server's ids are text */
+  id: number | string;
   name: string;
   category: string;
   type: 'text' | 'image';
@@ -17,7 +18,58 @@ export interface StampDef {
   includeName: boolean;
   includeDate: boolean;
   status: 'Active' | 'Inactive';
+  /** Picture of an image stamp (data URL) */
+  image?: string;
+  /** Api mode: the design as stored, and what the signed-in user may do with it */
+  stored?: ApiStamp;
+  canApply?: boolean;
+  canChange?: boolean;
 }
+
+export interface ApiStamp {
+  id: string;
+  code: string;
+  name: string;
+  type: string;
+  text: string;
+  subText: string | null;
+  ringText: string | null;
+  shape: string;
+  color: string;
+  allowedUsers: string[];
+  allowedRoles: string[];
+  category: string | null;
+  stampKind: string | null;
+  borderColor: string | null;
+  borderStyle: string | null;
+  font: string | null;
+  fontSize: number | null;
+  includeSignerName: boolean;
+  includeDateTime: boolean;
+  status: string;
+}
+export interface ApiStampRow { stamp: ApiStamp; canApply: boolean; canChange: boolean; shared: boolean; used: number }
+
+export const stampFromApi = (r: Pick<ApiStampRow, 'stamp'> & Partial<ApiStampRow>): StampDef => {
+  const s = r.stamp;
+  return {
+    id: s.id, name: s.name, category: s.category ?? 'Approval', type: s.stampKind === 'Image' ? 'image' : 'text', text: s.text, textColor: s.color, borderColor: s.borderColor ?? s.color,
+    borderStyle: (s.borderStyle ?? 'Solid').toLowerCase() as BorderStyle, font: s.font ?? 'Segoe UI', fontSize: s.fontSize ?? 28, includeName: s.includeSignerName, includeDate: s.includeDateTime,
+    status: s.status === 'Active' ? 'Active' : 'Inactive', stored: s, canApply: r.canApply, canChange: r.canChange
+  };
+};
+
+/** What this page doesn't show (its own lines, ring text, who may use it) is sent back as it was, so saving never drops it */
+export const stampToApi = (d: StampDef) => {
+  const o = d.stored;
+  const sameLines = !!o && o.includeSignerName === d.includeName && o.includeDateTime === d.includeDate;
+  return {
+    name: d.name.trim(), category: d.category, stampType: d.type === 'image' ? 'Image' : 'Text', text: d.text.trim(), textColor: d.textColor, borderColor: d.borderColor,
+    borderStyle: d.borderStyle[0]!.toUpperCase() + d.borderStyle.slice(1), font: d.font, fontSize: d.fontSize, includeSignerName: d.includeName, includeDateTime: d.includeDate, status: d.status,
+    imageData: d.type === 'image' ? d.image ?? null : null, subText: sameLines ? o.subText : null, ringText: o?.ringText ?? null, shape: o?.shape ?? null,
+    type: o && o.category === d.category ? o.type : null, allowedUsers: o?.allowedUsers ?? [], allowedRoles: o?.allowedRoles ?? []
+  };
+};
 
 export const STAMP_CATEGORIES = ['Approval', 'Review', 'Security', 'Document', 'Workflow', 'Finance'];
 export const BORDER_STYLES: { value: BorderStyle; label: string }[] = [

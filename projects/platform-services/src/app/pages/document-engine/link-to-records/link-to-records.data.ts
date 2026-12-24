@@ -1,8 +1,10 @@
 import { mockOnly, sampleDMY } from 'shared-ui';
-export type LinkStatus = 'Active' | 'Inactive';
+export type LinkStatus = 'Active' | 'Inactive' | 'Expired' | 'Archived' | 'Draft';
 
 export interface BizRecord {
   id: string;
+  /** Api mode: the number shown (the id is internal) */
+  no?: string;
   name: string;
   module: string;
   category: string;
@@ -13,6 +15,10 @@ export interface BizRecord {
 
 export interface LinkedDoc {
   id: string;
+  /** Api mode: the document (the id is the link's), its exact size, and whether the link is off */
+  doc?: string;
+  bytes?: number;
+  off?: boolean;
   record: string;
   name: string;
   type: string;
@@ -35,6 +41,9 @@ export interface LinkEvent {
 export interface RelatedRecord {
   record: string;
   id: string;
+  no?: string;
+  /** Api mode: its module as chosen in the form */
+  def?: string;
   title: string;
   module: string;
   relation: string;
@@ -48,6 +57,9 @@ export interface ModuleDef {
   nameLabel: string;
   /** "Linked From" value for documents linked through this module */
   from: string;
+  /** Api mode: what its records are kept under */
+  module?: string;
+  recordType?: string;
 }
 
 export const MODULES: ModuleDef[] = [
@@ -134,7 +146,7 @@ export const KPI_SEED = { linkedDocs: 48720, recordsLinked: 12840, modules: 12, 
 export interface LinkForm {
   module: string;
   record: string;
-  files: { name: string; size: number }[];
+  files: { name: string; size: number; file?: File }[];
   docType: string;
   tags: string[];
 }
