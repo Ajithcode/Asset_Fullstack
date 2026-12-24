@@ -30,6 +30,7 @@
     "build:platform-services": "ng build platform-services",
     "build:audit-compliance": "ng build audit-compliance",
     "build:site": "node scripts/build-site.mjs",
+    "build:site:api": "node scripts/api-empty-data.mjs . && node scripts/build-site.mjs",
     "deploy:site": "npm run build:site && wrangler deploy",
     "build:all": "npm run build:frontend && npm run build:dashboard && npm run build:locating && npm run build:events && npm run build:reports && npm run build:process-automation && npm run build:administration && npm run build:master-data-management && npm run build:assets && npm run build:tracking-iot && npm run build:wip-operations && npm run build:inspection && npm run build:maintenance && npm run build:financial && npm run build:inventory && npm run build:platform-services && npm run build:audit-compliance",
     "deploy:frontend": "npm run build:frontend && wrangler deploy -c wrangler.jsonc",
