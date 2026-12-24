@@ -116,6 +116,72 @@ class WipSubAsset {
   );
 }
 
+/// One line of a quality gate's checklist (API mode: GET /api/quality-gates/gates, `checks[]`). Visual lines are
+/// answered Yes / No; numeric lines take a measured value that must sit inside [min] .. [max].
+class WipQcCheck {
+  const WipQcCheck({
+    required this.index,
+    required this.text,
+    this.numeric = false,
+    this.min,
+    this.max,
+    this.unit,
+    this.defectCode,
+  });
+
+  final int index;
+  final String text;
+  final bool numeric;
+  final double? min;
+  final double? max;
+  final String? unit;
+  final String? defectCode;
+
+  String get key => 'gate$index';
+
+  /// "Visual damage" / "Torque 45 – 55 Nm".
+  String get label {
+    if (!numeric || (min == null && max == null)) return text;
+    final range = min != null && max != null ? '$min – $max' : (min != null ? '≥ $min' : '≤ $max');
+    return '$text ($range${unit == null ? '' : ' $unit'})';
+  }
+
+  /// Does [value] meet the spec (numeric lines)?
+  bool inSpec(double value) => (min == null || value >= min!) && (max == null || value <= max!);
+}
+
+/// Drop-down lists of the operator console (API mode: GET /api/operator-console/options).
+class WipOptions {
+  const WipOptions({
+    this.issueTypes = const [],
+    this.severities = const [],
+    this.holdReasons = const [],
+    this.rejectReasons = const [],
+  });
+
+  final List<String> issueTypes;
+  final List<String> severities;
+  final List<String> holdReasons;
+  final List<String> rejectReasons;
+}
+
+/// One line of the Traceability screen (API mode: GET /api/traceability/items/{id} and /jobs/{id}).
+class WipTraceRow {
+  const WipTraceRow(this.title, {this.subtitle = '', this.at});
+
+  final String title;
+  final String subtitle;
+  final DateTime? at;
+}
+
+/// A titled group of [WipTraceRow]s ("Inputs", "Process", "Carrier history" …).
+class WipTraceSection {
+  const WipTraceSection(this.title, this.rows);
+
+  final String title;
+  final List<WipTraceRow> rows;
+}
+
 class ActivityEntry {
   const ActivityEntry(this.at, this.text, {this.done = true});
 
@@ -155,6 +221,18 @@ class WipIssue {
   final DateTime at;
   final List<String> photos;
   final bool open;
+
+  WipIssue withId(String newId) => WipIssue(
+    id: newId,
+    jobId: jobId,
+    type: type,
+    severity: severity,
+    description: description,
+    blocksTask: blocksTask,
+    at: at,
+    photos: photos,
+    open: open,
+  );
 
   WipIssue closed() => WipIssue(
     id: id,
@@ -211,6 +289,8 @@ class WipJob {
     this.serverStageNo,
     this.carrierId,
     this.nextStation,
+    this.qcChecks = const [],
+    this.qcGateCode,
   });
 
   final String id;
@@ -266,6 +346,10 @@ class WipJob {
 
   /// API mode: station of the next stage (the handover destination).
   final String? nextStation;
+
+  /// API mode: the checklist of the quality gate of the current stage (empty = none found: the app-side list is used).
+  final List<WipQcCheck> qcChecks;
+  final String? qcGateCode;
 
   /// "ZONE_3" station label.
   String get station => zone;
@@ -329,6 +413,8 @@ class WipJob {
     DateTime? startedAt,
     List<String>? issueIds,
     bool? detailLoaded,
+    List<WipQcCheck>? qcChecks,
+    String? qcGateCode,
   }) => WipJob(
     id: id,
     assetName: assetName,
@@ -369,6 +455,8 @@ class WipJob {
     serverStageNo: serverStageNo,
     carrierId: carrierId,
     nextStation: nextStation,
+    qcChecks: qcChecks ?? this.qcChecks,
+    qcGateCode: qcGateCode ?? this.qcGateCode,
   );
 }
 
@@ -417,6 +505,7 @@ class WipData {
     this.stationCode,
     this.feed,
     this.actionError,
+    this.options,
   });
 
   final List<WipJob> jobs;
@@ -443,6 +532,9 @@ class WipData {
 
   /// API mode: the last action the server refused (shown once as a SnackBar).
   final String? actionError;
+
+  /// API mode: drop-down lists from GET /api/operator-console/options (null = not loaded: the app's own lists).
+  final WipOptions? options;
 
   WipJob? job(String id) {
     for (final j in jobs) {
@@ -488,6 +580,7 @@ class WipData {
     List<WipFeedAlert>? feed,
     String? actionError,
     bool clearActionError = false,
+    WipOptions? options,
   }) => WipData(
     jobs: jobs ?? this.jobs,
     stock: stock,
@@ -503,5 +596,6 @@ class WipData {
     stationCode: stationCode ?? this.stationCode,
     feed: feed ?? this.feed,
     actionError: clearActionError ? null : actionError ?? this.actionError,
+    options: options ?? this.options,
   );
 }

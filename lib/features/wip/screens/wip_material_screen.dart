@@ -45,6 +45,17 @@ class _WipMaterialScreenState extends ConsumerState<WipMaterialScreen> {
       builder: (context, ref, job) {
         if (!job.stageStarted) return WipNotStarted(job: job);
         final data = ref.watch(wipProvider);
+        if (job.subAssets.isEmpty) {
+          return AppScaffold(
+            body: EmptyState(
+              icon: Icons.inventory_2_outlined,
+              title: 'No expected parts',
+              message: 'The server lists no material for job ${job.id}.',
+              actionLabel: 'Refresh',
+              onAction: () => ref.read(wipProvider.notifier).loadDetail(job.id, force: true),
+            ),
+          );
+        }
         final part = job.subAssets[_part.clamp(0, job.subAssets.length - 1)];
         final match = matchSerial(data, part, _serial.text);
         final ok = match == SerialMatch.matched && !part.installed;
@@ -214,7 +225,10 @@ class _WipMaterialScreenState extends ConsumerState<WipMaterialScreen> {
       children: [
         if (installed.isEmpty) Text('Nothing installed yet.', style: AppText.secondary),
         for (final s in installed)
-          WipTimelineRow(time: hhmm(s.installedAt!), text: '${s.name} ${s.serial} × ${s.quantity}'),
+          WipTimelineRow(
+            time: s.installedAt == null ? '' : hhmm(s.installedAt!),
+            text: '${s.name} ${s.serial} × ${s.quantity}',
+          ),
       ],
     );
   }

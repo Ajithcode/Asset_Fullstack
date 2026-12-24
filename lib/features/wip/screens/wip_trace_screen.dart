@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/theme/app_text.dart';
 import 'package:asset360_mobile/core/widgets/widgets.dart';
+import 'package:asset360_mobile/data/api/api_config.dart' show wipApiMode;
+import 'package:asset360_mobile/data/api/api_exception.dart';
 import 'package:asset360_mobile/features/wip/data/wip_state.dart';
+import 'package:asset360_mobile/features/wip/models/wip_models.dart';
 import 'package:asset360_mobile/features/wip/widgets/wip_scan.dart';
 import 'package:asset360_mobile/features/wip/widgets/wip_widgets.dart';
 
@@ -23,6 +26,9 @@ class _WipTraceScreenState extends ConsumerState<WipTraceScreen> {
   late final _q = TextEditingController(text: widget.query ?? '');
   String? _jobId;
   String? _miss;
+
+  /// The item identifier typed / scanned (API mode: GET /api/traceability/items/{identifier}).
+  String? _identifier;
 
   @override
   void initState() {
@@ -44,7 +50,10 @@ class _WipTraceScreenState extends ConsumerState<WipTraceScreen> {
     if (!mounted) return;
     setState(() {
       _miss = j == null && text.trim().isNotEmpty ? text.trim() : null;
-      if (j != null) _jobId = j.id;
+      if (j != null) {
+        _jobId = j.id;
+        _identifier = text.trim();
+      }
     });
   }
 
@@ -104,131 +113,141 @@ class _WipTraceScreenState extends ConsumerState<WipTraceScreen> {
                 WipJobHeader(job),
                 const SizedBox(height: 6),
                 Text('Tag ${job.tag}', style: AppText.caption),
+                WipCarrierRow(job),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          SectionCard(
-            title: 'Genealogy (key links)',
-            child: Column(
-              children: [
-                for (final s in job.subAssets)
+          if (wipApiMode)
+            _ApiTrace(key: ValueKey('wip-trace-${job.id}-$_identifier'), jobId: job.id, identifier: _identifier)
+          else ...[
+            SectionCard(
+              title: 'Genealogy (key links)',
+              child: Column(
+                children: [
+                  for (final s in job.subAssets)
+                    _Link(
+                      icon: Icons.memory_rounded,
+                      title: s.installed ? '${s.name}: ${s.serial}' : '${s.name}: not installed',
+                      subtitle: '${s.code} • ${s.revision}',
+                      onTap: () => showWipSheet(
+                        context,
+                        title: s.name,
+                        subtitle: '${s.code} • ${s.revision}',
+                        children: [
+                          Text(
+                            s.installed
+                                ? 'Serial ${s.serial} × ${s.quantity}\nInstalled ${(s.installedAt == null ? '' : hhmm(s.installedAt!))} on ${job.assetName}'
+                                : 'Expected${s.required ? '' : ' (optional)'} – not installed yet.',
+                            style: AppText.body,
+                          ),
+                        ],
+                      ),
+                    ),
                   _Link(
-                    icon: Icons.memory_rounded,
-                    title: s.installed ? '${s.name}: ${s.serial}' : '${s.name}: not installed',
-                    subtitle: '${s.code} • ${s.revision}',
+                    icon: Icons.person_outline_rounded,
+                    title: 'Operator: $operator',
+                    subtitle: 'Qualified • ${data.line}',
                     onTap: () => showWipSheet(
                       context,
-                      title: s.name,
-                      subtitle: '${s.code} • ${s.revision}',
+                      title: operator,
+                      subtitle: 'Operator',
+                      children: [
+                        Text('Shift ${data.shiftStart} – ${data.shiftEnd}, ${data.line}.', style: AppText.body),
+                      ],
+                    ),
+                  ),
+                  _Link(
+                    icon: Icons.handyman_outlined,
+                    title: 'Tool: ${job.toolId}',
+                    subtitle: '${job.toolName} • Cal. ${job.toolCalibration}',
+                    onTap: () => showWipSheet(
+                      context,
+                      title: job.toolId,
+                      subtitle: job.toolName,
                       children: [
                         Text(
-                          s.installed
-                              ? 'Serial ${s.serial} × ${s.quantity}\nInstalled ${hhmm(s.installedAt!)} on ${job.assetName}'
-                              : 'Expected${s.required ? '' : ' (optional)'} – not installed yet.',
+                          'Calibrated ${job.toolCalibration}. ${job.toolOnline ? 'Online' : 'Offline'}.',
                           style: AppText.body,
                         ),
                       ],
                     ),
                   ),
-                _Link(
-                  icon: Icons.person_outline_rounded,
-                  title: 'Operator: $operator',
-                  subtitle: 'Qualified • ${data.line}',
-                  onTap: () => showWipSheet(
-                    context,
-                    title: operator,
-                    subtitle: 'Operator',
-                    children: [Text('Shift ${data.shiftStart} – ${data.shiftEnd}, ${data.line}.', style: AppText.body)],
-                  ),
-                ),
-                _Link(
-                  icon: Icons.handyman_outlined,
-                  title: 'Tool: ${job.toolId}',
-                  subtitle: '${job.toolName} • Cal. ${job.toolCalibration}',
-                  onTap: () => showWipSheet(
-                    context,
-                    title: job.toolId,
-                    subtitle: job.toolName,
-                    children: [
-                      Text(
-                        'Calibrated ${job.toolCalibration}. ${job.toolOnline ? 'Online' : 'Offline'}.',
-                        style: AppText.body,
-                      ),
-                    ],
-                  ),
-                ),
-                _Link(
-                  icon: Icons.fact_check_outlined,
-                  title: 'Inspection: ${job.inspectionId}',
-                  subtitle: job.operation,
-                  trailing: StatusChip(
-                    job.qcSubmitted ? 'Submitted' : 'Pending',
-                    tone: job.qcSubmitted ? ChipTone.green : ChipTone.amber,
-                  ),
-                  onTap: () => showWipSheet(
-                    context,
-                    title: job.inspectionId,
+                  _Link(
+                    icon: Icons.fact_check_outlined,
+                    title: 'Inspection: ${job.inspectionId}',
                     subtitle: job.operation,
-                    children: [
-                      Text(
-                        job.qcSubmitted
-                            ? 'Quality check submitted for review.${job.qcFailed ? ' Some answers need attention.' : ''}'
-                            : 'Waiting for the quality check.',
-                        style: AppText.body,
-                      ),
-                    ],
+                    trailing: StatusChip(
+                      job.qcSubmitted ? 'Submitted' : 'Pending',
+                      tone: job.qcSubmitted ? ChipTone.green : ChipTone.amber,
+                    ),
+                    onTap: () => showWipSheet(
+                      context,
+                      title: job.inspectionId,
+                      subtitle: job.operation,
+                      children: [
+                        Text(
+                          job.qcSubmitted
+                              ? 'Quality check submitted for review.${job.qcFailed ? ' Some answers need attention.' : ''}'
+                              : 'Waiting for the quality check.',
+                          style: AppText.body,
+                        ),
+                      ],
+                    ),
+                  ),
+                  _Link(
+                    icon: Icons.place_outlined,
+                    title: 'Zone visits (${job.zoneVisits.length})',
+                    subtitle: job.zoneVisits.isEmpty ? 'None yet' : job.zoneVisits.map((v) => v.zone).join(' → '),
+                    onTap: () => showWipSheet(
+                      context,
+                      title: 'Zone visits',
+                      subtitle: job.assetName,
+                      children: [for (final v in job.zoneVisits) WipTimelineRow(time: hhmm(v.at), text: v.zone)],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () {
+                      final parts = job.subAssets.where((s) => s.installed);
+                      showWipSheet(
+                        context,
+                        title: 'Component history',
+                        subtitle: job.assetName,
+                        children: [
+                          if (parts.isEmpty) Text('No components installed yet.', style: AppText.secondary),
+                          for (final s in parts)
+                            WipTimelineRow(
+                              time: (s.installedAt == null ? '' : hhmm(s.installedAt!)),
+                              text: '${s.name} ${s.serial} installed',
+                            ),
+                        ],
+                      );
+                    },
+                    child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Component history')),
                   ),
                 ),
-                _Link(
-                  icon: Icons.place_outlined,
-                  title: 'Zone visits (${job.zoneVisits.length})',
-                  subtitle: job.zoneVisits.isEmpty ? 'None yet' : job.zoneVisits.map((v) => v.zone).join(' → '),
-                  onTap: () => showWipSheet(
-                    context,
-                    title: 'Zone visits',
-                    subtitle: job.assetName,
-                    children: [for (final v in job.zoneVisits) WipTimelineRow(time: hhmm(v.at), text: v.zone)],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => showWipSheet(
+                      context,
+                      title: 'Process history',
+                      subtitle: job.assetName,
+                      children: wipActivityRows(job),
+                    ),
+                    child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Process history')),
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    final parts = job.subAssets.where((s) => s.installed);
-                    showWipSheet(
-                      context,
-                      title: 'Component history',
-                      subtitle: job.assetName,
-                      children: [
-                        if (parts.isEmpty) Text('No components installed yet.', style: AppText.secondary),
-                        for (final s in parts)
-                          WipTimelineRow(time: hhmm(s.installedAt!), text: '${s.name} ${s.serial} installed'),
-                      ],
-                    );
-                  },
-                  child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Component history')),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => showWipSheet(
-                    context,
-                    title: 'Process history',
-                    subtitle: job.assetName,
-                    children: wipActivityRows(job),
-                  ),
-                  child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Process history')),
-                ),
-              ),
-            ],
-          ),
+          ],
         ],
       ],
     );
@@ -268,4 +287,99 @@ class _Link extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// API mode: the genealogy of the job / item as the service has it (GET /api/traceability/jobs/{id} and
+/// /items/{identifier}): inputs, stages, output, serials, location / process / material / quality events, carriers.
+class _ApiTrace extends ConsumerStatefulWidget {
+  const _ApiTrace({super.key, required this.jobId, this.identifier});
+
+  final String jobId;
+  final String? identifier;
+
+  @override
+  ConsumerState<_ApiTrace> createState() => _ApiTraceState();
+}
+
+class _ApiTraceState extends ConsumerState<_ApiTrace> {
+  List<WipTraceSection>? _sections;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _sections = null;
+      _error = null;
+    });
+    try {
+      final s = await ref.read(wipProvider.notifier).trace(widget.jobId, identifier: widget.identifier);
+      if (mounted) setState(() => _sections = s);
+    } catch (e) {
+      if (mounted) setState(() => _error = ApiException.from(e).message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_error != null) {
+      return Column(
+        children: [
+          WipBanner(_error!, icon: Icons.error_outline_rounded, tone: ChipTone.amber),
+          TextButton(key: const ValueKey('wip-trace-retry'), onPressed: _load, child: const Text('Retry')),
+        ],
+      );
+    }
+    final sections = _sections;
+    if (sections == null) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator(key: ValueKey('wip-trace-loading'))),
+      );
+    }
+    if (sections.isEmpty) {
+      return const EmptyState(
+        icon: Icons.account_tree_outlined,
+        title: 'No traceability yet',
+        message: 'The service has no history for this job.',
+      );
+    }
+    return Column(
+      children: [
+        for (final sec in sections) ...[
+          SectionCard(
+            title: sec.title,
+            child: Column(
+              children: [
+                for (final r in sec.rows)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(r.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.bodyStrong),
+                              if (r.subtitle.isNotEmpty) Text(r.subtitle, style: AppText.caption),
+                            ],
+                          ),
+                        ),
+                        if (r.at != null) Text(hhmm(r.at!), style: AppText.caption),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ],
+    );
+  }
 }

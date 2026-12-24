@@ -367,3 +367,60 @@ List<Widget> wipActivityRows(WipJob job, {int? limit}) {
   final entries = job.activity.reversed.take(limit ?? job.activity.length);
   return [for (final a in entries) WipTimelineRow(time: hhmm(a.at), text: a.text, done: a.done)];
 }
+
+/// "Carrier CAR-1" + a "Blink trolley" button in the style of the LED buttons of the sub asset panel (LED icon,
+/// compact text button). Shown only in API mode for a job whose item sits on a carrier; the tap sends
+/// POST /api/live-wip/carriers/{carrierId}/blink and tells the result in a SnackBar.
+class WipCarrierRow extends ConsumerStatefulWidget {
+  const WipCarrierRow(this.job, {super.key});
+
+  final WipJob job;
+
+  @override
+  ConsumerState<WipCarrierRow> createState() => _WipCarrierRowState();
+}
+
+class _WipCarrierRowState extends ConsumerState<WipCarrierRow> {
+  bool _busy = false;
+
+  Future<void> _blink(String carrierId) async {
+    setState(() => _busy = true);
+    final text = await ref.read(wipProvider.notifier).blinkCarrier(carrierId);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    context.showSnack(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final carrier = widget.job.carrierId;
+    if (!wipApiMode || carrier == null || carrier.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Icon(Icons.shopping_cart_outlined, size: 20, color: AppColors.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('Carrier $carrier', maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.bodyStrong),
+          ),
+          Tooltip(
+            message: "Blink the trolley's tracker LED",
+            child: TextButton.icon(
+              key: const ValueKey('wip-blink-trolley'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: const Size(0, 34),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: _busy ? null : () => _blink(carrier),
+              icon: const Icon(Icons.wb_twilight_rounded, size: 15),
+              label: const Text('Blink trolley', style: TextStyle(fontSize: 12)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

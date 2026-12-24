@@ -93,6 +93,7 @@ class _WipJobScreenState extends ConsumerState<WipJobScreen> {
           ),
         ],
       ),
+      WipCarrierRow(job),
       const SizedBox(height: 14),
       FilledButton.icon(
         onPressed: isDone

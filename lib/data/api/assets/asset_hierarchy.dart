@@ -16,6 +16,7 @@ class HierarchyItem {
     this.childCount = 0,
     this.assetRegistrationId,
     this.hasRegistrationKey = false,
+    this.hierarchyType,
   });
 
   final String id;
@@ -30,6 +31,12 @@ class HierarchyItem {
   /// the key at all ([hasRegistrationKey] false): then the asset-tag text is the only way to match.
   final String? assetRegistrationId;
   final bool hasRegistrationKey;
+
+  /// `Physical` / `Functional` (backend branch 942b7c34). Absent on the current demo server = Physical.
+  final String? hierarchyType;
+
+  /// Only Physical items are sub assets; an item without the field counts as Physical (additive).
+  bool get isPhysical => (hierarchyType ?? '').trim().toLowerCase() != 'functional';
 
   bool get isAsset => itemKind.trim().toLowerCase() == 'asset';
 
@@ -50,6 +57,7 @@ class HierarchyItem {
       childCount: jInt(j['childCount']) ?? 0,
       assetRegistrationId: jStr(j['assetRegistrationId'])?.trim(),
       hasRegistrationKey: j.containsKey('assetRegistrationId'),
+      hierarchyType: jStr(j['hierarchyType'])?.trim(),
     );
   }
 
@@ -86,7 +94,12 @@ class SubAssetIndex {
   ///   row whose ASSET TAG equals it (upper case, trimmed).
   /// Sub assets are sorted by name. An item that is itself an Asset (registration id, or an Asset kind with a tag) also gets the
   /// note "Sub asset of PARENT".
-  factory SubAssetIndex.build(List<HierarchyItem> items) {
+  factory SubAssetIndex.build(List<HierarchyItem> allItems) {
+    // Functional items are a second tree (parents / children of another kind): not sub assets.
+    final items = [
+      for (final i in allItems)
+        if (i.isPhysical) i,
+    ];
     final byId = {for (final i in items) i.id: i};
     final byTag = <String, List<HierarchyItem>>{};
     final byReg = <String, List<HierarchyItem>>{};

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:asset360_mobile/core/demo_clock.dart';
+import 'package:asset360_mobile/data/api/api_config.dart' show wipApiMode;
 import 'package:asset360_mobile/data/api/api_exception.dart';
 import 'package:asset360_mobile/data/repositories/session_repository.dart';
 import 'package:asset360_mobile/features/wip/data/api_wip_repository.dart';
@@ -102,6 +103,12 @@ class WipNotifier extends Notifier<WipData> {
       } on ApiException catch (e) {
         if (isServiceUnavailable(e)) rethrow;
       }
+      WipOptions? options;
+      try {
+        options = await api.options();
+      } on ApiException {
+        // Older server / no route: the app's own drop-down lists stay.
+      }
       if (!ref.mounted) return;
       final seen = <String>{};
       final jobs = <WipJob>[];
@@ -118,6 +125,7 @@ class WipNotifier extends Notifier<WipData> {
         stations: stations,
         stationCode: code,
         feed: feed,
+        options: options,
         lastSynced: DateTime.now(),
       );
     } catch (e) {
@@ -146,7 +154,18 @@ class WipNotifier extends Notifier<WipData> {
     try {
       final full = await api.jobDetail(job, stationCode: state.stationCode);
       if (!ref.mounted) return;
-      _update(id, (cur) => full.copyWith(issueIds: cur.issueIds, progressNote: cur.progressNote));
+      _update(
+        id,
+        (cur) => full.copyWith(
+          issueIds: cur.issueIds,
+          progressNote: cur.progressNote,
+          // Parts installed on this phone stay installed when the server list is read again.
+          subAssets: [
+            for (final p in full.subAssets)
+              cur.subAssets.where((c) => c.code == p.code && c.installed && !p.installed).firstOrNull ?? p,
+          ],
+        ),
+      );
     } catch (e) {
       _fail(e, whole: e is ApiException && isServiceUnavailable(e));
       if (ref.mounted) _update(id, (cur) => cur.copyWith(detailLoaded: true));
@@ -326,13 +345,51 @@ class WipNotifier extends Notifier<WipData> {
     required Map<String, bool> answers,
     required String notes,
     required List<String> photos,
+    Map<String, String> measured = const {},
   }) {
     _update(jobId, (j) {
       final j2 = j.copyWith(qcAnswers: answers, qcNotes: notes, qcPhotos: photos, qcSubmitted: true);
       return _completeTask(j2, WipTaskKind.quality, 'Quality check submitted (${j.inspectionId})');
     });
     final passed = answers.values.every((v) => v);
+    final api = _api;
+    final job = state.job(jobId);
+    if (api != null && job != null && job.serverId != null && job.qcGateCode != null && job.qcChecks.isNotEmpty) {
+      // A quality gate exists for the stage: inspection (checklist + photos as evidence) + decision, then the task.
+      unawaited(() async {
+        try {
+          final up = await api.uploadPhotos(photos);
+          if (up.failed > 0) _photoWarning(up.failed);
+          await api.submitInspection(
+            job.serverId!,
+            jobOrderNo: job.id,
+            gateCode: job.qcGateCode!,
+            checks: job.qcChecks,
+            answers: answers,
+            measured: measured,
+            inspector: ref.read(wipOperatorProvider),
+            remarks: notes.trim(),
+            evidence: up.urls,
+          );
+          await api.completeTask(
+            job.serverId!,
+            job.taskOf(WipTaskKind.quality)?.id ?? '',
+            result: passed ? 'Pass' : 'Fail',
+            remarks: notes.trim(),
+          );
+        } catch (e) {
+          _fail(e);
+        }
+        if (ref.mounted) await loadDetail(jobId, force: true);
+      }());
+      return;
+    }
     _completeServerTask(jobId, WipTaskKind.quality, result: passed ? 'Pass' : 'Fail', remarks: notes.trim());
+  }
+
+  void _photoWarning(int failed) {
+    if (!ref.mounted) return;
+    state = state.copyWith(actionError: '$failed photo${failed == 1 ? '' : 's'} could not be uploaded.');
   }
 
   /// Logs the issue; a blocking issue puts the job on hold. Returns the issue id.
@@ -364,28 +421,50 @@ class WipNotifier extends Notifier<WipData> {
         activity: _log(j, 'Issue $id reported: $type'),
       ),
     );
-    _send(
-      jobId,
-      (a, j) => a.reportIssue(
+    _send(jobId, (a, j) async {
+      final res = await a.reportIssue(
         j.serverId!,
         type: type,
         severity: '${severity.name[0].toUpperCase()}${severity.name.substring(1)}',
         description: description,
         stopsWork: blocksTask,
         stageNo: j.serverStageNo,
-      ),
-    );
+      );
+      // The server's issue number replaces our local one; photos go to wip-issues/{id}/attachments.
+      if (res.issueNo != null && ref.mounted) {
+        state = state.copyWith(issues: [for (final i in state.issues) i.id == id ? i.withId(res.issueNo!) : i]);
+        _update(jobId, (j) => j.copyWith(issueIds: [for (final x in j.issueIds) x == id ? res.issueNo! : x]));
+      }
+      if (photos.isNotEmpty && res.id != null) {
+        final up = await a.uploadPhotos(photos);
+        for (final url in up.urls) {
+          await a.addIssueAttachment(res.id!, url);
+        }
+        if (up.failed > 0) _photoWarning(up.failed);
+      }
+    });
     return id;
   }
 
-  void submitUpdate(String jobId, {required String note, required List<String> evidence}) => _update(jobId, (j) {
-    final text = note.trim();
-    return j.copyWith(
-      progressNote: text,
-      evidence: evidence,
-      activity: _log(j, text.isEmpty ? 'Progress update submitted' : 'Progress update: $text'),
-    );
-  });
+  void submitUpdate(String jobId, {required String note, required List<String> evidence}) {
+    _update(jobId, (j) {
+      final text = note.trim();
+      return j.copyWith(
+        progressNote: text,
+        evidence: evidence,
+        activity: _log(j, text.isEmpty ? 'Progress update submitted' : 'Progress update: $text'),
+      );
+    });
+    if (evidence.isEmpty) return;
+    // API mode: evidence photos → Media upload → POST /api/progress-logs/jobs/{jobId}/attachments.
+    _send(jobId, (a, j) async {
+      final up = await a.uploadPhotos(evidence);
+      for (final url in up.urls) {
+        await a.addProgressAttachment(j.serverId!, url, label: 'Evidence ${j.id}');
+      }
+      if (up.failed > 0) _photoWarning(up.failed);
+    });
+  }
 
   /// Destination must be the job's destination zone. Returns an error text, or null when done.
   String? confirmHandover(String jobId, String scanned) {
@@ -430,6 +509,30 @@ class WipNotifier extends Notifier<WipData> {
     state = state.copyWith(lastSynced: DemoClock.now);
   }
 
+  /// "Blink trolley": POST /api/live-wip/carriers/{carrierId}/blink. Returns the text for the SnackBar
+  /// (202 = sent; 501 = this site has no device gateway; anything else = the server's message).
+  Future<String> blinkCarrier(String carrierId, {int seconds = 10}) async {
+    final api = _api;
+    if (api == null) return 'Blinking needs the live server (demo mode).';
+    try {
+      final r = await api.blink(carrierId, seconds: seconds);
+      final no = r['commandNo'] ?? r['commandId'];
+      return 'Trolley LED blinking for $seconds s${no == null ? '' : ' (command $no)'}';
+    } on ApiException catch (e) {
+      if (e.statusCode == 501) return 'No tracker device gateway is configured on this server.';
+      if (e.kind == ApiErrorKind.notFound) return 'Carrier $carrierId has no tracker.';
+      return e.message;
+    }
+  }
+
+  /// API mode: the Traceability data of [jobId] (+ the item [identifier] typed / scanned), from /api/traceability.
+  Future<List<WipTraceSection>> trace(String jobId, {String? identifier}) async {
+    final api = _api;
+    final job = state.job(jobId);
+    if (api == null || job == null) return const [];
+    return api.trace(serverId: job.serverId, identifier: identifier ?? (job.tag.isEmpty ? null : job.tag));
+  }
+
   /// API mode: the operator scanned [code] for [jobId]; POST .../scan places the item at the station / stage.
   /// Returns the server's warnings (e.g. "scanned at the wrong station"); a refusal is shown as an action error.
   Future<List<String>> scanItem(String jobId, String code) async {
@@ -461,6 +564,8 @@ SerialMatch matchSerial(WipData data, WipSubAsset part, String serial) {
   final s = serial.trim().toUpperCase();
   if (s.isEmpty) return SerialMatch.empty;
   if (data.usedSerials.contains(s)) return SerialMatch.alreadyInstalled;
+  // The service has no serial stock list: any serial is accepted and the server (consume) has the last word.
+  if (wipApiMode) return SerialMatch.matched;
   final inStock = (data.stock[part.code] ?? const []).any((x) => x.toUpperCase() == s);
   return inStock ? SerialMatch.matched : SerialMatch.mismatch;
 }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:asset360_mobile/data/api/api_client.dart';
 import 'package:asset360_mobile/data/api/api_exception.dart';
+import 'package:asset360_mobile/data/api/media_api.dart';
 import 'package:asset360_mobile/features/wip/data/wip_repository.dart';
 import 'package:asset360_mobile/features/wip/models/wip_models.dart';
 
@@ -10,9 +11,15 @@ import 'package:asset360_mobile/features/wip/models/wip_models.dart';
 /// Responses are mapped into the SAME models the demo repository fills, so the screens never know the difference.
 /// Errors stay [ApiException]s; the notifier turns a 404 / 403 into "WIP service not available" (no demo fallback).
 class ApiWipRepository implements WipRepository {
-  const ApiWipRepository(this.client);
+  const ApiWipRepository(this.client, {this.media});
 
   final ApiClient client;
+
+  /// Media service for photos (upload → URL → attached to the issue / quality inspection / progress log).
+  final MediaApi? media;
+
+  /// Media folder of every WIP photo (POST /api/media/upload `category`).
+  static const mediaCategory = 'wip-evidence';
 
   static const _console = '/api/operator-console';
 
@@ -87,7 +94,10 @@ class ApiWipRepository implements WipRepository {
   }
 
   /// GET /api/operator-console/jobs/{id} + permits check + events (the last two are optional extras: a failure
-  /// other than "service not available" leaves them empty).
+  /// other than "service not available" leaves them empty). Further optional extras, each skipped quietly when its
+  /// route is missing (a gateway without it answers 404 — that must NOT mean "WIP service not available"):
+  /// station events, progress-log detail, expected materials (jobs/{id}/materials, else material-requirements) and the
+  /// quality gate of the current stage.
   Future<WipJob> jobDetail(WipJob base, {String? stationCode}) async {
     final id = base.serverId;
     if (id == null) return base;
@@ -108,8 +118,274 @@ class ApiWipRepository implements WipRepository {
     } on ApiException catch (e) {
       if (_unavailable(e)) rethrow;
     }
-    return mapDetail(base, j, permits: permits, events: events);
+    final no = _s(j['jobOrderNo']) ?? base.id;
+    final station = stationCode ?? _s(_map(j['currentStage'])['stationId']);
+    final stationEvents = station == null
+        ? const <Map<String, dynamic>>[]
+        : await _optional(() => this.stationEvents(station), const []);
+    final progress = await _optional(() => progressDetail(id), const <String, dynamic>{});
+    final hasKind = [
+      for (final t in _list(_map(j['currentStage'])['tasks']))
+        kindOf(_s(_map(t)['taskName']) ?? '', _s(_map(t)['executionMethod'])),
+    ];
+    final materials = hasKind.contains(WipTaskKind.material)
+        ? await _optional(() => jobMaterials(id), const <WipSubAsset>[])
+        : const <WipSubAsset>[];
+    final stageName = _s(_map(j['currentStage'])['stageName']);
+    final gate = hasKind.contains(WipTaskKind.quality) && stageName != null
+        ? await _optional(() => qualityGate(stageName, station), null)
+        : null;
+    return mapDetail(
+      base,
+      j,
+      permits: permits,
+      events: events,
+      stationEvents: [
+        for (final e in stationEvents)
+          if (_s(e['jobOrderNo']) == no) e,
+      ],
+      progressEntries: _list(progress['entries']).map(_map).toList(),
+      materials: materials,
+      gate: gate,
+    );
   }
+
+  /// Runs an optional extra call: any [ApiException] (404 from a gateway without the route, 403, 500) = [fallback].
+  Future<T> _optional<T>(Future<T> Function() call, T fallback) async {
+    try {
+      return await call();
+    } on ApiException {
+      return fallback;
+    }
+  }
+
+  /// GET /api/operator-console/options: issue types, severities, hold / reject reasons for the drop-downs.
+  Future<WipOptions> options() async {
+    final b = _map((await client.get<Object?>('$_console/options')).data);
+    List<String> strings(Object? o) => [for (final v in _list(o)) ?_s(v)];
+    return WipOptions(
+      issueTypes: [for (final v in _list(b['issueTypes'])) ?_s(v is Map ? (v['value'] ?? v['label']) : v)],
+      severities: strings(b['severities']),
+      holdReasons: strings(b['holdReasons']),
+      rejectReasons: strings(b['rejectReasons']),
+    );
+  }
+
+  /// GET /api/operator-console/stations/{stationId}/events?limit=: the station's latest execution events, newest first
+  /// (`time, text, eventType, source, stationId, jobOrderNo, stageNo`).
+  Future<List<Map<String, dynamic>>> stationEvents(String stationCode, {int limit = 50}) async => _list(
+    (await client.get<Object?>(
+      '$_console/stations/${Uri.encodeComponent(stationCode)}/events',
+      query: {'limit': limit},
+    )).data,
+  ).map(_map).toList();
+
+  /// GET /api/progress-logs/jobs/{jobId}/detail: progress `entries` (newest first), `attachments`, stages, trend.
+  Future<Map<String, dynamic>> progressDetail(String serverId) async =>
+      _map((await client.get<Object?>('/api/progress-logs/jobs/${Uri.encodeComponent(serverId)}/detail')).data);
+
+  /// The parts the job expects: GET /api/operator-console/jobs/{id}/materials (`code, name, batch, uom, issued,
+  /// consumed`), and when that is empty / missing GET /api/material-requirements/jobs/{jobId} (`lines[]`: `materialCode,
+  /// description, uom, required, issued, consumed`). Both missing = empty list (the screen then says so).
+  Future<List<WipSubAsset>> jobMaterials(String serverId) async {
+    final id = Uri.encodeComponent(serverId);
+    try {
+      final rows = _list((await client.get<Object?>('$_console/jobs/$id/materials')).data).map(_map).toList();
+      if (rows.isNotEmpty) {
+        return [
+          for (final r in rows)
+            if (_s(r['code']) != null)
+              _part(
+                code: _s(r['code'])!,
+                name: _s(r['name']),
+                note: _s(r['batch']) ?? _s(r['uom']),
+                expected: _d(r['issued']),
+                consumed: _d(r['consumed']),
+              ),
+        ];
+      }
+    } on ApiException catch (e) {
+      if (e.kind != ApiErrorKind.notFound && e.kind != ApiErrorKind.forbidden) rethrow;
+    }
+    final Map<String, dynamic> bom;
+    try {
+      bom = _map((await client.get<Object?>('/api/material-requirements/jobs/$id')).data);
+    } on ApiException catch (e) {
+      if (e.kind == ApiErrorKind.notFound || e.kind == ApiErrorKind.forbidden) return const [];
+      rethrow;
+    }
+    return [
+      for (final r in _list(bom['lines']).map(_map))
+        if (_s(r['materialCode']) != null)
+          _part(
+            code: _s(r['materialCode'])!,
+            name: _s(r['description']),
+            note: _s(r['uom']),
+            expected: _d(r['required']),
+            consumed: _d(r['consumed']),
+          ),
+    ];
+  }
+
+  static WipSubAsset _part({required String code, String? name, String? note, double? expected, double? consumed}) {
+    final done = (consumed ?? 0) > 0 && (consumed ?? 0) >= (expected ?? 0);
+    return WipSubAsset(
+      name: name ?? code,
+      code: code,
+      revision: note ?? '',
+      quantity: (expected ?? 1) < 1 ? 1 : expected!.round(),
+      // Already consumed on the server (an earlier visit / another device): shown as installed, serial not known.
+      serial: done ? 'Consumed' : null,
+    );
+  }
+
+  /// GET /api/quality-gates/gates: the gate whose `stage` is [stageName] (else whose `station` is [stationCode]) and its
+  /// checklist (`checks[]`: `parameter, spec, kind Numeric|Visual, min, max, unit, defectCode`); null = no gate there.
+  Future<({String code, List<WipQcCheck> checks})?> qualityGate(String stageName, String? stationCode) async {
+    final gates = _list((await client.get<Object?>('$_gates/gates')).data).map(_map).toList();
+    bool same(String? a, String? b) => a != null && b != null && a.toLowerCase() == b.toLowerCase();
+    final gate =
+        gates.where((g) => same(_s(g['stage']), stageName)).firstOrNull ??
+        gates.where((g) => same(_s(g['station']), stationCode)).firstOrNull;
+    if (gate == null || _s(gate['gateCode']) == null) return null;
+    final checks = [
+      for (final (i, c) in _list(gate['checks']).map(_map).indexed)
+        WipQcCheck(
+          index: i,
+          text: _s(c['parameter']) ?? _s(c['spec']) ?? 'Check ${i + 1}',
+          numeric: (_s(c['kind']) ?? 'Numeric').toLowerCase() != 'visual',
+          min: _d(c['min']),
+          max: _d(c['max']),
+          unit: _s(c['unit']),
+          defectCode: _s(c['defectCode']),
+        ),
+    ];
+    return checks.isEmpty ? null : (code: _s(gate['gateCode'])!, checks: checks);
+  }
+
+  static const _gates = '/api/quality-gates';
+
+  /// Submits the quality check: the Pending inspection of the job at the gate (found, else created: POST inspections),
+  /// the checklist values + evidence saved (PUT .../progress) and the decision (POST .../decision, Pass or Fail;
+  /// a Fail raises an NCR: it needs a defect code and a quantity). Returns the inspection number.
+  Future<String?> submitInspection(
+    String serverId, {
+    required String jobOrderNo,
+    required String gateCode,
+    required List<WipQcCheck> checks,
+    required Map<String, bool> answers,
+    required Map<String, String> measured,
+    required String inspector,
+    required String remarks,
+    List<String> evidence = const [],
+    String? wipItemNo,
+  }) async {
+    final found = (await client.get<Object?>(
+      '$_gates/inspections',
+      query: {'jobOrderNo': jobOrderNo, 'gate': gateCode, 'result': 'Pending'},
+    )).data;
+    // A list, or a page `{items: [...]}`.
+    final rows = found is List ? found : _list(_map(found)['items']);
+    var id = rows.isEmpty ? null : _s(_map(rows.first)['id']);
+    id ??= _s(
+      _map(
+        (await client.post<Object?>(
+          '$_gates/inspections',
+          data: {'gateCode': gateCode, 'jobOrderId': serverId, 'wipItemNo': ?wipItemNo, 'inspector': inspector},
+        )).data,
+      )['id'],
+    );
+    if (id == null) return null;
+    final values = <Map<String, Object>>[];
+    for (final c in checks) {
+      final m = measured[c.key]?.trim() ?? '';
+      if (c.numeric && m.isNotEmpty) values.add({'index': c.index, 'measured': m});
+      if (!c.numeric && answers[c.key] != null) {
+        values.add({'index': c.index, 'visual': answers[c.key]! ? 'Pass' : 'Fail'});
+      }
+    }
+    final enc = Uri.encodeComponent(id);
+    await client.put<Object?>(
+      '$_gates/inspections/$enc/progress',
+      data: {'checks': values, 'evidence': evidence, 'inspector': inspector},
+    );
+    final passed = [
+      for (final c in checks) c.numeric ? _numericOk(c, measured[c.key]) : (answers[c.key] ?? false),
+    ].every((v) => v);
+    Map<String, dynamic>? ncr;
+    if (!passed) {
+      final failed = [
+        for (final c in checks)
+          if (!(c.numeric ? _numericOk(c, measured[c.key]) : (answers[c.key] ?? false))) c,
+      ];
+      final code = failed.map((c) => c.defectCode).whereType<String>().firstOrNull ?? await _firstDefectCode();
+      ncr = {'defectCode': ?code, 'quantity': 1, 'disposition': 'Rework', 'severity': 'Major'};
+    }
+    final res = _map(
+      (await client.post<Object?>(
+        '$_gates/inspections/$enc/decision',
+        data: {
+          'decision': passed ? 'Pass' : 'Fail',
+          'inspector': inspector,
+          if (remarks.trim().isNotEmpty) 'remarks': remarks.trim(),
+          'ncr': ?ncr,
+        },
+      )).data,
+    );
+    return _s(res['inspectionNo']) ?? _s(res['id']) ?? id;
+  }
+
+  static bool _numericOk(WipQcCheck c, String? raw) {
+    final v = double.tryParse((raw ?? '').trim().replaceAll(',', '.'));
+    return v != null && c.inSpec(v);
+  }
+
+  /// GET /api/quality-gates/defect-codes: the first code (an NCR needs one; the checklist line had none).
+  Future<String?> _firstDefectCode() async {
+    final rows = _list((await client.get<Object?>('$_gates/defect-codes')).data).map(_map);
+    return rows.map((r) => _s(r['code'])).whereType<String>().firstOrNull;
+  }
+
+  /// POST /api/media/upload for every local photo; returns the stored URLs and how many failed (the caller says so).
+  Future<({List<String> urls, int failed})> uploadPhotos(List<String> paths) async {
+    final m = media;
+    final urls = <String>[];
+    var failed = 0;
+    for (final p in paths) {
+      if (m == null) {
+        failed++;
+        continue;
+      }
+      try {
+        final up = await m.upload(fileName: p.split('/').last.split('\\').last, category: mediaCategory, filePath: p);
+        if (up.storedUrl.isEmpty) {
+          failed++;
+        } else {
+          urls.add(up.storedUrl);
+        }
+      } catch (_) {
+        failed++;
+      }
+    }
+    return (urls: urls, failed: failed);
+  }
+
+  /// POST /api/wip-issues/{id}/attachments (`{fileName}`: the file name or URL).
+  Future<void> addIssueAttachment(String issueId, String url) async {
+    await client.post<Object?>('/api/wip-issues/${Uri.encodeComponent(issueId)}/attachments', data: {'fileName': url});
+  }
+
+  /// POST /api/progress-logs/jobs/{jobId}/attachments (`ProgressAttachmentRequest`: fileName, url, label).
+  Future<void> addProgressAttachment(String serverId, String url, {String? label}) async {
+    await client.post<Object?>(
+      '/api/progress-logs/jobs/${Uri.encodeComponent(serverId)}/attachments',
+      data: {'fileName': url.split('/').last, 'url': url, 'label': ?label},
+    );
+  }
+
+  /// GET /api/live-wip/commands/{id}: the state of a device command (e.g. the blink): `{state, commandNo …}`.
+  Future<Map<String, dynamic>> commandState(String commandId) async =>
+      _map((await client.get<Object?>('/api/live-wip/commands/${Uri.encodeComponent(commandId)}')).data);
 
   /// GET /api/wip-alerts/feed: auto-raised issues, SLA warnings, routing exceptions of the last 24 h.
   Future<List<WipFeedAlert>> alertFeed() async {
@@ -148,6 +424,99 @@ class ApiWipRepository implements WipRepository {
   /// GET /api/traceability/items/{identifier}.
   Future<Map<String, dynamic>> traceItem(String identifier) async =>
       _map((await client.get<Object?>('/api/traceability/items/${Uri.encodeComponent(identifier)}')).data);
+
+  /// The Traceability screen's data: GET /api/traceability/items/{identifier} (when an identifier is known: location,
+  /// process, material, quality, carrier history of the item) and GET /api/traceability/jobs/{id} (inputs, stages,
+  /// output, serials of the job). Either may be missing; both failing rethrows the last error.
+  Future<List<WipTraceSection>> trace({String? serverId, String? identifier}) async {
+    final out = <WipTraceSection>[];
+    ApiException? error;
+    final key = identifier?.trim() ?? '';
+    if (key.isNotEmpty) {
+      try {
+        out.addAll(mapTraceItem(await traceItem(key)));
+      } on ApiException catch (e) {
+        error = e;
+      }
+    }
+    if (serverId != null) {
+      try {
+        out.addAll(mapTraceJob(await traceJob(serverId)));
+        error = null;
+      } on ApiException catch (e) {
+        error ??= e;
+      }
+    }
+    if (out.isEmpty && error != null) throw error;
+    return out;
+  }
+
+  /// `/api/traceability/jobs/{id}` → Inputs / Stages / Output / Serials.
+  static List<WipTraceSection> mapTraceJob(Map<String, dynamic> b) {
+    final out = _map(b['output']);
+    return [
+      WipTraceSection('Inputs', [
+        for (final r in _list(b['inputs']).map(_map))
+          WipTraceRow(
+            [_s(r['itemCode']) ?? 'Material', if (_s(r['batchNo']) != null) 'batch ${_s(r['batchNo'])}'].join(' · '),
+            subtitle: '${_d(r['quantity'])?.toString().replaceAll(RegExp(r'\.0$'), '') ?? ''} ${_s(r['unit']) ?? ''}'
+                .trim(),
+          ),
+      ]),
+      WipTraceSection('Stages', [
+        for (final r in _list(b['stages']).map(_map))
+          WipTraceRow(_s(r['stage']) ?? 'Stage', subtitle: '${_i(r['events']) ?? 0} events', at: _dt(r['last'])),
+      ]),
+      WipTraceSection('Output', [
+        if (out.isNotEmpty)
+          WipTraceRow(
+            'Good ${_d(out['good'])?.round() ?? 0} · Reject ${_d(out['reject'])?.round() ?? 0} · Scrap ${_d(out['scrap'])?.round() ?? 0}',
+            subtitle: _s(b['outputBatch']) == null ? '' : 'Batch ${_s(b['outputBatch'])}',
+          ),
+      ]),
+      WipTraceSection('Serials', [
+        for (final r in _list(b['serials']).map(_map))
+          WipTraceRow(
+            _s(r['serialNo']) ?? _s(r['wipItemNo']) ?? 'Item',
+            subtitle: [_s(r['wipStatus']), _s(r['qualityStatus'])].whereType<String>().join(' · '),
+          ),
+      ]),
+    ].where((x) => x.rows.isNotEmpty).toList();
+  }
+
+  /// `/api/traceability/items/{identifier}` → Location / Process / Material / Quality / Carrier history.
+  static List<WipTraceSection> mapTraceItem(Map<String, dynamic> b) {
+    List<WipTraceRow> events(Object? list) => [
+      for (final e in _list(list).map(_map))
+        WipTraceRow(
+          _s(e['eventType']) ?? _s(e['stageName']) ?? 'Event',
+          subtitle: [
+            _s(e['stageName']),
+            _s(e['stationId']) ?? _s(e['locationId']),
+            _s(e['result']),
+          ].whereType<String>().join(' · '),
+          at: _dt(e['eventTime']),
+        ),
+    ];
+    final material = _map(b['material']);
+    return [
+      WipTraceSection('Location', events(b['location'])),
+      WipTraceSection('Process', events(b['process'])),
+      WipTraceSection('Material', [
+        for (final batch in _list(material['inputBatches'])) WipTraceRow('Input batch $batch'),
+        ...events(material['events']),
+      ]),
+      WipTraceSection('Quality', events(b['quality'])),
+      WipTraceSection('Carrier history', [
+        for (final c in _list(b['carrierHistory']).map(_map))
+          WipTraceRow(
+            _s(c['carrierId']) ?? 'Carrier',
+            subtitle: c['isActive'] == true ? 'Linked now' : 'Until ${_s(c['linkedUntil']) ?? '—'}',
+            at: _dt(c['linkedFrom']),
+          ),
+      ]),
+    ].where((x) => x.rows.isNotEmpty).toList();
+  }
 
   // ---- commands ------------------------------------------------------------------------------
 
@@ -214,7 +583,7 @@ class ApiWipRepository implements WipRepository {
   }
 
   /// POST .../issues (ConsoleIssueRequest). `stopsWork` puts the job On Hold on the server.
-  Future<void> reportIssue(
+  Future<({String? id, String? issueNo})> reportIssue(
     String serverId, {
     required String type,
     required String severity,
@@ -222,7 +591,7 @@ class ApiWipRepository implements WipRepository {
     required bool stopsWork,
     int? stageNo,
   }) async {
-    await client.post<Object?>(
+    final res = await client.post<Object?>(
       '$_console/jobs/${Uri.encodeComponent(serverId)}/issues',
       data: {
         'title': type,
@@ -233,6 +602,8 @@ class ApiWipRepository implements WipRepository {
         'stageNo': ?stageNo,
       },
     );
+    final b = _map(res.data);
+    return (id: _s(b['id']), issueNo: _s(b['issueId']));
   }
 
   Future<void> resume(String serverId) async {
@@ -240,12 +611,13 @@ class ApiWipRepository implements WipRepository {
   }
 
   /// POST /api/live-wip/carriers/{carrierId}/blink: 202 = accepted, 501 = no device gateway (shown as an error).
-  Future<void> blink(String carrierId, {int seconds = 10}) async {
-    await client.post<Object?>(
+  /// Returns the body (`commandId`, `commandNo`, `state` …) for [commandState].
+  Future<Map<String, dynamic>> blink(String carrierId, {int seconds = 10}) async => _map(
+    (await client.post<Object?>(
       '/api/live-wip/carriers/${Uri.encodeComponent(carrierId)}/blink',
       query: {'seconds': seconds},
-    );
-  }
+    )).data,
+  );
 
   // ---- mapping (public for tests) ------------------------------------------------------------
 
@@ -324,6 +696,10 @@ class ApiWipRepository implements WipRepository {
     Map<String, dynamic> j, {
     Map<String, dynamic>? permits,
     List<Map<String, dynamic>> events = const [],
+    List<Map<String, dynamic>> stationEvents = const [],
+    List<Map<String, dynamic>> progressEntries = const [],
+    List<WipSubAsset> materials = const [],
+    ({String code, List<WipQcCheck> checks})? gate,
   }) {
     final life = _s(j['lifecycle']);
     final cur = _map(j['currentStage']);
@@ -393,14 +769,12 @@ class ApiWipRepository implements WipRepository {
       stages: stages,
       tasks: tasks,
       checks: checks,
-      subAssets: const [],
+      subAssets: materials.isNotEmpty ? materials : base.subAssets,
       stageStarted: curStatus == 'In Progress',
       progressNote: base.progressNote,
-      activity: [
-        for (final e in events.reversed)
-          if (_dt(e['eventTime']) ?? _dt(e['createdAt']) case final at?)
-            ActivityEntry(at, _s(e['remarks']) ?? _s(e['eventType']) ?? 'Event'),
-      ],
+      activity: _activity(events, stationEvents, progressEntries),
+      qcChecks: gate?.checks ?? base.qcChecks,
+      qcGateCode: gate?.code ?? base.qcGateCode,
       destination: nextStation ?? 'Next stage',
       destinationZone: nextStation ?? '',
       nextStation: nextStation,
@@ -413,6 +787,40 @@ class ApiWipRepository implements WipRepository {
       points: base.points,
       detailLoaded: true,
     );
+  }
+
+  /// Activity, oldest first: the station feed lines of this job (ready-made text) when the station answered, else the
+  /// job's own events; then the progress-log entries (`timestamp, remarks, progressPercentage, stage`).
+  static List<ActivityEntry> _activity(
+    List<Map<String, dynamic>> events,
+    List<Map<String, dynamic>> stationEvents,
+    List<Map<String, dynamic>> progress,
+  ) {
+    final list = <ActivityEntry>[];
+    if (stationEvents.isNotEmpty) {
+      for (final e in stationEvents) {
+        final at = _dt(e['time']);
+        if (at != null) list.add(ActivityEntry(at, _s(e['text']) ?? _s(e['eventType']) ?? 'Event'));
+      }
+    } else {
+      for (final e in events) {
+        final at = _dt(e['eventTime']) ?? _dt(e['createdAt']);
+        if (at != null) list.add(ActivityEntry(at, _s(e['remarks']) ?? _s(e['eventType']) ?? 'Event'));
+      }
+    }
+    for (final p in progress) {
+      final at = _dt(p['timestamp']);
+      if (at == null) continue;
+      final remarks = _s(p['remarks']);
+      list.add(
+        ActivityEntry(
+          at,
+          'Progress ${_d(p['progressPercentage'])?.round() ?? 0}%${remarks == null ? '' : ' · $remarks'}',
+        ),
+      );
+    }
+    list.sort((a, b) => a.at.compareTo(b.at));
+    return list;
   }
 
   static String? _nextStation(List<Map<String, dynamic>> stages, int? curNo) {
@@ -440,6 +848,8 @@ String? _s(Object? o) {
   return v == null || v.isEmpty ? null : v;
 }
 
+double? _d(Object? o) => o is num ? o.toDouble() : double.tryParse('$o');
+
 int? _i(Object? o) => o is num ? o.toInt() : int.tryParse('$o');
 
 /// Server times are UTC; a value without an offset is read as UTC.
@@ -451,4 +861,6 @@ DateTime? _dt(Object? o) {
 }
 
 /// The WIP service client (same Dio, Bearer token, clientId / tenantId as the other services).
-final apiWipRepositoryProvider = Provider<ApiWipRepository>((ref) => ApiWipRepository(ref.watch(wipClientProvider)));
+final apiWipRepositoryProvider = Provider<ApiWipRepository>(
+  (ref) => ApiWipRepository(ref.watch(wipClientProvider), media: ref.watch(mediaApiProvider)),
+);
