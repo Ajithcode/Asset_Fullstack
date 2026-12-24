@@ -7,7 +7,7 @@ import { SAMPLE_SITES } from 'shared-ui';
 import { DAYS, FIG, n, p, pct1, siteStats } from './shared';
 
 const SITE = SAMPLE_SITES[0];
-const X = siteStats(SITE.id);
+const X = siteStats(SITE?.id ?? '');
 const wos = (st: string) => X.wos.filter((w) => w.status === st).length;
 const cats = [...new Set(X.live.map((a) => a.category))].map((c) => ({ name: c, count: X.live.filter((a) => a.category === c).length })).sort((a, b) => b.count - a.count);
 const band = (lo: number, hi: number) => X.live.filter((a) => a.health >= lo && a.health < hi).length;
@@ -23,7 +23,7 @@ export const SITE_MANAGER: RoleBoard = {
   boardSubtitle: 'Assets, work orders, compliance, inventory and team performance for the selected site.',
   boardImage: true,
   filters: {
-    period: 'Last 30 Days', siteIcon: 'pin', siteLabel: 'Site', siteValue: SITE.name, refresh: true,
+    period: 'Last 30 Days', siteIcon: 'pin', siteLabel: 'Site', siteValue: SITE?.name, refresh: true,
     siteOptions: SAMPLE_SITES.map((s) => s.name),
   },
   kpis: [

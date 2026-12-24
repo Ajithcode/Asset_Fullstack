@@ -97,6 +97,8 @@ export const routes: Routes = [
   { path: 'criticality/assessments/:id/edit', component: AssessmentForm },
   { path: 'criticality/assessments/:id', component: AssessmentDetailPage },
   { path: 'health-score', component: AssetHealthScore },
+  // the sidebar (and its lock key) calls this page all-health-score
+  { path: 'all-health-score', redirectTo: 'health-score', pathMatch: 'full' },
   { path: 'bulk-import-export', component: AssetBulk },
   { path: 'merge-dedup', component: AssetMerge }
 ];

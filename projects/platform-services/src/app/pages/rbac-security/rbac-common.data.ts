@@ -53,6 +53,12 @@ export const PERMISSION_ITEMS = 586;
 export const TIME_ZONES = ['(UTC+05:30) Pune, Mumbai', '(UTC+00:00) London'];
 export const DEPARTMENTS = ['IT', 'Operations', 'Maintenance', 'HR', 'Finance', 'Security', 'Stores', 'Procurement'];
 
+/** Stand-in while there are no roles (api mode), so pages that look a role up do not crash. */
+export const NO_ROLE: RbacRole = {
+  id: '', name: '', description: '', users: 0, status: 'Active', updated: '', tone: 'grey', icon: Shield,
+  orgScope: '', dataScope: '', ipRestriction: '', timeAccess: '', granted: 0, levels: []
+};
+
 export const ROLES: RbacRole[] = mockOnly<RbacRole[]>(() => [
   { id: 'R01', name: 'System Admin', description: 'Full administrative access to every module, configuration and security setting.', users: 12, status: 'Active', updated: `${sampleDMY(-25)}, 09:10`, tone: 'pink', icon: UserCog,
     orgScope: 'All Sites', dataScope: 'All Data', ipRestriction: 'Office network only', timeAccess: '24 × 7', granted: 586, levels: ['full', 'full', 'full', 'full', 'full', 'full'] },

@@ -42,6 +42,12 @@ export const KPI_SEED = {
   latestUpdate: `Today, ${sampleDMY(-7)}`
 };
 
+/** Stand-in while there are no documents (api mode, nothing uploaded yet). */
+export const NO_DOC: VersionedDoc = {
+  id: '', name: '', path: '', size: '', pages: 0, type: '', owner: '', effective: '', nextReview: '',
+  status: 'Active', description: '', current: '', versions: []
+};
+
 const none: VersionChanges = { added: [], removed: [], modified: [] };
 
 export const SEED_DOCS: VersionedDoc[] = mockOnly<VersionedDoc[]>(() => [

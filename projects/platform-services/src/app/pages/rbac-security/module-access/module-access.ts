@@ -7,7 +7,7 @@ import {
 import { Kpi, MkKpis, MkPageHead, MkToast, Toast, dateLabel, num } from '../../../kit';
 import { RbacExtra, RbacTab, RbacTabs, isInPageTab } from '../rbac-common';
 import {
-  ACCESS_ACTIONS, ACCESS_MODULES, AccessEntry, ORG_TREE, OrgGroup, ROLES, RbacRole, USERS, UserStatus, accessMatrix
+  ACCESS_ACTIONS, ACCESS_MODULES, AccessEntry, NO_ROLE, ORG_TREE, OrgGroup, ROLES, RbacRole, USERS, UserStatus, accessMatrix
 } from '../rbac-common.data';
 import { DEFAULT_ROLE_ID, EFFECTIVE_DESIGN, MODULE_KPIS } from './module-access.data';
 
@@ -24,7 +24,7 @@ function seedAccess(role: RbacRole): RoleAccess {
 }
 
 // Effective-permission baselines: design figures minus what the visible Security Operator matrix contributes
-const DESIGN_ENTRIES = accessMatrix(ROLES.find((r) => r.id === DEFAULT_ROLE_ID)!);
+const DESIGN_ENTRIES = accessMatrix(ROLES.find((r) => r.id === DEFAULT_ROLE_ID) ?? NO_ROLE);
 const BASE = {
   modules: EFFECTIVE_DESIGN.modules - DESIGN_ENTRIES.filter((e) => anyOn(e.row) || e.subs.some(anyOn)).length,
   subs: EFFECTIVE_DESIGN.subModules - DESIGN_ENTRIES.reduce((n, e) => n + e.subs.filter(anyOn).length, 0),
@@ -73,10 +73,10 @@ export class ModuleAccessPage {
 
   /* ----- Role + per-role state (saved vs draft) ----- */
   protected readonly roleId = signal(DEFAULT_ROLE_ID);
-  protected readonly role = computed(() => ROLES.find((r) => r.id === this.roleId()) ?? ROLES[0]);
+  protected readonly role = computed(() => ROLES.find((r) => r.id === this.roleId()) ?? ROLES[0] ?? NO_ROLE);
   private readonly saved = signal<Record<string, RoleAccess>>(Object.fromEntries(ROLES.map((r) => [r.id, seedAccess(r)])));
   private readonly draft = signal<Record<string, RoleAccess>>(Object.fromEntries(ROLES.map((r) => [r.id, seedAccess(r)])));
-  protected readonly current = computed(() => this.draft()[this.roleId()]);
+  protected readonly current = computed(() => this.draft()[this.roleId()] ?? seedAccess(NO_ROLE));
   protected readonly dirty = computed(() => JSON.stringify(this.current()) !== JSON.stringify(this.saved()[this.roleId()]));
 
   protected setRole(id: string): void {

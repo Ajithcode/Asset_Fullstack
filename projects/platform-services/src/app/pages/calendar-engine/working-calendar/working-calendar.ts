@@ -12,6 +12,12 @@ import {
 import { CalEngineViews } from '../calendar-views';
 import { BREAK_DAYS, INNER_TABS, InnerTab, LEGEND, PAGE_SUBTITLE, PAGE_TITLE, START_DAY, START_MONTH } from './working-calendar.data';
 
+/** Shown while there are no calendars (api mode, nothing created yet). */
+const NO_CALENDAR: WorkCalendar = {
+  code: '', name: '', isDefault: false, status: 'Active', scope: '', timezone: '',
+  schedule: [], breaks: [], exceptions: [], applicability: [], audit: []
+};
+
 interface HeaderForm { name: string; scope: string; timezone: string; }
 interface CreateForm { code: string; name: string; scope: string; timezone: string; copyFrom: string; }
 
@@ -54,7 +60,7 @@ export class WorkingCalendarPage {
     return this.calendars().filter((c) => !q || `${c.code} ${c.name} ${c.scope}`.toLowerCase().includes(q));
   });
   readonly selectedCode = signal('CAL-001');
-  readonly cal = computed(() => this.calendars().find((c) => c.code === this.selectedCode()) ?? this.calendars()[0]!);
+  readonly cal = computed(() => this.calendars().find((c) => c.code === this.selectedCode()) ?? this.calendars()[0] ?? NO_CALENDAR);
   readonly innerTab = signal<InnerTab>('Working Days & Hours');
   readonly menuOpen = signal(false);
 
@@ -177,7 +183,7 @@ export class WorkingCalendarPage {
     this.menuOpen.set(false);
     if (c.isDefault) { this.toast.show('The default calendar cannot be deleted'); return; }
     this.calendars.set(this.calendars().filter((x) => x.code !== c.code));
-    this.selectCal(this.calendars()[0]!);
+    const first = this.calendars()[0]; if (first) { this.selectCal(first); }
     this.toast.show(`${c.name} deleted`);
   }
 

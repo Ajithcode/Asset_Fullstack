@@ -9,7 +9,7 @@ import {
   CURRENT_USER, DOC_CRUMBS, DocEngineStore, DocEngineTabs, DocExtraView, DocView, docTitle, fileBadge, fileKind, fileSize, stamp
 } from '../document-engine-common';
 import { DocEngineExtras } from '../document-engine-extras';
-import { DocVersion, KPI_SEED, SEED_DOCS, VERSION_STATUSES, VersionChanges, VersionStatus, VersionedDoc } from './version-control.data';
+import { DocVersion, KPI_SEED, NO_DOC, SEED_DOCS, VERSION_STATUSES, VersionChanges, VersionStatus, VersionedDoc } from './version-control.data';
 
 interface VersionForm {
   bump: 'minor' | 'major';
@@ -77,11 +77,11 @@ export class VersionControlPage {
   });
 
   protected readonly docs = signal<VersionedDoc[]>(SEED_DOCS.map(cloneDoc));
-  protected readonly docId = signal(SEED_DOCS[0].id);
-  protected readonly doc = computed(() => this.docs().find((d) => d.id === this.docId()) ?? this.docs()[0]);
+  protected readonly docId = signal(SEED_DOCS[0]?.id ?? '');
+  protected readonly doc = computed(() => this.docs().find((d) => d.id === this.docId()) ?? this.docs()[0] ?? NO_DOC);
   /** Newest first, as in the history table */
   protected readonly history = computed(() => [...this.doc().versions].reverse());
-  protected readonly selectedV = signal(SEED_DOCS[0].current);
+  protected readonly selectedV = signal(SEED_DOCS[0]?.current ?? '');
   protected readonly menuFor = signal<string | null>(null);
 
   /* ----- KPIs ----- */
@@ -212,7 +212,7 @@ export class VersionControlPage {
   protected readonly form = signal<VersionForm>({ ...BLANK_VERSION });
   protected readonly file = signal<{ name: string; size: number } | null>(null);
   protected readonly tried = signal(false);
-  protected readonly latest = computed(() => this.doc().versions[this.doc().versions.length - 1].v);
+  protected readonly latest = computed(() => this.doc().versions[this.doc().versions.length - 1]?.v ?? '');
   protected readonly nextVersion = computed(() => bumpVersion(this.latest(), this.form().bump));
   protected readonly fileSize = fileSize;
 

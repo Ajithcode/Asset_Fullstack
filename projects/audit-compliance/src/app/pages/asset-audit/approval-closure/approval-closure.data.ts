@@ -89,6 +89,7 @@ export function buildRows(): VarianceRow[] {
   const statusAt = (i: number): ApprovalStatus => (i < 51 ? 'Pending' : i < 69 ? 'Approved' : 'Rework');
   for (let i = 0; i < 75; i++) {
     const t = TEMPLATES[i % TEMPLATES.length];
+    if (!t) break;
     const variance = VARIANCE_TYPES[(i * 3 + 1) % VARIANCE_TYPES.length];
     const remarks = REMARKS[variance];
     rows.push({

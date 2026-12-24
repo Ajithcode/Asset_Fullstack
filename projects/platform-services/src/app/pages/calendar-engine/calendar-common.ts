@@ -135,8 +135,8 @@ export function dayInfo(cal: WorkCalendar, date: string, holidays: Holiday[]): {
   if (holiday) return { kind: 'holiday', minutes: 0, note: holiday.name };
   const ex = cal.exceptions.find((e) => e.date === date);
   if (ex) return { kind: 'exception', minutes: ex.working ? shiftMinutes(ex.start, ex.end) : 0, note: ex.working ? `${ex.name} · ${timeRange(ex.start, ex.end)}` : `${ex.name} · Non-working` };
-  const s = cal.schedule[weekdayIdx(date)]!;
-  return s.working
+  const s = cal.schedule[weekdayIdx(date)];
+  return s?.working
     ? { kind: 'working', minutes: shiftMinutes(s.start, s.end), note: `Working day · ${timeRange(s.start, s.end)}` }
     : { kind: 'off', minutes: 0, note: 'Non-working day (weekend)' };
 }

@@ -89,8 +89,11 @@ export const DELIMITERS = ['Comma ( , )', 'Semicolon ( ; )', 'Tab', 'Pipe ( | )'
 export const ENCODINGS = ['UTF-8', 'UTF-16', 'ISO-8859-1', 'Windows-1256'];
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+/** Stand-in when no data objects are defined (api mode). */
+const NO_OBJECT_DEF: DataObjectDef = { name: '', abbr: '', icon: '', tone: 'blue', fields: [] };
+
 export function objectDef(name: string): DataObjectDef {
-  return DATA_OBJECTS.find((o) => o.name === name) ?? DATA_OBJECTS[0];
+  return DATA_OBJECTS.find((o) => o.name === name) ?? DATA_OBJECTS[0] ?? NO_OBJECT_DEF;
 }
 
 /** "asset_code" style source column for a field label. */
@@ -107,7 +110,7 @@ export function defaultRules(objectName: string, jobCode: string): ValidationRul
   const rules: ValidationRule[] = [];
   const key = def.fields[0];
   rules.push({ id: `${jobCode}-R1`, name: 'Required fields present', description: `${def.fields.filter((x) => x.required).map((x) => x.label).join(', ')} must not be blank.`, field: 'All required', severity: 'Error', enabled: true });
-  rules.push({ id: `${jobCode}-R2`, name: `Unique ${key.label}`, description: `Reject rows whose ${key.label} already appears in the file.`, field: key.label, severity: 'Error', enabled: true });
+  if (key) rules.push({ id: `${jobCode}-R2`, name: `Unique ${key.label}`, description: `Reject rows whose ${key.label} already appears in the file.`, field: key.label, severity: 'Error', enabled: true });
   const dateField = def.fields.find((x) => /date|expir|issued|due/i.test(x.label));
   if (dateField) rules.push({ id: `${jobCode}-R3`, name: 'Valid date format', description: `${dateField.label} must match the job date format.`, field: dateField.label, severity: 'Warning', enabled: true });
   const refField = def.fields.find((x) => /location|warehouse|asset code|category/i.test(x.label) && x !== key);

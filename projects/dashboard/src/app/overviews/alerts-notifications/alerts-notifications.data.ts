@@ -10,7 +10,7 @@ import { assetLabel, n, p } from '../figures';
 type Sev = 'Critical' | 'High' | 'Medium' | 'Low';
 interface Alert { id: string; text: string; module: string; severity: Sev; status: 'Open' | 'In Progress' | 'Acknowledged' | 'Closed'; hoursAgo: number; day: number; siteId: string }
 
-const siteOfTag = (tag: string) => sampleAssetByTag(tag)?.siteId ?? SAMPLE_SITES[0].id;
+const siteOfTag = (tag: string) => sampleAssetByTag(tag)?.siteId ?? SAMPLE_SITES[0]?.id ?? '';
 const sevOf = (c: string): Sev => (c === 'Critical' ? 'High' : c === 'High' ? 'Medium' : 'Low');
 
 /**

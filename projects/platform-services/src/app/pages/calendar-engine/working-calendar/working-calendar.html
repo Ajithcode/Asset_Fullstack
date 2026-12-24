@@ -25,7 +25,7 @@
                 <span class="status" [class]="'status status--' + (c.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="I.CircleCheck" [size]="14" />{{ c.status }}</span>
               </button>
             </li>
-          } @empty { <li class="empty">No calendars match.</li> }
+          } @empty { <li class="empty">{{ calendars().length ? 'No calendars match.' : 'No data' }}</li> }
         </ul>
       </section>
 

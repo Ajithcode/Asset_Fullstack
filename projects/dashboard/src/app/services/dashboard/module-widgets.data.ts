@@ -306,6 +306,6 @@ export function demoInspections(): InspectionRecord[] {
 
 /** The demo user is the first inspector of the sample dataset. */
 export function demoMyInspectionTasks(): MobileMyTasks {
-  const name = SAMPLE_PEOPLE.find((x) => x.role === 'Quality Inspector')?.name ?? SAMPLE_PEOPLE[0].name;
+  const name = SAMPLE_PEOPLE.find((x) => x.role === 'Quality Inspector')?.name ?? SAMPLE_PEOPLE[0]?.name ?? '';
   return mockOnly(() => ({ userName: name, matchedAssigneeNames: [name] }), { userName: '', matchedAssigneeNames: [] });
 }

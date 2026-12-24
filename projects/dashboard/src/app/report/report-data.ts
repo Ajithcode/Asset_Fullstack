@@ -55,7 +55,7 @@ export interface ActivityEvent {
   at: string;
 }
 
-export const CURRENT_USER = SAMPLE_PEOPLE[0].name;
+export const CURRENT_USER = SAMPLE_PEOPLE[0]?.name ?? '';
 
 export const MODULES: { name: string; color: string }[] = [
   { name: 'Dashboard', color: '#2f6fe4' },

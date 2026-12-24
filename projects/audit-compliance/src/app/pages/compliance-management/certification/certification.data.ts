@@ -116,7 +116,7 @@ function shiftDays(iso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-const GENERATED: Certification[] = Array.from({ length: 52 }, (_, i) => {
+const GENERATED: Certification[] = Array.from({ length: TEMPLATES.length ? 52 : 0 }, (_, i) => {
   const t = TEMPLATES[i % TEMPLATES.length]!;
   const unit = Math.floor(i / TEMPLATES.length) + 1;
   const status = generatedStatus(i);
