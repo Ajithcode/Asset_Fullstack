@@ -3,10 +3,9 @@ import {
   Radio, Settings, TriangleAlert, Users, Wrench,
 } from 'lucide-angular';
 import { RoleBoard } from '../../../ov/board/board.model';
-import { SAMPLE_SITES } from 'shared-ui';
-import { DAYS, FIG, n, p, pct1, siteStats } from './shared';
+import { DAYS, SITES, n, p, siteStats } from './shared';
 
-const SITE = SAMPLE_SITES[0];
+const SITE = SITES[0];
 const X = siteStats(SITE?.id ?? '');
 const wos = (st: string) => X.wos.filter((w) => w.status === st).length;
 const cats = [...new Set(X.live.map((a) => a.category))].map((c) => ({ name: c, count: X.live.filter((a) => a.category === c).length })).sort((a, b) => b.count - a.count);
@@ -23,16 +22,16 @@ export const SITE_MANAGER: RoleBoard = {
   boardSubtitle: 'Assets, work orders, compliance, inventory and team performance for the selected site.',
   boardImage: true,
   filters: {
-    period: 'Last 30 Days', siteIcon: 'pin', siteLabel: 'Site', siteValue: SITE?.name, refresh: true,
-    siteOptions: SAMPLE_SITES.map((s) => s.name),
+    period: 'Last 30 Days', siteIcon: 'pin', siteLabel: 'Site', siteValue: SITE?.name ?? '', refresh: true,
+    siteOptions: SITES.map((s) => s.name),
   },
   kpis: [
-    { label: 'Total Assets', value: n(X.assets), icon: Box, tone: 'blue', delta: '+4.6%' },
-    { label: 'Open Work Orders', value: n(X.open), icon: ClipboardList, tone: 'purple', delta: '+9.5%', good: false },
-    { label: 'PM Compliance', value: p(pmSite.filter((w) => w.status === 'Completed').length, pmSite.length), icon: CalendarCheck, tone: 'blue', delta: '+2.4%' },
-    { label: 'Site Utilization', value: `${X.util}%`, icon: Gauge, tone: 'purple', delta: '+5.1%' },
-    { label: 'Operational Issues', value: n(X.issues), icon: TriangleAlert, tone: 'red', delta: '-25.0%', good: false },
-    { label: 'Site Uptime', value: '99.6%', icon: Radio, tone: 'purple', delta: '+0.3%' },
+    { label: 'Total Assets', value: n(X.assets), icon: Box, tone: 'blue' },
+    { label: 'Open Work Orders', value: n(X.open), icon: ClipboardList, tone: 'purple' },
+    { label: 'PM Compliance', value: p(pmSite.filter((w) => w.status === 'Completed').length, pmSite.length), icon: CalendarCheck, tone: 'blue' },
+    { label: 'Site Utilization', value: `${X.util}%`, icon: Gauge, tone: 'purple' },
+    { label: 'Operational Issues', value: n(X.issues), icon: TriangleAlert, tone: 'red' },
+    { label: 'Site Uptime', value: '0%', icon: Radio, tone: 'purple' },
   ],
   panels: [
     {
@@ -59,10 +58,10 @@ export const SITE_MANAGER: RoleBoard = {
       }],
     },
     {
-      title: 'Maintenance Trend (Site)', icon: ChartColumn, span: 4, delta: '+9.8%', deltaNote: 'vs. previous 30 days',
+      title: 'Maintenance Trend (Site)', icon: ChartColumn, span: 4,
       widgets: [{
         kind: 'chart', mark: 'line', labels: DAYS, min: 0, max: Math.max(10, X.wos.length), badge: String(X.open), legend: false, height: 190,
-        series: [{ name: 'Maintenance Tasks', values: [...[4, 5, 6, 6, 7, 8, 9, 9, 10].map((v) => Math.min(v, X.open + 2)), X.open], area: true, tone: 'purple' }],
+        series: [{ name: 'Maintenance Tasks', values: [...DAYS.slice(1).map(() => 0), X.open], area: true, tone: 'purple' }],
       }],
     },
     {
@@ -72,9 +71,9 @@ export const SITE_MANAGER: RoleBoard = {
     {
       title: 'Site Team & Task Performance', icon: Users, span: 4,
       widgets: [{ kind: 'tiles', items: [
-        { icon: Users, label: 'Site Team', value: String(new Set(X.live.map((a) => a.custodian).filter(Boolean)).size), delta: '+4.3%', note: 'vs. previous period' },
-        { icon: ClipboardCheck, label: 'Assigned Tasks', value: n(X.wos.length), delta: '+11.4%', note: 'vs. previous period' },
-        { icon: CircleCheck, label: 'On-time Completion', value: p(X.wos.length - X.overdue, X.wos.length), delta: '+2.9%', note: 'vs. previous period' },
+        { icon: Users, label: 'Site Team', value: String(new Set(X.live.map((a) => a.custodian).filter(Boolean)).size) },
+        { icon: ClipboardCheck, label: 'Assigned Tasks', value: n(X.wos.length) },
+        { icon: CircleCheck, label: 'On-time Completion', value: p(X.wos.length - X.overdue, X.wos.length) },
       ] }],
     },
     {

@@ -28,7 +28,7 @@ export const TECHNICIAN: RoleBoard = {
     { label: 'In Progress', value: n(st('In Progress')), icon: Hourglass, tone: 'purple', suffix: `(${p(st('In Progress'), mine.length)})`, suffixTone: 'blue' },
     { label: 'On Hold', value: n(st('On Hold')), icon: CirclePause, tone: 'amber', suffix: `(${p(st('On Hold'), mine.length)})`, suffixTone: 'orange' },
     { label: 'Overdue', value: n(overdue), icon: TriangleAlert, tone: 'red', suffix: `(${p(overdue, mine.length)})` },
-    { label: 'Avg. Completion Time', value: '6.4 hrs', icon: Clock, tone: 'purple', delta: '-18.5%' },
+    { label: 'Avg. Completion Time', value: '0 hrs', icon: Clock, tone: 'purple' },
   ],
   panels: [
     {
@@ -48,10 +48,10 @@ export const TECHNICIAN: RoleBoard = {
       }],
     },
     {
-      title: 'My Performance Trend', icon: ChartColumn, span: 4, delta: '+5.8%', deltaNote: 'vs. previous 30 days',
+      title: 'My Performance Trend', icon: ChartColumn, span: 4,
       widgets: [{
-        kind: 'chart', mark: 'line', labels: DAYS, min: 70, max: 100, format: 'pct', badge: '92.6%', legend: false, height: 190,
-        series: [{ name: 'Performance', values: [83.5, 85, 87, 87, 87, 88.5, 89.5, 90, 91.5, 92.6], area: true, tone: 'purple' }],
+        kind: 'chart', mark: 'line', labels: DAYS, min: 0, max: 100, format: 'pct', badge: '0%', legend: false, height: 190,
+        series: [{ name: 'Performance', values: DAYS.map(() => 0), area: true, tone: 'purple' }],
       }],
     },
     {
@@ -61,11 +61,7 @@ export const TECHNICIAN: RoleBoard = {
     {
       title: "Today's Tasks", icon: CalendarDays, span: 3,
       widgets: [{ kind: 'checklist', items: [
-        { text: 'Safety Check & Site Preparation', done: true },
-        ...(next5[0] ? [{ text: `Service – ${assetLabel(next5[0].assetTag)}` }] : []),
-        { text: 'Replace Consumables & Test Run' },
-        { text: 'Update Readings in Asset360' },
-        { text: 'Close Work Order & Capture Evidence' },
+        ...next5.map((w) => ({ text: `${w.title} – ${assetLabel(w.assetTag)}` })),
       ] }],
     },
     {

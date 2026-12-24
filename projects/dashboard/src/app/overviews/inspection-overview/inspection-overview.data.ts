@@ -11,10 +11,11 @@ const I = FIG.insp;
 const findings = FIG.inspRemarks + FIG.inspFail;
 const catMax = FIG.inspByCategory[0]?.count || 1;
 const KIND_TONES = ['green', 'blue', 'amber', 'violet'] as const;
-const actClosed = Math.ceil(findings / 2);
-const actOverdue = FIG.inspFail ? 1 : 0;
-const actProgress = Math.ceil((findings - actClosed - actOverdue) / 2);
-const actPending = Math.max(0, findings - actClosed - actOverdue - actProgress);
+// Corrective action status comes from the API once it is connected.
+const actClosed = 0;
+const actOverdue = 0;
+const actProgress = 0;
+const actPending = 0;
 const prio = (c: string) => ({ text: c === 'Critical' ? 'High' : c, pill: (c === 'Critical' || c === 'High' ? 'red' : c === 'Low' ? 'green' : 'amber') as 'red' | 'amber' | 'green' });
 
 export const INSPECTION_OVERVIEW: OvPage = {
@@ -24,12 +25,12 @@ export const INSPECTION_OVERVIEW: OvPage = {
   icon: ClipboardCheck,
   filters: { organization: true, site: true, period: 'Last 30 Days' },
   kpis: [
-    { label: 'Total Inspections', value: n(I.total), icon: ClipboardList, tone: 'purple', delta: '+7.9%' },
+    { label: 'Total Inspections', value: n(I.total), icon: ClipboardList, tone: 'purple' },
     { label: 'Completed', value: n(I.completed), icon: CircleCheck, tone: 'green', suffix: `(${p(I.completed, I.total)})` },
     { label: 'In Progress', value: n(I.inProgress), icon: Hourglass, tone: 'purple', suffix: `(${p(I.inProgress, I.total)})`, suffixTone: 'blue' },
     { label: 'Scheduled', value: n(I.scheduled), icon: CirclePause, tone: 'amber', suffix: `(${p(I.scheduled, I.total)})` },
     { label: 'Overdue', value: n(I.overdue), icon: TriangleAlert, tone: 'red', suffix: `(${p(I.overdue, I.total)})` },
-    { label: 'Compliance Rate', value: p(I.completed - FIG.inspFail, I.completed), icon: Award, tone: 'purple', delta: '+1.8%' },
+    { label: 'Compliance Rate', value: p(I.completed - FIG.inspFail, I.completed), icon: Award, tone: 'purple' },
   ],
   panels: [
     {
@@ -40,10 +41,10 @@ export const INSPECTION_OVERVIEW: OvPage = {
       }],
     },
     {
-      title: 'Inspection Compliance Trend', icon: ChartLine, span: 4, delta: '+1.8%', deltaNote: 'vs. previous 30 days',
+      title: 'Inspection Compliance Trend', icon: ChartLine, span: 4,
       widgets: [{
-        kind: 'chart', mark: 'line', labels: DAYS, min: 80, max: 100, format: 'pct', badge: p(I.completed - FIG.inspFail, I.completed), legend: false, height: 200,
-        series: [{ name: 'Compliance', values: [88.0, 88.9, 89.7, 90.5, 91.2, 91.8, 92.6, 93.2, 93.9, Math.round(((I.completed - FIG.inspFail) / (I.completed || 1)) * 1000) / 10], area: true, tone: 'violet' }],
+        kind: 'chart', mark: 'line', labels: DAYS, min: 0, max: 100, format: 'pct', badge: p(I.completed - FIG.inspFail, I.completed), legend: false, height: 200,
+        series: [{ name: 'Compliance', values: [...DAYS.slice(1).map(() => 0), Math.round(((I.completed - FIG.inspFail) / (I.completed || 1)) * 1000) / 10], area: true, tone: 'violet' }],
       }],
     },
     {
@@ -84,7 +85,7 @@ export const INSPECTION_OVERVIEW: OvPage = {
     {
       title: 'Inspection Schedule Status', icon: CalendarDays, span: 3, stack: true,
       widgets: [
-        { kind: 'lead', value: p(I.total - I.overdue, I.total), label: 'Schedule Adherence', icon: CalendarDays, tone: 'purple', delta: '+1.6%' },
+        { kind: 'lead', value: p(I.total - I.overdue, I.total), label: 'Schedule Adherence', icon: CalendarDays, tone: 'purple' },
         { kind: 'stats', rows: [
           { label: 'On Schedule', value: `${n(I.total - I.overdue)} (${p(I.total - I.overdue, I.total)})`, icon: CircleCheck, tone: 'green' },
           { label: 'Missed', value: `${n(I.overdue)} (${p(I.overdue, I.total)})`, icon: CircleAlert, tone: 'red' },

@@ -1,12 +1,4 @@
-/**
- * Figures shared by the overview boards, computed from the shared sample dataset (shared-ui sample-data.ts) so every board
- * agrees with the Asset List, Maintenance, Inspection and Disposal pages. Boards only hold what is NOT in the dataset.
- */
-import {
-  SAMPLE_ASSETS, SAMPLE_COMPANY, SAMPLE_COUNTS, SAMPLE_DISPOSALS, SAMPLE_INSPECTIONS, SAMPLE_INSPECTION_COUNTS, SAMPLE_PEOPLE, SAMPLE_SITES,
-  SAMPLE_WORK_ORDERS, SAMPLE_WORK_ORDER_COUNTS, sampleAssetByTag, sampleDay,
-} from 'shared-ui';
-import { demoAlertsSince } from '../services/dashboard/dashboard.data';
+import type { SampleInspection, SampleWorkOrder } from 'shared-ui';
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
@@ -20,96 +12,68 @@ export const inr = (v: number): string => (v >= 1e6 ? `INR ${r1(v / 1e6)}M` : v 
 
 /** "2026-12-15" -> "15 Dec 2026" */
 export const fmtDate = (iso: string): string => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-/** "Diesel Generator 250 kVA (AST-0001)" */
-export const assetLabel = (tag: string): string => {
-  const a = sampleAssetByTag(tag);
-  return a ? `${a.name} (${a.tag})` : tag;
-};
+/** Asset label for a tag; the asset name is added once asset data comes from the API. */
+export const assetLabel = (tag: string): string => tag;
 
-const S = SAMPLE_COUNTS.byStatus;
-const total = SAMPLE_COUNTS.assets;
-const woOpenList = SAMPLE_WORK_ORDERS.filter((w) => w.status !== 'Completed');
-const alerts30 = demoAlertsSince(30).filter((a) => a.status !== 'Resolved');
-const pm = SAMPLE_WORK_ORDERS.filter((w) => w.kind === 'Preventive');
-
+/**
+ * Figures shared by the overview boards. Empty until the dashboard APIs are connected: every board shows zeros and
+ * empty lists instead of sample data.
+ */
 export const FIG = {
-  company: SAMPLE_COMPANY.name,
-  sites: SAMPLE_SITES.map((s) => s.name),
-  orgs: [SAMPLE_COMPANY.name],
+  company: '',
+  sites: [] as string[],
+  orgs: [] as string[],
   // assets
-  total,
-  active: S.Active,
-  underMaintenance: S['Under Maintenance'],
-  inRepair: S['In Repair'],
-  inStorage: S['In Storage'],
-  checkedOut: S['Checked Out'],
-  disposed: S.Disposed,
+  total: 0,
+  active: 0,
+  underMaintenance: 0,
+  inRepair: 0,
+  inStorage: 0,
+  checkedOut: 0,
+  disposed: 0,
   /** Active + Checked Out */
-  inService: S.Active + S['Checked Out'],
+  inService: 0,
   /** Under Maintenance + In Repair */
-  withIssues: S['Under Maintenance'] + S['In Repair'],
-  critical: SAMPLE_ASSETS.filter((a) => a.criticality === 'Critical').length,
-  utilization: r1(SAMPLE_ASSETS.filter((a) => a.status === 'Active').reduce((s, a) => s + a.utilization, 0) / (S.Active || 1)),
-  avgHealth: r1(SAMPLE_ASSETS.filter((a) => a.status !== 'Disposed').reduce((s, a) => s + a.health, 0) / (total - S.Disposed || 1)),
-  tracked: SAMPLE_COUNTS.tracked,
-  bookValue: Math.round(SAMPLE_ASSETS.filter((a) => a.status !== 'Disposed').reduce((s, a) => s + a.cost * Math.max(0.1, 1 - (Date.now() - Date.parse(a.purchaseDate)) / (365.25 * 86_400_000 * 8)), 0)),
-  assetValue: SAMPLE_ASSETS.filter((a) => a.status !== 'Disposed').reduce((s, a) => s + a.cost, 0),
+  withIssues: 0,
+  critical: 0,
+  utilization: 0,
+  avgHealth: 0,
+  tracked: 0,
+  bookValue: 0,
+  assetValue: 0,
   // work orders
-  wo: SAMPLE_WORK_ORDER_COUNTS,
-  woOpen: woOpenList.length,
-  woCountByKind: (k: string) => SAMPLE_WORK_ORDERS.filter((w) => w.kind === k).length,
-  woOpenByKind: (k: string) => woOpenList.filter((w) => w.kind === k).length,
-  woCost: (status?: string) => SAMPLE_WORK_ORDERS.filter((w) => !status || w.status === status).reduce((s, w) => s + w.cost, 0),
-  woCostByKind: (k: string) => SAMPLE_WORK_ORDERS.filter((w) => w.kind === k).reduce((s, w) => s + w.cost, 0),
-  pmTotal: pm.length,
-  pmCompleted: pm.filter((w) => w.status === 'Completed').length,
-  pmOverdue: pm.filter((w) => w.overdue).length,
+  wo: { total: 0, open: 0, inProgress: 0, onHold: 0, completed: 0, overdue: 0 },
+  woOpen: 0,
+  woCountByKind: (_k: string): number => 0,
+  woOpenByKind: (_k: string): number => 0,
+  woCost: (_status?: string): number => 0,
+  woCostByKind: (_k: string): number => 0,
+  pmTotal: 0,
+  pmCompleted: 0,
+  pmOverdue: 0,
   // inspections
-  insp: SAMPLE_INSPECTION_COUNTS,
-  inspPassed: SAMPLE_INSPECTIONS.filter((i) => i.result === 'Pass').length,
-  inspRemarks: SAMPLE_INSPECTIONS.filter((i) => i.result === 'Pass with remarks').length,
+  insp: { total: 0, scheduled: 0, inProgress: 0, completed: 0, overdue: 0 },
+  inspPassed: 0,
+  inspRemarks: 0,
   // disposals
-  disp: {
-    total: SAMPLE_DISPOSALS.length,
-    pending: SAMPLE_DISPOSALS.filter((d) => d.status === 'Pending').length,
-    approved: SAMPLE_DISPOSALS.filter((d) => d.status === 'Approved').length,
-    completed: SAMPLE_DISPOSALS.filter((d) => d.status === 'Completed').length,
-  },
-  // IoT alerts raised in the last 30 days that are not resolved yet (same list as the IoT & Tracking overview)
-  alerts: {
-    high: alerts30.filter((a) => a.severity === 'Critical').length,
-    medium: alerts30.filter((a) => a.severity === 'Warning').length,
-    low: alerts30.filter((a) => a.severity === 'Info').length,
-  },
+  disp: { total: 0, pending: 0, approved: 0, completed: 0 },
+  // IoT alerts raised in the last 30 days that are not resolved yet
+  alerts: { high: 0, medium: 0, low: 0 },
   /** The 5 open work orders due soonest (or most overdue). */
-  upcomingWo: woOpenList.slice().sort((a, b) => a.due.localeCompare(b.due)).slice(0, 5),
+  upcomingWo: [] as SampleWorkOrder[],
   /** Assets with the highest work order cost, highest first. */
-  topCostAssets: [...new Set(SAMPLE_WORK_ORDERS.map((w) => w.assetTag))]
-    .map((tag) => ({ tag, cost: SAMPLE_WORK_ORDERS.filter((w) => w.assetTag === tag).reduce((s, w) => s + w.cost, 0) }))
-    .sort((a, b) => b.cost - a.cost)
-    .slice(0, 5),
-  inspFail: SAMPLE_INSPECTIONS.filter((i) => i.result === 'Fail').length,
-  /** Inspections per kind ("Safety", "Condition", "Preventive", "Statutory"), most first. */
-  inspByKind: [...new Set(SAMPLE_INSPECTIONS.map((i) => i.title.split(' - ')[0].replace(' inspection', '')))]
-    .map((k) => ({ name: k, count: SAMPLE_INSPECTIONS.filter((i) => i.title.startsWith(`${k} inspection`)).length }))
-    .sort((a, b) => b.count - a.count),
-  inspByCategory: [...new Set(SAMPLE_INSPECTIONS.map((i) => sampleAssetByTag(i.assetTag)?.category ?? 'Other'))]
-    .map((c) => ({ name: c, count: SAMPLE_INSPECTIONS.filter((i) => (sampleAssetByTag(i.assetTag)?.category ?? 'Other') === c).length }))
-    .sort((a, b) => b.count - a.count),
+  topCostAssets: [] as { tag: string; cost: number }[],
+  inspFail: 0,
+  /** Inspections per kind, most first. */
+  inspByKind: [] as { name: string; count: number }[],
+  inspByCategory: [] as { name: string; count: number }[],
   /** Inspections not completed that are due in the next 7 days (or overdue), soonest first. */
-  inspUpcoming: SAMPLE_INSPECTIONS.filter((i) => i.status !== 'Completed' && i.dayOffset <= 7)
-    .sort((a, b) => a.dayOffset - b.dayOffset).slice(0, 5)
-    .map((i) => ({ ...i, due: sampleDay(i.dayOffset), priority: sampleAssetByTag(i.assetTag)?.criticality ?? 'Medium' })),
-  inspDue7: SAMPLE_INSPECTIONS.filter((i) => i.status === 'Scheduled' && i.dayOffset <= 7).length,
+  inspUpcoming: [] as (SampleInspection & { due: string; priority: string })[],
+  inspDue7: 0,
   // groupings
-  bySite: SAMPLE_SITES.map((s) => {
-    const list = SAMPLE_ASSETS.filter((a) => a.siteId === s.id);
-    return { name: s.name, city: s.city, total: list.length, issues: list.filter((a) => a.status === 'Under Maintenance' || a.status === 'In Repair').length };
-  }),
-  byCategory: [...new Set(SAMPLE_ASSETS.map((a) => a.category))]
-    .map((c) => ({ name: c, count: SAMPLE_ASSETS.filter((a) => a.category === c).length }))
-    .sort((a, b) => b.count - a.count),
-  people: SAMPLE_PEOPLE,
+  bySite: [] as { name: string; city: string; total: number; issues: number }[],
+  byCategory: [] as { name: string; count: number }[],
+  people: [] as { name: string; department: string; role: string }[],
 };
 
 /** Axis labels ("12 Dec") for `count` points ending today, `step` days apart. */

@@ -2,38 +2,27 @@ import {
   Box, CalendarDays, CalendarX, CircleCheck, ClipboardCheck, Clock, Ellipsis, FilePen, FileSearch, FileText, Info, Plus, Search,
   Settings, ShieldCheck, Target, TriangleAlert, UserRound, Wrench, Zap,
 } from 'lucide-angular';
-import { SAMPLE_DISPOSALS, SAMPLE_INSPECTIONS, SAMPLE_PEOPLE, SAMPLE_WORK_ORDERS, sampleDay } from 'shared-ui';
 import { OvPage } from '../../ov/board/board.model';
-import { assetLabel, fmtDate, n, p } from '../figures';
+import { fmtDate, n, p } from '../figures';
 
 type Prio = 'High' | 'Medium' | 'Low';
 interface Task { id: string; text: string; module: 'Maintenance' | 'Inspection'; priority: Prio; due: string; status: 'Open' | 'In Progress' | 'Pending'; overdue: boolean }
-const prio = (c: string): Prio => (c === 'Critical' || c === 'High' ? 'High' : c === 'Low' ? 'Low' : 'Medium');
-const today = sampleDay(0);
-const in3 = sampleDay(3);
-const in7 = sampleDay(7);
+/** "YYYY-MM-DD" for today + `offset` days (local time). */
+const isoDay = (offset: number) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const today = isoDay(0);
+const in3 = isoDay(3);
 
-/** The demo user's tasks: open work orders and inspections due within the next 7 days (or overdue), from the shared sample dataset. */
-const TASKS: Task[] = [
-  ...SAMPLE_WORK_ORDERS.filter((w) => w.status !== 'Completed' && w.due <= in7).map((w): Task => ({
-    id: w.code, text: `${w.kind === 'Preventive' ? 'Complete PM' : w.kind === 'Corrective' ? 'Complete repair' : 'Review condition alert'} – ${assetLabel(w.assetTag)}`,
-    module: 'Maintenance', priority: prio(w.priority), due: w.due, status: w.status === 'In Progress' ? 'In Progress' : w.status === 'On Hold' ? 'Pending' : 'Open', overdue: w.overdue,
-  })),
-  ...SAMPLE_INSPECTIONS.filter((i) => i.status !== 'Completed' && i.dayOffset <= 7).map((i): Task => ({
-    id: i.code, text: `${i.status === 'In Progress' ? 'Finish' : 'Carry out'} inspection – ${assetLabel(i.assetTag)}`,
-    module: 'Inspection', priority: i.status === 'Overdue' ? 'High' : 'Medium', due: sampleDay(i.dayOffset), status: i.status === 'In Progress' ? 'In Progress' : 'Open', overdue: i.status === 'Overdue',
-  })),
-].sort((a, b) => a.due.localeCompare(b.due));
-const doneThisWeek = SAMPLE_WORK_ORDERS.filter((w) => w.completed && w.completed >= sampleDay(-7)).length + SAMPLE_INSPECTIONS.filter((i) => i.status === 'Completed' && i.dayOffset >= -7).length;
+/** The signed-in user's tasks: empty until the tasks API is connected to this board. */
+const TASKS: Task[] = [];
+const doneThisWeek = 0;
 const T = TASKS.length;
 const byModule = (m: string) => TASKS.filter((t) => t.module === m).length;
 const overdue = TASKS.filter((t) => t.overdue).length;
 const dueToday = TASKS.filter((t) => t.due === today).length;
 const due3 = TASKS.filter((t) => t.due > today && t.due <= in3).length;
 const inProg = TASKS.filter((t) => t.status === 'In Progress').length;
-const APPROVALS = SAMPLE_DISPOSALS.filter((d) => d.status === 'Pending').map((d, i) => ({
-  id: `APR-${String(1421 + i).padStart(5, '0')}`, text: `Asset Disposal – ${assetLabel(d.assetTag)}`, by: SAMPLE_PEOPLE[1 + (i % (SAMPLE_PEOPLE.length - 1))].name, age: `${Math.max(1, d.daysAgo) * 24}h`,
-}));
+/** Pending approvals: empty until the approvals API is connected to this board. */
+const APPROVALS: { id: string; text: string; by: string; age: string }[] = [];
 const priPill = (v: Prio) => (v === 'High' ? 'red' : v === 'Low' ? 'green' : 'amber') as 'red' | 'amber' | 'green';
 const stat = (v: Task['status']) => (v === 'In Progress' ? 'blue' : v === 'Pending' ? 'grey' : 'red') as 'blue' | 'grey' | 'red';
 
@@ -95,7 +84,7 @@ export const MY_TASKS_APPROVALS: OvPage = {
     {
       title: 'Tasks by Module', icon: Wrench, span: 4,
       widgets: [{ kind: 'hbars', ramp: true, rows: [
-        { label: 'Maintenance', value: String(byModule('Maintenance')), pct: 100, icon: Wrench },
+        { label: 'Maintenance', value: String(byModule('Maintenance')), pct: byModule('Maintenance') ? 100 : 0, icon: Wrench },
         { label: 'Inspection', value: String(byModule('Inspection')), pct: Math.round((byModule('Inspection') / (byModule('Maintenance') || 1)) * 100), icon: Search },
       ] }],
     },

@@ -2,38 +2,14 @@ import {
   Bell, BellRing, ChartColumnIncreasing, ChartLine, CircleAlert, CircleCheck, Hourglass, Info, Mail, MessageSquareMore, Send,
   ShieldCheck, Smartphone, TriangleAlert, Users,
 } from 'lucide-angular';
-import { SAMPLE_ASSETS, SAMPLE_DISPOSALS, SAMPLE_INSPECTIONS, SAMPLE_SITES, SAMPLE_WORK_ORDERS, sampleAssetByTag, sampleDay } from 'shared-ui';
 import { OvPage, Tone } from '../../ov/board/board.model';
-import { demoAlertsSince } from '../../services/dashboard/dashboard.data';
-import { assetLabel, n, p } from '../figures';
+import { lastDays, n, p } from '../figures';
 
 type Sev = 'Critical' | 'High' | 'Medium' | 'Low';
 interface Alert { id: string; text: string; module: string; severity: Sev; status: 'Open' | 'In Progress' | 'Acknowledged' | 'Closed'; hoursAgo: number; day: number; siteId: string }
 
-const siteOfTag = (tag: string) => sampleAssetByTag(tag)?.siteId ?? SAMPLE_SITES[0]?.id ?? '';
-const sevOf = (c: string): Sev => (c === 'Critical' ? 'High' : c === 'High' ? 'Medium' : 'Low');
-
-/**
- * The alert feed: every alert comes from the shared sample dataset (IoT alerts of the last 7 days, overdue work orders and
- * inspections, assets in repair, disposal requests waiting for approval), so the totals match the module pages.
- */
-function buildAlerts(): Alert[] {
-  const out: Alert[] = [];
-  let seq = 10400;
-  const add = (text: string, module: string, severity: Sev, status: Alert['status'], hoursAgo: number, siteId: string) =>
-    out.push({ id: `ALT-${seq++}`, text, module, severity, status, hoursAgo, day: Math.min(6, Math.floor(hoursAgo / 24)), siteId });
-  for (const a of demoAlertsSince(7)) {
-    const hours = Math.max(0, (Date.now() - new Date(a.at).getTime()) / 3_600_000);
-    add(`${a.event} – ${assetLabel(a.tag)}`, 'IoT & Tracking', a.severity === 'Critical' ? 'Critical' : a.severity === 'Warning' ? 'Medium' : 'Low',
-      a.status === 'Resolved' ? 'Closed' : a.status, hours, siteOfTag(a.tag));
-  }
-  for (const w of SAMPLE_WORK_ORDERS.filter((x) => x.overdue)) add(`Work order ${w.code} overdue – ${assetLabel(w.assetTag)}`, 'Maintenance', sevOf(w.priority), 'Open', 12 + (w.code.charCodeAt(5) % 60), siteOfTag(w.assetTag));
-  for (const i of SAMPLE_INSPECTIONS.filter((x) => x.status === 'Overdue')) add(`Inspection ${i.code} overdue – ${assetLabel(i.assetTag)}`, 'Inspection', 'High', 'Open', 20 + i.code.length * 2 - i.dayOffset * 6, siteOfTag(i.assetTag));
-  for (const a of SAMPLE_ASSETS.filter((x) => x.status === 'In Repair')) add(`Asset in repair – ${assetLabel(a.tag)}`, 'Asset', a.criticality === 'Critical' ? 'Critical' : 'Medium', 'In Progress', 30 + a.id, a.siteId);
-  for (const d of SAMPLE_DISPOSALS.filter((x) => x.status === 'Pending')) add(`Disposal request awaiting approval – ${assetLabel(d.assetTag)}`, 'Compliance', 'Low', 'Acknowledged', d.daysAgo * 24, siteOfTag(d.assetTag));
-  return out;
-}
-const ALERTS = buildAlerts();
+/** The alert feed: empty until the alerts API is connected to this board. */
+const ALERTS: Alert[] = [];
 const A = ALERTS.length;
 const sev = (s: Sev) => ALERTS.filter((a) => a.severity === s).length;
 const count = (f: (a: Alert) => boolean) => ALERTS.filter(f).length;
@@ -43,10 +19,10 @@ const sevPill = (s: Sev) => (s === 'Critical' ? 'red' : s === 'High' ? 'orange' 
 const top = [...ALERTS].filter((a) => a.status !== 'Closed').sort((a, b) => ['Critical', 'High', 'Medium', 'Low'].indexOf(a.severity) - ['Critical', 'High', 'Medium', 'Low'].indexOf(b.severity) || a.hoursAgo - b.hoursAgo).slice(0, 5);
 const openAlerts = ALERTS.filter((a) => a.status !== 'Closed');
 const age = (lo: number, hi: number) => openAlerts.filter((a) => a.hoursAgo >= lo && a.hoursAgo < hi).length;
-const sent = Math.round(A * 4.3);
+const sent = 0;
 const dayCount = (s: Sev, d: number) => count((a) => a.severity === s && a.day === 6 - d);
 
-const DAYS = Array.from({ length: 7 }, (_, i) => new Date(`${sampleDay(i - 6)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
+const DAYS = lastDays(7, 1);
 
 export const ALERTS_NOTIFICATIONS: OvPage = {
   crumb: 'Alerts & Notifications',
@@ -55,12 +31,12 @@ export const ALERTS_NOTIFICATIONS: OvPage = {
   icon: Bell,
   filters: { organization: true, site: true, period: 'Last 7 Days' },
   kpis: [
-    { label: 'Total Alerts', value: n(A), icon: TriangleAlert, tone: 'red', delta: '+16.8%' },
+    { label: 'Total Alerts', value: n(A), icon: TriangleAlert, tone: 'red' },
     { label: 'Critical', value: n(sev('Critical')), icon: CircleAlert, tone: 'red', suffix: `(${p(sev('Critical'), A)})` },
     { label: 'High', value: n(sev('High')), icon: TriangleAlert, tone: 'amber', suffix: `(${p(sev('High'), A)})` },
     { label: 'Medium', value: n(sev('Medium')), icon: Info, tone: 'blue', suffix: `(${p(sev('Medium'), A)})` },
     { label: 'Low', value: n(sev('Low')), icon: CircleCheck, tone: 'green', suffix: `(${p(sev('Low'), A)})` },
-    { label: 'Notifications Sent', value: n(sent), icon: Bell, tone: 'purple', delta: '+12.3%' },
+    { label: 'Notifications Sent', value: n(sent), icon: Bell, tone: 'purple' },
   ],
   panels: [
     {
@@ -100,17 +76,17 @@ export const ALERTS_NOTIFICATIONS: OvPage = {
         kind: 'stack-bars',
         names: ['Critical', 'High', 'Medium', 'Low'],
         tones: ['red', 'amber', 'blue', 'green'],
-        rows: SAMPLE_SITES.map((x) => ({ label: `${x.name} (${x.city})`, total: n(count((a) => a.siteId === x.id)), parts: (['Critical', 'High', 'Medium', 'Low'] as Sev[]).map((v) => count((a) => a.siteId === x.id && a.severity === v)) })),
+        rows: [],
       }],
     },
     {
       title: 'Notification Delivery Status', icon: Mail, span: 4,
       widgets: [{
-        kind: 'donut', center: '98.6%', centerLabel: 'Delivery Rate',
+        kind: 'donut', center: '0%', centerLabel: 'Delivery Rate',
         slices: [
-          { name: 'Delivered', value: Math.round(sent * 0.986), tone: 'green', pct: '(98.6%)' },
-          { name: 'Pending', value: Math.round(sent * 0.011), tone: 'amber', pct: '(1.1%)' },
-          { name: 'Failed', value: Math.max(0, sent - Math.round(sent * 0.986) - Math.round(sent * 0.011)), tone: 'red', pct: '(0.3%)' },
+          { name: 'Delivered', value: 0, tone: 'green', pct: '(0%)' },
+          { name: 'Pending', value: 0, tone: 'amber', pct: '(0%)' },
+          { name: 'Failed', value: 0, tone: 'red', pct: '(0%)' },
         ],
       }],
     },
@@ -135,11 +111,11 @@ export const ALERTS_NOTIFICATIONS: OvPage = {
       widgets: [{
         kind: 'tiles', cols: 5,
         items: [
-          { icon: Mail, label: 'Email', value: n(Math.round(sent * 0.605)), sub: '(60.5%)', tone: 'purple' },
-          { icon: MessageSquareMore, label: 'SMS', value: n(Math.round(sent * 0.189)), sub: '(18.9%)', tone: 'purple' },
-          { icon: Smartphone, label: 'Mobile App', value: n(Math.round(sent * 0.131)), sub: '(13.1%)', tone: 'purple' },
-          { icon: Bell, label: 'In-App', value: n(Math.round(sent * 0.073)), sub: '(7.3%)', tone: 'purple' },
-          { icon: Users, label: 'Team chat', value: n(sent - Math.round(sent * 0.605) - Math.round(sent * 0.189) - Math.round(sent * 0.131) - Math.round(sent * 0.073)), sub: '(0.2%)', tone: 'purple' },
+          { icon: Mail, label: 'Email', value: n(sent), sub: '(0%)', tone: 'purple' },
+          { icon: MessageSquareMore, label: 'SMS', value: n(sent), sub: '(0%)', tone: 'purple' },
+          { icon: Smartphone, label: 'Mobile App', value: n(sent), sub: '(0%)', tone: 'purple' },
+          { icon: Bell, label: 'In-App', value: n(sent), sub: '(0%)', tone: 'purple' },
+          { icon: Users, label: 'Team chat', value: n(sent), sub: '(0%)', tone: 'purple' },
         ],
       }],
     },
