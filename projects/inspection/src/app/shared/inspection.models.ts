@@ -222,6 +222,18 @@ export interface InspectionFinding extends InspectionAudit {
   /** 'Open' | 'Action' | 'Verify' | 'Closed' */
   workflowStep: string;
   activity: FindingActivity[];
+  /** Corrective action type (Findings › Corrective Action page). */
+  actionType?: string;
+  /** Sign-off (Finding Sign-off page); empty until signed. */
+  inspectorName?: string;
+  inspectorRole?: string;
+  inspectorSignedAt?: string | null;
+  verifierName?: string;
+  verifierRole?: string;
+  verifierSignedAt?: string | null;
+  stampName?: string;
+  stampedAt?: string | null;
+  signRemarks?: string;
 }
 
 export interface CalibrationPoint {

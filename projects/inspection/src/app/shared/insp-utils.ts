@@ -77,7 +77,7 @@ export function initials(name: string | null | undefined): string {
 /** Client-side paging over an already filtered list. */
 export class Pager {
   page = 1;
-  constructor(readonly size = 7) {}
+  constructor(public size = 7) {}
 
   slice<T>(rows: T[]): T[] {
     if (this.page > this.pages(rows.length)) this.page = 1;

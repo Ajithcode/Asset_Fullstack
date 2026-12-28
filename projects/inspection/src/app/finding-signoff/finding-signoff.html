@@ -1,0 +1,232 @@
+<section class="ip-page">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span>
+    <span class="current">Inspection Findings – Signature &amp; Stamp</span>
+  </nav>
+
+  <header class="page-head head-top">
+    <span class="head-ic"><lucide-icon [img]="icons.ClipboardCheck" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Inspection Findings – Signature &amp; Stamp</h1>
+      <p class="subtitle">Capture and manage digital signatures and official stamp for inspection, verification, and closure.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-primary" [disabled]="!selected()" (click)="dtab.set('sign'); detailOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add Signature</button>
+      <button type="button" class="btn btn-accent-outline" (click)="bulkSign()"><lucide-icon [img]="icons.Users" [size]="17"></lucide-icon>Bulk Update</button>
+      <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
+      <a class="btn btn-outline" routerLink="/inspection/signature-profiles"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Settings</a>
+    </div>
+  </header>
+
+  @if (store.error()) { <div class="alert" role="alert">{{ store.error() }}</div> }
+
+  <!-- ===== KPIs ===== -->
+  <div class="kpis kpis-6">
+    <div class="kpi kpi--purple"><span class="kpi-ic"><lucide-icon [img]="icons.ClipboardCheck" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Total Findings</span><strong class="kpi-value">{{ kpis().total }}</strong></span></div>
+    <button type="button" class="kpi kpi--green" (click)="statusFilter.set('Signed'); resetPage()"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.PenLine" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Signed Findings</span><strong class="kpi-value">{{ kpis().signed }} <small>({{ kpis().signedPct }})</small></strong></span></button>
+    <button type="button" class="kpi kpi--amber" (click)="statusFilter.set('Pending'); resetPage()"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Clock" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Pending Signature</span><strong class="kpi-value">{{ kpis().pending }}</strong></span></button>
+    <div class="kpi kpi--green"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Closed with Signature</span><strong class="kpi-value">{{ kpis().closedSigned }}</strong></span></div>
+    <div class="kpi kpi--blue"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Stamp" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">With Official Stamp</span><strong class="kpi-value">{{ kpis().stamped }}</strong></span></div>
+    <div class="kpi kpi--blue"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.FileSearch" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Completion Rate</span><strong class="kpi-value">{{ kpis().completion }}</strong></span></div>
+  </div>
+
+  <div class="so-layout" [class.no-detail]="!detailOpen()">
+    <!-- ===== Findings / log ===== -->
+    <section class="card list-card">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab" [class.on]="tab() === 'findings'" (click)="tab.set('findings')"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon>Findings</button>
+        <button type="button" role="tab" class="tab" [class.on]="tab() === 'log'" (click)="tab.set('log')"><lucide-icon [img]="icons.ScrollText" [size]="18"></lucide-icon>Signature Log</button>
+      </div>
+
+      <div class="filters">
+        <label class="search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+          <input type="search" placeholder="Search by finding ID, asset, inspector..." aria-label="Search" [ngModel]="search()" (ngModelChange)="search.set($event); resetPage()" /></label>
+        @if (tab() === 'findings') {
+          <select class="control flt" aria-label="Status" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); resetPage()">
+            <option value="">All Status</option><option>Signed</option><option>Partially Signed</option><option>Pending</option>
+          </select>
+          <select class="control flt" aria-label="Signatory" [ngModel]="signerFilter()" (ngModelChange)="signerFilter.set($event); resetPage()">
+            <option value="">All Signatories</option>
+            @for (n of signers(); track n) { <option [value]="n">{{ n }}</option> }
+          </select>
+        }
+      </div>
+
+      @if (tab() === 'findings') {
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="th-check"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll()" /></th>
+                <th>Finding ID</th><th>Inspection / Plan</th><th>Finding / Defect</th><th class="center">Signature &amp; Stamp</th><th>Signed By</th><th>Signed Date</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of pager.slice(filtered()); track f.id) {
+                <tr [class.is-selected]="selected()?.id === f.id" (click)="select(f)">
+                  <td class="th-check" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + f.findingCode" [checked]="isChecked(f.id)" (change)="toggleCheck(f.id)" /></td>
+                  <td class="nowrap strong">{{ f.findingCode }}</td>
+                  <td>{{ f.inspectionCode }}<span class="muted block">{{ f.sourceTask }}</span></td>
+                  <td>{{ f.title }}</td>
+                  <td class="center nowrap">
+                    <span class="mark" [class.on]="f.inspectorSignedAt" title="Signature"><lucide-icon [img]="icons.PenLine" [size]="17"></lucide-icon></span>
+                    <span class="mark" [class.on]="f.stampedAt" title="Official stamp"><lucide-icon [img]="icons.Stamp" [size]="17"></lucide-icon></span>
+                  </td>
+                  <td class="nowrap">{{ shortName(signedBy(f)) || '—' }}</td>
+                  <td>{{ fmtDateTime(signedAt(f)) || '—' }}</td>
+                  <td class="nowrap"><span [class]="statePill(f)">{{ stateLabel(f) }}</span></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="empty">{{ store.loading() ? 'Loading findings…' : 'No findings match the current filters.' }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <span>{{ pager.label(filtered().length, 'records') }}</span><span class="grow"></span>
+          <button type="button" aria-label="Previous page" [disabled]="pager.page <= 1" (click)="pager.page = pager.page - 1"><lucide-icon [img]="icons.ChevronLeft" [size]="15"></lucide-icon></button>
+          @for (p of pageButtons(filtered().length); track $index) {
+            @if (p === 0) { <span>…</span> } @else { <button type="button" [class.is-active]="p === pager.page" (click)="pager.page = p">{{ p }}</button> }
+          }
+          <button type="button" aria-label="Next page" [disabled]="pager.page >= pager.pages(filtered().length)" (click)="pager.page = pager.page + 1"><lucide-icon [img]="icons.ChevronRight" [size]="15"></lucide-icon></button>
+        </div>
+      } @else {
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>When</th><th>Finding</th><th>Event</th><th>By</th><th>Role</th></tr></thead>
+            <tbody>
+              @for (e of log(); track $index) {
+                <tr (click)="select(e.f); tab.set('findings')">
+                  <td class="nowrap">{{ fmtDateTime(e.at) }}</td><td class="nowrap strong">{{ e.f.findingCode }}</td><td>{{ e.kind }}</td><td>{{ e.who || '—' }}</td><td>{{ e.role || '—' }}</td>
+                </tr>
+              } @empty { <tr><td colspan="5" class="empty">No signatures recorded yet.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    <!-- ===== Details ===== -->
+    @if (detailOpen()) {
+      <aside class="card detail">
+        @if (selected(); as f) {
+          <div class="detail-head">
+            <span class="head-ic head-ic--sm"><lucide-icon [img]="icons.ClipboardCheck" [size]="20"></lucide-icon></span>
+            <h2 class="grow">Finding Details – {{ f.findingCode }}</h2>
+            <span class="code-chip">{{ f.findingCode }}</span>
+            <button type="button" class="icon-btn" aria-label="Close details" (click)="detailOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+          </div>
+
+          <nav class="etabs" role="tablist">
+            <button type="button" role="tab" [class.on]="dtab() === 'details'" (click)="dtab.set('details')"><lucide-icon [img]="icons.Info" [size]="16"></lucide-icon>Details</button>
+            <button type="button" role="tab" [class.on]="dtab() === 'action'" (click)="dtab.set('action')"><lucide-icon [img]="icons.Wrench" [size]="16"></lucide-icon>Action &amp; Verification</button>
+            <button type="button" role="tab" [class.on]="dtab() === 'sign'" (click)="dtab.set('sign')"><lucide-icon [img]="icons.PenLine" [size]="16"></lucide-icon>Signature &amp; Stamp</button>
+            <button type="button" role="tab" [class.on]="dtab() === 'history'" (click)="dtab.set('history')"><lucide-icon [img]="icons.History" [size]="16"></lucide-icon>History</button>
+          </nav>
+
+          <div class="dbody">
+            @switch (dtab()) {
+              @case ('details') {
+                <h3 class="sub">{{ f.title }}</h3>
+                <dl class="facts">
+                  <div><dt>Inspection</dt><dd>{{ f.inspectionCode }}</dd></div>
+                  <div><dt>Asset</dt><dd>{{ f.assetName }} <span class="muted">({{ f.assetCode }})</span></dd></div>
+                  <div><dt>Severity</dt><dd><span [class]="pillClass(f.severity)">{{ f.severity }}</span></dd></div>
+                  <div><dt>Status</dt><dd><span [class]="pillClass(f.status)">{{ f.status }}</span></dd></div>
+                  <div><dt>Recorded value</dt><dd>{{ f.recordedValue || '—' }}</dd></div>
+                  <div><dt>Acceptance</dt><dd>{{ f.acceptance || '—' }}</dd></div>
+                  <div class="wide"><dt>Observation</dt><dd>{{ f.observation }}</dd></div>
+                </dl>
+              }
+              @case ('action') {
+                <dl class="facts">
+                  <div class="wide"><dt>Corrective action</dt><dd>{{ f.correctiveAction || '—' }}</dd></div>
+                  <div><dt>Assigned to</dt><dd>{{ f.assignedTo || '—' }}</dd></div>
+                  <div><dt>Due date</dt><dd>{{ f.dueDate || '—' }}</dd></div>
+                  <div><dt>Work order</dt><dd>{{ f.workOrder || '—' }}</dd></div>
+                  <div><dt>Work order status</dt><dd>{{ f.workOrderStatus || '—' }}</dd></div>
+                  <div><dt>Workflow step</dt><dd>{{ f.workflowStep }}</dd></div>
+                </dl>
+              }
+              @case ('history') {
+                <ul class="hist">
+                  @for (a of f.activity; track $index) {
+                    <li><span class="dot"></span><span><strong>{{ a.by }}</strong> — {{ a.text }}<span class="muted block">{{ fmtDateTime(a.at) }}</span></span></li>
+                  } @empty { <li class="muted">No activity recorded.</li> }
+                </ul>
+              }
+              @case ('sign') {
+                <div id="signoff-sheet" class="sheet">
+                  <h3 class="sub">Signatures &amp; Official Stamp</h3>
+                  <div class="sig-grid">
+                    <div class="sig-card">
+                      <h4>Inspector Signature <span class="req">*</span></h4>
+                      <div class="sig-box">
+                        @if (f.inspectorSignedAt) {
+                          <span class="cursive">{{ f.inspectorName }}</span>
+                          <button type="button" class="icon-btn del" aria-label="Remove inspector signature" (click)="clearInspector(f)"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+                        } @else {
+                          <button type="button" class="btn btn-accent-outline btn-sm" (click)="signInspector(f)"><lucide-icon [img]="icons.PenLine" [size]="15"></lucide-icon>Sign now</button>
+                        }
+                      </div>
+                      <div class="who"><lucide-icon [img]="icons.User" [size]="16"></lucide-icon><span>{{ f.inspectorName || f.assignedTo || '—' }}<span class="muted block">({{ f.inspectorRole || 'Inspector' }})</span></span></div>
+                      <div class="who"><lucide-icon [img]="icons.Calendar" [size]="16"></lucide-icon><span>{{ fmtDateTime(f.inspectorSignedAt) || 'Not signed' }}</span></div>
+                    </div>
+                    <div class="sig-card">
+                      <h4>Verifier / Approver Signature <span class="req">*</span></h4>
+                      <div class="sig-box">
+                        @if (f.verifierSignedAt) {
+                          <span class="cursive">{{ f.verifierName }}</span>
+                          <button type="button" class="icon-btn del" aria-label="Remove verifier signature" (click)="clearVerifier(f)"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+                        } @else {
+                          <button type="button" class="btn btn-accent-outline btn-sm" (click)="signVerifier(f)"><lucide-icon [img]="icons.PenLine" [size]="15"></lucide-icon>Sign now</button>
+                        }
+                      </div>
+                      <div class="who"><lucide-icon [img]="icons.User" [size]="16"></lucide-icon><span>{{ f.verifierName || '—' }}<span class="muted block">@if (f.verifierRole) { ({{ f.verifierRole }}) }</span></span></div>
+                      <div class="who"><lucide-icon [img]="icons.Calendar" [size]="16"></lucide-icon><span>{{ fmtDateTime(f.verifierSignedAt) || 'Not signed' }}</span></div>
+                    </div>
+                  </div>
+
+                  <div class="sig-grid">
+                    <div class="sig-card">
+                      <h4>Official Stamp</h4>
+                      <div class="sig-box stamp-box">
+                        @if (f.stampedAt) {
+                          <app-insp-stamp-seal [name]="f.stampName || 'Approved'" [caption]="f.stampName || ''" [size]="110" />
+                          <button type="button" class="icon-btn del" aria-label="Remove stamp" (click)="clearStamp(f)"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+                        } @else {
+                          <button type="button" class="btn btn-accent-outline btn-sm" (click)="applyStamp(f)"><lucide-icon [img]="icons.Stamp" [size]="15"></lucide-icon>Apply stamp</button>
+                        }
+                      </div>
+                    </div>
+                    <div class="sig-card">
+                      <h4>Remarks</h4>
+                      <textarea class="control remarks" rows="6" aria-label="Remarks" [ngModel]="remarkText(f)" (ngModelChange)="setRemarks(f, $event)" maxlength="500"></textarea>
+                      <span class="count muted">{{ remarkText(f).length }} / {{ remarkMax }}</span>
+                    </div>
+                  </div>
+                </div>
+              }
+            }
+          </div>
+
+          <div class="detail-foot">
+            <button type="button" class="btn btn-accent-outline" (click)="downloadPdf()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Download (PDF)</button>
+            <button type="button" class="btn btn-primary" [disabled]="!dirty" (click)="saveRemarks(f)"><lucide-icon [img]="icons.CircleCheck" [size]="17"></lucide-icon>Save / Update</button>
+          </div>
+        } @else {
+          <p class="empty pad">Select a finding to manage its signatures.</p>
+        }
+      </aside>
+    }
+  </div>
+</section>
+
+@if (toast(); as msg) { <div class="toast" role="status">{{ msg }}</div> }
