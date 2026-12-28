@@ -150,10 +150,13 @@ public static class TrackingMethods
     public const string None = "None";
     public const string Batch = "Batch / Lot";
     public const string BatchAndSerial = "Batch / Lot / Serial";
+    /// <summary>Units have serial numbers, but the ledger does not key the stock by batch.</summary>
+    public const string SerialOnly = "Serial Only";
 
-    public static readonly string[] All = [None, Batch, BatchAndSerial];
+    public static readonly string[] All = [None, Batch, BatchAndSerial, SerialOnly];
 
-    public static string Of(InventoryItem item) => item.SerialTracked ? BatchAndSerial : item.BatchTracked ? Batch : None;
+    public static string Of(InventoryItem item) =>
+        item.SerialTracked ? item.BatchTracked ? BatchAndSerial : SerialOnly : item.BatchTracked ? Batch : None;
 
     public static string? Parse(string? text)
     {
@@ -163,6 +166,7 @@ public static class TrackingMethods
             "none" or "" => None,
             "batch" or "lot" or "batchlot" => Batch,
             "serial" or "batchserial" or "batchlotserial" => BatchAndSerial,
+            "serialonly" => SerialOnly,
             _ => null,
         };
     }

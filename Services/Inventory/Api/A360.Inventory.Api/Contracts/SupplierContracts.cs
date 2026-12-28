@@ -25,7 +25,10 @@ public sealed record SaveSupplierRequest(
     string? Country = null,
     string? SupplierLogo = null,
     IReadOnlyList<SupplierContactDto>? Contacts = null,
-    string? Notes = null)
+    string? Notes = null,
+    double? Quality = null,
+    double? Price = null,
+    double? Rating = null)
 {
     public Dictionary<string, string[]> Validate()
     {
@@ -47,6 +50,9 @@ public sealed record SaveSupplierRequest(
         if (Text.Clean(PaymentTerms) is { Length: > 40 }) errors[nameof(PaymentTerms)] = ["Payment Terms must be at most 40 characters."];
         if (ContractStart is { } start && ContractEnd is { } end && end.Date < start.Date) errors[nameof(ContractEnd)] = ["Contract End cannot be before Contract Start."];
         if (Text.Clean(Currency) is { } c && (c.Length != 3 || !c.All(char.IsLetter))) errors[nameof(Currency)] = ["Currency is a 3-letter code, e.g. INR."];
+        if (Quality is { } quality && !(quality is >= 0 and <= 100)) errors[nameof(Quality)] = ["Quality must be between 0 and 100 percent."];
+        if (Price is { } price && !(price is >= 0 and <= 100)) errors[nameof(Price)] = ["Price must be between 0 and 100 percent."];
+        if (Rating is { } rating && !(rating is >= 0 and <= 5)) errors[nameof(Rating)] = ["Rating must be between 0 and 5."];
         foreach (var (contact, i) in (Contacts ?? []).Select((x, i) => (x, i)))
         {
             if (Text.Clean(contact.Name) is null) errors[$"Contacts[{i}].Name"] = ["Contact name is required."];
@@ -63,7 +69,11 @@ public sealed record SupplierContactDto(string? Name, string? Designation = null
 
 public sealed record SupplierStatusRequest(string? Status, string? Reason = null);
 
-/// <param name="ContractState">No Contract, Not Started, Active, Expiring Soon (30 days) or Expired.</param>
+/// <param name="ContractState">No Contract, Not Started, Active, Expiring Soon (within the Settings' window) or Expired.</param>
+/// <param name="Quality">Quality (Defect Free), percent, as entered.</param>
+/// <param name="Price">Price Competitiveness, percent, as entered.</param>
+/// <param name="SpendYtd">This and the next two are filled on the list and the detail panel, null elsewhere.</param>
+/// <param name="OnTimeDelivery">Null too when nothing was delivered yet this year.</param>
 public sealed record SupplierResponse(
     string Id,
     string Code,
@@ -90,10 +100,26 @@ public sealed record SupplierResponse(
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    double? Rating = null,
+    double? Quality = null,
+    double? Price = null,
+    double? SpendYtd = null,
+    int? TotalOrders = null,
+    double? OnTimeDelivery = null);
 
 /// <summary>The detail panel: Overview, Spend Summary and recent activity.</summary>
-public sealed record SupplierDetail(SupplierResponse Supplier, SupplierSpend Spend, IReadOnlyList<SupplierActivity> RecentActivity);
+public sealed record SupplierDetail(SupplierResponse Supplier, SupplierSpend Spend, IReadOnlyList<SupplierActivity> RecentActivity,
+    IReadOnlyList<SupplierTrendPoint> Trend);
+
+/// <summary>One of the last 12 months of the performance trend.</summary>
+/// <param name="OnTime">Percent delivered on time that month; null with no delivery.</param>
+/// <param name="Quality">The quality figure in force at the end of the month; null before the first was entered.</param>
+public sealed record SupplierTrendPoint(string Month, double? OnTime, double? Quality);
+
+/// <summary>A row of the Purchase Orders tab: a purchase request, or stock received against an order number that has none here.</summary>
+/// <param name="Status">Open, Partially Received or Received.</param>
+public sealed record SupplierOrderRow(string Number, DateTime Date, int Items, double Amount, string Status, string Source, DateTime? RequiredBy);
 
 /// <param name="SpendYtd">Receipts from the supplier this calendar year (stock ledger, reversals excluded).</param>
 /// <param name="TotalOrders">Purchase requests (not cancelled) with a line for the supplier this year.</param>
@@ -106,11 +132,11 @@ public sealed record MonthlySpend(string Month, double Amount);
 public sealed record SupplierActivity(DateTime At, string Type, string Reference, string? ItemCode, double? Quantity, double? Amount, string? Status);
 
 public sealed record SuppliedItem(string ItemId, string ItemCode, string ItemName, string? Category, string Uom, bool Preferred, double UnitCost, double LastPrice,
-    double QuantityReceived, DateTime? LastReceivedAt, double OnHand);
+    double QuantityReceived, DateTime? LastReceivedAt, double OnHand, int? LeadDays = null);
 
 /// <summary>The tiles.</summary>
 public sealed record SupplierSummary(int TotalSuppliers, int ActiveSuppliers, int WithContract, int ContractsExpiring, int ContractsExpired, int OnHold, int Inactive,
-    int Blacklisted);
+    int Blacklisted, double TotalSpendYtd = 0);
 
 public sealed record SupplierFormOptions(string NextCode, string NextContractNo, IReadOnlyList<string> Categories, IReadOnlyList<string> Statuses,
     IReadOnlyList<string> PaymentTerms, IReadOnlyList<string> Currencies, IReadOnlyList<string> ContractStates, string DefaultPaymentTerms, string DefaultCurrency);

@@ -87,7 +87,7 @@ public class ReorderSettings : BaseEntity
     public int CoverDays { get; set; } = 30;
 }
 
-/// <summary>A purchase request raised from Reorder Suggestions (PR-000001).</summary>
+/// <summary>A purchase request raised from Reorder Suggestions, or for an item on Spare Parts &amp; Consumables (PR-000001).</summary>
 public class InventoryPurchaseRequest : BaseEntity
 {
     [BsonElement("request_number")]
@@ -115,8 +115,9 @@ public class InventoryPurchaseRequest : BaseEntity
 
 public class PurchaseRequestLine
 {
+    /// <summary>The reorder level row it was raised from; null when raised for the item itself.</summary>
     [BsonElement("reorder_level_id")]
-    public string ReorderLevelId { get; set; } = null!;
+    public string? ReorderLevelId { get; set; }
 
     [BsonElement("item_id")]
     public string ItemId { get; set; } = null!;
@@ -128,7 +129,7 @@ public class PurchaseRequestLine
     public string? ItemName { get; set; }
 
     [BsonElement("warehouse_id")]
-    public string WarehouseId { get; set; } = null!;
+    public string? WarehouseId { get; set; }
 
     [BsonElement("warehouse_code")]
     public string? WarehouseCode { get; set; }
@@ -154,8 +155,12 @@ public static class ReorderMethods
     public const string ByQuantity = "By Quantity";
     public const string UpToMaximum = "Up to Maximum";
     public const string ByConsumption = "By Consumption";
+    /// <summary>The screen's name for ordering by usage: worked out as By Consumption.</summary>
+    public const string ByDaysOfCover = "By Days of Cover";
+    /// <summary>Orders back up to the maximum level, like Up to Maximum; the reorder quantity while no maximum is set.</summary>
+    public const string MinMax = "Min / Max";
 
-    public static readonly string[] All = [ByQuantity, UpToMaximum, ByConsumption];
+    public static readonly string[] All = [ByQuantity, ByDaysOfCover, MinMax, UpToMaximum, ByConsumption];
 
     public static string? Of(string? text)
     {
@@ -163,7 +168,9 @@ public static class ReorderMethods
         return key switch
         {
             "byquantity" or "quantity" or "fixed" or "fixedquantity" => ByQuantity,
-            "uptomaximum" or "maximum" or "max" or "minmax" => UpToMaximum,
+            "uptomaximum" or "maximum" or "max" => UpToMaximum,
+            "minmax" => MinMax,
+            "bydaysofcover" or "daysofcover" => ByDaysOfCover,
             "byconsumption" or "consumption" or "usage" => ByConsumption,
             _ => null,
         };
@@ -189,11 +196,20 @@ public static class ReorderStatuses
 public static class PurchaseRequestStatuses
 {
     public const string Requested = "Requested";
+    public const string Approved = "Approved";
     public const string Cancelled = "Cancelled";
     public const string Ordered = "Ordered";
     public const string Received = "Received";
 
-    public static readonly string[] All = [Requested, Ordered, Received, Cancelled];
+    public static readonly string[] All = [Requested, Approved, Ordered, Received, Cancelled];
 
-    public static bool IsOpen(string status) => status is Requested or Ordered;
+    /// <summary>Not yet received or cancelled: its quantity is on order.</summary>
+    public static readonly string[] Open = [Requested, Approved, Ordered];
+
+    public static bool IsOpen(string status) => Open.Contains(status);
+
+    /// <summary>The status for a label; the Spare Parts screen calls Requested "Pending".</summary>
+    public static string? Of(string? text) =>
+        string.Equals(text?.Trim(), "Pending", StringComparison.OrdinalIgnoreCase) ? Requested
+            : All.FirstOrDefault(s => string.Equals(s, text?.Trim(), StringComparison.OrdinalIgnoreCase));
 }

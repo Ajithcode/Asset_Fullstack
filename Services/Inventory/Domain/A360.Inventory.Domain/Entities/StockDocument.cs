@@ -92,6 +92,24 @@ public class StockDocument : BaseEntity
     /// <summary>Counts posting attempts, so a retried post is idempotent but a post after a failed one is not mistaken for it.</summary>
     [BsonElement("post_attempts")]
     public int PostAttempts { get; set; }
+
+    /// <summary>Receipt: checked by the supervisor after posting.</summary>
+    [BsonElement("verified_at")]
+    public DateTime? VerifiedAt { get; set; }
+
+    [BsonElement("verified_by")]
+    public string? VerifiedBy { get; set; }
+
+    /// <summary>Receipt: signed off by Inventory after verification.</summary>
+    [BsonElement("signed_off_at")]
+    public DateTime? SignedOffAt { get; set; }
+
+    [BsonElement("signed_off_by")]
+    public string? SignedOffBy { get; set; }
+
+    /// <summary>Receipt: how far its goods received note is (<see cref="GrnStatuses"/>); null until first moved on.</summary>
+    [BsonElement("grn_status")]
+    public string? GrnStatus { get; set; }
 }
 
 /// <summary>A warehouse, and optionally a store and bin inside it, as chosen on a form.</summary>
@@ -288,14 +306,25 @@ public static class StockDocumentKinds
     };
 
     public static readonly string[] ReceiptTypes = ["Purchase Receipt", "Transfer Receipt", "Return Receipt", "Opening Stock", "Production Receipt", "Other Receipt"];
-    public static readonly string[] IssueTypes = ["General Issue", "Work Order Issue", "Maintenance Issue", "Project Issue", "Consumption", "Scrap / Write-off"];
-    public static readonly string[] IssueToTypes = ["Work Order", "Department", "Employee", "Project", "Asset"];
-    public static readonly string[] TransferTypes = ["Internal Transfer", "Inter-Warehouse Transfer", "Inter-Site Transfer", "Bin Relocation"];
-    public static readonly string[] AdjustmentTypes = ["Increase", "Decrease", "Physical Count"];
+    public static readonly string[] IssueTypes = ["General Issue", "Work Order Issue", "Maintenance Issue", "Project Issue", "Department Issue", "Consumption", "Scrap / Write-off"];
+    public static readonly string[] IssueToTypes = ["Work Order", "User", "Department", "Employee", "Project", "Asset"];
+    public static readonly string[] TransferTypes = ["Internal Transfer", "Inter-Warehouse Transfer", "Inter-Site Transfer", "Site Transfer", "Return to Main Store", "Bin Relocation"];
+    public static readonly string[] AdjustmentTypes =
+        ["Quantity Adjustment", "Value Adjustment", "Write-off", "Physical Count Variance", "Increase", "Decrease", "Physical Count"];
     public static readonly string[] AdjustmentReasons =
-        ["Physical Count Variance", "Damage", "Expiry", "Loss / Theft", "Found Stock", "Data Entry Correction", "Quality Rejection", "Other"];
-    public static readonly string[] ReservationTypes = ["Work Order", "Project", "Preventive Maintenance", "Shutdown / Overhaul", "Emergency Stock", "Other"];
-    public static readonly string[] Departments = ["Maintenance", "Production", "Operations", "Engineering", "Quality", "Utilities", "Safety", "Stores", "Projects"];
+        ["Physical Count Variance", "Damage / Expiry", "Theft / Loss", "Obsolete Stock", "Damage", "Expiry", "Loss / Theft", "Found Stock", "Data Entry Correction", "Quality Rejection", "Other"];
+    public static readonly string[] ReservationTypes = ["Work Order", "Project", "Preventive Maintenance", "Shutdown / Overhaul", "Emergency", "Emergency Stock", "Other"];
+    public static readonly string[] Departments = ["Maintenance", "Facilities", "HSE", "Production", "Operations", "Engineering", "Quality", "Utilities", "Safety", "Stores", "Projects"];
+}
+
+/// <summary>The GRN (Inbound) tab's stages of a posted receipt.</summary>
+public static class GrnStatuses
+{
+    public const string PendingQc = "Pending QC";
+    public const string Inspected = "Inspected";
+    public const string Completed = "Completed";
+
+    public static readonly string[] All = [PendingQc, Inspected, Completed];
 }
 
 public static class StockDocumentStatuses

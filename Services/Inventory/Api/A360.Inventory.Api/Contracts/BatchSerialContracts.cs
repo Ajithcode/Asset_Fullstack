@@ -70,14 +70,14 @@ public sealed record SaveSerialRequest(
     }
 }
 
-/// <summary>Settings: how an item is tracked, and its serial number prefix.</summary>
-public sealed record ItemTrackingRequest(string? TrackingMethod, string? SerialPrefix);
+/// <summary>Settings and the Item Information panel: how an item is tracked, its serial number prefix, category and unit. What is left out stays.</summary>
+public sealed record ItemTrackingRequest(string? TrackingMethod, string? SerialPrefix, string? Category = null, string? Uom = null);
 
 /// <summary>The Item Information panel.</summary>
 public sealed record TrackedItemInfo(string ItemId, string ItemCode, string ItemName, string? Specification, string? Category, string Uom, string TrackingMethod,
     string SerialPrefix, int BatchCount, int SerialCount, double OnHand);
 
-/// <param name="ExpiryState">Expired, Expiring Soon (within 30 days), Valid or No Expiry.</param>
+/// <param name="ExpiryState">Expired, Expiring Soon (within the Settings' months), Valid or No Expiry.</param>
 /// <param name="FromLedger">True once the stock ledger has entries for the batch: the quantities are the ledger's.</param>
 public sealed record BatchResponse(
     string Id,
@@ -135,7 +135,16 @@ public sealed record SerialResponse(
 }
 
 /// <summary>Tab counts and tiles.</summary>
-public sealed record BatchSerialSummary(int Batches, int Serials, int ExpiredBatches, int ExpiringSoon, int Quarantined, Dictionary<string, int> SerialsByStatus);
+public sealed record BatchSerialSummary(int Batches, int Serials, int ExpiredBatches, int ExpiringSoon, int Quarantined, Dictionary<string, int> SerialsByStatus,
+    double ReceivedQty = 0, double AvailableQty = 0, double ReservedQty = 0, double IssuedQty = 0);
+
+/// <summary>The figures on top of History &amp; Traceability (reversed movements left out).</summary>
+/// <param name="WorkOrders">Different work orders the item was issued to.</param>
+/// <param name="AssetUsage">Different assets it was issued to or its serials are installed in.</param>
+public sealed record TraceabilitySummary(int Receipts, int Issues, int WorkOrders, int AssetUsage);
+
+/// <summary>Update Warranty: the ticked serial numbers, or every one of a batch.</summary>
+public sealed record WarrantyRequest(DateTime? WarrantyUntil, List<string>? SerialIds = null, string? BatchId = null);
 
 public sealed record BatchSerialFormOptions(
     string NextBatchNo,

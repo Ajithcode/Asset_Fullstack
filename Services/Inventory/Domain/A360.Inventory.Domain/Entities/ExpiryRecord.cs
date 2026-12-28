@@ -123,6 +123,13 @@ public class ExpirySettings : BaseEntity
     /// <summary>Lots without a disposition: First Expiry First Out is suggested on issues.</summary>
     [BsonElement("fefo")]
     public bool Fefo { get; set; } = true;
+
+    [BsonElement("rows_per_page")]
+    public int RowsPerPage { get; set; } = 5;
+
+    /// <summary>The list leaves out disposed and returned lots.</summary>
+    [BsonElement("hide_closed")]
+    public bool HideClosed { get; set; }
 }
 
 public static class ExpiryDispositions

@@ -223,7 +223,7 @@ public static class ItemMasterListEndpoints
     private static string CodeOf(ItemMasterListKind kind, string code) => kind == ItemMasterListKind.Uom ? code.Trim() : code.Trim().ToUpperInvariant();
 
     /// <summary>A code from the name (Mechanical → MECHANICAL, Ball Bearings → BALL-BEARINGS), made unique.</summary>
-    private static async Task<string> GeneratedCodeAsync<T>(IItemMasterListRepository<T> repository, string? clientId, string name, CancellationToken ct)
+    internal static async Task<string> GeneratedCodeAsync<T>(IItemMasterListRepository<T> repository, string? clientId, string name, CancellationToken ct)
         where T : ItemMasterListEntry
     {
         var words = System.Text.RegularExpressions.Regex.Split(name.ToUpperInvariant(), "[^A-Z0-9]+").Where(w => w.Length > 0);

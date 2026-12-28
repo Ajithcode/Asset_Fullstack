@@ -28,6 +28,7 @@ public static class BatchSerialEndpoints
         root.MapPut("/items/{itemId}/tracking", SetTrackingAsync).WithName("SetItemTracking");
         root.MapGet("/summary", SummaryAsync).WithName("BatchSerialSummary");
         root.MapGet("/form-options", FormOptionsAsync).WithName("BatchSerialFormOptions");
+        root.MapGet("/traceability/summary", TraceabilitySummaryAsync).WithName("BatchSerialTraceabilitySummary");
         root.MapGet("/traceability", TraceabilityAsync).WithName("BatchSerialTraceability");
 
         root.MapGet("/batches", ListBatchesAsync).WithName("ListItemBatches");
@@ -39,6 +40,7 @@ public static class BatchSerialEndpoints
         root.MapGet("/serials", ListSerialsAsync).WithName("ListItemSerials");
         root.MapGet("/serials/{id}", GetSerialAsync).WithName("GetItemSerial");
         root.MapPost("/serials", CreateSerialAsync).WithName("RegisterItemSerial");
+        root.MapPut("/serials/warranty", SetWarrantyAsync).WithName("SetItemSerialWarranty");
         root.MapPut("/serials/{id}", UpdateSerialAsync).WithName("UpdateItemSerial");
         root.MapDelete("/serials/{id}", DeleteSerialAsync).WithName("DeleteItemSerial");
         return routes;
@@ -58,7 +60,7 @@ public static class BatchSerialEndpoints
     }
 
     /// <summary>
-    /// Settings: Tracking Method (None, Batch / Lot, Batch / Lot / Serial) and serial prefix. Batch tracking cannot be
+    /// Settings: Tracking Method (None, Batch / Lot, Batch / Lot / Serial, Serial Only) and serial prefix. Batch tracking cannot be
     /// switched once the item has stock, since the ledger keys its stock by batch.
     /// </summary>
     public static async Task<IResult> SetTrackingAsync(string itemId, ItemTrackingRequest request, IInventoryItemRepository items, IStockBalanceRepository balances,
@@ -74,22 +76,35 @@ public static class BatchSerialEndpoints
             return Invalid(new() { ["SerialPrefix"] = ["Serial prefix: up to 20 letters, digits or dashes."] });
         }
 
-        var batchTracked = method != TrackingMethods.None;
+        // Serial Only keeps batches as the records its serials belong to, but the ledger does not ask for a batch number.
+        var batchTracked = method is TrackingMethods.Batch or TrackingMethods.BatchAndSerial;
         if (batchTracked != item.BatchTracked)
         {
             if (await balances.CountAsync(Builders<StockBalance>.Filter.Eq(x => x.ItemId, item.Id), ct) > 0)
             {
-                return Problem(409, $"Item {item.ItemCode} has stock history; batch tracking cannot be switched.");
-            }
-
-            if (!batchTracked && await batches.CountAsync(Builders<ItemBatch>.Filter.Eq(x => x.ItemId, item.Id), ct) > 0)
-            {
-                return Problem(409, $"Item {item.ItemCode} has batches; delete them before switching batch tracking off.");
+                return Problem(409, $"Item {item.ItemCode} has stock history; batch tracking cannot be switched. Serial Only is still possible.");
             }
         }
 
+        if (method == TrackingMethods.None && TrackingMethods.Of(item) != TrackingMethods.None
+            && await batches.CountAsync(Builders<ItemBatch>.Filter.Eq(x => x.ItemId, item.Id), ct) > 0)
+        {
+            return Problem(409, $"Item {item.ItemCode} has batches; delete them before switching tracking off.");
+        }
+
+        if (Text.Clean(request.Uom) is { } unit && !Text.Is(unit, item.Uom))
+        {
+            if (await balances.CountAsync(Builders<StockBalance>.Filter.Eq(x => x.ItemId, item.Id), ct) > 0)
+            {
+                return Problem(409, $"Item {item.ItemCode} has stock history; its unit of measure cannot change.");
+            }
+
+            item.Uom = unit;
+        }
+
+        item.Category = Text.Clean(request.Category) ?? item.Category;
         item.BatchTracked = batchTracked;
-        item.SerialTracked = method == TrackingMethods.BatchAndSerial;
+        item.SerialTracked = method is TrackingMethods.BatchAndSerial or TrackingMethods.SerialOnly;
         item.SerialPrefix = Text.Clean(request.SerialPrefix)?.ToUpperInvariant() ?? item.SerialPrefix;
         item.UpdatedBy = actor.UserName;
         item.UpdatedAt = DateTime.UtcNow;
@@ -99,14 +114,16 @@ public static class BatchSerialEndpoints
     }
 
     public static async Task<IResult> SummaryAsync(string? itemId, IItemBatchRepository batches, IItemSerialRepository serials, IStockBalanceRepository balances,
-        IStockTransactionRepository transactions, InventoryActor actor, CancellationToken ct)
+        IStockTransactionRepository transactions, InventoryPreferences preferences, InventoryActor actor, CancellationToken ct)
     {
-        var rows = await BatchViewsAsync(batches, serials, balances, transactions, actor, itemId, ct);
+        var rows = await BatchViewsAsync(batches, serials, balances, transactions, await MonthsAsync(preferences, actor, ct), actor, itemId, ct);
         var serialFilter = actor.Filter<ItemSerial>();
         if (Text.Clean(itemId) is { } id) serialFilter &= Builders<ItemSerial>.Filter.Eq(x => x.ItemId, id);
         var serialRows = await serials.FindAsync(serialFilter, cancellationToken: ct);
         return Results.Ok(new BatchSerialSummary(rows.Count, serialRows.Count, rows.Count(r => r.ExpiryState == "Expired"), rows.Count(r => r.ExpiryState == "Expiring Soon"),
-            rows.Count(r => r.Status == BatchStatuses.Quarantine), SerialStatuses.All.ToDictionary(s => s, s => serialRows.Count(x => x.SerialStatus == s))));
+            rows.Count(r => r.Status == BatchStatuses.Quarantine), SerialStatuses.All.ToDictionary(s => s, s => serialRows.Count(x => x.SerialStatus == s)),
+            rows.Sum(r => r.ReceivedQty), rows.Sum(r => r.AvailableQty), rows.Sum(r => r.Reserved),
+            rows.Sum(r => Math.Max(0, r.ReceivedQty - r.AvailableQty - r.Reserved))));
     }
 
     /// <param name="itemId">The item on the screen: its batches and serial prefix.</param>
@@ -126,7 +143,8 @@ public static class BatchSerialEndpoints
             nextSerial = SerialNumber(item, batch, used.Select(s => UnitOf(s.SerialNumber)).DefaultIfEmpty(0).Max() + 1);
         }
 
-        var tracked = await items.FindAsync(ItemMasterEndpoints.ItemsOf(actor) & Builders<InventoryItem>.Filter.Eq(x => x.BatchTracked, true),
+        var tracked = await items.FindAsync(ItemMasterEndpoints.ItemsOf(actor)
+            & (Builders<InventoryItem>.Filter.Eq(x => x.BatchTracked, true) | Builders<InventoryItem>.Filter.Eq(x => x.SerialTracked, true)),
             Builders<InventoryItem>.Sort.Ascending(x => x.ItemCode), cancellationToken: ct);
         var warehouseRows = await warehouses.FindAsync(actor.Filter<Warehouse>() & Builders<Warehouse>.Filter.Ne(x => x.Status, RecordStatuses.Inactive),
             Builders<Warehouse>.Sort.Ascending(x => x.Code), cancellationToken: ct);
@@ -153,14 +171,14 @@ public static class BatchSerialEndpoints
 
     // ================================================================ batches
 
-    /// <param name="expiry">Expired, Expiring Soon (30 days), Valid or No Expiry.</param>
+    /// <param name="expiry">Expired, Expiring Soon, Valid or No Expiry.</param>
     /// <param name="status">Active, Quarantine, Blocked, Expired or Consumed.</param>
     public static async Task<IResult> ListBatchesAsync(string? itemId, string? search, string? expiry, string? status, int? page, int? pageSize,
-        IItemBatchRepository batches, IItemSerialRepository serials, IStockBalanceRepository balances, IStockTransactionRepository transactions, InventoryActor actor,
-        CancellationToken ct)
+        IItemBatchRepository batches, IItemSerialRepository serials, IStockBalanceRepository balances, IStockTransactionRepository transactions,
+        InventoryPreferences preferences, InventoryActor actor, CancellationToken ct)
     {
         var search_ = Text.Search(search);
-        var rows = (await BatchViewsAsync(batches, serials, balances, transactions, actor, itemId, ct))
+        var rows = (await BatchViewsAsync(batches, serials, balances, transactions, await MonthsAsync(preferences, actor, ct), actor, itemId, ct))
             .Where(b => Text.Matches(search_, b.BatchNo, b.Supplier, b.PoNo, b.ItemCode))
             .Where(b => Text.Clean(expiry) is not { } e || Text.Is(e, "All") || Text.Is(b.ExpiryState, e))
             .Where(b => Text.Clean(status) is not { } s || Text.Is(s, "All") || Text.Is(b.Status, s))
@@ -169,23 +187,23 @@ public static class BatchSerialEndpoints
     }
 
     public static async Task<IResult> GetBatchAsync(string id, IItemBatchRepository batches, IItemSerialRepository serials, IStockBalanceRepository balances,
-        IStockTransactionRepository transactions, InventoryActor actor, CancellationToken ct)
+        IStockTransactionRepository transactions, InventoryPreferences preferences, InventoryActor actor, CancellationToken ct)
     {
         var batch = await batches.GetByIdAsync(id, ct);
         if (!actor.CanSee(batch)) return NotFound("Batch");
-        return Results.Ok(await ViewAsync(batch!, serials, balances, transactions, ct));
+        return Results.Ok(await ViewAsync(batch!, serials, balances, transactions, await MonthsAsync(preferences, actor, ct), ct));
     }
 
     public static async Task<IResult> CreateBatchAsync(SaveBatchRequest request, IInventoryItemRepository items, IItemBatchRepository batches,
         IItemSerialRepository serials, IStockBalanceRepository balances, IStockTransactionRepository transactions, IWarehouseRepository warehouses,
-        IStorageBinRepository bins, InventoryActor actor, IEventLogger log, CancellationToken ct)
+        IStorageBinRepository bins, InventoryPreferences preferences, InventoryActor actor, IEventLogger log, CancellationToken ct)
     {
         var errors = request.Validate();
         if (errors.Count > 0) return Invalid(errors);
 
         var item = await ItemAsync(request.ItemId, items, actor, ct);
         if (item is null) return Problem(400, "Item not found.");
-        if (!item.BatchTracked) return Problem(409, $"Item {item.ItemCode} is not batch tracked. Set its Tracking Method in Settings first.");
+        if (!item.BatchTracked && !item.SerialTracked) return Problem(409, $"Item {item.ItemCode} is not batch or serial tracked. Choose its Tracking Method under Item Information first.");
 
         var existing = await batches.FindAsync(Builders<ItemBatch>.Filter.Eq(x => x.ClientId, item.ClientId), cancellationToken: ct);
         var batch = new ItemBatch
@@ -253,12 +271,14 @@ public static class BatchSerialEndpoints
         }
 
         await log.LogAsync("InventoryBatch", batch.Id, $"{item.ItemCode}/{batch.BatchNo}", EventAction.Created, ct);
-        return Results.Created($"{Root}/batches/{batch.Id}", await ViewAsync(batch, serials, balances, transactions, ct));
+        return Results.Created($"{Root}/batches/{batch.Id}",
+            await ViewAsync(batch, serials, balances, transactions, await MonthsAsync(preferences, actor, ct), ct));
     }
 
     /// <summary>Edits a batch. Its number is fixed once the ledger has entries for it; the received quantity cannot go below its serial count.</summary>
     public static async Task<IResult> UpdateBatchAsync(string id, SaveBatchRequest request, IItemBatchRepository batches, IItemSerialRepository serials,
-        IStockBalanceRepository balances, IStockTransactionRepository transactions, InventoryActor actor, IEventLogger log, CancellationToken ct)
+        IStockBalanceRepository balances, IStockTransactionRepository transactions, InventoryPreferences preferences, InventoryActor actor, IEventLogger log,
+        CancellationToken ct)
     {
         var errors = request.Validate();
         if (errors.Count > 0) return Invalid(errors);
@@ -297,7 +317,7 @@ public static class BatchSerialEndpoints
         }
 
         await log.LogAsync("InventoryBatch", batch.Id, $"{batch.ItemCode}/{batch.BatchNo}", EventAction.Updated, ct);
-        return Results.Ok(await ViewAsync(batch, serials, balances, transactions, ct));
+        return Results.Ok(await ViewAsync(batch, serials, balances, transactions, await MonthsAsync(preferences, actor, ct), ct));
     }
 
     /// <summary>Deletes a batch the ledger never used, with its serial numbers while all of them are still in stock and unlinked.</summary>
@@ -347,7 +367,8 @@ public static class BatchSerialEndpoints
     }
 
     public static async Task<IResult> CreateSerialAsync(SaveSerialRequest request, IInventoryItemRepository items, IItemBatchRepository batches,
-        IItemSerialRepository serials, IWarehouseRepository warehouses, IStorageBinRepository bins, InventoryActor actor, IEventLogger log, CancellationToken ct)
+        IItemSerialRepository serials, IWarehouseRepository warehouses, IStorageBinRepository bins, IStockTransactionRepository transactions, InventoryActor actor,
+        IEventLogger log, CancellationToken ct)
     {
         var errors = request.Validate();
         if (errors.Count > 0) return Invalid(errors);
@@ -357,8 +378,13 @@ public static class BatchSerialEndpoints
         var item = await items.GetByIdAsync(batch!.ItemId, ct);
         if (item is null || !item.SerialTracked) return Problem(409, $"Item {batch.ItemCode} is not serial tracked. Set its Tracking Method to {TrackingMethods.BatchAndSerial} first.");
 
+        // A unit more than the batch holds adds to its quantities, as the screen says; the ledger's own quantities are not touched.
         var count = await serials.CountAsync(Builders<ItemSerial>.Filter.Eq(x => x.BatchId, batch.Id), ct);
-        if (count + 1 > batch.ReceivedQty + 1e-9) return Problem(409, $"Batch {batch.BatchNo} received {batch.ReceivedQty} unit(s) and all have serial numbers.");
+        var extra = count + 1 > batch.ReceivedQty + 1e-9;
+        if (extra && await transactions.CountAsync(Builders<StockTransaction>.Filter.Eq(x => x.ItemId, item.Id) & Builders<StockTransaction>.Filter.Eq(x => x.BatchNo, batch.BatchNo), ct) > 0)
+        {
+            return Problem(409, $"Batch {batch.BatchNo} received {batch.ReceivedQty} unit(s) and all have serial numbers.");
+        }
 
         var serial = new ItemSerial
         {
@@ -377,6 +403,15 @@ public static class BatchSerialEndpoints
         catch (MongoWriteException exception) when (IsDuplicateKey(exception))
         {
             return Problem(409, $"Serial number {serial.SerialNumber} is already registered for {item.ItemCode}.");
+        }
+
+        if (extra)
+        {
+            batch.ReceivedQty = count + 1;
+            if (serial.SerialStatus == SerialStatuses.InStock) batch.AvailableQty += 1;
+            batch.UpdatedBy = actor.UserName;
+            batch.UpdatedAt = DateTime.UtcNow;
+            await batches.UpdateAsync(batch.Id, batch, ct);
         }
 
         await log.LogAsync("InventorySerial", serial.Id, serial.SerialNumber, EventAction.Created, ct);
@@ -412,6 +447,37 @@ public static class BatchSerialEndpoints
         return Results.Ok(SerialResponse.From(serial));
     }
 
+    /// <summary>Sets one warranty date on several serial numbers; all of them or none.</summary>
+    public static async Task<IResult> SetWarrantyAsync(WarrantyRequest request, IItemSerialRepository serials, InventoryActor actor, IEventLogger log, CancellationToken ct)
+    {
+        var ids = (request.SerialIds ?? []).Select(Text.Clean).OfType<string>().Distinct().ToList();
+        var batchId = Text.Clean(request.BatchId);
+        var errors = Text.Errors();
+        if (request.WarrantyUntil is null) errors["WarrantyUntil"] = ["Warranty Until is required."];
+        if (ids.Count == 0 && batchId is null) errors["SerialIds"] = ["Give serial numbers or a batch."];
+        if (errors.Count > 0) return Invalid(errors);
+
+        var filter = actor.Filter<ItemSerial>();
+        if (ids.Count > 0) filter &= Builders<ItemSerial>.Filter.In(x => x.Id, ids);
+        if (batchId is not null) filter &= Builders<ItemSerial>.Filter.Eq(x => x.BatchId, batchId);
+        var rows = await serials.FindAsync(filter, cancellationToken: ct);
+        if (rows.Count == 0 || rows.Count < ids.Count) return Problem(404, "Some serial numbers were not found.", ids.Except(rows.Select(r => r.Id)).ToList());
+
+        var until = Day(request.WarrantyUntil);
+        foreach (var serial in rows.Where(s => s.WarrantyUntil != until))
+        {
+            serial.WarrantyUntil = until;
+            serial.History.Add(new SerialEvent { Action = $"Warranty until {until:dd MMM yyyy}", Status = serial.SerialStatus, Location = Location(serial),
+                LinkedTo = serial.LinkedTo, By = actor.UserName, At = DateTime.UtcNow });
+            serial.UpdatedBy = actor.UserName;
+            serial.UpdatedAt = DateTime.UtcNow;
+            await serials.UpdateAsync(serial.Id, serial, ct);
+            await log.LogDetailedAsync("InventorySerial", serial.Id, serial.SerialNumber, EventAction.Updated, $"Warranty until {until:dd MMM yyyy}", ct);
+        }
+
+        return Results.Ok(new { updated = rows.Count, warrantyUntil = until });
+    }
+
     /// <summary>Deletes a serial registered by mistake; one that was issued, installed or linked is kept (set it Scrapped instead).</summary>
     public static async Task<IResult> DeleteSerialAsync(string id, IItemSerialRepository serials, InventoryActor actor, IEventLogger log, CancellationToken ct)
     {
@@ -428,6 +494,38 @@ public static class BatchSerialEndpoints
     }
 
     // ================================================================ traceability
+
+    public static async Task<IResult> TraceabilitySummaryAsync(string? itemId, string? batchId, IItemBatchRepository batches, IItemSerialRepository serials,
+        IStockTransactionRepository transactions, InventoryActor actor, CancellationToken ct)
+    {
+        ItemBatch? batch = Text.Clean(batchId) is { } bid ? await batches.GetByIdAsync(bid, ct) : null;
+        if (Text.Clean(batchId) is not null && !actor.CanSee(batch)) return NotFound("Batch");
+        if ((batch?.ItemId ?? Text.Clean(itemId)) is not { } item) return Invalid(new() { ["ItemId"] = ["Give an item or a batch."] });
+
+        var filter = actor.Filter<StockTransaction>() & Builders<StockTransaction>.Filter.Eq(x => x.ItemId, item)
+            & Builders<StockTransaction>.Filter.Ne(x => x.Status, StockTransactionStatuses.Reversed);
+        var serialFilter = actor.Filter<ItemSerial>() & Builders<ItemSerial>.Filter.Eq(x => x.ItemId, item)
+            & Builders<ItemSerial>.Filter.Eq(x => x.SerialStatus, SerialStatuses.Installed);
+        if (batch is not null)
+        {
+            filter &= Builders<StockTransaction>.Filter.Eq(x => x.BatchNo, batch.BatchNo);
+            serialFilter &= Builders<ItemSerial>.Filter.Eq(x => x.BatchId, batch.Id);
+        }
+
+        var moves = await transactions.FindAsync(filter, cancellationToken: ct);
+        var issues = moves.Where(t => t.TransactionType is StockTransactionTypes.Issue or StockTransactionTypes.Consumption).ToList();
+
+        // A Stock Issue document writes who it was issued to as its reason ("Work Order: WO-001"); other modules set the reference.
+        int IssuedTo(string kind, IEnumerable<string?> others) => issues
+            .Select(t => t.Reason?.StartsWith($"{kind}: ", StringComparison.OrdinalIgnoreCase) == true ? t.Reason[(kind.Length + 2)..]
+                : Text.Is(t.ReferenceType, kind) || (kind == "Work Order" && IntegrationSources.Of(t.ReferenceType, t.SourceModule, t.ReferenceNumber) == IntegrationSources.WorkOrder)
+                    ? t.ReferenceNumber ?? t.ReferenceId : null)
+            .Concat(others).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+        var installed = (await serials.FindAsync(serialFilter, cancellationToken: ct)).Select(s => s.LinkedTo);
+        return Results.Ok(new TraceabilitySummary(moves.Count(t => t.TransactionType == StockTransactionTypes.Receipt), issues.Count, IssuedTo("Work Order", []),
+            IssuedTo("Asset", installed)));
+    }
 
     /// <summary>
     /// History &amp; Traceability: stock movements of the item's batches (or one batch), batch records, and the history
@@ -558,8 +656,12 @@ public static class BatchSerialEndpoints
         await balances.CountAsync(Builders<StockBalance>.Filter.Eq(x => x.ItemId, itemId) & Builders<StockBalance>.Filter.Eq(x => x.BatchNo, batchNo), ct) > 0
         || await transactions.CountAsync(Builders<StockTransaction>.Filter.Eq(x => x.ItemId, itemId) & Builders<StockTransaction>.Filter.Eq(x => x.BatchNo, batchNo), ct) > 0;
 
+    /// <summary>The Settings' near-expiry window.</summary>
+    private static async Task<int> MonthsAsync(InventoryPreferences preferences, InventoryActor actor, CancellationToken ct) =>
+        (await preferences.GetAsync(actor.ClientId, ct)).BatchSerial.NearExpiryMonths;
+
     private static async Task<List<BatchResponse>> BatchViewsAsync(IItemBatchRepository batches, IItemSerialRepository serials, IStockBalanceRepository balances,
-        IStockTransactionRepository transactions, InventoryActor actor, string? itemId, CancellationToken ct)
+        IStockTransactionRepository transactions, int nearMonths, InventoryActor actor, string? itemId, CancellationToken ct)
     {
         var filter = actor.Filter<ItemBatch>();
         if (Text.Clean(itemId) is { } id) filter &= Builders<ItemBatch>.Filter.Eq(x => x.ItemId, id);
@@ -571,22 +673,23 @@ public static class BatchSerialEndpoints
         var moves = await transactions.FindAsync(Builders<StockTransaction>.Filter.In(x => x.ItemId, itemIds) & Builders<StockTransaction>.Filter.Ne(x => x.BatchNo, null),
             cancellationToken: ct);
         var units = await serials.FindAsync(Builders<ItemSerial>.Filter.In(x => x.BatchId, rows.Select(b => b.Id)), cancellationToken: ct);
-        return rows.Select(b => View(b, stock, moves, units)).ToList();
+        return rows.Select(b => View(b, stock, moves, units, nearMonths)).ToList();
     }
 
     private static async Task<BatchResponse> ViewAsync(ItemBatch batch, IItemSerialRepository serials, IStockBalanceRepository balances,
-        IStockTransactionRepository transactions, CancellationToken ct)
+        IStockTransactionRepository transactions, int nearMonths, CancellationToken ct)
     {
         var stock = await balances.FindAsync(Builders<StockBalance>.Filter.Eq(x => x.ItemId, batch.ItemId) & Builders<StockBalance>.Filter.Eq(x => x.BatchNo, batch.BatchNo),
             cancellationToken: ct);
         var moves = await transactions.FindAsync(Builders<StockTransaction>.Filter.Eq(x => x.ItemId, batch.ItemId)
             & Builders<StockTransaction>.Filter.Eq(x => x.BatchNo, batch.BatchNo), cancellationToken: ct);
         var units = await serials.FindAsync(Builders<ItemSerial>.Filter.Eq(x => x.BatchId, batch.Id), cancellationToken: ct);
-        return View(batch, stock, moves, units);
+        return View(batch, stock, moves, units, nearMonths);
     }
 
     /// <summary>A batch with the ledger's quantities when the ledger knows it, and its expiry and stock status.</summary>
-    private static BatchResponse View(ItemBatch b, IReadOnlyList<StockBalance> stock, IReadOnlyList<StockTransaction> moves, IReadOnlyList<ItemSerial> units)
+    private static BatchResponse View(ItemBatch b, IReadOnlyList<StockBalance> stock, IReadOnlyList<StockTransaction> moves, IReadOnlyList<ItemSerial> units,
+        int nearMonths)
     {
         var here = stock.Where(x => x.ItemId == b.ItemId && x.BatchNo == b.BatchNo).ToList();
         var entries = moves.Where(x => x.ItemId == b.ItemId && x.BatchNo == b.BatchNo).ToList();
@@ -598,7 +701,7 @@ public static class BatchSerialEndpoints
 
         var today = DateTime.UtcNow.Date;
         int? days = b.ExpiryDate is { } expiry ? (int)(expiry.Date - today).TotalDays : null;
-        var expiryState = days is null ? "No Expiry" : days < 0 ? "Expired" : days <= 30 ? "Expiring Soon" : "Valid";
+        var expiryState = days is null ? "No Expiry" : days < 0 ? "Expired" : b.ExpiryDate!.Value.Date <= today.AddMonths(nearMonths) ? "Expiring Soon" : "Valid";
         var status = expiryState == "Expired" ? BatchStatuses.Expired
             : available <= 1e-9 && received > 0 ? BatchStatuses.Consumed
             : b.Status ?? BatchStatuses.Active;

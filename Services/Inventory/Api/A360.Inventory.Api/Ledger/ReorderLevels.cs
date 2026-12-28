@@ -24,7 +24,9 @@ public sealed class ReorderLevels(
     IStockBalanceRepository balances,
     IStockTransactionRepository transactions,
     InventoryNumbers numbers,
-    IEventLogger log)
+    IEventLogger log,
+    ItemInsights insights,
+    InventoryPreferences preferences)
 {
     private static readonly string[] Usage = [StockTransactionTypes.Issue, StockTransactionTypes.Consumption];
 
@@ -233,7 +235,7 @@ public sealed class ReorderLevels(
     }
 
     /// <summary>
-    /// By Quantity: the reorder quantity. Up to Maximum: back up to the maximum level. By Consumption: the usage over the
+    /// By Quantity: the reorder quantity. Up to Maximum, Min / Max: back up to the maximum level. By Consumption, By Days of Cover: the usage over the
     /// lead time plus the cover days, net of what is above the minimum (the reorder quantity while there is no usage).
     /// Never less than what lifts stock back above the reorder level.
     /// </summary>
@@ -241,8 +243,8 @@ public sealed class ReorderLevels(
     {
         var qty = r.ReorderMethod switch
         {
-            ReorderMethods.UpToMaximum when r.MaximumLevel is { } max => max - current,
-            ReorderMethods.ByConsumption when dailyUsage > 0 => dailyUsage * (r.LeadTimeDays + s.CoverDays) - Math.Max(0, current - r.MinimumLevel),
+            ReorderMethods.UpToMaximum or ReorderMethods.MinMax when r.MaximumLevel is { } max => max - current,
+            ReorderMethods.ByConsumption or ReorderMethods.ByDaysOfCover when dailyUsage > 0 => dailyUsage * (r.LeadTimeDays + s.CoverDays) - Math.Max(0, current - r.MinimumLevel),
             _ => r.ReorderQuantity,
         };
         return Math.Ceiling(Math.Max(qty, r.ReorderPoint - current + 1));
@@ -287,14 +289,64 @@ public sealed class ReorderLevels(
         return Results.Created($"{ReorderLevelEndpoints.Root}/purchase-requests/{pr.Id}", PurchaseRequestResponse.From(pr));
     }
 
+    /// <summary>
+    /// Spare Parts &amp; Consumables › Create Purchase Request: one request per item. The quantity is the one given, else by the
+    /// Settings: the reorder quantity, or with "gap" what brings stock and orders to twice the reorder level, if that is more.
+    /// </summary>
+    public async Task<IResult> CreateItemRequestsAsync(CreateItemPurchaseRequests request, InventoryActor actor, CancellationToken ct)
+    {
+        var ids = (request.ItemIds ?? []).Select(Text.Clean).OfType<string>().Distinct().ToList();
+        if (ids.Count is 0 or > 200) return Invalid(new() { ["ItemIds"] = ["Give 1 to 200 items."] });
+        var rows = await items.FindAsync(ItemMasterEndpoints.ItemsOf(actor) & Builders<InventoryItem>.Filter.In(x => x.Id, ids), cancellationToken: ct);
+        if (rows.Count < ids.Count) return Problem(404, "Some items were not found.", ids.Except(rows.Select(r => r.Id)).ToList());
+
+        var gap = (await preferences.GetAsync(actor.ClientId, ct)).SpareParts.PrQtyMode == SparePartPreferences.Gap;
+        var onOrder = await insights.OnOrderAsync(actor, ct);
+        var stock = await StockByItemAsync(balances, actor, null, ct);
+        var errors = Text.Errors();
+        var made = new List<InventoryPurchaseRequest>();
+        foreach (var item in rows.OrderBy(i => ids.IndexOf(i.Id)))
+        {
+            var onHand = stock.GetValueOrDefault(item.Id)?.OnHand ?? 0;
+            var quantity = item.ReorderQuantity;
+            if (gap) quantity = Math.Max(quantity, item.ReorderLevel * 2 - onHand - onOrder.GetValueOrDefault(item.Id));
+            if (request.Quantities?.TryGetValue(item.Id, out var given) == true) quantity = given;
+            if (quantity is not > 0 || double.IsInfinity(quantity))
+            {
+                errors[$"Quantities.{item.Id}"] = [$"{item.ItemCode}: give a quantity above zero, or set a reorder quantity on the item."];
+                continue;
+            }
+
+            made.Add(new InventoryPurchaseRequest
+            {
+                RequiredBy = DateTime.UtcNow.Date.AddDays(item.LeadTimeDays ?? SaveItemMasterRequest.DefaultLeadTimeDays), Remarks = Text.Clean(request.Remarks),
+                Lines = [new PurchaseRequestLine { ItemId = item.Id, ItemCode = item.ItemCode, ItemName = item.ItemName, CurrentStock = onHand, Quantity = quantity,
+                    Uom = item.Uom, UnitCost = item.UnitCost, Supplier = item.PreferredSupplier }],
+                TotalCost = Math.Round(quantity * item.UnitCost, 2), ClientId = item.ClientId, TenantId = item.TenantId, CreatedBy = actor.UserName,
+                CreatedAt = DateTime.UtcNow, Status = RecordStatuses.Active,
+            });
+        }
+
+        if (errors.Count > 0) return Invalid(errors);
+        foreach (var pr in made)
+        {
+            pr.RequestNumber = await numbers.PurchaseRequestAsync(pr.ClientId, ct);
+            await requests.CreateAsync(pr, ct);
+            await log.LogAsync("InventoryPurchaseRequest", pr.Id, pr.RequestNumber, EventAction.Created, ct);
+        }
+
+        return Results.Created($"{SparePartEndpoints.Route}/purchase-requests", made.SelectMany(ItemPurchaseRequestRow.From).ToList());
+    }
+
     /// <summary>Ordered keeps the rows on order; Received or Cancelled frees them for new suggestions.</summary>
     public async Task<IResult> SetRequestStatusAsync(string id, PurchaseRequestStatusRequest request, InventoryActor actor, CancellationToken ct)
     {
         var pr = await requests.GetByIdAsync(id, ct);
         if (!actor.CanSee(pr)) return NotFound("Purchase request");
-        var status = PurchaseRequestStatuses.All.FirstOrDefault(s => Text.Is(s, request.Status));
+        var status = PurchaseRequestStatuses.Of(request.Status);
         if (status is null) return Invalid(new() { ["Status"] = [$"Status must be one of: {string.Join(", ", PurchaseRequestStatuses.All)}."] });
         if (!PurchaseRequestStatuses.IsOpen(pr!.RequestStatus)) return Problem(409, $"{pr.RequestNumber} is {pr.RequestStatus}.");
+        if (status == PurchaseRequestStatuses.Approved && pr.RequestStatus != PurchaseRequestStatuses.Requested) return Problem(409, $"{pr.RequestNumber} is already {pr.RequestStatus}.");
         if (status == PurchaseRequestStatuses.Requested) return Problem(409, $"{pr.RequestNumber} is already {pr.RequestStatus}.");
 
         pr.RequestStatus = status;
@@ -330,10 +382,11 @@ public sealed class ReorderLevels(
 
     // ================================================================ helpers
 
-    private static IReadOnlyList<string> Messages(IResult error) => error switch
+    internal static IReadOnlyList<string> Messages(IResult error) => error switch
     {
         IValueHttpResult { Value: HttpValidationProblemDetails v } => v.Errors.SelectMany(e => e.Value).ToList(),
         IValueHttpResult { Value: Microsoft.AspNetCore.Mvc.ProblemDetails p } => [p.Detail ?? p.Title ?? "Refused."],
+        IValueHttpResult { Value: { } v } when v.GetType().GetProperty("message")?.GetValue(v) is string message => [message],
         _ => ["Refused."],
     };
 
@@ -359,7 +412,7 @@ public sealed class ReorderLevels(
         }).ToList();
     }
 
-    private static List<string> SplitCsv(string line)
+    internal static List<string> SplitCsv(string line)
     {
         var cells = new List<string>();
         var cell = new System.Text.StringBuilder();
@@ -386,10 +439,10 @@ public sealed class ReorderLevels(
 internal static class ReorderLevelRepositoryExtensions
 {
     /// <summary>Marks (or with a null id clears) a row's open purchase request.</summary>
-    public static async Task SetOpenRequestAsync(this IReorderLevelRepository levels, string rowId, string? requestId, string? number, double qty, CancellationToken ct,
+    public static async Task SetOpenRequestAsync(this IReorderLevelRepository levels, string? rowId, string? requestId, string? number, double qty, CancellationToken ct,
         string? onlyIfRequest = null)
     {
-        var row = await levels.GetByIdAsync(rowId, ct);
+        var row = rowId is null ? null : await levels.GetByIdAsync(rowId, ct);
         if (row is null || (onlyIfRequest is not null && row.OpenRequestId != onlyIfRequest)) return;
         (row.OpenRequestId, row.OpenRequestNumber, row.OpenRequestQty) = (requestId, number, qty);
         await levels.UpdateAsync(row.Id, row, ct);

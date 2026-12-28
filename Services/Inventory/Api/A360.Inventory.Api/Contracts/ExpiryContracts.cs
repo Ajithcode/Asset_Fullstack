@@ -45,14 +45,16 @@ public sealed record ExpirySettingsRequest(
     IReadOnlyList<string>? NotifyUsers = null,
     bool? DailyDigest = null,
     bool? AutoQuarantineExpired = null,
-    bool? Fefo = null);
+    bool? Fefo = null,
+    int? RowsPerPage = null,
+    bool? HideClosed = null);
 
 public sealed record ExpirySettingsResponse(int CriticalDays, int WarningDays, int NoticeDays, bool AlertsEnabled, IReadOnlyList<int> AlertDays,
     IReadOnlyList<string> Channels, IReadOnlyList<string> NotifyRoles, IReadOnlyList<string> NotifyUsers, bool DailyDigest, bool AutoQuarantineExpired, bool Fefo,
-    string? UpdatedBy, DateTime? UpdatedAt)
+    string? UpdatedBy, DateTime? UpdatedAt, int RowsPerPage, bool HideClosed)
 {
     public static ExpirySettingsResponse From(ExpirySettings s) => new(s.CriticalDays, s.WarningDays, s.NoticeDays, s.AlertsEnabled, s.AlertDays, s.Channels,
-        s.NotifyRoles, s.NotifyUsers, s.DailyDigest, s.AutoQuarantineExpired, s.Fefo, s.UpdatedBy, s.UpdatedAt);
+        s.NotifyRoles, s.NotifyUsers, s.DailyDigest, s.AutoQuarantineExpired, s.Fefo, s.UpdatedBy, s.UpdatedAt, s.RowsPerPage, s.HideClosed);
 }
 
 /// <param name="ExpiryState">Expired, Critical, Expiring Soon, Upcoming or Valid, by the Settings' day windows.</param>

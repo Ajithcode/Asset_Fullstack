@@ -24,7 +24,8 @@ public sealed class ItemCatalog(
     IStockReservationRepository reservations,
     StockLedger ledger,
     ItemMasterLists lists,
-    InventoryNumbers numbers)
+    InventoryNumbers numbers,
+    InventoryPreferences preferences)
 {
     private static IResult Problem(int status, string message, object? detail = null) =>
         Results.Json(detail is null ? new { message } : new { message, detail }, statusCode: status);
@@ -52,6 +53,7 @@ public sealed class ItemCatalog(
         var clientId = actor.ClientFor(request.ClientId);
         var item = new InventoryItem { ClientId = clientId, TenantId = actor.TenantId, CreatedBy = actor.UserName, CreatedAt = DateTime.UtcNow };
         request.ApplyTo(item, isNew: true);
+        item.ValuationMethod = (await preferences.GetAsync(clientId, ct)).UnitCost.DefaultValuationMethod;
 
         errors = await lists.CheckItemAsync(item, null, ct);
         if (errors.Count > 0) return ItemWrite.Refused(Results.ValidationProblem(errors));

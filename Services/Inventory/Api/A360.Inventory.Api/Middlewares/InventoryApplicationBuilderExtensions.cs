@@ -24,12 +24,14 @@ public static class InventoryApplicationBuilderExtensions
             .WithTags("Health");
 
         app.MapInventoryDashboardEndpoints();
+        app.MapInventorySettingsEndpoints();
         app.MapWarehouseEndpoints();
         app.MapItemMasterEndpoints();
         app.MapItemMasterListEndpoints();
         app.MapSparePartEndpoints();
         app.MapItemCategoryEndpoints();
         app.MapStockManagementEndpoints();
+        app.MapStockFollowUpEndpoints();
         app.MapBatchSerialEndpoints();
         app.MapExpiryManagementEndpoints();
         app.MapReorderLevelEndpoints();

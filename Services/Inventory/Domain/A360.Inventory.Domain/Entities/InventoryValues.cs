@@ -100,8 +100,10 @@ public static class ItemDisplayStatuses
 
     public static readonly string[] All = [Active, LowStock, OutOfStock, Inactive];
 
-    public static string Of(InventoryItem item, double onHand) =>
+    /// <param name="lowOnlyBelow">The Item Master setting "below": an item exactly at its reorder level is not low yet.</param>
+    public static string Of(InventoryItem item, double onHand, bool lowOnlyBelow = false) =>
         item.Status == RecordStatuses.Inactive ? Inactive
+        : lowOnlyBelow && onHand > 0 && onHand >= Math.Max(item.ReorderLevel, item.MinimumStock) ? Active
         : StockLevels.Of(item, onHand) switch
         {
             StockLevels.OutOfStock => OutOfStock,
@@ -136,10 +138,10 @@ public static class RecordStatuses
 public static class InventoryLists
 {
     public static readonly string[] WarehouseTypes =
-        ["Central Warehouse", "Regional Warehouse", "Main Store", "Site Store", "Satellite Store", "Transit", "Quarantine"];
+        ["Central Warehouse", "Regional Warehouse", "Main Store", "Site Store", "Satellite Store", "Satellite Warehouse", "Cold Store", "Transit", "Quarantine"];
 
     public static readonly string[] StoreTypes =
-        ["General Store", "Spare Parts Store", "Consumables Store", "Tool Crib", "Hazardous Store", "Cold Store", "Quarantine Store"];
+        ["General Store", "Spare Parts Store", "Consumables Store", "Chemical Store", "Tool Crib", "Hazardous Store", "Cold Store", "Quarantine Store"];
     public static readonly string[] ItemTypes = ["Spare Part", "Consumable", "Tool", "Raw Material", "Finished Good"];
     public static readonly string[] Units = ["Nos", "Ltr", "Kg", "Box", "Set", "Pair", "Mtr", "Roll", "Pkt", "Can", "Drum"];
     public static readonly string[] ReferenceTypes = ["Work Order", "Job Order", "Purchase Order", "Asset", "Stock Count", "Other"];

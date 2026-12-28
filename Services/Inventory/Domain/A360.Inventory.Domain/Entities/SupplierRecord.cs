@@ -67,6 +67,22 @@ public class SupplierRecord : BaseEntity
     [BsonElement("notes")]
     public string? Notes { get; set; }
 
+    /// <summary>Overall Rating, 0 to 5. Master Data Management shows and edits the same field.</summary>
+    [BsonElement("rating")]
+    public double? Rating { get; set; }
+
+    /// <summary>Quality (Defect Free), percent.</summary>
+    [BsonElement("quality_percent")]
+    public double? QualityPercent { get; set; }
+
+    /// <summary>Price Competitiveness, percent.</summary>
+    [BsonElement("price_percent")]
+    public double? PricePercent { get; set; }
+
+    /// <summary>Each quality figure entered and when, for the 12-month trend.</summary>
+    [BsonElement("quality_history")]
+    public List<SupplierQualityPoint> QualityHistory { get; set; } = [];
+
     [BsonExtraElements]
     public BsonDocument? ExtraElements { get; set; }
 }
@@ -104,21 +120,31 @@ public static class SupplierStatuses
     public static bool CanSupply(string? status) => status is null or Active;
 }
 
+public class SupplierQualityPoint
+{
+    [BsonElement("percent")]
+    public double Percent { get; set; }
+
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+}
+
 public static class SupplierLists
 {
     public static readonly string[] Categories =
-        ["Mechanical Spares", "Electrical Spares", "HVAC Spares", "Tools & Equipment", "Chemicals & Fluids", "Consumables", "Safety (PPE)", "Services"];
+        ["Mechanical Spares", "Electrical Spares", "HVAC Spares", "Tools & Equipment", "Chemicals & Fluids", "Consumables", "Safety (PPE)", "PPE & Safety",
+            "Plumbing Supplies", "Cleaning Supplies", "Services"];
 
     public static readonly string[] PaymentTerms = ["Advance", "Immediate", "15 Days", "30 Days", "45 Days", "60 Days", "90 Days"];
 
     public static readonly string[] Currencies = ["INR", "USD", "EUR", "GBP", "AED", "SAR"];
 
-    /// <summary>No Contract, Active, Expiring Soon (30 days), Expired or Not Started.</summary>
-    public static string ContractState(SupplierRecord s, DateTime today) =>
+    /// <summary>No Contract, Active, Expiring Soon (within <paramref name="expiringDays"/>), Expired or Not Started.</summary>
+    public static string ContractState(SupplierRecord s, DateTime today, int expiringDays) =>
         s.ContractNo is null && s.ContractEnd is null ? "No Contract"
         : s.ContractStart is { } start && start.Date > today ? "Not Started"
         : s.ContractEnd is not { } end ? "Active"
         : end.Date < today ? "Expired"
-        : end.Date <= today.AddDays(30) ? "Expiring Soon"
+        : end.Date <= today.AddDays(expiringDays) ? "Expiring Soon"
         : "Active";
 }

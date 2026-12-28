@@ -11,20 +11,25 @@ public sealed class Places(
     IInventoryStoreRepository stores,
     IStorageBinRepository bins,
     IStockBalanceRepository balances,
-    IInventoryItemRepository items)
+    IInventoryItemRepository items,
+    InventoryPreferences preferences)
 {
     public async Task<PlaceMap> LoadAsync(InventoryActor actor, CancellationToken ct) => new(
         await warehouses.FindAsync(actor.Filter<Warehouse>(), Builders<Warehouse>.Sort.Ascending(x => x.Code), cancellationToken: ct),
         await stores.FindAsync(actor.Filter<InventoryStore>(), Builders<InventoryStore>.Sort.Ascending(x => x.Code), cancellationToken: ct),
         await bins.FindAsync(actor.Filter<StorageBin>(), Builders<StorageBin>.Sort.Ascending(x => x.Code), cancellationToken: ct),
         await balances.FindAsync(actor.Filter<StockBalance>(), cancellationToken: ct),
-        (await items.FindAsync(actor.Filter<InventoryItem>(), cancellationToken: ct)).ToDictionary(i => i.Id));
+        (await items.FindAsync(actor.Filter<InventoryItem>(), cancellationToken: ct)).ToDictionary(i => i.Id),
+        (await preferences.GetAsync(actor.ClientId, ct)).Warehouse.NearFullPercent);
 }
 
 /// <summary>A snapshot of the places and the stock in them; builds the screen's responses.</summary>
 public sealed class PlaceMap(
-    List<Warehouse> warehouses, List<InventoryStore> stores, List<StorageBin> bins, List<StockBalance> balances, Dictionary<string, InventoryItem> items)
+    List<Warehouse> warehouses, List<InventoryStore> stores, List<StorageBin> bins, List<StockBalance> balances, Dictionary<string, InventoryItem> items,
+    double nearFull)
 {
+    /// <summary>Settings: percent from which a place is Near Full.</summary>
+    public double NearFull => nearFull;
     public List<Warehouse> Warehouses => warehouses;
     public List<InventoryStore> Stores => stores;
     public List<StorageBin> Bins => bins;
@@ -35,7 +40,7 @@ public sealed class PlaceMap(
     public BinResponse Bin(StorageBin bin)
     {
         var rows = byBin[bin.Id].ToList();
-        return BinResponse.From(bin, rows.Sum(b => b.QuantityOnHand), rows.Count > 0);
+        return BinResponse.From(bin, rows.Sum(b => b.QuantityOnHand), rows.Count > 0, nearFull);
     }
 
     public StoreResponse Store(InventoryStore store)
@@ -43,12 +48,12 @@ public sealed class PlaceMap(
         var storeBins = bins.Where(b => b.StoreId == store.Id).ToList();
         var binIds = storeBins.Select(b => b.Id).ToHashSet();
         return StoreResponse.From(store, warehouses.FirstOrDefault(w => w.Id == store.WarehouseId), storeBins.Select(Bin).ToList(),
-            Figures(balances.Where(b => binIds.Contains(b.BinId)).ToList()));
+            Figures(balances.Where(b => binIds.Contains(b.BinId)).ToList()), nearFull);
     }
 
     public WarehouseResponse Warehouse(Warehouse warehouse) =>
         WarehouseResponse.From(warehouse, stores.Count(s => s.WarehouseId == warehouse.Id), bins.Count(b => b.WarehouseId == warehouse.Id),
-            Figures(balances.Where(b => b.WarehouseId == warehouse.Id).ToList()), bins.Where(b => b.WarehouseId == warehouse.Id).Sum(b => b.OccupiedVolume));
+            Figures(balances.Where(b => b.WarehouseId == warehouse.Id).ToList()), bins.Where(b => b.WarehouseId == warehouse.Id).Sum(b => b.OccupiedVolume), nearFull);
 
     public WarehouseDetailResponse Detail(Warehouse warehouse) =>
         new(Warehouse(warehouse),

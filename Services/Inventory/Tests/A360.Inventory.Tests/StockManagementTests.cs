@@ -66,7 +66,7 @@ public sealed class StockManagementTests(MongoFixture mongo)
         Assert.Equal(("SR-000001", StockDocumentStatuses.Draft), (draft.DocumentNumber, draft.DocumentStatus));
         var view = await StockManagementEndpoints.ResponseAsync(draft, h.StockDocuments, default);
         Assert.Equal((2, 77d, 79d, 34580d), (view.Summary.TotalItems, view.Summary.TotalQuantity, view.Summary.TotalOrderedQty, view.Summary.TotalValue));
-        Assert.Equal(["Created", "Posted"], view.Workflow.Select(w => w.Name));
+        Assert.Equal(["Received (Stores)", "Verified (Supervisor)", "Approved (Inventory)"], view.Workflow.Select(w => w.Name));
         Assert.Contains("post", view.AllowedActions);
         Assert.Equal(0, await OnHandAsync(s, s.Bearing, s.A11));   // a draft moves nothing
 
@@ -108,7 +108,7 @@ public sealed class StockManagementTests(MongoFixture mongo)
         Assert.Equal(StockDocumentStatuses.Draft, draft.DocumentStatus);   // kept as a draft to fix
 
         var availability = ValueOf<StockAvailabilityResponse>(await StockManagementEndpoints.AvailabilityAsync(s.Bearing.Id, s.Central.Id, s.Spares.Id, s.A11.Id, 4,
-            h.Items, h.Balances, h.Bins, Actor, default));
+            h.Items, h.Balances, h.Bins, h.Insights, Actor, default));
         Assert.Equal((56d, 4d, 52d, "Sufficient"), (availability.Available, availability.RequestedQty, availability.BalanceQty, availability.Status));
 
         var fixedForm = form with { Items = [new(s.Bearing.Id, null, 4), new(s.Oil.Id, null, 2)] };
@@ -162,9 +162,12 @@ public sealed class StockManagementTests(MongoFixture mongo)
         Assert.Equal(["Created (Initiator)", "Pending (Manager)", "Approved (Inventory)"], view.Workflow.Select(w => w.Name));
 
         await h.StockDocuments.SubmitAsync(StockDocumentKinds.Adjustment, count.Id, Actor, default);
-        Assert.Equal(400, StatusOf((await h.StockDocuments.RejectAsync(StockDocumentKinds.Adjustment, count.Id, " ", Actor, default)).Problem!));
         var rejected = (await h.StockDocuments.RejectAsync(StockDocumentKinds.Adjustment, count.Id, "Recount bay A", Actor, default)).Document!;
         Assert.Equal(StockDocumentStatuses.Rejected, rejected.DocumentStatus);
+
+        // The screen rejects without asking for a reason.
+        await h.StockDocuments.SubmitAsync(StockDocumentKinds.Adjustment, count.Id, Actor, default);
+        Assert.Null((await h.StockDocuments.RejectAsync(StockDocumentKinds.Adjustment, count.Id, null, Actor, default)).Problem);
 
         await h.StockDocuments.SubmitAsync(StockDocumentKinds.Adjustment, count.Id, Actor, default);
         var posted = (await h.StockDocuments.ApproveAsync(StockDocumentKinds.Adjustment, count.Id, null, Actor, default)).Document!;
@@ -192,7 +195,7 @@ public sealed class StockManagementTests(MongoFixture mongo)
         var reserved = (await h.StockDocuments.ApproveAsync(StockDocumentKinds.Reservation, first.Id, null, Actor, default)).Document!;
         Assert.Equal(StockDocumentStatuses.Reserved, reserved.DocumentStatus);
         Assert.Equal(12, ValueOf<StockAvailabilityResponse>(await StockManagementEndpoints.AvailabilityAsync(s.Bearing.Id, s.Central.Id, null, null, null, h.Items,
-            h.Balances, h.Bins, Actor, default)).Available);
+            h.Balances, h.Bins, h.Insights, Actor, default)).Available);
         Assert.Equal("Current", StockManagementEndpoints.Workflow(reserved)[2].State);
 
         var calendar = ValueOf<AvailabilityCalendar>(await StockManagementEndpoints.CalendarAsync(s.Bearing.Id, s.Central.Id, null, from.ToString("yyyy-MM"), h.Items,

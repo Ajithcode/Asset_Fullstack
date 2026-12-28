@@ -215,6 +215,46 @@ public sealed class ReorderSettingsRepository(IMongoDatabase database)
             cancellationToken: cancellationToken);
 }
 
+public interface IInventorySettingsRepository : IInventoryRepository<InventorySettings>;
+
+public sealed class InventorySettingsRepository(IMongoDatabase database)
+    : InventoryRepository<InventorySettings>(database.GetCollection<InventorySettings>(CollectionName)), IInventorySettingsRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_settings";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateOneAsync(Index("ux_inventory_settings_client", Builders<InventorySettings>.IndexKeys.Ascending(x => x.ClientId), unique: true),
+            cancellationToken: cancellationToken);
+}
+
+public interface IHeldPostingRepository : IInventoryRepository<HeldPosting>;
+
+public sealed class HeldPostingRepository(IMongoDatabase database)
+    : InventoryRepository<HeldPosting>(database.GetCollection<HeldPosting>(CollectionName)), IHeldPostingRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_held_postings";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateOneAsync(Index("ix_inventory_held_posting_client", Builders<HeldPosting>.IndexKeys.Ascending(x => x.ClientId).Descending(x => x.CreatedAt)),
+            cancellationToken: cancellationToken);
+}
+
+public interface IStockReturnRepository : IInventoryRepository<StockReturn>;
+
+public sealed class StockReturnRepository(IMongoDatabase database)
+    : InventoryRepository<StockReturn>(database.GetCollection<StockReturn>(CollectionName)), IStockReturnRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_stock_returns";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_stock_return_number", Builders<StockReturn>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ReturnNumber), unique: true),
+            Index("ux_inventory_stock_return_line", Builders<StockReturn>.IndexKeys.Ascending(x => x.IssueId).Ascending(x => x.LineNo).Ascending(x => x.Sequence),
+                unique: true),
+        ], cancellationToken);
+}
+
 public interface IPurchaseRequestRepository : IInventoryRepository<InventoryPurchaseRequest>;
 
 public sealed class PurchaseRequestRepository(IMongoDatabase database)

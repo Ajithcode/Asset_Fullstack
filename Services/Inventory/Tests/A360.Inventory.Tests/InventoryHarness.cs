@@ -59,7 +59,7 @@ public sealed class InventoryHarness
     public required WarehouseRepository Warehouses { get; init; }
     public required StorageBinRepository Bins { get; init; }
     public required InventoryStoreRepository Stores { get; init; }
-    public Places Places => new(Warehouses, Stores, Bins, Balances, Items);
+    public Places Places => new(Warehouses, Stores, Bins, Balances, Items, Preferences);
     public required StockDocumentRepository Documents { get; init; }
     public required ItemBatchRepository Batches { get; init; }
     public required ItemSerialRepository Serials { get; init; }
@@ -72,12 +72,21 @@ public sealed class InventoryHarness
     public required UnitCostEntryRepository CostHistory { get; init; }
     public required MaterialRequestRepository MaterialRequests { get; init; }
 
-    public WoWipIntegration Integration => new(MaterialRequests, Items, Balances, Transactions, Reservations, Ledger, Numbers, Log);
+    public WoWipIntegration Integration => new(MaterialRequests, Items, Balances, Transactions, Reservations, Ledger, Numbers, Log, HeldPostings, Preferences);
+
+    public required InventorySettingsRepository Settings { get; init; }
+    public required StockReturnRepository StockReturnRecords { get; init; }
+    public required HeldPostingRepository HeldPostings { get; init; }
+    public InventoryPreferences Preferences => new(Settings, Log);
+    public ItemInsights Insights => new(PurchaseRequests, Preferences);
+    public StockReturns Returns => new(StockReturnRecords, Transactions, StockDocuments, Ledger, Numbers, Log);
 
     public UnitCosts UnitCosts => new(Items, CostHistory, Balances, Transactions, Log);
-    public ReorderLevels Reorder => new(ReorderLevels, ReorderSettings, PurchaseRequests, Items, Warehouses, Bins, Balances, Transactions, Numbers, Log);
+    public ReorderLevels Reorder => new(ReorderLevels, ReorderSettings, PurchaseRequests, Items, Warehouses, Bins, Balances, Transactions, Numbers, Log, Insights,
+        Preferences);
 
-    public StockDocuments StockDocuments => new(Documents, Warehouses, Stores, Bins, Balances, Reservations, Items, Ledger, Numbers);
+    public StockDocuments StockDocuments => new(Documents, Warehouses, Stores, Bins, Balances, Reservations, Items, Ledger, Numbers, Preferences,
+        StockReturnRecords, Batches);
     public required InventoryItemRepository Items { get; init; }
     public required StockBalanceRepository Balances { get; init; }
     public required StockTransactionRepository Transactions { get; init; }
@@ -104,6 +113,9 @@ public sealed class InventoryHarness
         var purchaseRequests = new PurchaseRequestRepository(database);
         var costHistory = new UnitCostEntryRepository(database);
         var materialRequests = new MaterialRequestRepository(database);
+        var settings = new InventorySettingsRepository(database);
+        var stockReturns = new StockReturnRepository(database);
+        var heldPostings = new HeldPostingRepository(database);
         var items = new InventoryItemRepository(database);
         var balances = new StockBalanceRepository(database);
         var transactions = new StockTransactionRepository(database);
@@ -114,7 +126,7 @@ public sealed class InventoryHarness
         var attributes = new ItemAttributeDefinitionRepository(database);
         var groups = new ItemGroupRepository(database);
 
-        IMongoIndexConfigurator[] indexed = [warehouses, stores, documents, batchRepository, serialRepository, expiryRepository, expirySettings, reorderLevels, reorderSettings, purchaseRequests, costHistory, materialRequests, bins, items, balances, transactions, reservations, categories, units, attributes, groups];
+        IMongoIndexConfigurator[] indexed = [warehouses, stores, documents, batchRepository, serialRepository, expiryRepository, expirySettings, reorderLevels, reorderSettings, purchaseRequests, costHistory, materialRequests, settings, stockReturns, heldPostings, bins, items, balances, transactions, reservations, categories, units, attributes, groups];
         foreach (var repository in indexed) await repository.CreateIndexesAsync();
 
         // Collections must exist before a transaction writes to them on older servers.
@@ -140,13 +152,16 @@ public sealed class InventoryHarness
             Suppliers = new SupplierRecordRepository(database),
             CostHistory = costHistory,
             MaterialRequests = materialRequests,
+            Settings = settings,
+            StockReturnRecords = stockReturns,
+            HeldPostings = heldPostings,
             Items = items,
             Balances = balances,
             Transactions = transactions,
             Reservations = reservations,
             Numbers = numbers,
             Lists = lists,
-            Catalog = new ItemCatalog(items, warehouses, balances, transactions, reservations, ledger, lists, numbers),
+            Catalog = new ItemCatalog(items, warehouses, balances, transactions, reservations, ledger, lists, numbers, new InventoryPreferences(settings, new NullEventLogger())),
             Ledger = ledger,
         };
     }

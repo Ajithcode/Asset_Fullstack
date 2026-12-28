@@ -72,6 +72,10 @@ public sealed class InventoryNumbers(INumberingService numbering)
     public Task<string> PurchaseRequestAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Purchase Request", new NumberingDefault("inventory_purchase_request", n => $"PR-{n:D6}"), clientId, cancellationToken);
 
+    /// <summary>A return of issued material (RT-000001).</summary>
+    public Task<string> StockReturnAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Stock Return", new NumberingDefault("inventory_stock_return", n => $"RT-{n:D6}"), clientId, cancellationToken);
+
     /// <summary>A material request number: MR-WO-0001 for work orders, MR-WIP-0001 for WIP jobs.</summary>
     public Task<string> MaterialRequestAsync(string source, string? clientId, CancellationToken cancellationToken)
     {

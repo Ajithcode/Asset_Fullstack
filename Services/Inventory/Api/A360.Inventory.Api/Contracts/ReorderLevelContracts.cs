@@ -36,7 +36,7 @@ public sealed record SaveReorderLevelRequest(
         errors.NotNegative(nameof(ReorderLevel), ReorderLevel);
         errors.NotNegative(nameof(MaximumLevel), MaximumLevel);
         if (MinimumLevel is { } min && ReorderLevel is { } point && point < min) errors[nameof(ReorderLevel)] = ["Reorder Level cannot be below the Minimum Level."];
-        if (MaximumLevel is > 0 && ReorderLevel is { } reorder && MaximumLevel <= reorder) errors[nameof(MaximumLevel)] = ["Maximum Level must be above the Reorder Level."];
+        if (MaximumLevel is > 0 && ReorderLevel is { } reorder && MaximumLevel < reorder) errors[nameof(MaximumLevel)] = ["Maximum Level cannot be below the Reorder Level."];
         if (LeadTimeDays is < 0 or > 365) errors[nameof(LeadTimeDays)] = ["Lead Time must be between 0 and 365 days."];
         if (Text.Clean(ReorderMethod) is { } m && ReorderMethods.Of(m) is null)
         {

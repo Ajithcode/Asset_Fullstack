@@ -78,7 +78,7 @@ public sealed class ItemMasterLists(
             ItemMasterListKind.Category => f.Eq(x => x.Category, value),
             ItemMasterListKind.Uom => f.Eq(x => x.Uom, value),
             ItemMasterListKind.ItemGroup => f.Eq(x => x.ItemGroup, value),
-            _ => f.ElemMatch(x => x.Attributes, a => a.Name == value),
+            _ => f.ElemMatch(x => x.Attributes, a => a.Name == value) | f.AnyEq(x => x.AttributeTags, value),
         };
     }
 
@@ -97,7 +97,7 @@ public sealed class ItemMasterLists(
             ItemMasterListKind.Category => rows.Select(i => i.Category),
             ItemMasterListKind.Uom => rows.Select(i => i.Uom),
             ItemMasterListKind.ItemGroup => rows.Select(i => i.ItemGroup),
-            _ => rows.SelectMany(i => i.Attributes.Select(a => a.Name)),
+            _ => rows.SelectMany(i => i.Attributes.Select(a => a.Name).Concat(i.AttributeTags).Distinct(StringComparer.OrdinalIgnoreCase)),
         };
         return keys.OfType<string>().GroupBy(k => k, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => (long)g.Count(), StringComparer.OrdinalIgnoreCase);
     }
@@ -126,6 +126,7 @@ public sealed class ItemMasterLists(
                 case ItemMasterListKind.ItemGroup: item.ItemGroup = newValue; break;
                 default:
                     foreach (var attribute in item.Attributes.Where(a => a.Name == oldValue)) attribute.Name = newValue;
+                    item.AttributeTags = item.AttributeTags.Select(t => t == oldValue ? newValue : t).ToList();
                     break;
             }
 

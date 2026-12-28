@@ -26,15 +26,15 @@ public sealed class SparePartTests(MongoFixture mongo)
         new(type, code, partNumber, name, category, uom, stock, reorder, null, null, supplier, unitCost, "Deep groove ball bearing");
 
     private static Task<IResult> CreateAsync(InventoryHarness h, SaveSparePartRequest form) =>
-        SparePartEndpoints.CreateAsync(form, h.Catalog, h.Numbers, Actor, h.Log, default);
+        SparePartEndpoints.CreateAsync(form, h.Catalog, h.Numbers, h.Insights, Actor, h.Log, default);
 
     private static Task<IResult> UpdateAsync(InventoryHarness h, string id, SaveSparePartRequest form) =>
-        SparePartEndpoints.UpdateAsync(id, form, h.Catalog, Actor, h.Log, default);
+        SparePartEndpoints.UpdateAsync(id, form, h.Catalog, h.Insights, Actor, h.Log, default);
 
     private static async Task<PagedResult<SparePartResponse>> ListAsync(InventoryHarness h, string? type = null, string? search = null, string? status = null,
         string? sortBy = "itemCode") =>
         ValueOf<PagedResult<SparePartResponse>>(await SparePartEndpoints.ListAsync(type, search, null, status, null, sortBy, null, null, null, h.Items, h.Balances,
-            Actor, default));
+            h.Insights, Actor, default));
 
     [Fact]
     public async Task Codes_follow_the_type_and_the_form_suggests_both()
@@ -74,16 +74,16 @@ public sealed class SparePartTests(MongoFixture mongo)
 
         // An Item Master item without a type is placed by its category; a tool stays off this screen.
         await ItemMasterEndpoints.CreateAsync(new SaveItemMasterRequest("CS-000322", "Nitrile Gloves (Box)", "Safety (PPE)", null, "Box", 104, 40, null, null, 50, null, null,
-            null, null, null), h.Catalog, Actor, h.Log, default);
+            null, null, null), h.Catalog, h.Insights, Actor, h.Log, default);
         await ItemMasterEndpoints.CreateAsync(new SaveItemMasterRequest("TL-1", "Torque wrench", "Mechanical", null, "Nos", 1, 0, null, null, 5000, null, null, null, null,
-            null, ItemType: "Tool"), h.Catalog, Actor, h.Log, default);
+            null, ItemType: "Tool"), h.Catalog, h.Insights, Actor, h.Log, default);
 
         Assert.Equal(["CS-000321", "CS-000322", "SP-000184", "SP-000187"], (await ListAsync(h)).Items.Select(i => i.ItemCode));
         Assert.Equal(["SP-000184", "SP-000187"], (await ListAsync(h, type: "spare-part")).Items.Select(i => i.ItemCode));
         Assert.Equal(["CS-000321", "CS-000322"], (await ListAsync(h, type: "Consumables")).Items.Select(i => i.ItemCode));
         Assert.Equal("CS-000321", Assert.Single((await ListAsync(h, search: "eo-5w")).Items).ItemCode);   // part number
         Assert.Equal("SP-000187", Assert.Single((await ListAsync(h, status: "Low Stock")).Items).ItemCode);
-        Assert.Equal(400, StatusOf(await SparePartEndpoints.ListAsync("Tool", null, null, null, null, null, null, null, null, h.Items, h.Balances, Actor, default)));
+        Assert.Equal(400, StatusOf(await SparePartEndpoints.ListAsync("Tool", null, null, null, null, null, null, null, null, h.Items, h.Balances, h.Insights, Actor, default)));
 
         var summary = ValueOf<SparePartSummary>(await SparePartEndpoints.SummaryAsync(h.Items, h.Balances, Actor, default));
         Assert.Equal((4, 2, 2, 1), (summary.AllItems, summary.SpareParts, summary.Consumables, summary.LowStock));
@@ -96,7 +96,7 @@ public sealed class SparePartTests(MongoFixture mongo)
         await ItemMasterListEndpoints.CreateAsync(ItemMasterListKind.ItemGroup, new SaveItemGroupRequest(null, "Bearings", null, null, null), h.Lists.Groups, h.Lists,
             Actor, h.Log, ItemGroupResponse.From, default);
         var master = ValueOf<ItemMasterResponse>(await ItemMasterEndpoints.CreateAsync(new SaveItemMasterRequest("SP-000184", "Ball Bearing 6205", "Mechanical",
-            "Bearings", "Nos", 300, 100, null, 10, 185, "SKF", "6205-2RS", null, [new ItemAttributeDto("Bore", "25 mm")], null), h.Catalog, Actor, h.Log, default));
+            "Bearings", "Nos", 300, 100, null, 10, 185, "SKF", "6205-2RS", null, [new ItemAttributeDto("Bore", "25 mm")], null), h.Catalog, h.Insights, Actor, h.Log, default));
 
         var edited = ValueOf<SparePartResponse>(await UpdateAsync(h, master.Id, Form("Spare Part", "SP-000184", "Ball Bearing 6205 (2RS)", 324, 100, partNumber: "BB-6205")));
         Assert.Equal((324d, "BB-6205"), (edited.CurrentStock, edited.PartNumber));
@@ -108,7 +108,7 @@ public sealed class SparePartTests(MongoFixture mongo)
 
         // A tool is not editable here.
         var tool = ValueOf<ItemMasterResponse>(await ItemMasterEndpoints.CreateAsync(new SaveItemMasterRequest("TL-1", "Torque wrench", "Mechanical", null, "Nos", 0, 0,
-            null, null, 5000, null, null, null, null, null, ItemType: "Tool"), h.Catalog, Actor, h.Log, default));
+            null, null, 5000, null, null, null, null, null, ItemType: "Tool"), h.Catalog, h.Insights, Actor, h.Log, default));
         Assert.Equal(404, StatusOf(await UpdateAsync(h, tool.Id, Form("Spare Part", "TL-1", "Torque wrench", 0, 0, category: "Mechanical"))));
         Assert.Equal(404, StatusOf(await SparePartEndpoints.DeleteAsync(tool.Id, h.Catalog, Actor, h.Log, default)));
     }
@@ -126,7 +126,7 @@ public sealed class SparePartTests(MongoFixture mongo)
         var mistake = await h.PostAsync("Issue", item, main, 25);
         await h.Ledger.ReverseAsync(mistake.Value!.Id, "wrong item", Actor, default);
 
-        var detail = ValueOf<SparePartDetailResponse>(await SparePartEndpoints.GetAsync(belt.Id, h.Catalog, h.Balances, h.Transactions, Actor, h.Log, default));
+        var detail = ValueOf<SparePartDetailResponse>(await SparePartEndpoints.GetAsync(belt.Id, h.Catalog, h.Balances, h.Transactions, h.Insights, Actor, h.Log, default));
         Assert.Equal(6, detail.Consumption.Count);
         Assert.Equal(DateTime.UtcNow.ToString("yyyy-MM"), detail.Consumption[^1].Month);
         Assert.Equal(30, detail.Consumption[^1].Quantity);   // the reversed issue does not count
@@ -135,7 +135,7 @@ public sealed class SparePartTests(MongoFixture mongo)
         Assert.Null(detail.Replenishment);                    // 30 is above the reorder level of 15
 
         await h.PostAsync("Issue", item, main, 20);
-        detail = ValueOf<SparePartDetailResponse>(await SparePartEndpoints.GetAsync(belt.Id, h.Catalog, h.Balances, h.Transactions, Actor, h.Log, default));
+        detail = ValueOf<SparePartDetailResponse>(await SparePartEndpoints.GetAsync(belt.Id, h.Catalog, h.Balances, h.Transactions, h.Insights, Actor, h.Log, default));
         Assert.Equal(StockLevels.LowStock, detail.Replenishment!.StockLevel);
         Assert.Equal(ItemDisplayStatuses.LowStock, detail.Item.DisplayStatus);
     }

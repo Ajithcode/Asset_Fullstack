@@ -1,3 +1,4 @@
+using A360.Inventory.Api.Ledger;
 using A360.Inventory.Domain.Entities;
 
 namespace A360.Inventory.Api.Contracts;
@@ -87,16 +88,30 @@ public sealed record SparePartResponse(
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt)
+    DateTime? UpdatedAt,
+    IReadOnlyList<ItemDocument> Documents,
+    double OnOrder)
 {
-    public static SparePartResponse From(InventoryItem i, string type, ItemStock? stock = null)
+    public static SparePartResponse From(InventoryItem i, string type, ItemStock? stock = null, ItemView? view = null)
     {
         stock ??= ItemStock.None;
         return new(i.Id, i.ItemCode, i.PartNumber, i.ItemName, type, i.Category, i.Uom, stock.OnHand, stock.Reserved, stock.Available, i.ReorderLevel,
             i.ReorderQuantity, i.LeadTimeDays, i.PreferredSupplier, i.UnitCost, i.Currency, Math.Round(stock.Value, 2), i.Description,
             i.Status ?? RecordStatuses.Active, ItemDisplayStatuses.Of(i, stock.OnHand), StockLevels.Of(i, stock.OnHand), ItemDisplayStatuses.IconOf(i.Category),
-            i.CreatedBy, i.CreatedAt, i.UpdatedBy, i.UpdatedAt);
+            i.CreatedBy, i.CreatedAt, i.UpdatedBy, i.UpdatedAt, i.Documents, view?.OnOrder.GetValueOrDefault(i.Id) ?? 0);
     }
+}
+
+/// <summary>Create Purchase Request for the selected item(s): one request each. Quantities (by item id) override the Settings' rule.</summary>
+public sealed record CreateItemPurchaseRequests(List<string>? ItemIds, Dictionary<string, double>? Quantities = null, string? Remarks = null);
+
+/// <summary>A purchase request line, as Spare Parts &amp; Consumables lists it.</summary>
+/// <param name="Status">Pending until approved, then the request's own status.</param>
+public sealed record ItemPurchaseRequestRow(string Id, string RequestNumber, string ItemId, string ItemCode, string? ItemName, double Quantity, string? Uom,
+    string? Supplier, DateTime? Date, string Status)
+{
+    public static IEnumerable<ItemPurchaseRequestRow> From(InventoryPurchaseRequest r) => r.Lines.Select(l => new ItemPurchaseRequestRow(r.Id, r.RequestNumber, l.ItemId,
+        l.ItemCode, l.ItemName, l.Quantity, l.Uom, l.Supplier, r.CreatedAt, r.RequestStatus == PurchaseRequestStatuses.Requested ? "Pending" : r.RequestStatus));
 }
 
 /// <summary>Quantity used (issued, consumed, scrapped) in one calendar month.</summary>

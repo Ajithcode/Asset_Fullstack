@@ -150,9 +150,14 @@ public sealed record StockDocumentResponse(
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    string DisplayStatus,
+    int? Stage,
+    string? GrnStatus);
 
 /// <summary>A row of a History list (Receipt History, Issue History …).</summary>
+/// <param name="DisplayStatus">The status the screen shows: a receipt signed off by Inventory is Approved, a posted issue is Issued.</param>
+/// <param name="Stage">Receipts: workflow steps done (1 received, 2 verified, 3 approved; 0 not posted).</param>
 public sealed record StockDocumentListRow(
     string Id,
     string DocumentNumber,
@@ -169,7 +174,32 @@ public sealed record StockDocumentListRow(
     double TotalValue,
     string Status,
     string? CreatedBy,
-    DateTime? CreatedAt);
+    DateTime? CreatedAt,
+    string DisplayStatus,
+    int? Stage);
+
+/// <summary>Return issued material. Give the issue's line, or the item (the first line that can still take the quantity).</summary>
+/// <param name="Condition">Good – Restock, Damaged, Expired or Unused – Sealed; Good and Unused go back into stock.</param>
+public sealed record CreateStockReturnRequest(string? ItemId, string? ItemCode, double? Quantity, string? Condition, string? Reason, int? LineNo = null, DateTime? Date = null);
+
+public sealed record StockReturnResponse(string Id, string ReturnNumber, DateTime ReturnDate, string IssueId, string IssueNumber, int LineNo, string ItemId, string ItemCode,
+    string? ItemName, double Quantity, string? Uom, string Condition, string Reason, bool Restocked, IReadOnlyList<string> TransactionNumbers, string? CreatedBy,
+    DateTime? CreatedAt)
+{
+    public static StockReturnResponse From(StockReturn r) => new(r.Id, r.ReturnNumber, r.ReturnDate, r.IssueId, r.IssueNumber, r.LineNo, r.ItemId, r.ItemCode, r.ItemName,
+        r.Quantity, r.Uom, r.Condition, r.Reason, r.Restocked, r.TransactionNumbers, r.CreatedBy, r.CreatedAt);
+}
+
+/// <summary>A row of the GRN (Inbound) tab. Id is the receipt's.</summary>
+public sealed record GrnRow(string Id, string GrnNumber, DateTime Date, string ReceiptNumber, string? ReferenceNo, string? Supplier, string? Warehouse, int Items, double Value,
+    string Status);
+
+public sealed record GrnList(IReadOnlyDictionary<string, int> ByStatus, IReadOnlyList<GrnRow> Items, long Total, int Page, int PageSize);
+
+/// <summary>An open order a receipt can be made against (PO Reference).</summary>
+public sealed record OpenPurchaseOrder(string Number, string? Supplier, DateTime? Date, IReadOnlyList<OpenPurchaseOrderLine> Lines);
+
+public sealed record OpenPurchaseOrderLine(string ItemId, string ItemCode, string? ItemName, string? Uom, double Ordered, double Received, double UnitCost);
 
 public sealed record StockDocumentListSummary(int Total, Dictionary<string, int> ByStatus, double PostedValue, int ThisMonth);
 
@@ -186,15 +216,18 @@ public sealed record StockDocumentFormOptions(
     IReadOnlyList<Option> Bins,
     IReadOnlyList<string> Statuses,
     IReadOnlyList<string> WorkflowSteps,
-    string Currency);
+    string Currency,
+    IReadOnlyList<Option> Projects,
+    IReadOnlyList<Option> WorkOrders,
+    IReadOnlyList<Option> People);
 
 /// <summary>An item for the Add Items picker, with its stock where the form takes stock from.</summary>
 public sealed record StockPickerItem(string ItemId, string ItemCode, string ItemName, string? Specification, string? Category, string Uom, double UnitCost,
-    double OnHand, double Reserved, double Available, bool BatchTracked, string Icon);
+    double OnHand, double Reserved, double Available, bool BatchTracked, string Icon, double OnOrder = 0);
 
 /// <summary>The Stock Availability panel.</summary>
 public sealed record StockAvailabilityResponse(string ItemId, string ItemCode, string ItemName, string Uom, double OnHand, double Reserved, double Available,
-    double RequestedQty, double BalanceQty, string Status);
+    double RequestedQty, double BalanceQty, string Status, double OnOrder = 0);
 
 /// <summary>One day of the reservation Availability Calendar.</summary>
 public sealed record CalendarDay(DateOnly Date, string Weekday, double Reserved, double Available, string Status);

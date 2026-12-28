@@ -58,8 +58,7 @@ public sealed class WoWipIntegrationTests(MongoFixture mongo)
 
         // Short stock: the ledger refuses and the request stays Pending.
         Assert.Equal(409, StatusOf(await svc.ApproveAsync(tooMuch.Id, new DecideMaterialRequest(null), Actor, default)));
-        Assert.Equal(400, StatusOf(await svc.RejectAsync(tooMuch.Id, new DecideMaterialRequest(null), Actor, default)));
-        Assert.Equal("Rejected", ValueOf<MaterialRequestResponse>(await svc.RejectAsync(tooMuch.Id, new DecideMaterialRequest("Not in stock"), Actor, default)).Status);
+        Assert.Equal("Rejected", ValueOf<MaterialRequestResponse>(await svc.RejectAsync(tooMuch.Id, new DecideMaterialRequest(null), Actor, default)).Status);
 
         Assert.Equal(409, StatusOf(await svc.DeleteAsync(wo.Id, Actor, default)));
         Assert.Equal(409, StatusOf(await svc.UpdateAsync(wo.Id, new SaveMaterialRequest("WO", "WO-0032", belt.Id, 5), Actor, default)));

@@ -24,10 +24,10 @@ public sealed class ItemMasterTests(MongoFixture mongo)
             [new ItemAttributeDto("Bore", "25 mm"), new ItemAttributeDto("", null)], status);
 
     private static Task<IResult> CreateAsync(InventoryHarness h, SaveItemMasterRequest form) =>
-        ItemMasterEndpoints.CreateAsync(form, h.Catalog, InventoryHarness.Actor, h.Log, default);
+        ItemMasterEndpoints.CreateAsync(form, h.Catalog, h.Insights, InventoryHarness.Actor, h.Log, default);
 
     private static Task<IResult> UpdateAsync(InventoryHarness h, string id, SaveItemMasterRequest form) =>
-        ItemMasterEndpoints.UpdateAsync(id, form, h.Catalog, InventoryHarness.Actor, h.Log, default);
+        ItemMasterEndpoints.UpdateAsync(id, form, h.Catalog, h.Insights, InventoryHarness.Actor, h.Log, default);
 
     private static Task<IResult> DeleteAsync(InventoryHarness h, string id) =>
         ItemMasterEndpoints.DeleteAsync(id, h.Catalog, InventoryHarness.Actor, h.Log, default);
@@ -35,7 +35,7 @@ public sealed class ItemMasterTests(MongoFixture mongo)
     private static async Task<PagedResult<ItemMasterResponse>> ListAsync(InventoryHarness h, string? search = null, string? category = null, string? status = null,
         int? page = null, int? pageSize = null, string? sortBy = null) =>
         ValueOf<PagedResult<ItemMasterResponse>>(await ItemMasterEndpoints.ListAsync(search, category, null, null, status, null, sortBy, null, page, pageSize,
-            h.Items, h.Balances, InventoryHarness.Actor, default));
+            h.Items, h.Balances, h.Insights, InventoryHarness.Actor, default));
 
     [Fact]
     public async Task The_form_suggests_the_next_code_and_a_blank_code_takes_it()
@@ -143,7 +143,7 @@ public sealed class ItemMasterTests(MongoFixture mongo)
         Assert.Equal(2, page2.TotalPages);
         Assert.Equal("SP-000187", Assert.Single(page2.Items).ItemCode);
 
-        var summary = ValueOf<ItemMasterSummary>(await ItemMasterEndpoints.SummaryAsync(h.Items, h.Balances, InventoryHarness.Actor, default));
+        var summary = ValueOf<ItemMasterSummary>(await ItemMasterEndpoints.SummaryAsync(h.Items, h.Balances, h.Insights, InventoryHarness.Actor, default));
         Assert.Equal((4, 2, 1, 0, 1), (summary.TotalItems, summary.Active, summary.LowStock, summary.OutOfStock, summary.Inactive));
     }
 
@@ -164,7 +164,7 @@ public sealed class ItemMasterTests(MongoFixture mongo)
         var archived = await h.Items.GetByIdAsync(stocked.Id);
         Assert.True(archived!.IsDeleted);
         Assert.Equal(0, (await ListAsync(h)).Total);
-        Assert.Equal(404, StatusOf(await ItemMasterEndpoints.GetAsync(stocked.Id, h.Items, h.Balances, h.Transactions, InventoryHarness.Actor, h.Log, default)));
+        Assert.Equal(404, StatusOf(await ItemMasterEndpoints.GetAsync(stocked.Id, h.Items, h.Balances, h.Transactions, h.Insights, InventoryHarness.Actor, h.Log, default)));
 
         // The ledger keeps the history, and the archived item takes no new stock.
         Assert.Equal(2, await h.Transactions.CountAsync(Builders<StockTransaction>.Filter.Eq(x => x.ItemId, stocked.Id)));

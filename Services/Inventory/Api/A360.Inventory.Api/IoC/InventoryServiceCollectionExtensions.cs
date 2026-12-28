@@ -50,6 +50,9 @@ public static class InventoryServiceCollectionExtensions
         AddRepository<IExpirySettingsRepository, ExpirySettingsRepository>(services);
         AddRepository<IReorderLevelRepository, ReorderLevelRepository>(services);
         AddRepository<IReorderSettingsRepository, ReorderSettingsRepository>(services);
+        AddRepository<IInventorySettingsRepository, InventorySettingsRepository>(services);
+        AddRepository<IHeldPostingRepository, HeldPostingRepository>(services);
+        AddRepository<IStockReturnRepository, StockReturnRepository>(services);
         AddRepository<IPurchaseRequestRepository, PurchaseRequestRepository>(services);
         AddRepository<ISupplierRecordRepository, SupplierRecordRepository>(services);
         AddRepository<IUnitCostEntryRepository, UnitCostEntryRepository>(services);
@@ -67,7 +70,11 @@ public static class InventoryServiceCollectionExtensions
         services.AddScoped<ItemMasterLists>();
         services.AddScoped<ItemCatalog>();
         services.AddScoped<Places>();
+        services.AddScoped<InventoryPreferences>();
+        services.AddScoped<ItemInsights>();
         services.AddScoped<StockDocuments>();
+        services.AddScoped<WorkSources>();
+        services.AddScoped<StockReturns>();
         services.AddScoped<ReorderLevels>();
         services.AddScoped<UnitCosts>();
         services.AddScoped<WoWipIntegration>();
