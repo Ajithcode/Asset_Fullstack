@@ -310,10 +310,22 @@ export class Sidebar {
         { label: 'Inspection Type', path: '/inspection/inspection-types' },
         { label: 'Inspection Plan & Schedule', path: '/inspection/plans-schedules' },
         { label: 'Inspection Task', path: '/inspection/tasks' },
+        { label: 'Task Board', path: '/inspection/task-board' },
         { label: 'Checklist (Central)', path: '/inspection/checklists' },
         // { label: 'Inspection Execution', path: '/inspection/execution' },
-        { label: 'Inspection Findings', path: '/inspection/findings' },
+        {
+          label: 'Inspection Findings',
+          path: '/inspection/findings',
+          children: [
+            { label: 'Defects', path: '/inspection/findings/defects' },
+            { label: 'Severity / Priority', path: '/inspection/findings/severity' },
+            { label: 'Evidence (Photo/Video)', path: '/inspection/findings/evidence' },
+            { label: 'Corrective Action', path: '/inspection/findings/corrective-action' },
+            { label: 'Verification', path: '/inspection/findings/verification' }
+          ]
+        },
         { label: 'Signature & Stamp', path: '/inspection/signatures-stamps' },
+        { label: 'Finding Sign-off', path: '/inspection/finding-signoff' },
         { label: 'Notification Template', path: '/inspection/notification-templates' },
         { label: 'Report Template', path: '/inspection/report-templates' },
         { label: 'Numbering Sequence', path: '/inspection/numbering-sequences' },

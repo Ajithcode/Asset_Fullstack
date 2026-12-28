@@ -1,0 +1,184 @@
+<section class="ip-page">
+  <nav class="breadcrumb">
+    <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span><span class="current">Inspection Findings – Defects</span>
+  </nav>
+
+  <header class="page-head">
+    <span class="head-ic"><lucide-icon [img]="icons.ClipboardList" [size]="28"></lucide-icon></span>
+    <div class="grow">
+      <h1>Inspection Findings – Defects</h1>
+      <p class="subtitle">Capture, track, and manage defects identified during inspections with remediation and closure.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-primary" (click)="drawerOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Add Finding / Defect</button>
+      <button type="button" class="btn btn-accent-outline" (click)="bulkResolve()"><lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon>Bulk Update</button>
+      <button type="button" class="btn btn-accent-outline" (click)="export()"><lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>Export</button>
+      <button type="button" class="btn btn-accent-outline" (click)="flash('Settings are managed by your administrator.')"><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Settings</button>
+    </div>
+  </header>
+
+  @if (findings.error(); as err) { <div class="alert">{{ err }}</div> }
+
+  <div class="kpis kpis6">
+    <div class="kpi kpi--purple"><span class="kpi-ic"><lucide-icon [img]="icons.ClipboardList" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Total Findings</span><span class="kpi-value">{{ kpis().total }}</span></span></div>
+    <div class="kpi kpi--red"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleAlert" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Open Defects</span><span class="kpi-value">{{ kpis().open }}</span></span></div>
+    <div class="kpi kpi--amber"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Wrench" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">In Progress</span><span class="kpi-value">{{ kpis().progress }}</span></span></div>
+    <div class="kpi kpi--green"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Resolved</span><span class="kpi-value">{{ kpis().resolved }}</span></span></div>
+    <div class="kpi kpi--blue"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Target" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Avg. Closure Time</span><span class="kpi-value">{{ kpis().avgDays }} Days</span></span></div>
+    <div class="kpi kpi--blue"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ChartColumn" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Defect Rate</span><span class="kpi-value">{{ kpis().rate }}%</span></span></div>
+  </div>
+
+  <div class="fd-split">
+    <section class="card fd-left">
+      <div class="tabs" role="tablist">
+        @for (t of tabs; track t.id) {
+          <button type="button" role="tab" class="tab" [class.is-active]="view() === t.id" (click)="setView(t.id)"><lucide-icon [img]="t.icon" [size]="16"></lucide-icon>{{ t.label }}</button>
+        }
+      </div>
+
+      <div class="filters">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+          <input type="search" placeholder="Search by defect ID, asset, description..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" />
+        </label>
+        <button type="button" class="icon-sq" aria-label="Clear filters" title="Clear filters" (click)="search.set(''); status.set(''); priority.set(''); groupKey.set(null)"><lucide-icon [img]="icons.Funnel" [size]="16"></lucide-icon></button>
+        <select class="control sel" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+          <option value="">All Status</option><option>Open</option><option>In Progress</option><option>Resolved</option>
+        </select>
+        <select class="control sel" [ngModel]="priority()" (ngModelChange)="setFilter('priority', $event)" aria-label="Priority">
+          <option value="">All Priorities</option><option>High</option><option>Medium</option><option>Low</option>
+        </select>
+      </div>
+
+      @if (!showTable()) {
+        <div class="table-wrap grow-area">
+          <table class="table">
+            <thead><tr><th>{{ view() === 'inspection' ? 'Inspection' : view() === 'asset' ? 'Asset' : 'Location' }}</th><th>Total</th><th>Open</th><th>In Progress</th><th>Resolved</th><th>High Priority</th></tr></thead>
+            <tbody>
+              @for (g of groups(); track g.key) {
+                <tr class="clickable" (click)="openGroup(g.key)">
+                  <td class="code">{{ g.key }}</td><td>{{ g.total }}</td><td>{{ g.open }}</td><td>{{ g.progress }}</td><td>{{ g.resolved }}</td><td [class.c-bad]="g.high">{{ g.high }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (!groups().length) { <div class="empty">No defects match the current filters.</div> }
+        </div>
+      } @else {
+        @if (view() !== 'list') {
+          <div class="group-bar"><button type="button" class="link" (click)="groupKey.set(null)">‹ All groups</button><span class="muted">{{ groupKey() }}</span></div>
+        }
+        <div class="table-wrap grow-area">
+          <table class="table dtable">
+            <thead>
+              <tr>
+                <th class="cb"><input type="checkbox" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" aria-label="Select all" /></th>
+                <th>Defect ID</th><th>Inspection / Plan</th><th>Asset / Location</th><th>Finding / Defect Description</th><th>Priority</th><th>Status</th><th>Due Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of rows(); track f.id) {
+                <tr [class.is-selected]="f.id === selectedId()" (click)="selectedId.set(f.id)">
+                  <td class="cb" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(f.id)" (change)="toggleOne(f.id, $any($event.target).checked)" aria-label="Select defect" /></td>
+                  <td class="strong">{{ f.findingCode || '—' }}</td>
+                  <td><div>{{ f.inspectionCode || '—' }}</div><div class="sub">({{ inspectionTitle(f) || '—' }})</div></td>
+                  <td><div>{{ f.assetName }}{{ f.assetName && f.assetCode ? ' – ' : '' }}{{ f.assetCode }}</div><div class="sub">({{ location(f) }})</div></td>
+                  <td>{{ f.title }}</td>
+                  <td><span [class]="priorityClass(defectPriority(f))">{{ defectPriority(f) }}</span></td>
+                  <td><span [class]="statusClass(defectStatus(f))"><lucide-icon [img]="defectStatus(f) === 'Resolved' ? icons.CircleCheck : defectStatus(f) === 'Open' ? icons.CircleAlert : icons.CircleDot" [size]="13"></lucide-icon>{{ defectStatus(f) }}</span></td>
+                  <td class="nowrap" [class.c-bad]="isOverdue(f)">{{ fmtDate(f.dueDate) || '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (findings.loading()) { <div class="empty">Loading defects...</div> }
+          @else if (!rows().length) { <div class="empty">No defects match the current filters.</div> }
+        </div>
+
+        <div class="pager">
+          <span class="grow">{{ label() }}</span>
+          <button type="button" aria-label="Previous page" [disabled]="page() <= 1" (click)="goPage(page() - 1)"><lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon></button>
+          @for (p of pageList(); track p) {
+            <button type="button" [class.is-active]="p === page()" (click)="goPage(p)">{{ p }}</button>
+          }
+          <button type="button" aria-label="Next page" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
+          <select class="control per" [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)" aria-label="Per page">
+            @for (n of pageSizes; track n) { <option [value]="n">{{ n }} per page</option> }
+          </select>
+        </div>
+      }
+    </section>
+
+    <section class="card fd-right">
+      @if (selected(); as s) {
+        <div class="dd-head">
+          <lucide-icon [img]="icons.ClipboardList" [size]="26" class="c-accent"></lucide-icon>
+          <h2 class="grow">Defect Details</h2>
+          <span class="idchip">{{ s.findingCode }}</span>
+          <button type="button" class="icon-btn" aria-label="Close" (click)="selectedId.set(null)"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+        </div>
+        <div class="tabs tabs--sm" role="tablist">
+          <button type="button" class="tab" [class.is-active]="detailTab() === 'details'" (click)="detailTab.set('details')"><lucide-icon [img]="icons.Info" [size]="15"></lucide-icon>Details</button>
+          <button type="button" class="tab" [class.is-active]="detailTab() === 'action'" (click)="detailTab.set('action')"><lucide-icon [img]="icons.Wrench" [size]="15"></lucide-icon>Action &amp; Resolution</button>
+          <button type="button" class="tab" [class.is-active]="detailTab() === 'history'" (click)="detailTab.set('history')"><lucide-icon [img]="icons.Clock" [size]="15"></lucide-icon>History</button>
+        </div>
+
+        <div class="dd-body">
+          @switch (detailTab()) {
+            @case ('details') {
+              <div class="dd-grid">
+                <div>
+                  <div class="lbl">Inspection</div><div class="val u">{{ s.inspectionCode }}{{ inspectionTitle(s) ? ' – ' + inspectionTitle(s) : '' }}</div>
+                  <div class="lbl">Asset</div><div class="val">{{ s.assetName }}{{ s.assetName && s.assetCode ? ' – ' : '' }}{{ s.assetCode }}</div>
+                  <div class="lbl">Location</div><div class="val">{{ location(s) }}</div>
+                  <div class="lbl">Priority</div><div class="val"><span [class]="priorityClass(defectPriority(s))">{{ defectPriority(s) }}</span></div>
+                </div>
+                <div>
+                  <div class="lbl">Finding / Defect</div><div class="val">{{ s.title }}</div>
+                  <div class="lbl">Status</div><div class="val"><span [class]="statusClass(defectStatus(s))">{{ defectStatus(s) }}</span></div>
+                  <div class="lbl">Due Date</div><div class="val"><lucide-icon [img]="icons.Calendar" [size]="14" class="c-accent"></lucide-icon> {{ fmtDate(s.dueDate) || '—' }}</div>
+                  <div class="lbl">Assigned To</div><div class="val"><lucide-icon [img]="icons.User" [size]="14" class="c-accent"></lucide-icon> {{ s.assignedTo || s.owner || 'Unassigned' }}</div>
+                </div>
+              </div>
+
+              <div class="lbl ev-title">Evidence ({{ s.evidence.length || 0 }})</div>
+              <div class="evidence">
+                @for (e of s.evidence.slice(0, 2); track $index) {
+                  @if (isImage(e)) { <img class="thumb" [src]="e" alt="Evidence {{ $index + 1 }}" /> }
+                  @else { <div class="thumb tile"><lucide-icon [img]="icons.Image" [size]="20"></lucide-icon><span>{{ e.length > 18 ? e.slice(0, 16) + '…' : e }}</span></div> }
+                }
+                <button type="button" class="thumb add" (click)="drawerOpen.set(true)"><lucide-icon [img]="icons.Upload" [size]="24"></lucide-icon>Add Photo / File</button>
+              </div>
+
+              <div class="lbl ev-title">Description / Remarks</div>
+              <div class="remarks">{{ s.observation || s.title }}</div>
+            }
+            @case ('action') {
+              <div class="lbl">Corrective Action</div><div class="remarks">{{ s.correctiveAction || 'No corrective action recorded.' }}</div>
+              <div class="dd-grid">
+                <div><div class="lbl">Work Order</div><div class="val">{{ s.workOrder || '—' }}</div></div>
+                <div><div class="lbl">Work Order Status</div><div class="val">{{ s.workOrderStatus || '—' }}</div></div>
+                <div><div class="lbl">Workflow Step</div><div class="val">{{ s.workflowStep || '—' }}</div></div>
+                <div><div class="lbl">Assigned To</div><div class="val">{{ s.assignedTo || s.owner || '—' }}</div></div>
+              </div>
+            }
+            @case ('history') {
+              <ul class="hist">
+                @for (a of selectedHistory(); track $index) {
+                  <li><span class="dot"></span><div><div>{{ a.text }}</div><div class="sub">{{ a.by }} · {{ fmtDateTime(a.at) }}</div></div></li>
+                } @empty { <li class="muted">No activity recorded.</li> }
+              </ul>
+            }
+          }
+        </div>
+      } @else {
+        <div class="empty">Select a defect to see its details.</div>
+      }
+    </section>
+  </div>
+
+  @if (drawerOpen()) {
+    <app-insp-finding-form-drawer [finding]="null" [people]="people()" (saved)="onSaved($event)" (closed)="drawerOpen.set(false)"></app-insp-finding-form-drawer>
+  }
+  @if (toast(); as t) { <div class="toast">{{ t }}</div> }
+</section>

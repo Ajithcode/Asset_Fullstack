@@ -1,0 +1,191 @@
+<section class="ip-page">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span>
+    <span class="current">Inspection Task</span>
+  </nav>
+
+  <header class="page-head head-top">
+    <span class="head-ic"><lucide-icon [img]="icons.ClipboardCheck" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Inspection Task</h1>
+      <p class="subtitle">Manage inspection tasks generated from plans and schedules, assign to inspectors, and track progress, findings, and closure.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-primary" (click)="createTask()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Create Task</button>
+      <button type="button" class="btn btn-outline" (click)="openBulkAssign()"><lucide-icon [img]="icons.UserPlus" [size]="17"></lucide-icon>Bulk Assign</button>
+      <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
+      <a class="btn btn-outline" routerLink="/inspection/task-library"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Settings</a>
+    </div>
+  </header>
+
+  @if (store.error()) { <div class="alert" role="alert">{{ store.error() }}</div> }
+
+  <!-- ===== KPIs ===== -->
+  <div class="kpis kpis-5">
+    <button type="button" class="kpi kpi--purple" (click)="statusFilter.set(''); resetPage()">
+      <span class="kpi-ic"><lucide-icon [img]="icons.ClipboardList" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Total Tasks</span><strong class="kpi-value">{{ kpis().total }}</strong></span>
+    </button>
+    <button type="button" class="kpi kpi--green" (click)="statusFilter.set('Completed'); resetPage()">
+      <span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Completed</span><strong class="kpi-value">{{ kpis().done }} <small>({{ kpis().donePct }})</small></strong></span>
+    </button>
+    <button type="button" class="kpi kpi--blue" (click)="statusFilter.set('In Progress'); resetPage()">
+      <span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.CalendarCheck" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">In Progress</span><strong class="kpi-value">{{ kpis().prog }} <small>({{ kpis().progPct }})</small></strong></span>
+    </button>
+    <button type="button" class="kpi kpi--amber" (click)="statusFilter.set('Pending'); resetPage()">
+      <span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Clock" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Pending</span><strong class="kpi-value">{{ kpis().pend }} <small>({{ kpis().pendPct }})</small></strong></span>
+    </button>
+    <button type="button" class="kpi kpi--red" (click)="statusFilter.set('Overdue'); resetPage()">
+      <span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Overdue</span><strong class="kpi-value">{{ kpis().over }} <small>({{ kpis().overPct }})</small></strong></span>
+    </button>
+  </div>
+
+  <div class="tb-split" [class.no-detail]="!detailOpen()">
+    <!-- ===== List / kanban ===== -->
+    <section class="card list-card">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab" [class.on]="tab() === 'list'" (click)="tab.set('list')"><lucide-icon [img]="icons.ListChecks" [size]="18"></lucide-icon>Task List</button>
+        <button type="button" role="tab" class="tab" [class.on]="tab() === 'kanban'" (click)="tab.set('kanban')"><lucide-icon [img]="icons.LayoutGrid" [size]="18"></lucide-icon>Kanban View</button>
+      </div>
+
+      <div class="filters">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+          <input type="search" placeholder="Search task ID, asset, location..." aria-label="Search tasks" [ngModel]="search()" (ngModelChange)="search.set($event); resetPage()" />
+        </label>
+        <select class="control flt" aria-label="Filter by status" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); resetPage()">
+          <option value="">All Status</option><option>Pending</option><option>In Progress</option><option>Completed</option><option>Overdue</option><option>Cancelled</option>
+        </select>
+        <select class="control flt" aria-label="Filter by inspector" [ngModel]="inspectorFilter()" (ngModelChange)="inspectorFilter.set($event); resetPage()">
+          <option value="">All Inspectors</option>
+          @for (n of inspectors(); track n) { <option [value]="n">{{ n }}</option> }
+        </select>
+      </div>
+
+      @if (tab() === 'list') {
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="th-check"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll()" /></th>
+                <th>Task ID</th><th>Inspection Type</th><th>Asset / Location</th><th>Assigned To</th><th>Due Date</th><th>Status</th><th>Priority</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (i of pager.slice(filtered()); track i.id) {
+                <tr [class.is-selected]="selected()?.id === i.id" (click)="select(i)">
+                  <td class="th-check" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + i.inspectionCode" [checked]="isChecked(i.id)" (change)="toggleCheck(i.id)" /></td>
+                  <td class="nowrap strong">{{ i.inspectionCode }}</td>
+                  <td><span class="cat">{{ i.typeShort || i.inspectionTypeName }}</span></td>
+                  <td>{{ i.assetName || '—' }}@if (i.location) { <span class="muted"> – {{ i.location }}</span> }</td>
+                  <td class="nowrap"><span class="avatar">{{ initials(i.assignedTo) }}</span>{{ i.assignedTo || 'Unassigned' }}</td>
+                  <td class="nowrap">{{ fmtDate(i.dueDate) || '—' }}</td>
+                  <td class="nowrap"><span [class]="statusPill(i)">{{ statusLabel(i) }}</span></td>
+                  <td class="nowrap"><span [class]="priorityClass(i.priority)">{{ i.priority || '—' }}</span></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="empty">{{ store.loading() ? 'Loading tasks…' : 'No tasks match the current filters.' }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <span>{{ pager.label(filtered().length, 'records') }}</span>
+          <span class="grow"></span>
+          <button type="button" aria-label="Previous page" [disabled]="pager.page <= 1" (click)="pager.page = pager.page - 1"><lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon></button>
+          @for (p of pageButtons(filtered().length); track $index) {
+            @if (p === 0) { <span>…</span> } @else { <button type="button" [class.is-active]="p === pager.page" (click)="pager.page = p">{{ p }}</button> }
+          }
+          <button type="button" aria-label="Next page" [disabled]="pager.page >= pager.pages(filtered().length)" (click)="pager.page = pager.page + 1"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
+        </div>
+      } @else {
+        <div class="board">
+          @for (col of board(); track col.name) {
+            <div class="board-col">
+              <div class="board-head">{{ col.label }}<span class="count">{{ col.items.length }}</span></div>
+              @for (i of col.items; track i.id) {
+                <button type="button" class="board-card" [class.is-selected]="selected()?.id === i.id" (click)="select(i)">
+                  <span class="bc-top"><strong>{{ i.inspectionCode }}</strong><span [class]="priorityClass(i.priority)">{{ i.priority }}</span></span>
+                  <span class="bc-title">{{ i.title }}</span>
+                  <span class="muted">{{ i.assetName }}</span>
+                  <span class="bc-foot"><span><span class="avatar">{{ initials(i.assignedTo) }}</span>{{ i.assignedTo || 'Unassigned' }}</span><span>{{ fmtDate(i.dueDate) }}</span></span>
+                </button>
+              } @empty { <p class="muted board-empty">No tasks</p> }
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <!-- ===== Details ===== -->
+    @if (detailOpen()) {
+      <aside class="card detail">
+        @if (selected(); as t) {
+          <div class="detail-head">
+            <span class="head-ic head-ic--sm"><lucide-icon [img]="icons.ClipboardCheck" [size]="20"></lucide-icon></span>
+            <h2>Inspection Task Details</h2>
+            <button type="button" class="icon-btn" aria-label="Close details" (click)="detailOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+          </div>
+          <div class="detail-id">
+            <span class="code-chip">{{ t.inspectionCode }}</span>
+            <span [class]="statusPill(t)">{{ statusLabel(t) }}</span>
+          </div>
+
+          <dl class="facts">
+            <div><dt><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Inspection Type</dt><dd>{{ t.inspectionTypeName }}</dd></div>
+            <div><dt><lucide-icon [img]="icons.Repeat" [size]="18"></lucide-icon>Plan / Schedule</dt><dd>{{ t.planCode || '—' }}@if (t.planName) { <span class="muted"> ({{ t.planName }})</span> }</dd></div>
+            <div><dt><lucide-icon [img]="icons.MapPin" [size]="18"></lucide-icon>Asset / Location</dt><dd>{{ t.assetName || '—' }}<span class="muted block">{{ t.location }}</span></dd></div>
+            <div><dt><lucide-icon [img]="icons.ListChecks" [size]="18"></lucide-icon>Checklist / Template</dt><dd>{{ t.checklistName || '—' }}</dd></div>
+            <div><dt><lucide-icon [img]="icons.Calendar" [size]="18"></lucide-icon>Due Date</dt><dd>{{ fmtDate(t.dueDate) || '—' }}</dd></div>
+            <div><dt><lucide-icon [img]="icons.Timer" [size]="18"></lucide-icon>Estimated Duration</dt><dd>{{ duration(t) }}</dd></div>
+            <div><dt><lucide-icon [img]="icons.User" [size]="18"></lucide-icon>Assigned To</dt><dd>{{ t.assignedTo || 'Unassigned' }}</dd></div>
+            <div><dt><lucide-icon [img]="icons.Flag" [size]="18"></lucide-icon>Priority</dt><dd><span [class]="priorityClass(t.priority)">{{ t.priority || '—' }}</span></dd></div>
+          </dl>
+
+          <h3 class="sub">Task Progress</h3>
+          <ol class="stepper">
+            @for (s of steps; track s; let n = $index) {
+              <li [class.done]="n < stepIndex(t)" [class.cur]="n === stepIndex(t)">
+                <span class="node"></span>
+                <span class="s-name">{{ s }}</span>
+                <span class="s-date">{{ stepDate(t, n) }}</span>
+              </li>
+            }
+          </ol>
+
+          <div class="detail-actions">
+            <button type="button" class="act" (click)="openExecution(t)"><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>View Checklist</button>
+            <button type="button" class="act" (click)="openFindings(t)"><lucide-icon [img]="icons.CircleAlert" [size]="18"></lucide-icon>Add Findings</button>
+            <button type="button" class="act" (click)="openFindings(t)"><lucide-icon [img]="icons.ListChecks" [size]="18"></lucide-icon>Add Action</button>
+            <button type="button" class="act act--primary" [disabled]="t.status === 'Completed' || t.status === 'Cancelled'" (click)="completeTask(t)"><lucide-icon [img]="icons.CircleCheck" [size]="18"></lucide-icon>Complete Task</button>
+          </div>
+        } @else {
+          <p class="empty pad">Select a task to see its details.</p>
+        }
+      </aside>
+    }
+  </div>
+</section>
+
+@if (assignOpen()) {
+  <div class="scrim" (click)="assignOpen.set(false)"></div>
+  <div class="modal" role="dialog" aria-label="Bulk assign">
+    <h2>Bulk Assign</h2>
+    <p class="muted">Assign {{ checked().size }} selected task{{ checked().size === 1 ? '' : 's' }} to an inspector.</p>
+    <select class="control" aria-label="Inspector" [ngModel]="assignee()" (ngModelChange)="assignee.set($event)">
+      <option value="">Select inspector</option>
+      @for (n of inspectors(); track n) { <option [value]="n">{{ n }}</option> }
+    </select>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-outline" (click)="assignOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" [disabled]="!assignee()" (click)="confirmBulkAssign()">Assign</button>
+    </div>
+  </div>
+}
+
+@if (toast(); as msg) { <div class="toast" role="status">{{ msg }}</div> }

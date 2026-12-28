@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
-import { AuthService, environment } from 'shared-ui';
+import { AuthService, DateScopeService, SiteScopeService, environment, toTime } from 'shared-ui';
 import {
   CalibrationInstrument,
   Checklist,
@@ -115,6 +115,52 @@ export class InspectionApi {
   readonly reportTemplates = this.store<ReportTemplate>('report-templates');
   readonly sequences = this.store<NumberingSequence>('numbering-sequences');
   readonly calendars = this.store<WorkingCalendar>('holiday-and-working-calendars');
+
+  // Read-only views for the Findings sub pages, Task Board and Finding sign-off: they filter the records loaded above
+  // by the header's site and date range. No extra API calls.
+
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
+
+  /** Date range chosen in the header */
+  private readonly dateScope = inject(DateScopeService);
+
+  /** Inspections at the header's site (those without a site stay visible). */
+  readonly scopedInspections = computed(() =>
+    this.inspections.items().filter((i) => !i.siteName || this.siteScope.matches(i.siteName))
+  );
+
+  /**
+   * Header-site inspections that happened in the header's date range (completed, else started, else scheduled day).
+   * Upcoming inspections not yet started stay visible: they are a forward-looking schedule.
+   */
+  readonly datedInspections = computed(() => {
+    if (this.dateScope.isAll()) return this.scopedInspections();
+    const today = new Date().setHours(0, 0, 0, 0);
+    return this.scopedInspections().filter((i) => {
+      if (!i.startedAt && !i.completedAt) {
+        const t = toTime(i.scheduledStart ?? i.dueDate);
+        if (t !== null && t >= today) return true;
+      }
+      return this.dateScope.matches(i.completedAt ?? i.startedAt ?? i.scheduledStart ?? i.dueDate);
+    });
+  });
+
+  /**
+   * Findings whose inspection is at the header's site and that were raised in the header's date range; findings not
+   * linked to a placed inspection stay visible for the site.
+   */
+  readonly scopedFindings = computed(() => {
+    const rows = this.findings.items().filter((f) => this.dateScope.matches(f.createdAt));
+    if (this.siteScope.isAll()) return rows;
+    const out = new Set(
+      this.inspections
+        .items()
+        .filter((i) => !!i.siteName && !this.siteScope.matches(i.siteName))
+        .map((i) => i.inspectionCode)
+    );
+    return rows.filter((f) => !out.has(f.inspectionCode));
+  });
 
   private store<T extends InspectionAudit>(resource: string): ResourceStore<T> {
     return new ResourceStore<T>(this.http, this.auth, resource);

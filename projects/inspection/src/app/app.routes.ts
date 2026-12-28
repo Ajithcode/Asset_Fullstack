@@ -32,5 +32,13 @@ export const routes: Routes = [
   { path: 'report-templates', component: ReportTemplatesPage },
   { path: 'numbering-sequences', component: NumberingSequencesPage },
   { path: 'working-calendar', component: WorkingCalendarPage },
-  { path: 'calibration', component: CalibrationPage }
+  { path: 'calibration', component: CalibrationPage },
+  // Findings sub pages, Task Board and Finding sign-off (from the design repo; sample data until connected to the API)
+  { path: 'findings/defects', loadComponent: () => import('./findings-defects/findings-defects').then((m) => m.FindingDefectsPage) },
+  { path: 'findings/severity', loadComponent: () => import('./findings-severity/findings-severity').then((m) => m.FindingSeverityPage) },
+  { path: 'findings/evidence', loadComponent: () => import('./findings-evidence/findings-evidence').then((m) => m.FindingEvidencePage) },
+  { path: 'findings/corrective-action', loadComponent: () => import('./findings-corrective-action/findings-corrective-action').then((m) => m.FindingCorrectiveActionPage) },
+  { path: 'findings/verification', loadComponent: () => import('./findings-verification/findings-verification').then((m) => m.FindingVerificationPage) },
+  { path: 'task-board', loadComponent: () => import('./task-board/task-board').then((m) => m.TaskBoardPage) },
+  { path: 'finding-signoff', loadComponent: () => import('./finding-signoff/finding-signoff').then((m) => m.FindingSignoffPage) },
 ];
