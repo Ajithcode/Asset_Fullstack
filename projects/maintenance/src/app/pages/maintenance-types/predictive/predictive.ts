@@ -8,7 +8,7 @@ import { CartesianChart, ChartSeries, Crumb, GaugeChart, MkInsights, MkPageHead,
 import { TypeBasicInfo, TypeForm, typeFormMissing, PRIORITY_OPTIONS } from '../preventive/type-form';
 import {
   ALERT_RULES, AlertRule, CONDITION_PARAMS, CONFIDENCES, DATASETS, DATA_SOURCES, DataSource, EXPECTED_OUTCOMES, FAILURE_CONDITIONS, FailureCondition,
-  HORIZONS, HistoryEntry, MODELS, MODEL_TYPES, MONITORED_PARAMS, MonitoredParam, PD_ASSETS, PD_AUTOMATION, PD_CONFIG, PD_FORM, PD_HISTORY,
+  HORIZONS, HistoryEntry, MODELS, MODEL_TYPES, MONITORED_PARAMS, MonitoredParam, PD_ASSETS, PredictiveAsset, PD_AUTOMATION, PD_CONFIG, PD_FORM, PD_HISTORY,
   PredictiveModel, RECOMMENDED_ACTIONS, RULE_ACTIONS, SEVERITIES, TEAMS, TREND, TREND_LABELS, WO_TEMPLATES
 } from './predictive.data';
 
@@ -21,6 +21,9 @@ const PAD_B = 29;
 const PAD_L = 44;
 const PAD_R = 12;
 const CHART_MAX = 100;
+
+/** Stands in while the asset list is empty (api mode), so the template never reads a property of undefined. */
+const NO_ASSET: PredictiveAsset = { id: '', name: '–', location: '–', type: '–', criticality: '–', health: 0, risk: 0, issue: '–', eta: '–' };
 
 @Component({
   selector: 'mnt-predictive',
@@ -67,7 +70,7 @@ export class PredictivePage {
   form: TypeForm = { ...PD_FORM };
   readonly submitted = signal(false);
 
-  readonly assetId = signal(PD_ASSETS[0]!.id);
+  readonly assetId = signal(PD_ASSETS[0]?.id ?? '');
   readonly params = signal<MonitoredParam[]>(MONITORED_PARAMS.map((p) => ({ ...p })));
   readonly modelType = signal(PD_CONFIG.modelType);
   readonly dataset = signal(PD_CONFIG.dataset);
@@ -94,7 +97,7 @@ export class PredictivePage {
   ruleDraft: AlertRule = this.blankRule();
   modelDraft: PredictiveModel = this.blankModel();
 
-  readonly asset = computed(() => PD_ASSETS.find((a) => a.id === this.assetId()) ?? PD_ASSETS[0]!);
+  readonly asset = computed(() => PD_ASSETS.find((a) => a.id === this.assetId()) ?? PD_ASSETS[0] ?? NO_ASSET);
   readonly activeParams = computed(() => this.params().filter((p) => p.on).length);
   readonly healthStatus = computed(() => {
     const h = this.asset().health;
@@ -264,7 +267,7 @@ export class PredictivePage {
   cancel(): void {
     this.form = { ...PD_FORM };
     this.submitted.set(false);
-    this.assetId.set(PD_ASSETS[0]!.id);
+    this.assetId.set(PD_ASSETS[0]?.id ?? '');
     this.params.set(MONITORED_PARAMS.map((p) => ({ ...p })));
     this.modelType.set(PD_CONFIG.modelType);
     this.dataset.set(PD_CONFIG.dataset);

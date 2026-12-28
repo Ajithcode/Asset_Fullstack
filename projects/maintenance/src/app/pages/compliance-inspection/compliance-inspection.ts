@@ -65,7 +65,7 @@ export class ComplianceInspectionPage {
   readonly inspections = signal<Inspection[]>(CI_UPCOMING.map((i) => ({ ...i, checklist: i.checklist.map((c) => ({ ...c })) })));
   /** Inspections added on this page (counted into Total / Pending) */
   readonly added = signal(0);
-  readonly selectedId = signal(CI_UPCOMING[0].id);
+  readonly selectedId = signal(CI_UPCOMING[0]?.id ?? '');
   readonly settings = signal<ComplianceSettings>({ ...CI_DEFAULT_SETTINGS });
 
   readonly settingsOpen = signal(false);
