@@ -2,6 +2,7 @@
 	"dashboard": "http://localhost:4201/remoteEntry.json",
 	"auditCompliance": "http://localhost:4216/remoteEntry.json",
 	"locating": "http://localhost:4202/remoteEntry.json",
+	"financial": "http://localhost:4213/remoteEntry.json",
 	"events": "http://localhost:4203/remoteEntry.json",
 	"reports": "http://localhost:4204/remoteEntry.json",
 	"processAutomation": "http://localhost:4205/remoteEntry.json",
