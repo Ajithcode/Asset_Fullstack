@@ -22,11 +22,11 @@ public sealed record CreateCriticalityRequest(
     CriticalitySettingsDto? Settings = null,
     int? MinScore = null,
     int? MaxScore = null,
-    int? DisplayOrder = null)
+    int? DisplayOrder = null) : CriticalityScreenFields
 {
     public CriticalityEntity ToEntity()
     {
-        return new CriticalityEntity
+        var criticality = new CriticalityEntity
         {
             CriticalityName = CriticalityName!.Trim(),
             Code = Code!.Trim(),
@@ -52,6 +52,10 @@ public sealed record CreateCriticalityRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(criticality);
+
+        return criticality;
     }
 }
 
@@ -72,7 +76,7 @@ public sealed record UpdateCriticalityRequest(
     CriticalitySettingsDto? Settings = null,
     int? MinScore = null,
     int? MaxScore = null,
-    int? DisplayOrder = null)
+    int? DisplayOrder = null) : CriticalityScreenFields
 {
     // The image, icon and tabs are replaced only when sent (null keeps what is stored; "" clears the image or icon).
     public void ApplyTo(CriticalityEntity criticality)
@@ -121,6 +125,8 @@ public sealed record UpdateCriticalityRequest(
         {
             criticality.Status = Status;
         }
+
+        Apply(criticality);
     }
 }
 
@@ -153,12 +159,12 @@ public sealed record CriticalityResponse(
     long AssetCount,
     int? MinScore = null,
     int? MaxScore = null,
-    int? DisplayOrder = null)
+    int? DisplayOrder = null) : CriticalityScreenFields
 {
     /// <param name="assetCounts">Registered assets per criticality name; null leaves AssetCount at 0.</param>
     public static CriticalityResponse FromEntity(CriticalityEntity criticality, IReadOnlyDictionary<string, long>? assetCounts = null)
     {
-        return new CriticalityResponse(
+        var response = new CriticalityResponse(
             criticality.Id ?? string.Empty,
             criticality.CriticalityName ?? string.Empty,
             criticality.Code ?? string.Empty,
@@ -185,6 +191,10 @@ public sealed record CriticalityResponse(
             criticality.MaxScore,
             criticality.DisplayOrder
         );
+
+        response.Fill(criticality);
+
+        return response;
     }
 }
 

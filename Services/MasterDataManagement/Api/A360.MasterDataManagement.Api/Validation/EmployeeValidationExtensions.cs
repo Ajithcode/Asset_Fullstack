@@ -10,19 +10,19 @@ public static class EmployeeValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateEmployeeRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.EmployeeName, request.EmployeeId, request.Department, request.Designation,
             request.Email, request.PhoneNumber, request.Status, request.PhotoUrl,
-            request.Employment, request.Contact, request.Skills, request.Certifications, request.AccessSettings);
+            request.Employment, request.Contact, request.Skills, request.Certifications, request.AccessSettings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateEmployeeRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.EmployeeName, request.EmployeeId, request.Department, request.Designation,
             request.Email, request.PhoneNumber, request.Status, request.PhotoUrl,
-            request.Employment, request.Contact, request.Skills, request.Certifications, request.AccessSettings);
+            request.Employment, request.Contact, request.Skills, request.Certifications, request.AccessSettings));
     }
 
     public static Dictionary<string, string[]> Validate(

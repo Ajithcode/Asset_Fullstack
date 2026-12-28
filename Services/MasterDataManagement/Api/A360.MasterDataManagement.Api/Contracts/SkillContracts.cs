@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using A360.MasterDataManagement.Domain.ValueObjects;
 using SkillEntity = A360.MasterDataManagement.Domain.Entities.Skill;
 
@@ -96,15 +97,15 @@ public sealed record CreateSkillRequest(
     string? Icon,
     string? Status,
     List<SkillProficiencyLevelDto>? ProficiencyLevels,
-    List<MasterDataReferenceDto>? RelatedRoles,
+    [property: JsonConverter(typeof(ReferenceListConverter))] List<MasterDataReferenceDto>? RelatedRoles,
     SkillSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : SkillScreenFields
 {
     public SkillEntity ToEntity()
     {
-        return new SkillEntity
+        var skill = new SkillEntity
         {
             SkillName = SkillName!.Trim(),
             Code = Code!.Trim(),
@@ -128,6 +129,10 @@ public sealed record CreateSkillRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(skill);
+
+        return skill;
     }
 }
 
@@ -140,9 +145,9 @@ public sealed record UpdateSkillRequest(
     string? Icon,
     string? Status,
     List<SkillProficiencyLevelDto>? ProficiencyLevels,
-    List<MasterDataReferenceDto>? RelatedRoles,
+    [property: JsonConverter(typeof(ReferenceListConverter))] List<MasterDataReferenceDto>? RelatedRoles,
     SkillSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : SkillScreenFields
 {
     public void ApplyTo(SkillEntity skill)
     {
@@ -160,7 +165,10 @@ public sealed record UpdateSkillRequest(
 
         if (RelatedRoles is not null)
         {
-            skill.RelatedRoles = PeopleContractText.References(RelatedRoles);
+            // A role given by name only keeps the id already stored for it.
+            skill.RelatedRoles = PeopleContractText.References(RelatedRoles)
+                .Select(role => role.Id is null ? ScreenText.Named(role.Name, skill.RelatedRoles.FirstOrDefault(known => ScreenText.Same(known.Name, role.Name)))! : role)
+                .ToList();
         }
 
         if (Settings is not null)
@@ -175,6 +183,8 @@ public sealed record UpdateSkillRequest(
         {
             skill.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(skill);
     }
 }
 
@@ -199,7 +209,8 @@ public sealed record SkillResponse(
     string? Icon,
     List<SkillProficiencyLevelDto> ProficiencyLevels,
     string? ProficiencyRange,
-    List<MasterDataReferenceDto> RelatedRoles,
+    List<string> RelatedRoles,
+    List<MasterDataReferenceDto> RelatedRoleDetails,
     SkillSettingsDto? Settings,
     string? CreatedBy,
     DateTime? CreatedAt,
@@ -208,13 +219,13 @@ public sealed record SkillResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : SkillScreenFields
 {
     public static SkillResponse FromEntity(SkillEntity skill)
     {
         var levels = SkillProficiencyLevelDto.FromEntities(skill.ProficiencyLevels);
 
-        return new SkillResponse(
+        var response = new SkillResponse(
             skill.Id ?? string.Empty,
             skill.SkillName ?? string.Empty,
             skill.Code ?? string.Empty,
@@ -229,6 +240,7 @@ public sealed record SkillResponse(
                 1 => levels[0].Level,
                 _ => $"{levels[0].Level} - {levels[^1].Level}"
             },
+            (skill.RelatedRoles ?? []).Select(role => role.Name).ToList(),
             PeopleContractText.ReferenceDtos(skill.RelatedRoles),
             SkillSettingsDto.FromEntity(skill.Settings),
             skill.CreatedBy,
@@ -240,5 +252,9 @@ public sealed record SkillResponse(
             skill.Status,
             skill.IsDeleted
         );
+
+        response.Fill(skill);
+
+        return response;
     }
 }

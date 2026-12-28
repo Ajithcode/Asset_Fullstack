@@ -52,6 +52,39 @@ public class AssetType : BaseEntity
 
     [BsonElement("custom_fields")]
     public List<AssetCustomField> CustomFields { get; set; } = [];
+
+    [BsonElement("subcategories")]
+    public List<string> Subcategories { get; set; } = [];
+
+    [BsonElement("tagging_format")]
+    public string? TaggingFormat { get; set; }
+
+    [BsonElement("maintenance_plan")]
+    public string? MaintenancePlan { get; set; }
+
+    [BsonElement("service_provider")]
+    public string? ServiceProvider { get; set; }
+
+    [BsonElement("useful_life_months")]
+    public int? UsefulLifeMonths { get; set; }
+
+    [BsonElement("procurement_type")]
+    public string? ProcurementType { get; set; }
+
+    [BsonElement("serial_required")]
+    public bool SerialRequired { get; set; }
+
+    [BsonElement("assignable")]
+    public bool Assignable { get; set; }
+
+    [BsonElement("allow_transfers")]
+    public bool AllowTransfers { get; set; }
+
+    [BsonElement("iot_tracking")]
+    public bool IotTracking { get; set; }
+
+    [BsonElement("disposal_approval")]
+    public bool DisposalApproval { get; set; }
 }
 
 /// <summary>Classification tab (category and asset class are kept on the asset type itself).</summary>

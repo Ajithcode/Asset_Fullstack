@@ -9,14 +9,14 @@ public static class AssetSubTypeValidationExtensions
     {
         var errors = ValidateFields(request.SubTypeName, request.Code, request.AssetType, request.SubCategory, request.TaggingFormat, request.Description, request.Status);
         ValidateTabs(errors, request.ImageUrl, request.Icon, request.Specifications, request.Lifecycle, request.Defaults, request.CustomFields);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(this UpdateAssetSubTypeRequest request)
     {
         var errors = ValidateFields(request.SubTypeName, request.Code, request.AssetType, request.SubCategory, request.TaggingFormat, request.Description, request.Status);
         ValidateTabs(errors, request.ImageUrl, request.Icon, request.Specifications, request.Lifecycle, request.Defaults, request.CustomFields);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(this UpdateAssetSubTypeStatusRequest request)

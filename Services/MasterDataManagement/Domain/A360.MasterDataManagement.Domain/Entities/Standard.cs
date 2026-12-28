@@ -29,4 +29,10 @@ public class Standard : BaseEntity
 
     [BsonElement("details")]
     public StandardDetails? Details { get; set; }
+
+    [BsonElement("title")]
+    public string? Title { get; set; }
+
+    [BsonElement("mandatory")]
+    public bool Mandatory { get; set; }
 }

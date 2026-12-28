@@ -45,6 +45,24 @@ public class Condition : BaseEntity
 
     [BsonElement("settings")]
     public ConditionSettings? Settings { get; set; }
+
+    [BsonElement("characteristics")]
+    public ConditionCharacteristics? Characteristics { get; set; }
+
+    [BsonElement("can_move_from")]
+    public List<string> CanMoveFrom { get; set; } = [];
+
+    [BsonElement("can_move_to")]
+    public List<string> CanMoveTo { get; set; } = [];
+
+    [BsonElement("trigger_criteria")]
+    public string? TriggerCriteria { get; set; }
+
+    [BsonElement("auto_update")]
+    public bool AutoUpdate { get; set; }
+
+    [BsonElement("notify_owner")]
+    public bool NotifyOwner { get; set; }
 }
 
 /// <summary>Health &amp; Visual tab (health score and colour stay on the condition itself).</summary>
@@ -109,4 +127,23 @@ public class ConditionSettings
 
     [BsonElement("include_in_reports")]
     public bool IncludeInReports { get; set; } = true;
+}
+
+// How an asset in this condition looks and works (Condition > Characteristics).
+public class ConditionCharacteristics
+{
+    [BsonElement("physical_state")]
+    public string? PhysicalState { get; set; }
+
+    [BsonElement("functionality")]
+    public string? Functionality { get; set; }
+
+    [BsonElement("appearance")]
+    public string? Appearance { get; set; }
+
+    [BsonElement("maintenance_need")]
+    public string? MaintenanceNeed { get; set; }
+
+    [BsonElement("expected_remaining_life")]
+    public string? ExpectedRemainingLife { get; set; }
 }

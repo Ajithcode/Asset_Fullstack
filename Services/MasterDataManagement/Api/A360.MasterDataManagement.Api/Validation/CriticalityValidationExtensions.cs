@@ -15,7 +15,7 @@ public static class CriticalityValidationExtensions
     {
         var errors = ValidateFields(request.CriticalityName, request.Code, request.Color);
         ValidateTabs(errors, request.Color, request.RiskLevel, request.MaintenancePriority, request.Status, request.ImageUrl, request.Icon, request.RiskImpact, request.Maintenance);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(
@@ -23,7 +23,7 @@ public static class CriticalityValidationExtensions
     {
         var errors = ValidateFields(request.CriticalityName, request.Code, request.Color);
         ValidateTabs(errors, request.Color, request.RiskLevel, request.MaintenancePriority, request.Status, request.ImageUrl, request.Icon, request.RiskImpact, request.Maintenance);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(

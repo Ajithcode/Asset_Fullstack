@@ -7,13 +7,13 @@ public static class RegulationValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateRegulationRequest request)
     {
-        return ValidateFields(request.RegulationName, request.Code, request.Country, request.Category, request.IssuingAuthority, request.Description, request.Status, request.Scope);
+        return request.CheckScreen(ValidateFields(request.RegulationName, request.Code, request.Country, request.Category, request.IssuingAuthority, request.Description, request.Status, request.Scope));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateRegulationRequest request)
     {
-        return ValidateFields(request.RegulationName, request.Code, request.Country, request.Category, request.IssuingAuthority, request.Description, request.Status, request.Scope);
+        return request.CheckScreen(ValidateFields(request.RegulationName, request.Code, request.Country, request.Category, request.IssuingAuthority, request.Description, request.Status, request.Scope));
     }
 
     public static Dictionary<string, string[]> Validate(

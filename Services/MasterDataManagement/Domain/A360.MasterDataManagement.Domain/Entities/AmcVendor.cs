@@ -68,4 +68,22 @@ public class AmcVendor : BaseEntity
 
     [BsonElement("settings")]
     public AmcVendorSettings? Settings { get; set; }
+
+    [BsonElement("alternate_contact")]
+    public string? AlternateContact { get; set; }
+
+    [BsonElement("alternate_email")]
+    public string? AlternateEmail { get; set; }
+
+    [BsonElement("covered_models")]
+    public List<string> CoveredModels { get; set; } = [];
+
+    [BsonElement("penalty_per_hour")]
+    public decimal? PenaltyPerHour { get; set; }
+
+    [BsonElement("notify_before_expiry")]
+    public bool NotifyBeforeExpiry { get; set; }
+
+    [BsonElement("service_report_required")]
+    public bool ServiceReportRequired { get; set; }
 }

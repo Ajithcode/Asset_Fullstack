@@ -12,7 +12,7 @@ public static class TechnicianOptions
 
     public static readonly string[] Statuses = [Active, OnDuty, OnLeave, Inactive];
 
-    public static readonly string[] EmploymentTypes = ["Full-Time", "Part-Time", "Contract", "Third-Party"];
+    public static readonly string[] EmploymentTypes = ["Permanent", "Full-Time", "Part-Time", "Contract", "Temporary", "Intern", "Third-Party"];
 }
 
 // ---- Tabs ----
@@ -142,11 +142,11 @@ public sealed record CreateTechnicianRequest(
     TechnicianSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : TechnicianScreenFields
 {
     public TechnicianEntity ToEntity()
     {
-        return new TechnicianEntity
+        var technician = new TechnicianEntity
         {
             TechnicianName = TechnicianName!.Trim(),
             TechnicianId = TechnicianId!.Trim(),
@@ -170,6 +170,10 @@ public sealed record CreateTechnicianRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(technician);
+
+        return technician;
     }
 }
 
@@ -189,7 +193,7 @@ public sealed record UpdateTechnicianRequest(
     TechnicianEmploymentDto? Employment,
     PersonContactDto? Contact,
     TechnicianSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : TechnicianScreenFields
 {
     public void ApplyTo(TechnicianEntity technician)
     {
@@ -204,7 +208,7 @@ public sealed record UpdateTechnicianRequest(
 
         if (Skills is not null)
         {
-            technician.Skills = PersonSkillDto.ToEntities(Skills);
+            technician.Skills = PersonSkillDto.ToEntities(Skills, technician.Skills);
         }
 
         if (Certifications is not null)
@@ -234,6 +238,8 @@ public sealed record UpdateTechnicianRequest(
         {
             technician.Status = status;
         }
+
+        Apply(technician);
     }
 }
 
@@ -273,11 +279,11 @@ public sealed record TechnicianResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : TechnicianScreenFields
 {
     public static TechnicianResponse FromEntity(TechnicianEntity technician)
     {
-        return new TechnicianResponse(
+        var response = new TechnicianResponse(
             technician.Id ?? string.Empty,
             technician.TechnicianName ?? string.Empty,
             technician.TechnicianId ?? string.Empty,
@@ -303,5 +309,9 @@ public sealed record TechnicianResponse(
             technician.Status,
             technician.IsDeleted
         );
+
+        response.Fill(technician);
+
+        return response;
     }
 }

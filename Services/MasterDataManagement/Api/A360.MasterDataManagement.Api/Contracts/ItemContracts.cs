@@ -23,11 +23,11 @@ public sealed record CreateItemRequest(
     ItemSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : ItemScreenFields
 {
     public ItemEntity ToEntity()
     {
-        return new ItemEntity
+        var item = new ItemEntity
         {
             ItemName = ItemName!.Trim(),
             ItemCode = ItemCode!.Trim(),
@@ -51,6 +51,10 @@ public sealed record CreateItemRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(item);
+
+        return item;
     }
 }
 
@@ -69,7 +73,7 @@ public sealed record UpdateItemRequest(
     ItemFinancialDto? Financial,
     ItemAdditionalDto? Additional,
     ItemSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : ItemScreenFields
 {
     public void ApplyTo(ItemEntity item)
     {
@@ -110,6 +114,8 @@ public sealed record UpdateItemRequest(
         {
             item.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(item);
     }
 }
 
@@ -153,11 +159,11 @@ public sealed record ItemResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : ItemScreenFields
 {
     public static ItemResponse FromEntity(ItemEntity item)
     {
-        return new ItemResponse(
+        var response = new ItemResponse(
             item.Id ?? string.Empty,
             item.ItemName ?? string.Empty,
             item.ItemCode ?? string.Empty,
@@ -183,5 +189,9 @@ public sealed record ItemResponse(
             item.Status,
             item.IsDeleted
         );
+
+        response.Fill(item);
+
+        return response;
     }
 }

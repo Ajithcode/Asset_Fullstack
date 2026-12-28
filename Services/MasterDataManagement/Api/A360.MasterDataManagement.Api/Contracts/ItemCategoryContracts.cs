@@ -13,11 +13,11 @@ public sealed record CreateItemCategoryRequest(
     ItemCategorySettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : ItemCategoryScreenFields
 {
     public ItemCategoryEntity ToEntity()
     {
-        return new ItemCategoryEntity
+        var itemCategory = new ItemCategoryEntity
         {
             CategoryName = CategoryName!.Trim(),
             Code = Code!.Trim(),
@@ -34,6 +34,10 @@ public sealed record CreateItemCategoryRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(itemCategory);
+
+        return itemCategory;
     }
 }
 
@@ -45,7 +49,7 @@ public sealed record UpdateItemCategoryRequest(
     string? Status,
     ItemCategoryHierarchyDto? Hierarchy,
     ItemCategorySettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : ItemCategoryScreenFields
 {
     public void ApplyTo(ItemCategoryEntity itemCategory)
     {
@@ -71,6 +75,8 @@ public sealed record UpdateItemCategoryRequest(
         {
             itemCategory.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(itemCategory);
     }
 }
 
@@ -103,7 +109,7 @@ public sealed record ItemCategoryResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : ItemCategoryScreenFields
 {
     public static ItemCategoryResponse FromEntity(ItemCategoryEntity itemCategory) =>
         FromEntity(itemCategory, [], 0, 0);
@@ -119,7 +125,7 @@ public sealed record ItemCategoryResponse(
             ? [parentName]
             : ancestors;
 
-        return new ItemCategoryResponse(
+        var response = new ItemCategoryResponse(
             itemCategory.Id ?? string.Empty,
             itemCategory.CategoryName ?? string.Empty,
             itemCategory.Code ?? string.Empty,
@@ -140,5 +146,9 @@ public sealed record ItemCategoryResponse(
             itemCategory.Status,
             itemCategory.IsDeleted
         );
+
+        response.Fill(itemCategory);
+
+        return response;
     }
 }

@@ -14,19 +14,19 @@ public static class SupplierValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateSupplierRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.SupplierName, request.Code, request.Website, request.SupplierLogo, request.PrimaryContact, request.Category, request.Country,
             request.Email, request.Phone, request.Status, request.BadgeColor, request.Rating, request.Address, request.Contacts,
-            request.AdditionalCategories, request.ItemCategories, request.Products, request.Financial, request.Documents, request.Settings);
+            request.AdditionalCategories, request.ItemCategories, request.Products, request.Financial, request.Documents, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateSupplierRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.SupplierName, request.Code, request.Website, request.SupplierLogo, request.PrimaryContact, request.Category, request.Country,
             request.Email, request.Phone, request.Status, request.BadgeColor, request.Rating, request.Address, request.Contacts,
-            request.AdditionalCategories, request.ItemCategories, request.Products, request.Financial, request.Documents, request.Settings);
+            request.AdditionalCategories, request.ItemCategories, request.Products, request.Financial, request.Documents, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

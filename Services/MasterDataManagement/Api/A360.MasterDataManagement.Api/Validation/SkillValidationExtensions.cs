@@ -10,17 +10,17 @@ public static class SkillValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateSkillRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.SkillName, request.Code, request.Category, request.Type, request.Description, request.Icon,
-            request.Status, request.ProficiencyLevels, request.RelatedRoles, request.Settings);
+            request.Status, request.ProficiencyLevels, request.RelatedRoles, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateSkillRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.SkillName, request.Code, request.Category, request.Type, request.Description, request.Icon,
-            request.Status, request.ProficiencyLevels, request.RelatedRoles, request.Settings);
+            request.Status, request.ProficiencyLevels, request.RelatedRoles, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

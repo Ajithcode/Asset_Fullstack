@@ -7,13 +7,13 @@ public static class MaintenanceTypeValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateMaintenanceTypeRequest request)
     {
-        return ValidateFields(request.MaintenanceTypeName, request.Code, request.Description, request.Color, request.Status, request.Settings);
+        return request.CheckScreen(ValidateFields(request.MaintenanceTypeName, request.Code, request.Description, request.Color, request.Status, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateMaintenanceTypeRequest request)
     {
-        return ValidateFields(request.MaintenanceTypeName, request.Code, request.Description, request.Color, request.Status, request.Settings);
+        return request.CheckScreen(ValidateFields(request.MaintenanceTypeName, request.Code, request.Description, request.Color, request.Status, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

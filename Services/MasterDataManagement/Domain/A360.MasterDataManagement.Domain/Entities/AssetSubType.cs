@@ -54,4 +54,8 @@ public class AssetSubType : BaseEntity
 
     [BsonElement("custom_fields")]
     public List<AssetCustomField> CustomFields { get; set; } = [];
+
+    // The screen's other settings (tracking method, serial required, ...), kept as a JSON object.
+    [BsonElement("settings_json")]
+    public string? SettingsJson { get; set; }
 }

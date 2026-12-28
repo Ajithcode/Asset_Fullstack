@@ -28,4 +28,13 @@ public class Regulation : BaseEntity
 
     [BsonElement("scope")]
     public RegulationScope? Scope { get; set; }
+
+    [BsonElement("asset_categories")]
+    public List<string> AssetCategories { get; set; } = [];
+
+    [BsonElement("standard_codes")]
+    public List<string> StandardCodes { get; set; } = [];
+
+    [BsonElement("review_months")]
+    public int? ReviewMonths { get; set; }
 }

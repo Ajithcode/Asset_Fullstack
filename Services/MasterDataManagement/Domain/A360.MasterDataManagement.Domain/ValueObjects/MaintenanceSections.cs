@@ -166,9 +166,9 @@ public class ChecklistItem
     [BsonElement("section")]
     public string? Section { get; set; }
 
-    // One of ChecklistChoices.ResponseTypes: Yes/No, Pass/Fail, Pass/Fail/N/A, Reading, Text, Multiple Choice, Photo, Signature, Date.
+    // One of MaintenanceChoices.ResponseTypes: Yes / No, Pass / Fail, Pass / Fail / N/A, Number, Reading, Text, Multiple Choice, Photo, Signature, Date.
     [BsonElement("response_type")]
-    public string ResponseType { get; set; } = "Pass/Fail";
+    public string ResponseType { get; set; } = "Pass / Fail";
 
     // Choices for Multiple Choice.
     [BsonElement("options")]

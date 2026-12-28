@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using A360.MasterDataManagement.Domain.ValueObjects;
 
 namespace A360.MasterDataManagement.Api.Contracts;
@@ -10,7 +11,8 @@ public static class VendorOptions
         ["Advance", "Cash on Delivery", "Net 15", "Net 30", "Net 45", "Net 60", "Net 90"];
 
     public static readonly string[] DocumentTypes =
-        ["Trade License", "Tax Certificate", "ISO Certificate", "Insurance", "Contract", "Certification", "Other"];
+        ["Trade License", "Tax Certificate", "ISO Certificate", "Insurance", "Contract", "Certification",
+            "Trade Licence", "VAT Certificate", "Bank Letter", "Other"];
 
     public static readonly string[] ApprovalStatuses = ["Pending", "Approved", "Suspended", "Blacklisted"];
 
@@ -31,8 +33,18 @@ public sealed record VendorAddressDto(
     string? Fax,
     string? Country = null)
 {
-    public VendorAddress ToEntity()
+    /// <summary>The screens' names for the two address lines.</summary>
+    public string? Line1 { get => AddressLine1; init { AddressLine1 ??= value; FromScreen = true; } }
+
+    public string? Line2 { get => AddressLine2; init { AddressLine2 ??= value; FromScreen = true; } }
+
+    // The screens do not show the fax, and send the alternate phone next to the address.
+    private bool FromScreen { get; init; }
+
+    public VendorAddress ToEntity(VendorAddress? existing = null)
     {
+        var hidden = FromScreen ? existing : null;
+
         return new VendorAddress
         {
             AddressLine1 = AssetMasterText.TrimOrNull(AddressLine1),
@@ -41,8 +53,8 @@ public sealed record VendorAddressDto(
             State = AssetMasterText.TrimOrNull(State),
             PostalCode = AssetMasterText.TrimOrNull(PostalCode),
             Country = AssetMasterText.TrimOrNull(Country),
-            AlternatePhone = AssetMasterText.TrimOrNull(AlternatePhone),
-            Fax = AssetMasterText.TrimOrNull(Fax)
+            AlternatePhone = AssetMasterText.TrimOrNull(AlternatePhone) ?? hidden?.AlternatePhone,
+            Fax = AssetMasterText.TrimOrNull(Fax) ?? hidden?.Fax
         };
     }
 
@@ -112,11 +124,36 @@ public sealed record VendorDocumentDto(
     DateTime? ExpiryDate,
     string? ExpiryState = null)
 {
+    /// <summary>The screens' names for DocumentName, DocumentType and ExpiryDate.</summary>
+    public string? Name { get => DocumentName; init { DocumentName ??= value; FromScreen = true; } }
+
+    public string? Type { get => DocumentType; init { DocumentType ??= value ?? "Other"; FromScreen = true; } }
+
+    [JsonConverter(typeof(CalendarDateConverter))]
+    public DateTime? Expiry { get => ExpiryDate; init { ExpiryDate ??= value; FromScreen = true; } }
+
+    private bool FromScreen { get; init; }
+
     public static List<VendorDocument> ToEntities(IEnumerable<VendorDocumentDto>? documents, IEnumerable<VendorDocument>? existing = null)
     {
-        var existingIds = existing?.Select(document => document.Id).ToHashSet() ?? [];
+        var stored = existing?.ToList() ?? [];
+        var existingIds = stored.Select(document => document.Id).ToHashSet();
 
         return (documents ?? [])
+            .Select(document =>
+            {
+                var known = document.FromScreen && string.IsNullOrWhiteSpace(document.Id)
+                    ? ScreenText.Take(stored, document.DocumentName, entry => entry.DocumentName)
+                    : null;
+
+                return known is null ? document : document with
+                {
+                    Id = known.Id,
+                    DocumentNumber = document.DocumentNumber ?? known.DocumentNumber,
+                    FileUrl = document.FileUrl ?? known.FileUrl,
+                    IssueDate = document.IssueDate ?? known.IssueDate
+                };
+            })
             .Select(document => new VendorDocument
             {
                 Id = AssetMasterText.KeepOrNewId(document.Id, existingIds),

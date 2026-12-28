@@ -19,11 +19,11 @@ public sealed record CreateAssetModelRequest(
     List<AssetSpecificationDto>? Specifications = null,
     AssetLifecycleSettingsDto? LifecycleSettings = null,
     AssetFinancialSettingsDto? Financial = null,
-    AssetDefaultSettingsDto? Defaults = null)
+    AssetDefaultSettingsDto? Defaults = null) : AssetModelScreenFields
 {
     public AssetModelEntity ToEntity()
     {
-        return new AssetModelEntity
+        var assetModel = new AssetModelEntity
         {
             ModelName = ModelName!.Trim(),
             ModelCode = ModelCode!.Trim(),
@@ -47,6 +47,10 @@ public sealed record CreateAssetModelRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(assetModel);
+
+        return assetModel;
     }
 }
 
@@ -65,7 +69,7 @@ public sealed record UpdateAssetModelRequest(
     List<AssetSpecificationDto>? Specifications = null,
     AssetLifecycleSettingsDto? LifecycleSettings = null,
     AssetFinancialSettingsDto? Financial = null,
-    AssetDefaultSettingsDto? Defaults = null)
+    AssetDefaultSettingsDto? Defaults = null) : AssetModelScreenFields
 {
     // The image, specifications and tabs are replaced only when sent (null keeps what is stored).
     public void ApplyTo(AssetModelEntity model)
@@ -111,6 +115,8 @@ public sealed record UpdateAssetModelRequest(
         {
             model.Status = Status;
         }
+
+        Apply(model);
     }
 }
 
@@ -140,11 +146,11 @@ public sealed record AssetModelResponse(
     IReadOnlyList<AssetSpecificationDto> Specifications,
     AssetLifecycleSettingsDto? LifecycleSettings,
     AssetFinancialSettingsDto? Financial,
-    AssetDefaultSettingsDto? Defaults)
+    AssetDefaultSettingsDto? Defaults) : AssetModelScreenFields
 {
     public static AssetModelResponse FromEntity(AssetModelEntity model)
     {
-        return new AssetModelResponse(
+        var response = new AssetModelResponse(
             model.Id ?? string.Empty,
             model.ModelName ?? string.Empty,
             model.ModelCode ?? string.Empty,
@@ -176,6 +182,10 @@ public sealed record AssetModelResponse(
             AssetFinancialSettingsDto.FromEntity(model.Financial),
             AssetDefaultSettingsDto.FromEntity(model.Defaults)
         );
+
+        response.Fill(model);
+
+        return response;
     }
 }
 

@@ -20,17 +20,17 @@ public sealed record CreateAssetSubTypeRequest(
     List<AssetCustomFieldDto>? CustomFields,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : AssetSubTypeScreenFields
 {
     public AssetSubTypeEntity ToEntity()
     {
-        return new AssetSubTypeEntity
+        var assetSubType = new AssetSubTypeEntity
         {
             SubTypeName = SubTypeName!.Trim(),
             Code = Code!.Trim(),
             AssetType = AssetType!.ToReference(),
             SubCategory = AssetMasterText.ReferenceOrNull(SubCategory),
-            TaggingFormat = TaggingFormat!.Trim(),
+            TaggingFormat = TaggingFormat?.Trim() ?? string.Empty,
             Description = AssetMasterText.TrimOrNull(Description),
             ImageUrl = AssetMasterText.TrimOrNull(ImageUrl),
             Icon = AssetMasterText.TrimOrNull(Icon),
@@ -47,6 +47,10 @@ public sealed record CreateAssetSubTypeRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(assetSubType);
+
+        return assetSubType;
     }
 }
 
@@ -69,15 +73,16 @@ public sealed record UpdateAssetSubTypeRequest(
     AssetLifecycleSettingsDto? Lifecycle,
     AssetDefaultSettingsDto? Defaults,
     List<AssetCustomFieldDto>? CustomFields,
-    string? UpdatedBy)
+    string? UpdatedBy) : AssetSubTypeScreenFields
 {
     public void ApplyTo(AssetSubTypeEntity subType)
     {
         subType.SubTypeName = SubTypeName!.Trim();
         subType.Code = Code!.Trim();
         subType.AssetType = AssetType!.ToReference();
-        subType.SubCategory = AssetMasterText.ReferenceOrNull(SubCategory);
-        subType.TaggingFormat = TaggingFormat!.Trim();
+        // The screen sends the sub-category inside its settings.
+        subType.SubCategory = Sent && SubCategory is null ? subType.SubCategory : AssetMasterText.ReferenceOrNull(SubCategory);
+        subType.TaggingFormat = TaggingFormat?.Trim() ?? subType.TaggingFormat;
         subType.Description = AssetMasterText.TrimOrNull(Description);
 
         if (ImageUrl is not null)
@@ -117,6 +122,8 @@ public sealed record UpdateAssetSubTypeRequest(
 
         subType.UpdatedBy = UpdatedBy;
         subType.UpdatedAt = DateTime.UtcNow;
+
+        Apply(subType);
     }
 }
 
@@ -155,12 +162,12 @@ public sealed record AssetSubTypeResponse(
     DateTime? UpdatedAt,
     string? ClientId,
     string? TenantId,
-    bool IsDeleted)
+    bool IsDeleted) : AssetSubTypeScreenFields
 {
     /// <param name="assetCounts">Registered assets per sub type name; null leaves AssetCount at 0.</param>
     public static AssetSubTypeResponse FromEntity(AssetSubTypeEntity subType, IReadOnlyDictionary<string, long>? assetCounts = null)
     {
-        return new AssetSubTypeResponse(
+        var response = new AssetSubTypeResponse(
             subType.Id ?? string.Empty,
             subType.SubTypeName ?? string.Empty,
             subType.Code ?? string.Empty,
@@ -186,6 +193,10 @@ public sealed record AssetSubTypeResponse(
             subType.ClientId,
             subType.TenantId,
             subType.IsDeleted);
+
+        response.Fill(subType);
+
+        return response;
     }
 }
 

@@ -24,4 +24,10 @@ public class ItemCategory : BaseEntity
 
     [BsonElement("settings")]
     public ItemCategorySettings? Settings { get; set; }
+
+    [BsonElement("inspection_on_receipt")]
+    public bool InspectionOnReceipt { get; set; }
+
+    [BsonElement("allow_negative_stock")]
+    public bool AllowNegativeStock { get; set; }
 }

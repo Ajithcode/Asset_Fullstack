@@ -25,4 +25,13 @@ public class PermitType : BaseEntity
 
     [BsonElement("workflow")]
     public PermitTypeWorkflow? Workflow { get; set; }
+
+    [BsonElement("approval_levels")]
+    public int? ApprovalLevels { get; set; }
+
+    [BsonElement("max_extension_days")]
+    public int? MaxExtensionDays { get; set; }
+
+    [BsonElement("close_out_inspection")]
+    public bool CloseOutInspection { get; set; }
 }

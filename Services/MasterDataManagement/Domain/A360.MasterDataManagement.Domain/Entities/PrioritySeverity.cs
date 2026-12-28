@@ -30,4 +30,7 @@ public class PrioritySeverity : BaseEntity
 
     [BsonElement("rules")]
     public PrioritySeverityRules? Rules { get; set; }
+
+    [BsonElement("notify_manager")]
+    public bool NotifyManager { get; set; }
 }

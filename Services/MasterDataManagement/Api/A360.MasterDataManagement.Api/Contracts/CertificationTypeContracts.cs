@@ -115,11 +115,11 @@ public sealed record CreateCertificationTypeRequest(
     CertificationTypeSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : CertificationTypeScreenFields
 {
     public CertificationTypeEntity ToEntity()
     {
-        return new CertificationTypeEntity
+        var certificationType = new CertificationTypeEntity
         {
             CertificationTypeName = CertificationTypeName!.Trim(),
             Code = Code!.Trim(),
@@ -139,6 +139,10 @@ public sealed record CreateCertificationTypeRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(certificationType);
+
+        return certificationType;
     }
 }
 
@@ -153,7 +157,7 @@ public sealed record UpdateCertificationTypeRequest(
     string? Status,
     CertificationTypeRequirementsDto? Requirements,
     CertificationTypeSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : CertificationTypeScreenFields
 {
     public void ApplyTo(CertificationTypeEntity certificationType)
     {
@@ -182,6 +186,8 @@ public sealed record UpdateCertificationTypeRequest(
         {
             certificationType.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(certificationType);
     }
 }
 
@@ -220,14 +226,14 @@ public sealed record CertificationTypeResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : CertificationTypeScreenFields
 {
     public static CertificationTypeResponse FromEntity(CertificationTypeEntity certificationType) =>
         FromEntity(certificationType, null);
 
     public static CertificationTypeResponse FromEntity(CertificationTypeEntity certificationType, int? holderCount)
     {
-        return new CertificationTypeResponse(
+        var response = new CertificationTypeResponse(
             certificationType.Id ?? string.Empty,
             certificationType.CertificationTypeName ?? string.Empty,
             certificationType.Code ?? string.Empty,
@@ -248,5 +254,9 @@ public sealed record CertificationTypeResponse(
             certificationType.Status,
             certificationType.IsDeleted
         );
+
+        response.Fill(certificationType);
+
+        return response;
     }
 }

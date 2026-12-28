@@ -12,11 +12,11 @@ public sealed record CreatePermitTypeRequest(
     PermitTypeWorkflowDto? Workflow,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : PermitTypeScreenFields
 {
     public PermitTypeEntity ToEntity()
     {
-        return new PermitTypeEntity
+        var permitType = new PermitTypeEntity
         {
             PermitTypeName = PermitTypeName!.Trim(),
             Code = Code!.Trim(),
@@ -33,6 +33,10 @@ public sealed record CreatePermitTypeRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(permitType);
+
+        return permitType;
     }
 }
 
@@ -44,7 +48,7 @@ public sealed record UpdatePermitTypeRequest(
     string? Description,
     string? Status,
     PermitTypeWorkflowDto? Workflow,
-    string? UpdatedBy)
+    string? UpdatedBy) : PermitTypeScreenFields
 {
     public void ApplyTo(PermitTypeEntity permitType)
     {
@@ -66,6 +70,8 @@ public sealed record UpdatePermitTypeRequest(
         {
             permitType.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(permitType);
     }
 }
 
@@ -88,11 +94,11 @@ public sealed record PermitTypeResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : PermitTypeScreenFields
 {
     public static PermitTypeResponse FromEntity(PermitTypeEntity permitType)
     {
-        return new PermitTypeResponse(
+        var response = new PermitTypeResponse(
             permitType.Id ?? string.Empty,
             permitType.PermitTypeName ?? string.Empty,
             permitType.Code ?? string.Empty,
@@ -109,5 +115,9 @@ public sealed record PermitTypeResponse(
             permitType.Status,
             permitType.IsDeleted
         );
+
+        response.Fill(permitType);
+
+        return response;
     }
 }

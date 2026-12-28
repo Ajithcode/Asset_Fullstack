@@ -176,7 +176,7 @@ public sealed record CreateServiceProviderRequest(
     ServiceProviderSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : ServiceProviderScreenFields
 {
     public ServiceProviderEntity ToEntity()
     {
@@ -198,6 +198,8 @@ public sealed record CreateServiceProviderRequest(
         provider.Compliance = Compliance?.ToEntity(null);
         provider.Documents = VendorDocumentDto.ToEntities(Documents);
         provider.Settings = (Settings ?? ServiceProviderSettingsDto.Defaults).ToEntity();
+
+        Apply(provider);
 
         return provider;
     }
@@ -223,7 +225,7 @@ public sealed record UpdateServiceProviderRequest(
     ServiceProviderComplianceDto? Compliance,
     List<VendorDocumentDto>? Documents,
     ServiceProviderSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : ServiceProviderScreenFields
 {
     public void ApplyTo(ServiceProviderEntity provider)
     {
@@ -237,7 +239,7 @@ public sealed record UpdateServiceProviderRequest(
 
         if (Address is not null)
         {
-            provider.Address = Address.ToEntity();
+            provider.Address = Address.ToEntity(provider.Address);
         }
 
         if (Contacts is not null)
@@ -267,6 +269,8 @@ public sealed record UpdateServiceProviderRequest(
         {
             provider.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(provider);
     }
 }
 
@@ -351,7 +355,7 @@ public sealed record ServiceProviderResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : ServiceProviderScreenFields
 {
     public static ServiceProviderResponse FromEntity(ServiceProviderEntity provider)
     {
@@ -362,7 +366,7 @@ public sealed record ServiceProviderResponse(
             .Count(certification => certification.ExpiryDate is { } expiry && expiry.Date <= soon);
         var insuranceExpiring = provider.Compliance?.InsuranceExpiryDate is { } insurance && insurance.Date <= soon ? 1 : 0;
 
-        return new ServiceProviderResponse(
+        var response = new ServiceProviderResponse(
             provider.Id ?? string.Empty,
             provider.ServiceProviderName ?? string.Empty,
             provider.Code ?? string.Empty,
@@ -392,5 +396,9 @@ public sealed record ServiceProviderResponse(
             provider.Status,
             provider.IsDeleted
         );
+
+        response.Fill(provider);
+
+        return response;
     }
 }

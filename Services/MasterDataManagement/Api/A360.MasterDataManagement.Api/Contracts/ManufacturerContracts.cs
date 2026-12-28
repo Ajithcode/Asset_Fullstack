@@ -23,11 +23,11 @@ public sealed record CreateManufacturerRequest(
     string? BadgeColor = null,
     ManufacturerAddressDto? Address = null,
     ManufacturerSupportDto? Support = null,
-    ManufacturerDefaultSettingsDto? DefaultSettings = null)
+    ManufacturerDefaultSettingsDto? DefaultSettings = null) : ManufacturerScreenFields
 {
     public ManufacturerEntity ToEntity()
     {
-        return new ManufacturerEntity
+        var manufacturer = new ManufacturerEntity
         {
             ManufacturerName = ManufacturerName!.Trim(),
             Code = Code!.Trim(),
@@ -51,6 +51,10 @@ public sealed record CreateManufacturerRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(manufacturer);
+
+        return manufacturer;
     }
 }
 
@@ -70,7 +74,7 @@ public sealed record UpdateManufacturerRequest(
     string? BadgeColor = null,
     ManufacturerAddressDto? Address = null,
     ManufacturerSupportDto? Support = null,
-    ManufacturerDefaultSettingsDto? DefaultSettings = null)
+    ManufacturerDefaultSettingsDto? DefaultSettings = null) : ManufacturerScreenFields
 {
     // The logo, badge colour and tabs are replaced only when sent (null keeps what is stored; "" clears the logo).
     public void ApplyTo(ManufacturerEntity manufacturer)
@@ -96,7 +100,7 @@ public sealed record UpdateManufacturerRequest(
 
         if (Address is not null)
         {
-            manufacturer.Address = Address.ToEntity();
+            manufacturer.Address = Address.ToEntity(manufacturer.Address);
         }
 
         if (Support is not null)
@@ -116,6 +120,8 @@ public sealed record UpdateManufacturerRequest(
         {
             manufacturer.Status = Status;
         }
+
+        Apply(manufacturer);
     }
 }
 
@@ -149,7 +155,7 @@ public sealed record ManufacturerResponse(
     long AssetCount,
     ManufacturerAddressDto? Address,
     ManufacturerSupportDto? Support,
-    ManufacturerDefaultSettingsDto? DefaultSettings)
+    ManufacturerDefaultSettingsDto? DefaultSettings) : ManufacturerScreenFields
 {
     /// <param name="assetCounts">Registered assets per manufacturer name; null leaves AssetCount at 0.</param>
     public static ManufacturerResponse FromEntity(
@@ -157,7 +163,7 @@ public sealed record ManufacturerResponse(
         IReadOnlyList<MasterDataReferenceDto> models,
         IReadOnlyDictionary<string, long>? assetCounts = null)
     {
-        return new ManufacturerResponse(
+        var response = new ManufacturerResponse(
             manufacturer.Id ?? string.Empty,
             manufacturer.ManufacturerName ?? string.Empty,
             manufacturer.Code ?? string.Empty,
@@ -185,6 +191,10 @@ public sealed record ManufacturerResponse(
             ManufacturerSupportDto.FromEntity(manufacturer.Support),
             ManufacturerDefaultSettingsDto.FromEntity(manufacturer.DefaultSettings)
         );
+
+        response.Fill(manufacturer);
+
+        return response;
     }
 
     /// <summary>The badge text: first letters of the first two words ("Altair Controls" -> "AC"), or the first letter.</summary>
@@ -210,23 +220,33 @@ public sealed record ManufacturerAddressDto(
     string? AddressLine2,
     string? City,
     string? State,
-    string? PostalCode)
+    string? PostalCode,
+    string? Country = null)
 {
-    public ManufacturerAddress ToEntity() => new()
+    /// <summary>The screen's names for the two address lines.</summary>
+    public string? Line1 { get => AddressLine1; init { AddressLine1 ??= value; FromScreen = true; } }
+
+    public string? Line2 { get => AddressLine2; init { AddressLine2 ??= value; FromScreen = true; } }
+
+    // The screen sends the designation next to the address and does not show the alternate phone.
+    private bool FromScreen { get; init; }
+
+    public ManufacturerAddress ToEntity(ManufacturerAddress? existing = null) => new()
     {
-        ContactDesignation = AssetMasterText.TrimOrNull(ContactDesignation),
-        AlternatePhone = AssetMasterText.TrimOrNull(AlternatePhone),
+        ContactDesignation = AssetMasterText.TrimOrNull(ContactDesignation) ?? (FromScreen ? existing?.ContactDesignation : null),
+        AlternatePhone = AssetMasterText.TrimOrNull(AlternatePhone) ?? (FromScreen ? existing?.AlternatePhone : null),
         AddressLine1 = AssetMasterText.TrimOrNull(AddressLine1),
         AddressLine2 = AssetMasterText.TrimOrNull(AddressLine2),
         City = AssetMasterText.TrimOrNull(City),
         State = AssetMasterText.TrimOrNull(State),
-        PostalCode = AssetMasterText.TrimOrNull(PostalCode)
+        PostalCode = AssetMasterText.TrimOrNull(PostalCode),
+        Country = AssetMasterText.TrimOrNull(Country)
     };
 
     public static ManufacturerAddressDto? FromEntity(ManufacturerAddress? entity) =>
         entity is null
             ? null
-            : new(entity.ContactDesignation, entity.AlternatePhone, entity.AddressLine1, entity.AddressLine2, entity.City, entity.State, entity.PostalCode);
+            : new(entity.ContactDesignation, entity.AlternatePhone, entity.AddressLine1, entity.AddressLine2, entity.City, entity.State, entity.PostalCode, entity.Country);
 }
 
 public sealed record ManufacturerSupportDto(

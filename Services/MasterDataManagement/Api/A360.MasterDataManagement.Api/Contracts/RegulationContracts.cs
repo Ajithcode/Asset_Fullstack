@@ -13,11 +13,11 @@ public sealed record CreateRegulationRequest(
     RegulationScopeDto? Scope,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : RegulationScreenFields
 {
     public RegulationEntity ToEntity()
     {
-        return new RegulationEntity
+        var regulation = new RegulationEntity
         {
             RegulationName = RegulationName!.Trim(),
             Code = Code!.Trim(),
@@ -35,6 +35,10 @@ public sealed record CreateRegulationRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(regulation);
+
+        return regulation;
     }
 }
 
@@ -47,7 +51,7 @@ public sealed record UpdateRegulationRequest(
     string? Description,
     string? Status,
     RegulationScopeDto? Scope,
-    string? UpdatedBy)
+    string? UpdatedBy) : RegulationScreenFields
 {
     public void ApplyTo(RegulationEntity regulation)
     {
@@ -70,6 +74,8 @@ public sealed record UpdateRegulationRequest(
         {
             regulation.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(regulation);
     }
 }
 
@@ -93,11 +99,11 @@ public sealed record RegulationResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : RegulationScreenFields
 {
     public static RegulationResponse FromEntity(RegulationEntity regulation)
     {
-        return new RegulationResponse(
+        var response = new RegulationResponse(
             regulation.Id ?? string.Empty,
             regulation.RegulationName ?? string.Empty,
             regulation.Code ?? string.Empty,
@@ -115,5 +121,9 @@ public sealed record RegulationResponse(
             regulation.Status,
             regulation.IsDeleted
         );
+
+        response.Fill(regulation);
+
+        return response;
     }
 }

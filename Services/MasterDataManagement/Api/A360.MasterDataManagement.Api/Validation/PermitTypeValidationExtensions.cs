@@ -7,13 +7,13 @@ public static class PermitTypeValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreatePermitTypeRequest request)
     {
-        return ValidateFields(request.PermitTypeName, request.Code, request.Category, request.ValidTillDays, request.Description, request.Status, request.Workflow);
+        return request.CheckScreen(ValidateFields(request.PermitTypeName, request.Code, request.Category, request.ValidTillDays, request.Description, request.Status, request.Workflow));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdatePermitTypeRequest request)
     {
-        return ValidateFields(request.PermitTypeName, request.Code, request.Category, request.ValidTillDays, request.Description, request.Status, request.Workflow);
+        return request.CheckScreen(ValidateFields(request.PermitTypeName, request.Code, request.Category, request.ValidTillDays, request.Description, request.Status, request.Workflow));
     }
 
     public static Dictionary<string, string[]> Validate(

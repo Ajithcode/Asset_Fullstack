@@ -7,7 +7,7 @@ public static class ChartTypeChoices
 {
     public const string FirstCode = "CHT-001";
 
-    public static readonly string[] Categories = ["Comparison", "Trend", "Distribution", "KPI", "Tabular"];
+    public static readonly string[] Categories = ["Comparison", "Trend", "Distribution", "Relationship", "KPI", "Tabular"];
 
     // Built-in previews, in the order the form shows them.
     public static readonly string[] PreviewIcons = ["column", "bar", "line", "pie", "doughnut", "area", "gauge", "table"];
@@ -28,11 +28,11 @@ public sealed record CreateChartTypeRequest(
     string? Status,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : ChartTypeScreenFields
 {
     public ChartTypeEntity ToEntity()
     {
-        return new ChartTypeEntity
+        var chartType = new ChartTypeEntity
         {
             ChartTypeName = ChartTypeName!.Trim(),
             Code = Code!.Trim(),
@@ -49,6 +49,10 @@ public sealed record CreateChartTypeRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(chartType);
+
+        return chartType;
     }
 }
 
@@ -60,7 +64,7 @@ public sealed record UpdateChartTypeRequest(
     string? IconUrl,
     string? PreviewIcon,
     string? Status,
-    string? UpdatedBy)
+    string? UpdatedBy) : ChartTypeScreenFields
 {
     public void ApplyTo(ChartTypeEntity chartType)
     {
@@ -78,6 +82,8 @@ public sealed record UpdateChartTypeRequest(
         {
             chartType.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(chartType);
     }
 }
 
@@ -107,11 +113,11 @@ public sealed record ChartTypeResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : ChartTypeScreenFields
 {
     public static ChartTypeResponse FromEntity(ChartTypeEntity chartType)
     {
-        return new ChartTypeResponse(
+        var response = new ChartTypeResponse(
             chartType.Id ?? string.Empty,
             chartType.ChartTypeName ?? string.Empty,
             chartType.Code ?? string.Empty,
@@ -128,5 +134,9 @@ public sealed record ChartTypeResponse(
             chartType.Status,
             chartType.IsDeleted
         );
+
+        response.Fill(chartType);
+
+        return response;
     }
 }

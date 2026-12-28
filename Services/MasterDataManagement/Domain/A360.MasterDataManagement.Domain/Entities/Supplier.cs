@@ -73,6 +73,24 @@ public class Supplier : BaseEntity
     [BsonElement("settings")]
     public SupplierSettings? Settings { get; set; }
 
+    [BsonElement("alternate_contact")]
+    public string? AlternateContact { get; set; }
+
+    [BsonElement("alternate_email")]
+    public string? AlternateEmail { get; set; }
+
+    [BsonElement("asset_categories")]
+    public List<string> AssetCategories { get; set; } = [];
+
+    [BsonElement("brands")]
+    public List<string> Brands { get; set; } = [];
+
+    [BsonElement("portal_access")]
+    public bool PortalAccess { get; set; }
+
+    [BsonElement("email_purchase_orders")]
+    public bool EmailPurchaseOrders { get; set; }
+
     // Fields other services keep on the same record (Inventory: address, contract, contacts), carried through
     // unchanged when this service rewrites the record.
     [BsonExtraElements]

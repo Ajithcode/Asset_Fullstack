@@ -20,11 +20,17 @@ public sealed record CreateSystemUserRequest(
     string? Status,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : SystemUserScreenFields
 {
+    protected override MasterDataReferenceDto? PickedDepartment => Department;
+
+    protected override MasterDataReferenceDto? PickedPrimaryRole => PrimaryRole;
+
+    protected override List<MasterDataReferenceDto>? PickedAdditionalRoles => AdditionalRoles;
+
     public SystemUserEntity ToEntity()
     {
-        return new SystemUserEntity
+        var systemUser = new SystemUserEntity
         {
             FullName = FullName!.Trim(),
             Username = Username!.Trim(),
@@ -43,6 +49,10 @@ public sealed record CreateSystemUserRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(systemUser);
+
+        return systemUser;
     }
 }
 
@@ -56,8 +66,14 @@ public sealed record UpdateSystemUserRequest(
     string? Phone,
     string? PhotoUrl,
     string? Status,
-    string? UpdatedBy)
+    string? UpdatedBy) : SystemUserScreenFields
 {
+    protected override MasterDataReferenceDto? PickedDepartment => Department;
+
+    protected override MasterDataReferenceDto? PickedPrimaryRole => PrimaryRole;
+
+    protected override List<MasterDataReferenceDto>? PickedAdditionalRoles => AdditionalRoles;
+
     public void ApplyTo(SystemUserEntity user)
     {
         user.FullName = FullName!.Trim();
@@ -77,6 +93,8 @@ public sealed record UpdateSystemUserRequest(
         {
             user.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(user);
     }
 }
 
@@ -101,11 +119,14 @@ public sealed record SystemUserResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : SystemUserScreenFields
 {
+    /// <summary>Set by the sign-in flow; read-only here.</summary>
+    public DateTime? LastLoginAt { get; init; }
+
     public static SystemUserResponse FromEntity(SystemUserEntity user)
     {
-        return new SystemUserResponse(
+        var response = new SystemUserResponse(
             user.Id ?? string.Empty,
             user.FullName ?? string.Empty,
             user.Username ?? string.Empty,
@@ -128,18 +149,20 @@ public sealed record SystemUserResponse(
             user.Status,
             user.IsDeleted
         );
+
+        response.Fill(user);
+
+        return response with { LastLoginAt = user.LastLoginAt };
     }
 }
 
 public static class SystemUserRoles
 {
-    /// <summary>The additional roles as references, without the primary role, repeats or entries with no id.</summary>
+    /// <summary>The additional roles as references, without the primary role, repeats or empty entries.</summary>
     public static List<MasterDataReference> Additional(IEnumerable<MasterDataReferenceDto>? roles, string? primaryRoleId)
     {
-        return (roles ?? [])
-            .Where(role => role is not null && !string.IsNullOrWhiteSpace(role.Id) && role.Id.Trim() != primaryRoleId?.Trim())
-            .DistinctBy(role => role.Id!.Trim())
-            .Select(role => role.ToReference())
+        return PeopleContractText.References(roles)
+            .Where(role => role.Id is null || role.Id != primaryRoleId?.Trim())
             .ToList();
     }
 }

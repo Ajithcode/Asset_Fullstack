@@ -7,13 +7,13 @@ public static class WorkTypeValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateWorkTypeRequest request)
     {
-        return ValidateFields(request.WorkTypeName, request.Code, request.MaintenanceType, request.Description, request.EstimatedDuration, request.Status, request.Details);
+        return request.CheckScreen(ValidateFields(request.WorkTypeName, request.Code, request.MaintenanceType, request.Description, request.EstimatedDuration, request.Status, request.Details));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateWorkTypeRequest request)
     {
-        return ValidateFields(request.WorkTypeName, request.Code, request.MaintenanceType, request.Description, request.EstimatedDuration, request.Status, request.Details);
+        return request.CheckScreen(ValidateFields(request.WorkTypeName, request.Code, request.MaintenanceType, request.Description, request.EstimatedDuration, request.Status, request.Details));
     }
 
     public static Dictionary<string, string[]> Validate(

@@ -94,11 +94,11 @@ public sealed record CreateTeamRequest(
     string? Status,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : TeamScreenFields
 {
     public TeamEntity ToEntity()
     {
-        return new TeamEntity
+        var team = new TeamEntity
         {
             TeamName = TeamName!.Trim(),
             Code = Code!.Trim(),
@@ -111,11 +111,15 @@ public sealed record CreateTeamRequest(
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : TeamStatuses.Normalize(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(team);
+
+        return team;
     }
 }
 
@@ -129,7 +133,7 @@ public sealed record UpdateTeamRequest(
     List<TeamRoleDto>? Roles,
     TeamSettingsDto? Settings,
     string? Status,
-    string? UpdatedBy)
+    string? UpdatedBy) : TeamScreenFields
 {
     public void ApplyTo(TeamEntity team)
     {
@@ -154,8 +158,10 @@ public sealed record UpdateTeamRequest(
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            team.Status = PeopleContractText.ActiveInactive(Status);
+            team.Status = TeamStatuses.Normalize(Status);
         }
+
+        Apply(team);
     }
 }
 
@@ -181,13 +187,13 @@ public sealed record TeamResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : TeamScreenFields
 {
     public static TeamResponse FromEntity(
         TeamEntity team,
         IReadOnlyList<MasterDataReferenceDto> members)
     {
-        return new TeamResponse(
+        var response = new TeamResponse(
             team.Id ?? string.Empty,
             team.TeamName ?? string.Empty,
             team.Code ?? string.Empty,
@@ -211,6 +217,10 @@ public sealed record TeamResponse(
             team.Status,
             team.IsDeleted
         );
+
+        response.Fill(team);
+
+        return response;
     }
 }
 

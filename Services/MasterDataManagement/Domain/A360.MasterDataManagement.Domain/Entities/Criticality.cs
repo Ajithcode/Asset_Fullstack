@@ -55,6 +55,12 @@ public class Criticality : BaseEntity
     // Display order, 1 = most severe (Critical).
     [BsonElement("display_order")]
     public int? DisplayOrder { get; set; }
+
+    [BsonElement("condition_monitoring")]
+    public string? ConditionMonitoring { get; set; }
+
+    [BsonElement("root_cause_required")]
+    public bool RootCauseRequired { get; set; }
 }
 
 /// <summary>Risk &amp; Impact tab: the level's place on the risk matrix, its score band and its business impact.</summary>

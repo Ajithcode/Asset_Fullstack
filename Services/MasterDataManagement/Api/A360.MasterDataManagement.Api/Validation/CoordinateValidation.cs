@@ -1,6 +1,6 @@
 namespace A360.MasterDataManagement.Api.Validation;
 
-/// <summary>Map position checks shared by sites, buildings and floors.</summary>
+/// <summary>Map position checks shared by sites, buildings, floors, zones and locations.</summary>
 public static class CoordinateValidation
 {
     /// <summary>Adds latitude / longitude errors to <paramref name="errors"/> and returns it.</summary>

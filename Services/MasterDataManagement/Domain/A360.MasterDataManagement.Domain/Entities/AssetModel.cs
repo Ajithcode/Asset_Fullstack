@@ -48,4 +48,25 @@ public class AssetModel : BaseEntity
 
     [BsonElement("defaults")]
     public AssetDefaultSettings? Defaults { get; set; }
+
+    [BsonElement("maintenance_strategy")]
+    public string? MaintenanceStrategy { get; set; }
+
+    [BsonElement("procurement_type")]
+    public string? ProcurementType { get; set; }
+
+    [BsonElement("subcategories")]
+    public List<string> Subcategories { get; set; } = [];
+
+    [BsonElement("tagging_format")]
+    public string? TaggingFormat { get; set; }
+
+    [BsonElement("tracking_method")]
+    public string? TrackingMethod { get; set; }
+
+    [BsonElement("serial_required")]
+    public bool SerialRequired { get; set; }
+
+    [BsonElement("assignable")]
+    public bool Assignable { get; set; }
 }

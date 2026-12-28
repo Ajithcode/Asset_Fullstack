@@ -63,4 +63,19 @@ public class ServiceProvider : BaseEntity
 
     [BsonElement("settings")]
     public ServiceProviderSettings? Settings { get; set; }
+
+    [BsonElement("alternate_contact")]
+    public string? AlternateContact { get; set; }
+
+    [BsonElement("alternate_email")]
+    public string? AlternateEmail { get; set; }
+
+    [BsonElement("licence_expiry")]
+    public DateTime? LicenceExpiry { get; set; }
+
+    [BsonElement("iso_certified")]
+    public bool IsoCertified { get; set; }
+
+    [BsonElement("portal_access")]
+    public bool PortalAccess { get; set; }
 }

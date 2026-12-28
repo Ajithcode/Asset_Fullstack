@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using A360.MasterDataManagement.Domain.ValueObjects;
 using ShiftEntity = A360.MasterDataManagement.Domain.Entities.Shift;
 
@@ -116,22 +117,50 @@ public sealed record ShiftBreakDto(
     bool Paid,
     int? Duration = null)
 {
+    /// <summary>The screens give a break as a start (which may be open) and a length in minutes.</summary>
+    public string? Start { get => AssetMasterText.TrimOrNull(StartTime); init { StartTime ??= value; FromScreen = true; } }
+
+    public int? Minutes { get => Duration; init { Duration ??= value; FromScreen = true; } }
+
+    internal bool FromScreen { get; private init; }
+
+    // Works out the end, and keeps the id and "paid" of a stored break with the same name.
+    private ShiftBreakDto Resolved(List<ShiftBreak> stored)
+    {
+        if (!FromScreen)
+        {
+            return this;
+        }
+
+        var known = string.IsNullOrWhiteSpace(Id) ? ScreenText.Take(stored, Name, item => item.Name) : null;
+        var end = ShiftTimes.TryParseTime(StartTime, out var start)
+            ? start.AddMinutes(Duration ?? 0).ToString(ShiftTimes.Format, CultureInfo.InvariantCulture)
+            : string.Empty;
+
+        return this with { Id = known?.Id ?? Id, StartTime = StartTime ?? string.Empty, EndTime = end, Paid = known?.Paid ?? Paid };
+    }
+
     public static List<ShiftBreak> ToEntities(IEnumerable<ShiftBreakDto>? breaks, string? shiftStart, IEnumerable<ShiftBreak>? existing = null)
     {
-        var existingIds = existing?.Select(item => item.Id).ToHashSet() ?? [];
+        var stored = existing?.ToList() ?? [];
+        var existingIds = stored.Select(item => item.Id).ToHashSet();
+        var rows = (breaks ?? []).Select(item => item.Resolved(stored)).ToList();
 
-        return (breaks ?? [])
+        var entries = rows
             .Select(item => new ShiftBreak
             {
                 Id = AssetMasterText.KeepOrNewId(item.Id, existingIds),
                 Name = item.Name!.Trim(),
                 StartTime = item.StartTime!.Trim(),
                 EndTime = item.EndTime!.Trim(),
-                Duration = ShiftTimes.DurationMinutes(item.StartTime, item.EndTime),
+                Duration = item.FromScreen ? item.Duration ?? 0 : ShiftTimes.DurationMinutes(item.StartTime, item.EndTime),
                 Paid = item.Paid
-            })
-            // In the order they happen during the shift.
-            .OrderBy(item => shiftStart is null ? ShiftTimes.MinuteOfDay(item.StartTime) : ShiftTimes.MinutesAfter(shiftStart, item.StartTime))
+            });
+
+        // In the order they happen during the shift; the screens keep their own order, as a break may have no start.
+        return (rows.Any(item => item.FromScreen)
+            ? entries
+            : entries.OrderBy(item => shiftStart is null ? ShiftTimes.MinuteOfDay(item.StartTime) : ShiftTimes.MinutesAfter(shiftStart, item.StartTime)))
             .ToList();
     }
 
@@ -222,8 +251,8 @@ public sealed record CreateShiftRequest(
     string? Color,
     string? Description,
     string? Status,
-    DateTime? EffectiveFrom,
-    DateTime? EffectiveTo,
+    [property: JsonConverter(typeof(CalendarDateConverter))] DateTime? EffectiveFrom,
+    [property: JsonConverter(typeof(CalendarDateConverter))] DateTime? EffectiveTo,
     int? RotationDaysOn,
     int? RotationDaysOff,
     List<ShiftBreakDto>? Breaks,
@@ -231,7 +260,7 @@ public sealed record CreateShiftRequest(
     ShiftSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : ShiftScreenFields
 {
     public ShiftEntity ToEntity()
     {
@@ -251,6 +280,8 @@ public sealed record CreateShiftRequest(
         shift.Assignments = (Assignments ?? new ShiftAssignmentsDto(null, null, null, null)).ToEntity();
         shift.Settings = (Settings ?? new ShiftSettingsDto(false, null, false, null, null, false)).ToEntity();
 
+        Apply(shift);
+
         return shift;
     }
 }
@@ -266,14 +297,14 @@ public sealed record UpdateShiftRequest(
     string? Color,
     string? Description,
     string? Status,
-    DateTime? EffectiveFrom,
-    DateTime? EffectiveTo,
+    [property: JsonConverter(typeof(CalendarDateConverter))] DateTime? EffectiveFrom,
+    [property: JsonConverter(typeof(CalendarDateConverter))] DateTime? EffectiveTo,
     int? RotationDaysOn,
     int? RotationDaysOff,
     List<ShiftBreakDto>? Breaks,
     ShiftAssignmentsDto? Assignments,
     ShiftSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : ShiftScreenFields
 {
     public void ApplyTo(ShiftEntity shift)
     {
@@ -302,6 +333,8 @@ public sealed record UpdateShiftRequest(
         {
             shift.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(shift);
     }
 }
 
@@ -371,8 +404,8 @@ public sealed record ShiftResponse(
     IReadOnlyList<string> WorkingDays,
     string? Color,
     string? Description,
-    DateTime? EffectiveFrom,
-    DateTime? EffectiveTo,
+    [property: JsonConverter(typeof(CalendarDateConverter))] DateTime? EffectiveFrom,
+    [property: JsonConverter(typeof(CalendarDateConverter))] DateTime? EffectiveTo,
     int? RotationDaysOn,
     int? RotationDaysOff,
     List<ShiftBreakDto> Breaks,
@@ -386,14 +419,14 @@ public sealed record ShiftResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : ShiftScreenFields
 {
     public static ShiftResponse FromEntity(ShiftEntity shift)
     {
         var unpaidBreaks = (shift.Breaks ?? []).Where(item => !item.Paid).Sum(item => item.Duration);
         var assignments = shift.Assignments;
 
-        return new ShiftResponse(
+        var response = new ShiftResponse(
             shift.Id ?? string.Empty,
             shift.ShiftName ?? string.Empty,
             shift.Code ?? string.Empty,
@@ -424,5 +457,9 @@ public sealed record ShiftResponse(
             shift.Status,
             shift.IsDeleted
         );
+
+        response.Fill(shift);
+
+        return response;
     }
 }

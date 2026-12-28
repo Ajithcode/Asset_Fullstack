@@ -49,4 +49,11 @@ public class Item : BaseEntity
 
     [BsonElement("settings")]
     public ItemSettings? Settings { get; set; }
+
+    [BsonElement("specification")]
+    public string? Specification { get; set; }
+
+    // Batches are tracked as well as serial numbers (Inventory.Tracking holds one of the two).
+    [BsonElement("batch_tracked")]
+    public bool BatchTracked { get; set; }
 }

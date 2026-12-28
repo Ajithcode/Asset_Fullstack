@@ -47,6 +47,24 @@ public class Manufacturer : BaseEntity
 
     [BsonElement("default_settings")]
     public ManufacturerDefaultSettings? DefaultSettings { get; set; }
+
+    [BsonElement("secondary_contact")]
+    public string? SecondaryContact { get; set; }
+
+    [BsonElement("secondary_email")]
+    public string? SecondaryEmail { get; set; }
+
+    [BsonElement("secondary_phone")]
+    public string? SecondaryPhone { get; set; }
+
+    [BsonElement("payment_terms")]
+    public string? PaymentTerms { get; set; }
+
+    [BsonElement("warranty_registration")]
+    public bool WarrantyRegistration { get; set; }
+
+    [BsonElement("auto_create_warranty")]
+    public bool AutoCreateWarranty { get; set; }
 }
 
 /// <summary>Contact &amp; Address tab (contact person, email and phone stay on the manufacturer itself).</summary>
@@ -72,6 +90,9 @@ public class ManufacturerAddress
 
     [BsonElement("postal_code")]
     public string? PostalCode { get; set; }
+
+    [BsonElement("country")]
+    public string? Country { get; set; }
 }
 
 /// <summary>Support &amp; Warranty tab.</summary>

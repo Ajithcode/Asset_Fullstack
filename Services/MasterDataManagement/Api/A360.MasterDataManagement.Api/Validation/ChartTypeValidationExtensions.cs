@@ -7,13 +7,13 @@ public static class ChartTypeValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateChartTypeRequest request)
     {
-        return ValidateFields(request.ChartTypeName, request.Code, request.Category, request.Description, request.IconUrl, request.PreviewIcon, request.Status);
+        return request.CheckScreen(ValidateFields(request.ChartTypeName, request.Code, request.Category, request.Description, request.IconUrl, request.PreviewIcon, request.Status));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateChartTypeRequest request)
     {
-        return ValidateFields(request.ChartTypeName, request.Code, request.Category, request.Description, request.IconUrl, request.PreviewIcon, request.Status);
+        return request.CheckScreen(ValidateFields(request.ChartTypeName, request.Code, request.Category, request.Description, request.IconUrl, request.PreviewIcon, request.Status));
     }
 
     public static Dictionary<string, string[]> Validate(

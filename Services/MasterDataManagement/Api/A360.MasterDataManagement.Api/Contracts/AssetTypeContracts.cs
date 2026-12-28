@@ -21,11 +21,11 @@ public sealed record CreateAssetTypeRequest(
     AssetLifecycleSettingsDto? Lifecycle = null,
     AssetFinancialSettingsDto? Financial = null,
     AssetDefaultSettingsDto? Defaults = null,
-    List<AssetCustomFieldDto>? CustomFields = null)
+    List<AssetCustomFieldDto>? CustomFields = null) : AssetTypeScreenFields
 {
     public AssetTypeEntity ToEntity()
     {
-        return new AssetTypeEntity
+        var assetType = new AssetTypeEntity
         {
             AssetTypeName = AssetTypeName!.Trim(),
             Code = Code!.Trim(),
@@ -50,6 +50,10 @@ public sealed record CreateAssetTypeRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(assetType);
+
+        return assetType;
     }
 }
 
@@ -74,7 +78,7 @@ public sealed record UpdateAssetTypeRequest(
     AssetLifecycleSettingsDto? Lifecycle = null,
     AssetFinancialSettingsDto? Financial = null,
     AssetDefaultSettingsDto? Defaults = null,
-    List<AssetCustomFieldDto>? CustomFields = null)
+    List<AssetCustomFieldDto>? CustomFields = null) : AssetTypeScreenFields
 {
     public void ApplyTo(AssetTypeEntity assetType)
     {
@@ -128,6 +132,8 @@ public sealed record UpdateAssetTypeRequest(
         {
             assetType.Status = Status;
         }
+
+        Apply(assetType);
     }
 }
 
@@ -196,11 +202,11 @@ public sealed record AssetTypeResponse(
     AssetLifecycleSettingsDto? Lifecycle,
     AssetFinancialSettingsDto? Financial,
     AssetDefaultSettingsDto? Defaults,
-    IReadOnlyList<AssetCustomFieldDto> CustomFields)
+    IReadOnlyList<AssetCustomFieldDto> CustomFields) : AssetTypeScreenFields
 {
     public static AssetTypeResponse FromEntity(AssetTypeEntity assetType)
     {
-        return new AssetTypeResponse(
+        var response = new AssetTypeResponse(
             assetType.Id ?? string.Empty,
             assetType.AssetTypeName ?? string.Empty,
             assetType.Code ?? string.Empty,
@@ -227,6 +233,10 @@ public sealed record AssetTypeResponse(
             AssetDefaultSettingsDto.FromEntity(assetType.Defaults),
             AssetCustomFieldDto.FromEntities(assetType.CustomFields)
         );
+
+        response.Fill(assetType);
+
+        return response;
     }
 }
 

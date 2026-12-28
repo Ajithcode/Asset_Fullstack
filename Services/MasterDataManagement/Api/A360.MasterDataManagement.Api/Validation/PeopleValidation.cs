@@ -61,9 +61,12 @@ internal static class PeopleValidation
                 continue;
             }
 
-            AssetMasterSectionValidation.Reference(errors, $"{prefix}.Skill", skill.Skill, "Skill", required: true);
-
-            if (!string.IsNullOrWhiteSpace(skill.Skill?.Id) && !seen.Add(skill.Skill.Id.Trim()))
+            // The screens pick skills by name; the id is looked up when the record is saved.
+            if (string.IsNullOrWhiteSpace(skill.Skill?.Id) && string.IsNullOrWhiteSpace(skill.Skill?.Name))
+            {
+                errors[$"{prefix}.Skill"] = ["Skill is required"];
+            }
+            else if (!seen.Add((skill.Skill.Id ?? skill.Skill.Name!).Trim()))
             {
                 errors[$"{prefix}.Skill"] = [$"Skill '{skill.Skill.Name ?? skill.Skill.Id}' is listed more than once"];
             }
@@ -103,7 +106,12 @@ internal static class PeopleValidation
                 continue;
             }
 
-            AssetMasterSectionValidation.Reference(errors, $"{prefix}.CertificationType", certification.CertificationType, "Certification type", required: true);
+            if (string.IsNullOrWhiteSpace(certification.CertificationType?.Id) && string.IsNullOrWhiteSpace(certification.CertificationType?.Name))
+            {
+                errors[$"{prefix}.CertificationType"] = ["Certification type is required"];
+            }
+
+            MaxLength(errors, $"{prefix}.CertificationType", certification.CertificationType?.Name, "Certification");
             MaxLength(errors, $"{prefix}.CertificateNumber", certification.CertificateNumber, "Certificate number", 100);
             MaxLength(errors, $"{prefix}.IssuedBy", certification.IssuedBy, "Issued by");
 

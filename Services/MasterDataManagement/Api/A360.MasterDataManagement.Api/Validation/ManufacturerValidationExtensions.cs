@@ -10,7 +10,7 @@ public static class ManufacturerValidationExtensions
         var errors = ValidateFields(
             request.ManufacturerName, request.Code, request.Website, request.Email, request.PhoneNumber, request.Models);
         ValidateTabs(errors, request.Country, request.Status, request.LogoUrl, request.BadgeColor, request.Address, request.Support, request.DefaultSettings);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(
@@ -19,7 +19,7 @@ public static class ManufacturerValidationExtensions
         var errors = ValidateFields(
             request.ManufacturerName, request.Code, request.Website, request.Email, request.PhoneNumber, request.Models);
         ValidateTabs(errors, request.Country, request.Status, request.LogoUrl, request.BadgeColor, request.Address, request.Support, request.DefaultSettings);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(

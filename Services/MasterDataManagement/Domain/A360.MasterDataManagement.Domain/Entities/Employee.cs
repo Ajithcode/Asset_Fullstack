@@ -44,4 +44,7 @@ public class Employee : BaseEntity
 
     [BsonElement("access_settings")]
     public EmployeeAccessSettings? AccessSettings { get; set; }
+
+    [BsonElement("nationality")]
+    public string? Nationality { get; set; }
 }

@@ -9,21 +9,21 @@ public static class AmcVendorValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateAmcVendorRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.AmcVendorName, request.Code, request.StartDate, request.EndDate, request.PrimaryContact, request.AssetType,
             request.Email, request.ContractType, request.Status, request.Phone, request.Website, request.Logo, request.BadgeColor,
             request.ContractDetails, request.AssetCoverage, request.ServiceLevel, request.Address, request.Contacts,
-            request.Documents, request.Settings);
+            request.Documents, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateAmcVendorRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.AmcVendorName, request.Code, request.StartDate, request.EndDate, request.PrimaryContact, request.AssetType,
             request.Email, request.ContractType, request.Status, request.Phone, request.Website, request.Logo, request.BadgeColor,
             request.ContractDetails, request.AssetCoverage, request.ServiceLevel, request.Address, request.Contacts,
-            request.Documents, request.Settings);
+            request.Documents, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

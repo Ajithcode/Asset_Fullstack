@@ -19,11 +19,11 @@ public sealed record CreateStockStatusRequest(
     StockStatusSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : StockStatusScreenFields
 {
     public StockStatusEntity ToEntity()
     {
-        return new StockStatusEntity
+        var stockStatus = new StockStatusEntity
         {
             StatusName = StatusName!.Trim(),
             Code = Code!.Trim(),
@@ -43,6 +43,10 @@ public sealed record CreateStockStatusRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(stockStatus);
+
+        return stockStatus;
     }
 }
 
@@ -57,7 +61,7 @@ public sealed record UpdateStockStatusRequest(
     string? Status,
     StockStatusRulesDto? Rules,
     StockStatusSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : StockStatusScreenFields
 {
     public void ApplyTo(StockStatusEntity stockStatus)
     {
@@ -90,6 +94,8 @@ public sealed record UpdateStockStatusRequest(
         {
             stockStatus.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(stockStatus);
     }
 }
 
@@ -123,11 +129,11 @@ public sealed record StockStatusResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : StockStatusScreenFields
 {
     public static StockStatusResponse FromEntity(StockStatusEntity stockStatus)
     {
-        return new StockStatusResponse(
+        var response = new StockStatusResponse(
             stockStatus.Id ?? string.Empty,
             stockStatus.StatusName ?? string.Empty,
             stockStatus.Code ?? string.Empty,
@@ -147,5 +153,9 @@ public sealed record StockStatusResponse(
             stockStatus.Status,
             stockStatus.IsDeleted
         );
+
+        response.Fill(stockStatus);
+
+        return response;
     }
 }

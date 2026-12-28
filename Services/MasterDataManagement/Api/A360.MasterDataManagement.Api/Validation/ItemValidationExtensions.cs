@@ -7,13 +7,13 @@ public static class ItemValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateItemRequest request)
     {
-        return ValidateFields(request.ItemName, request.ItemCode, request.PartNumber, request.Category, request.Uom, request.Description, request.ImageUrl, request.CurrentStock, request.ReorderLevel, request.Status, request.Inventory, request.Financial, request.Additional, request.Settings);
+        return request.CheckScreen(ValidateFields(request.ItemName, request.ItemCode, request.PartNumber, request.Category, request.Uom, request.Description, request.ImageUrl, request.CurrentStock, request.ReorderLevel, request.Status, request.Inventory, request.Financial, request.Additional, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateItemRequest request)
     {
-        return ValidateFields(request.ItemName, request.ItemCode, request.PartNumber, request.Category, request.Uom, request.Description, request.ImageUrl, request.CurrentStock, request.ReorderLevel, request.Status, request.Inventory, request.Financial, request.Additional, request.Settings);
+        return request.CheckScreen(ValidateFields(request.ItemName, request.ItemCode, request.PartNumber, request.Category, request.Uom, request.Description, request.ImageUrl, request.CurrentStock, request.ReorderLevel, request.Status, request.Inventory, request.Financial, request.Additional, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

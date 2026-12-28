@@ -13,11 +13,11 @@ public sealed record CreateStandardRequest(
     StandardDetailsDto? Details,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : StandardScreenFields
 {
     public StandardEntity ToEntity()
     {
-        return new StandardEntity
+        var standard = new StandardEntity
         {
             StandardName = StandardName!.Trim(),
             Code = Code!.Trim(),
@@ -35,6 +35,10 @@ public sealed record CreateStandardRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(standard);
+
+        return standard;
     }
 }
 
@@ -47,7 +51,7 @@ public sealed record UpdateStandardRequest(
     string? Description,
     string? Status,
     StandardDetailsDto? Details,
-    string? UpdatedBy)
+    string? UpdatedBy) : StandardScreenFields
 {
     public void ApplyTo(StandardEntity standard)
     {
@@ -70,6 +74,8 @@ public sealed record UpdateStandardRequest(
         {
             standard.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(standard);
     }
 }
 
@@ -93,11 +99,11 @@ public sealed record StandardResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : StandardScreenFields
 {
     public static StandardResponse FromEntity(StandardEntity standard)
     {
-        return new StandardResponse(
+        var response = new StandardResponse(
             standard.Id ?? string.Empty,
             standard.StandardName ?? string.Empty,
             standard.Code ?? string.Empty,
@@ -115,5 +121,9 @@ public sealed record StandardResponse(
             standard.Status,
             standard.IsDeleted
         );
+
+        response.Fill(standard);
+
+        return response;
     }
 }

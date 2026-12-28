@@ -18,11 +18,11 @@ public sealed record CreateWarehouseRequest(
     WarehouseSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : WarehouseScreenFields
 {
     public WarehouseEntity ToEntity()
     {
-        return new WarehouseEntity
+        var warehouse = new WarehouseEntity
         {
             WarehouseName = WarehouseName!.Trim(),
             Code = Code!.Trim(),
@@ -41,6 +41,10 @@ public sealed record CreateWarehouseRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(warehouse);
+
+        return warehouse;
     }
 }
 
@@ -54,7 +58,7 @@ public sealed record UpdateWarehouseRequest(
     VendorAddressDto? Address,
     List<VendorContactDto>? Contacts,
     WarehouseSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : WarehouseScreenFields
 {
     public void ApplyTo(WarehouseEntity warehouse)
     {
@@ -86,6 +90,8 @@ public sealed record UpdateWarehouseRequest(
         {
             warehouse.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(warehouse);
     }
 }
 
@@ -116,13 +122,13 @@ public sealed record WarehouseResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : WarehouseScreenFields
 {
     public static WarehouseResponse FromEntity(
         WarehouseEntity warehouse,
         int storeCount)
     {
-        return new WarehouseResponse(
+        var response = new WarehouseResponse(
             warehouse.Id ?? string.Empty,
             warehouse.WarehouseName ?? string.Empty,
             warehouse.Code ?? string.Empty,
@@ -142,5 +148,9 @@ public sealed record WarehouseResponse(
             warehouse.Status,
             warehouse.IsDeleted
         );
+
+        response.Fill(warehouse);
+
+        return response;
     }
 }

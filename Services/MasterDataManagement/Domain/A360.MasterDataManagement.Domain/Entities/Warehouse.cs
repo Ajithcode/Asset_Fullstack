@@ -31,4 +31,16 @@ public class Warehouse : BaseEntity
 
     [BsonElement("settings")]
     public WarehouseSettings? Settings { get; set; }
+
+    [BsonElement("phone")]
+    public string? Phone { get; set; }
+
+    [BsonElement("email")]
+    public string? Email { get; set; }
+
+    [BsonElement("area_sqm")]
+    public double? AreaSqm { get; set; }
+
+    [BsonElement("allow_transfers_out")]
+    public bool AllowTransfersOut { get; set; } = true;
 }

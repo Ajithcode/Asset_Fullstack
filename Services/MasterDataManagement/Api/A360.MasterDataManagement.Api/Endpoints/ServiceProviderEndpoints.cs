@@ -1,3 +1,4 @@
+using MongoDB.Driver;
 using A360.MasterDataManagement.Api.Contracts;
 using A360.MasterDataManagement.Api.Validation;
 using A360.MasterDataManagement.Repository.Repositories;
@@ -345,6 +346,8 @@ public static class ServiceProviderEndpoints
     {
         if (provider.Capabilities is { } capabilities)
         {
+            await ScreenLinks.SkillsAsync(lookups.Database, provider.ClientId, capabilities.Skills, cancellationToken);
+
             var error = await PeopleReferences.ResolveAllAsync(capabilities.Skills, "Skill", lookups.Skills.GetByIdAsync, skill => skill.SkillName, cancellationToken)
                 ?? await PeopleReferences.ResolveAllAsync(capabilities.AssetTypes, "Asset type", lookups.AssetTypes.GetByIdAsync, type => type.AssetTypeName, cancellationToken)
                 ?? await MasterDataReferenceResolver.ResolveSitesAsync(capabilities.ServiceSites, lookups.Sites, cancellationToken);
@@ -366,4 +369,5 @@ public sealed record ServiceProviderLookups(
     ISkillRepository Skills,
     IAssetTypeRepository AssetTypes,
     ISiteRepository Sites,
-    ICertificationTypeRepository CertificationTypes);
+    ICertificationTypeRepository CertificationTypes,
+    IMongoDatabase Database);
