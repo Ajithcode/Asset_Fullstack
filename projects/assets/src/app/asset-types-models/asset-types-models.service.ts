@@ -324,6 +324,16 @@ export class AssetTypesModelsService {
 
   // ===== Asset models =====
 
+  /** GET /api/asset-category-types/{id} — one type as saved now. */
+  getType(id: string): Observable<AppAssetType> {
+    return this.http.get<AssetCategoryTypeDto>(`${this.typesUrl}/${encodeURIComponent(id)}`).pipe(map(toAppType));
+  }
+
+  /** GET /api/asset-models/{id} — one model as saved now. */
+  getModel(id: string): Observable<AppAssetModel> {
+    return this.http.get<AssetModelDto>(`${this.modelsUrl}/${encodeURIComponent(id)}`).pipe(map(toAppModel));
+  }
+
   /** GET /api/asset-models */
   getModels(): Observable<AppAssetModel[]> {
     return this.http.get<AssetModelDto[]>(this.modelsUrl).pipe(map((list) => (list ?? []).map(toAppModel)));

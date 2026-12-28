@@ -97,7 +97,13 @@
           <dt>Assigned To</dt><dd>{{ r.assignedTo || '-' }}</dd>
           <dt>Location</dt><dd>{{ location }}</dd>
           <dt>Asset</dt><dd>{{ asset.tag }} ({{ asset.name }})</dd>
-          <dt>Requester Rating</dt><dd>{{ r.rating ? r.rating + ' / 5' : '-' }}</dd>
+          <dt>Requester Rating</dt>
+          <dd class="sr-rating" role="radiogroup" aria-label="Requester rating">
+            <button type="button" *ngFor="let s of ratingStars" class="sr-star" [class.is-on]="s <= r.rating" role="radio"
+              [attr.aria-checked]="s === r.rating" [attr.aria-label]="s + ' of 5'" [disabled]="ratingSaving"
+              [title]="s === r.rating ? 'Clear rating' : 'Rate ' + s + ' / 5'" (click)="rate(s)">{{ s <= r.rating ? '★' : '☆' }}</button>
+            <small *ngIf="r.rating">{{ r.rating }} / 5</small>
+          </dd>
           <dt>Related Request</dt><dd>{{ r.relatedRequest || '-' }}</dd>
           <dt>Tags</dt><dd>{{ r.tags?.length ? r.tags!.join(', ') : '-' }}</dd>
           <dt>Reference No.</dt><dd>{{ r.reference || '-' }}</dd>

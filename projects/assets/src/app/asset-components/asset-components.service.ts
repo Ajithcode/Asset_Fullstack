@@ -293,6 +293,11 @@ export class AssetComponentsService {
     return this.http.put<AssetComponentDto>(`${this.componentsUrl(assetRegistrationId)}/${encodeURIComponent(componentId)}`, body);
   }
 
+  /** PUT /api/asset-registrations/{id}/components/status — one status on several components in a single call. */
+  updateComponentStatus(assetRegistrationId: string, componentIds: string[], status: string): Observable<{ updatedCount: number; notFoundIds: string[] }> {
+    return this.http.put<{ updatedCount: number; notFoundIds: string[] }>(this.componentsUrl(assetRegistrationId) + '/status', { componentIds, status });
+  }
+
   deleteComponent(assetRegistrationId: string, componentId: string): Observable<void> {
     return this.http.delete<void>(`${this.componentsUrl(assetRegistrationId)}/${encodeURIComponent(componentId)}`);
   }

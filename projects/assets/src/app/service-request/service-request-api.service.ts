@@ -109,6 +109,8 @@ export interface ServiceRequestDto {
   id: string;
   requestNumber: string;
   status: string | null;
+  /** Requester satisfaction rating, 1 to 5; null when not rated. */
+  rating?: number | null;
   asset: SrAssetDto;
   title: string;
   requestType: string | null;
@@ -365,6 +367,11 @@ export class ServiceRequestApiService {
   update(id: string, body: SaveServiceRequestBody, saveAsDraft = false): Observable<ServiceRequestDto> {
     const params = saveAsDraft ? new HttpParams().set('saveAsDraft', true) : undefined;
     return this.http.put<ServiceRequestDto>(`${this.base}/${encodeURIComponent(id)}`, body, { params });
+  }
+
+  /** PUT /api/service-requests/{id}/rating — 1 to 5, 0 clears it; returns the updated request. */
+  rate(id: string, rating: number): Observable<ServiceRequestDto> {
+    return this.http.put<ServiceRequestDto>(`${this.base}/${encodeURIComponent(id)}/rating`, { rating });
   }
 
   submit(id: string): Observable<ServiceRequestDto> {

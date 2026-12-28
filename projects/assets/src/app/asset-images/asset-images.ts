@@ -90,11 +90,13 @@ interface EditForm {
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MB = 1024 * 1024;
 
-/**
- * Image chosen as each asset's photo in the page header, by asset key. The API has no field for it,
- * so the choice lasts for the browser session only.
- */
+/** Each asset's primary image (isPrimary from the API), by asset key, so the header finds it quickly. */
 const ASSET_PHOTO = new Map<string, string>();
+
+/** Remembers the primary image of every asset in the list. */
+function rememberPrimary(images: AssetImage[]): void {
+  for (const i of images as ApiImage[]) if (i.isPrimary && i.assetTag) ASSET_PHOTO.set(i.assetTag, i.apiId);
+}
 
 @Component({
   selector: 'app-asset-images',
@@ -209,6 +211,7 @@ export class AssetImages implements OnDestroy {
     });
     this.api.list().pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.loading = false))).subscribe({
       next: (images) => {
+        rememberPrimary(images);
         this.images = images;
         this.previewId = images[0]?.id ?? null;
         this.loadFilterOptions();
@@ -256,6 +259,7 @@ export class AssetImages implements OnDestroy {
       .subscribe({
         next: (images) => {
           if (!images) return;
+          rememberPrimary(images);
           this.images = images;
           const photo = ASSET_PHOTO.get(this.asset.tag);
           this.headerImageId = images.find((i) => i.apiId === photo)?.id ?? 0;
@@ -595,12 +599,20 @@ export class AssetImages implements OnDestroy {
     this.lightboxOpen = true;
   }
 
-  /** Session-only: the API has no asset photo field for images. */
+  /** POST /api/asset-images/{id}/primary: the image becomes the asset's primary image (header and Asset 360 profile). */
   setAsAssetPhoto(image: AssetImage): void {
     this.closeMenus();
-    if (image.assetTag) ASSET_PHOTO.set(image.assetTag, image.apiId);
-    if (!this.allAssets) this.headerImageId = image.id;
-    this.showToast(`${image.title} is now the asset photo.`);
+    if (this.isAssetPhoto(image)) return;
+    this.api.setPrimary(image.apiId).subscribe({
+      next: () => {
+        // The asset's other images lose the flag
+        for (const i of this.images as ApiImage[]) if (i.assetRegistrationId === (image as ApiImage).assetRegistrationId) i.isPrimary = i.apiId === image.apiId;
+        if (image.assetTag) ASSET_PHOTO.set(image.assetTag, image.apiId);
+        if (!this.allAssets) this.headerImageId = image.id;
+        this.showToast(`${image.title} is now the primary image.`);
+      },
+      error: (err) => this.showToast(apiErrorMessage(err, 'Could not set the primary image.')),
+    });
   }
 
   // ===== Download / export =====

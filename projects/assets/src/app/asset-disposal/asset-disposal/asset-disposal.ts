@@ -248,6 +248,9 @@ export function applyDetails(r: DisposalRequest, d: DisposalRequestDto): Disposa
     if (ap.comments) notes.push({ text: `${ap.status} (${ap.approvalLevel}): ${ap.comments}`, by: ap.actedBy || ap.approver.name, at: ap.actedAt ?? '' });
   }
   if (d.cancelledReason) notes.push({ text: `Cancelled: ${d.cancelledReason}`, by: d.updatedBy ?? '', at: d.updatedAt ?? '' });
+  // Notes saved with POST .../notes; a "Rejected: …" note repeats the rejecting approver's comment shown above, so it is skipped
+  const rejections = new Set((d.approvers ?? []).filter((ap) => ap.comments).map((ap) => `Rejected: ${ap.comments}`.trim()));
+  for (const n of d.notes ?? []) if (n?.text && !rejections.has(n.text.trim())) notes.push({ text: n.text, by: n.by ?? '', at: n.at ?? '' });
   if (d.completion?.remarks) notes.push({ text: `Completed: ${d.completion.remarks}`, by: d.completion.completedBy ?? '', at: d.completion.completedAt ?? '' });
   r.notes = notes.sort((x, y) => (y.at || '').localeCompare(x.at || ''));
   return r;
@@ -860,7 +863,7 @@ export class AssetDisposal implements OnInit, OnDestroy {
   }
 
   // ===== Attachments & notes =====
-  // No Asset API for adding files (Media upload) or free-text notes after submission: these stay in this session only.
+  // No Asset API for adding files after submission: those stay in this session only. Notes are saved (POST .../notes).
 
   addFiles(input: HTMLInputElement): void {
     const r = this.selected;
@@ -874,10 +877,10 @@ export class AssetDisposal implements OnInit, OnDestroy {
   }
 
   addNote(): void {
+    const r = this.selected;
     const text = this.noteText.trim();
-    if (!this.selected || !text) return;
-    this.selected.notes.unshift({ text, by: this.api.currentUser(), at: nowStamp() });
-    this.noteText = '';
+    if (!r || !text || this.busy) return;
+    this.act(r, this.api.addNote(r.id, text), 'Note added.', () => (this.noteText = ''));
   }
 
   // ===== Export =====

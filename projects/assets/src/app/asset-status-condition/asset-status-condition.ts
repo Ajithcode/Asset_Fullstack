@@ -121,7 +121,8 @@ export class AssetStatusCondition implements OnDestroy {
   ];
   subTab: SubTab = 'operational';
 
-  readonly conditions = CONDITIONS;
+  /** Ratings for the assessment form, from GET /api/asset-condition-assessments/ratings (in the API's order). */
+  conditions: Condition[] = [];
   readonly operationalStatuses = ['Active', 'Standby', 'Under Maintenance', 'Out of Service', 'Inactive'];
   /** Modes that apply to this kind of asset, from its data file. */
   operatingModes: string[] = [];
@@ -176,6 +177,10 @@ export class AssetStatusCondition implements OnDestroy {
   readonly today = toIsoDate(new Date());
 
   constructor() {
+    this.conditionApi.getRatings().pipe(takeUntilDestroyed()).subscribe({
+      next: (ratings) => (this.conditions = (ratings ?? []).map((r) => CONDITIONS.find((c) => c.toLowerCase() === r?.toLowerCase())).filter((c): c is Condition => !!c)),
+      error: (err) => (this.formError = apiErrorMessage(err, 'Could not load the condition ratings.')),
+    });
     inject(ActivatedRoute)
       .queryParamMap.pipe(takeUntilDestroyed(inject(DestroyRef)))
       .subscribe((params) => this.load(params.get('tag')));
@@ -510,6 +515,7 @@ export class AssetStatusCondition implements OnDestroy {
   openNewAssessment(): void {
     this.closeMenus();
     this.formError = '';
+    if (!this.conditions.length) this.formError = 'Condition ratings could not be loaded from the server; reload the page to try again.';
     const base = this.latest;
     this.assessmentForm = {
       id: null,

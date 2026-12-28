@@ -39,6 +39,8 @@ interface AssetImageDto {
   updatedAt: string | null;
   clientId: string | null;
   tenantId: string | null;
+  /** The asset's primary image (header and Asset 360 profile). */
+  isPrimary?: boolean | null;
 }
 
 /** One stored image file (AssetImageFileRequest). */
@@ -82,6 +84,8 @@ interface UpdateAssetImageRequest {
 /** An image of the UI backed by an API record. `id` is a local number; `apiId` is the record id. */
 export interface ApiImage extends AssetImage {
   apiId: string;
+  /** Set by POST /api/asset-images/{id}/primary; one per asset. */
+  isPrimary: boolean;
   assetRegistrationId: string;
   assetName: string;
 }
@@ -149,6 +153,7 @@ export function toApiImage(dto: AssetImageDto, id = nextImageId++): ApiImage {
     height: dto.height ?? 0,
     remarks: dto.remarks ?? '',
     src: dto.fileUrl,
+    isPrimary: dto.isPrimary === true,
     history: baseHistory(dto),
   };
 }
@@ -179,6 +184,7 @@ function fromFileRecord(f: Record<string, unknown>, assetRegistrationId: string)
     updatedAt: str(f, 'updatedAt', 'updatedOn'),
     clientId: str(f, 'clientId'),
     tenantId: str(f, 'tenantId'),
+    isPrimary: f['isPrimary'] === true,
   };
 }
 
@@ -319,6 +325,11 @@ export class AssetImagesService {
   }
 
   /** DELETE /api/asset-images/{id} */
+  /** POST /api/asset-images/{id}/primary — makes it the asset's primary image; the asset's other images lose the flag. */
+  setPrimary(apiId: string): Observable<ApiImage> {
+    return this.http.post<AssetImageDto>(`${this.apiUrl}/${encodeURIComponent(apiId)}/primary`, {}).pipe(map((d) => toApiImage(d)));
+  }
+
   delete(apiId: string): Observable<void> {
     return this.http.delete<void>(`${this.apiUrl}/${apiId}`);
   }

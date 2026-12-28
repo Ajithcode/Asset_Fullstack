@@ -303,3 +303,9 @@
   background: #fef2f2;
   color: #b91c1c;
 }
+
+/* Merge details dialog (GET /api/asset-merges/{id}) */
+.log .link-btn { margin-inline-start: 8px; }
+.mg-detail-table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 0.813rem; }
+.mg-detail-table th, .mg-detail-table td { padding: 7px 8px; border-bottom: 1px solid var(--mg-border); text-align: left; }
+.mg-detail-table th { font-weight: 700; color: #6b7280; }

@@ -84,7 +84,7 @@ interface SrView {
   resolvedAt: string;
   targetDate: string;
   workOrder: string;
-  /** No rating in the API. */
+  /** Requester rating 1 to 5 (0 = not rated), saved with PUT .../rating. */
   rating: number;
   location?: string;
   downtimeHours?: number;
@@ -222,6 +222,28 @@ export class ServiceRequest implements OnDestroy {
   private apiAttachments: SrAttachmentDto[] | null = null;
   private attachmentsFor = '';
   request: SrView | null = null;
+
+  readonly ratingStars = [1, 2, 3, 4, 5];
+  ratingSaving = false;
+
+  /** Saves the requester rating; clicking the current rating again clears it. */
+  rate(stars: number): void {
+    const r = this.request;
+    if (!r || this.ratingSaving) return;
+    const value = r.rating === stars ? 0 : stars;
+    this.ratingSaving = true;
+    this.api.rate(r.apiId, value).subscribe({
+      next: (d) => {
+        this.ratingSaving = false;
+        r.rating = d.rating ?? 0;
+        this.showToast(value ? `Rated ${value} / 5.` : 'Rating cleared.');
+      },
+      error: (err) => {
+        this.ratingSaving = false;
+        this.showToast(apiErrorMessage(err, 'Could not save the rating.'));
+      },
+    });
+  }
   private apiUpdates: SrUpdateDto[] = [];
   private related: ServiceRequestRelatedDto | null = null;
   private assetComponents: ComponentRow[] = [];
@@ -450,7 +472,7 @@ export class ServiceRequest implements OnDestroy {
       resolvedAt: localStamp(d.actualEnd),
       targetDate: isoDay(d.targetDate),
       workOrder: d.workOrder?.workOrderId ?? '',
-      rating: 0,
+      rating: d.rating ?? 0,
       location: d.location?.name ?? undefined,
       downtimeHours: d.estimatedDowntimeHours ?? undefined,
       plannedStart: localStamp(d.plannedStart),

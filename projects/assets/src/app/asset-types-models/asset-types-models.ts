@@ -623,8 +623,21 @@ export class AssetTypesModels {
     this.detailSubmitted = false;
   }
 
+  /** Edit starts from the type as saved now (GET /api/asset-category-types/{id}); its models stay as listed. */
   startEdit(t?: AssetType): void {
     this.openMenu = null;
+    if (!t) return this.beginEdit();
+    this.api.getType(t.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (dto) => {
+        const fresh = { ...this.toType(dto, []), models: t.models };
+        this.types = this.types.map((x) => (x.id === t.id ? fresh : x));
+        this.beginEdit(fresh);
+      },
+      error: (err) => this.showToast(this.api.errorMessage(err, 'Could not load the asset type.')),
+    });
+  }
+
+  private beginEdit(t?: AssetType): void {
     if (t) this.selectType(t);
     if (this.selectedTypeId === t?.id || !t) {
       this.loadDetailForm();
@@ -833,8 +846,21 @@ export class AssetTypesModels {
     return this.types.find((t) => t.id === this.modelModalTypeId) ?? null;
   }
 
+  /** Edit starts from the model as saved now (GET /api/asset-models/{id}). */
   openModelModal(m?: AssetModel): void {
     this.openMenu = null;
+    if (!m) return this.showModelModal();
+    this.api.getModel(m.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (dto) => {
+        const fresh = this.toModel(dto);
+        for (const t of this.types) t.models = t.models.map((x) => (x.id === m.id ? fresh : x));
+        this.showModelModal(fresh);
+      },
+      error: (err) => this.showToast(this.api.errorMessage(err, 'Could not load the model.')),
+    });
+  }
+
+  private showModelModal(m?: AssetModel): void {
     this.editingModel = m ?? null;
     this.modelModal = m
       ? {

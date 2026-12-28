@@ -819,12 +819,14 @@ export class AssetComponents {
     const rows = this.groupChildren.filter((c) => this.checked.has(c.id) && c.apiId);
     if (!rows.length || this.saving) return;
     this.saving = true;
-    forkJoin(rows.map((c) => this.api.updateComponent(this.asset.assetRegistrationId, c.apiId!, this.requestOf(c, { status })))).subscribe({
-      next: () => {
+    this.api.updateComponentStatus(this.asset.assetRegistrationId, rows.map((c) => c.apiId!), status).subscribe({
+      next: (res) => {
         this.saving = false;
         this.checked.clear();
         this.loadComponents();
-        this.showToast(`${rows.length} component${rows.length === 1 ? '' : 's'} marked ${status.toLowerCase()}.`);
+        const n = res.updatedCount;
+        const missed = res.notFoundIds?.length ? ` ${res.notFoundIds.length} could not be found.` : '';
+        this.showToast(`${n} component${n === 1 ? '' : 's'} marked ${status.toLowerCase()}.${missed}`);
       },
       error: (err) => {
         this.saving = false;

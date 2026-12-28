@@ -29,7 +29,7 @@ import {
 import { ASSET_TYPE_ICONS, AssetIconKey, AuthService, TOAST_CONFIG } from 'shared-ui';
 import { iconForAsset } from '../asset-details/asset-details.service';
 import { Comparable, DEFAULT_RULES, DedupRules, MATCH_FIELDS, MatchField, confidence, similarity } from './dedup-match';
-import { AssetDedupService, AssetMergeDto, DedupGroupDto, DedupRecordDto, MergeField, dedupErrorMessage } from './asset-dedup.service';
+import { AssetDedupService, AssetMergeDto, DedupDismissalDto, DedupGroupDto, DedupRecordDto, MergeField, dedupErrorMessage } from './asset-dedup.service';
 import { ExportMenu, ExportRequest } from 'shared-ui';
 
 type Confidence = 'High' | 'Medium' | 'Low';
@@ -62,6 +62,7 @@ interface DuplicateGroup {
 }
 
 interface MergeLog {
+  id: string;
   primary: string;
   merged: string[];
   notes: string;
@@ -111,7 +112,7 @@ function toGroup(g: DedupGroupDto): DuplicateGroup {
 }
 
 function toLog(m: AssetMergeDto): MergeLog {
-  return { primary: m.primaryTag, merged: m.mergedTags, notes: m.notes ?? '', at: m.mergedAt ?? '', by: m.mergedBy ?? '' };
+  return { id: m.id, primary: m.primaryTag, merged: m.mergedTags, notes: m.notes ?? '', at: m.mergedAt ?? '', by: m.mergedBy ?? '' };
 }
 
 @Component({
@@ -186,10 +187,11 @@ export class AssetMerge implements OnDestroy {
   load(): void {
     this.loading = true;
     this.loadError = '';
-    forkJoin({ rules: this.api.getRules(), groups: this.api.getGroups(), merges: this.api.getMerges() })
+    forkJoin({ rules: this.api.getRules(), groups: this.api.getGroups(), merges: this.api.getMerges(), dismissals: this.api.getDismissals() })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: ({ rules, groups, merges }) => {
+        next: ({ rules, groups, merges, dismissals }) => {
+          this.dismissals = dismissals;
           this.rules = { fields: rules.fields as MatchField[], high: rules.high, medium: rules.medium, low: rules.low, includeInactive: rules.includeInactive };
           this.lastScan = groups.lastScanAt ?? rules.lastScanAt;
           this.merges = merges.items.map(toLog);
@@ -205,10 +207,11 @@ export class AssetMerge implements OnDestroy {
 
   /** Reloads the groups (after a scan, dismissal, merge or rules change). */
   private refresh(after?: () => void): void {
-    forkJoin({ groups: this.api.getGroups(), merges: this.api.getMerges() })
+    forkJoin({ groups: this.api.getGroups(), merges: this.api.getMerges(), dismissals: this.api.getDismissals() })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: ({ groups, merges }) => {
+        next: ({ groups, merges, dismissals }) => {
+          this.dismissals = dismissals;
           this.lastScan = groups.lastScanAt ?? this.lastScan;
           this.merges = merges.items.map(toLog);
           this.setGroups(groups.items.map(toGroup));
@@ -647,6 +650,60 @@ export class AssetMerge implements OnDestroy {
 
   get mergeLog(): MergeLog[] {
     return this.merges;
+  }
+
+  // ===== Dismissed duplicates (GET / DELETE /api/asset-dedup/dismissals) =====
+
+  /** Records marked "Not a Duplicate"; undoing one lets the scan group them again. */
+  dismissals: DedupDismissalDto[] = [];
+
+  undoOneDismissal(d: DedupDismissalDto): void {
+    if (this.saving) return;
+    this.saving = true;
+    this.api.undoDismissal(d.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () =>
+        this.refresh(() => {
+          this.saving = false;
+          this.showToast(`${d.tags.join(', ')} can be grouped as duplicates again.`);
+        }),
+      error: (err) => {
+        this.saving = false;
+        this.showToast(dedupErrorMessage(err));
+      },
+    });
+  }
+
+  // ===== Merge details (GET /api/asset-merges/{id}) =====
+
+  mergeDetail: AssetMergeDto | null = null;
+  mergeDetailLoading = false;
+
+  openMergeDetail(m: MergeLog): void {
+    if (!m.id || this.mergeDetailLoading) return;
+    this.mergeDetailLoading = true;
+    this.api.getMerge(m.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => {
+        this.mergeDetailLoading = false;
+        this.mergeDetail = d;
+      },
+      error: (err) => {
+        this.mergeDetailLoading = false;
+        this.showToast(dedupErrorMessage(err));
+      },
+    });
+  }
+
+  /** Field rows of the open merge: label, value kept and the record it came from. */
+  get mergeDetailFields(): { label: string; value: string; from: string }[] {
+    const d = this.mergeDetail;
+    if (!d) return [];
+    const fields = (d.fields ?? {}) as Record<string, string>;
+    const sources = (d.fieldSources ?? {}) as Record<string, string>;
+    const known = MERGE_FIELDS.map((f) => ({ key: f.key as string, label: f.label }));
+    const extra = Object.keys(fields).filter((k) => !known.some((f) => f.key === k)).map((k) => ({ key: k, label: k }));
+    return [...known, ...extra]
+      .filter((f) => fields[f.key] !== undefined || sources[f.key] !== undefined)
+      .map((f) => ({ label: f.label, value: fields[f.key] || '–', from: sources[f.key] || d.primaryTag }));
   }
 
   // ===== Rules =====
