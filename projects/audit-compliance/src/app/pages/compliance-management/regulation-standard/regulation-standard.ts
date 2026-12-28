@@ -104,7 +104,7 @@ export class RegulationStandardPage {
   });
 
   /* ----- detail ----- */
-  protected readonly selectedCode = signal(STANDARDS[0]!.code);
+  protected readonly selectedCode = signal(STANDARDS[0]?.code ?? '');
   protected readonly selected = computed(() => this.standards().find((s) => s.code === this.selectedCode()) ?? this.standards()[0] ?? null);
   protected readonly detailTab = signal<string>('overview');
   protected readonly detailTabs = computed<Cm1Tab<DetailTab>[]>(() => {

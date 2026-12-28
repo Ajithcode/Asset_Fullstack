@@ -55,7 +55,7 @@ export class PreventiveActionPage {
   protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => siteOfLocation(r.location)), (r) => r.stepDates[0]));
   protected readonly view = signal<PaView>('main');
   protected readonly detailTab = signal<PaDetailTab>('details');
-  protected readonly selectedId = signal<string>(PA_SEED[0]!.id);
+  protected readonly selectedId = signal<string>(PA_SEED[0]?.id ?? '');
   protected readonly selected = computed(() => this.rows().find((r) => r.id === this.selectedId()) ?? null);
 
   /* ----- list ----- */

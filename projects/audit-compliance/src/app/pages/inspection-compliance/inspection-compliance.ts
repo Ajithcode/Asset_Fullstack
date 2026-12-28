@@ -55,7 +55,7 @@ export class InspectionCompliancePage {
   protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => siteOfLocation(r.location)), (r) => r.actual));
   protected readonly view = signal<InsView>('main');
   protected readonly detailTab = signal<InsDetailTab>('details');
-  protected readonly selectedId = signal<string>(INS_SEED[0]!.id);
+  protected readonly selectedId = signal<string>(INS_SEED[0]?.id ?? '');
   protected readonly selected = computed(() => this.rows().find((r) => r.id === this.selectedId()) ?? null);
 
   /* ----- list ----- */

@@ -139,7 +139,7 @@ export interface QuickViewAsset {
 
 /** URL of an asset file: demo images and pages are served by the shell from the site root. */
 export function assetFileUrl(url: string | null | undefined): string {
-  if (!url) return '';
+  if (!url || typeof url !== 'string') return '';
   if (/^(https?:|blob:|data:)/i.test(url)) return url;
   return url.startsWith('/') ? url : '/' + url;
 }

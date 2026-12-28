@@ -58,7 +58,7 @@ export class CorrectiveActionPage {
   protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => siteOfLocation(r.location)), (r) => r.raised));
   protected readonly view = signal<CaView>('main');
   protected readonly detailTab = signal<CaDetailTab>('details');
-  protected readonly selectedId = signal<string>(CA_SEED[0]!.id);
+  protected readonly selectedId = signal<string>(CA_SEED[0]?.id ?? '');
   protected readonly selected = computed(() => this.rows().find((r) => r.id === this.selectedId()) ?? null);
 
   /* ----- list ----- */
