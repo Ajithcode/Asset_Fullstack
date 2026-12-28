@@ -16,4 +16,12 @@ public sealed class AssetFieldGroup : BaseEntity
 
     [BsonElement("description")]
     public string? Description { get; set; }
+
+    // Asset field group or component field group.
+    [BsonElement("kind")]
+    public string? Kind { get; set; }
+
+    // Position of the group on forms; lower first.
+    [BsonElement("order")]
+    public int Order { get; set; }
 }

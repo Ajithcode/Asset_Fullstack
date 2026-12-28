@@ -10,6 +10,7 @@ public static partial class AssetCustomFieldValidationExtensions
     private const int DescriptionMaxLength = 500;
     private const int GroupDescriptionMaxLength = 250;
     private const int HelpTextMaxLength = 250;
+    private const int ApiKeyMaxLength = 80;
 
     // Lowercase letters, digits and underscores, starting with a letter, e.g. "warranty_expiry".
     [GeneratedRegex("^[a-z][a-z0-9_]*$")]
@@ -67,13 +68,60 @@ public static partial class AssetCustomFieldValidationExtensions
             errors["CompoundParts"] = ["CompoundParts keys must be unique"];
         }
 
-        if (fieldType is not null && ContractText.TrimOrNull(request.DefaultValue) is { } defaultValue
+        if (fieldType is not null && !CustomFieldTypes.IsSystemFilled(fieldType)
+            && ContractText.TrimOrNull(request.DefaultValue) is { } defaultValue
             && DefaultValueProblem(fieldType, defaultValue, request.Options) is { } problem)
         {
             errors["DefaultValue"] = [problem];
         }
 
+        if (fieldType == CustomFieldTypes.Calculated && string.IsNullOrWhiteSpace(request.Formula))
+        {
+            errors["Formula"] = ["Formula is required for a Calculated field"];
+        }
+
+        if (CustomFieldTypes.HasOptions(fieldType)
+            && ContractText.CleanList(request.Options, StringComparer.OrdinalIgnoreCase).Count < 2)
+        {
+            errors["Options"] = [$"Add at least two options for a {fieldType} field"];
+        }
+
+        if (request.MinValue is { } minValue && request.MaxValue is { } maxValue && minValue > maxValue)
+        {
+            errors["MinValue"] = ["MinValue cannot be greater than MaxValue"];
+        }
+
+        if (request.MaxLength <= 0)
+        {
+            errors["MaxLength"] = ["MaxLength must be greater than 0"];
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Pattern) && !IsValidPattern(request.Pattern.Trim()))
+        {
+            errors["Pattern"] = ["Pattern is not a valid regular expression"];
+        }
+
+        MaxLength(errors, "ApiKey", request.ApiKey, ApiKeyMaxLength);
+
+        if (!string.IsNullOrWhiteSpace(request.VisibleWhenField) && string.IsNullOrWhiteSpace(request.VisibleWhenValue))
+        {
+            errors["VisibleWhenValue"] = ["VisibleWhenValue is required when VisibleWhenField is given"];
+        }
+
         return errors;
+    }
+
+    private static bool IsValidPattern(string pattern)
+    {
+        try
+        {
+            _ = new Regex(pattern, RegexOptions.None, TimeSpan.FromMilliseconds(100));
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     public static Dictionary<string, string[]> Validate(this SaveAssetFieldGroupRequest request)
@@ -91,6 +139,16 @@ public static partial class AssetCustomFieldValidationExtensions
         if (request.FieldIds is { } fieldIds && fieldIds.Count != fieldIds.Distinct().Count())
         {
             errors["FieldIds"] = ["A field can only be listed once"];
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Kind) && AssetFieldGroupKinds.Normalize(request.Kind) is null)
+        {
+            errors["Kind"] = [$"Kind must be one of: {string.Join(", ", AssetFieldGroupKinds.All)}"];
+        }
+
+        if (request.Order < 0)
+        {
+            errors["Order"] = ["Order cannot be negative"];
         }
 
         return errors;
@@ -134,8 +192,12 @@ public static partial class AssetCustomFieldValidationExtensions
         {
             CustomFieldTypes.Number when !decimal.TryParse(defaultValue, NumberStyles.Number, CultureInfo.InvariantCulture, out _)
                 => "DefaultValue must be a number for a Number field",
+            CustomFieldTypes.Decimal or CustomFieldTypes.UnitNumeric when !decimal.TryParse(defaultValue, NumberStyles.Number, CultureInfo.InvariantCulture, out _)
+                => $"DefaultValue must be a number for a {fieldType} field",
             CustomFieldTypes.Date when !DateTime.TryParse(defaultValue, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
                 => "DefaultValue must be a date (e.g. 2026-01-31) for a Date field",
+            CustomFieldTypes.DateTime when !DateTime.TryParse(defaultValue, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+                => "DefaultValue must be a date and time (e.g. 2026-01-31T09:30) for a Date-Time field",
             CustomFieldTypes.Checkbox when !bool.TryParse(defaultValue, out _)
                 => "DefaultValue must be true or false for a Checkbox field",
             CustomFieldTypes.Dropdown when options?.Any() == true

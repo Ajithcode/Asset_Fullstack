@@ -24,6 +24,19 @@ public sealed class AssetCategory : BaseEntity
     [BsonElement("image_url")]
     public string? ImageUrl { get; set; }
 
+    // Icon key shown when there is no image, e.g. "machinery". Master Data keeps its own in Details.Icon.
+    [BsonElement("icon")]
+    public string? Icon { get; set; }
+
+    // Asset tag pattern for new assets in the category, e.g. "{TYPE}-#####" ('#' = running number).
+    // Null inherits the nearest ancestor's rule.
+    [BsonElement("numbering_rule")]
+    public string? NumberingRule { get; set; }
+
+    // Default templates; a template left empty is inherited from the nearest ancestor.
+    [BsonElement("templates")]
+    public AssetCategoryTemplates Templates { get; set; } = new();
+
     // Defined on this category; sub-categories inherit them.
     [BsonElement("custom_fields")]
     public List<AssetCategoryCustomField> CustomFields { get; set; } = [];
@@ -35,6 +48,20 @@ public sealed class AssetCategory : BaseEntity
     // Null for categories made on the Assets page; that page never sends it, so its saves keep what is here.
     [BsonElement("details")]
     public AssetCategoryDetails? Details { get; set; }
+}
+
+/// <summary>Default registration, maintenance and inspection templates of a category.</summary>
+[BsonIgnoreExtraElements]
+public sealed class AssetCategoryTemplates
+{
+    [BsonElement("registration")]
+    public string? Registration { get; set; }
+
+    [BsonElement("maintenance")]
+    public string? Maintenance { get; set; }
+
+    [BsonElement("inspection")]
+    public string? Inspection { get; set; }
 }
 
 /// <summary>A field assets in this category fill in during registration (e.g. "Installation Date", Date, required).</summary>

@@ -164,6 +164,9 @@ public static class AssetCategoryEndpoints
             Description = source.Description,
             Status = source.Status,
             ImageUrl = source.ImageUrl,
+            Icon = source.Icon,
+            NumberingRule = source.NumberingRule,
+            Templates = AssetCategoryTemplatesDto.FromEntity(source.Templates).ToEntity(),
             Details = source.Details is null ? null : AssetCategoryDetailsDto.FromEntity(source.Details)!.ToEntity(),
             CustomFields = source.CustomFields.Select(field => new AssetCategoryCustomField
             {
@@ -310,6 +313,7 @@ public static class AssetCategoryEndpoints
         IAssetCategoryRepository repository,
         IAssetCategoryTypeRepository typeRepository,
         IAssetCustomFieldRepository customFieldRepository,
+        IAssetRegistrationRepository assetRepository,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -317,6 +321,13 @@ public static class AssetCategoryEndpoints
         if (category is null || category.IsDeleted)
         {
             return NotFound(id);
+        }
+
+        // Assets store the category by name.
+        var assetCount = (await assetRepository.CountByCategoryAsync(cancellationToken)).GetValueOrDefault(category.Name);
+        if (assetCount > 0)
+        {
+            return Results.Conflict(new { message = $"Category '{category.Name}' has {assetCount} registered asset(s). Move them to another category first." });
         }
 
         if (await repository.HasChildrenAsync(id, cancellationToken))

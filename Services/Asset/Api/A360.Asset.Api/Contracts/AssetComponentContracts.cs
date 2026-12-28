@@ -21,10 +21,18 @@ public sealed record SaveAssetComponentRequest(
     string? Description,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    bool? Structure = null,
+    string? Entity = null,
+    DateTime? RemovalDate = null,
+    DateTime? WarrantyExpiry = null)
 {
     public const string DefaultStatus = "Active";
     public const string DefaultLifecycleUnit = "Running hours";
+    public const string DefaultEntity = "Installed Component";
+
+    public static readonly string[] Statuses = ["Active", "Under Maintenance", "Needs Replacement", "Inactive"];
+    public static readonly string[] Entities = ["Asset", "Sub-asset", "Installed Component", "Spare Part", "Consumable"];
 
     public AssetComponent ToEntity(string assetRegistrationId, CurrentUser? currentUser)
     {
@@ -53,8 +61,11 @@ public sealed record SaveAssetComponentRequest(
     {
         component.ParentComponentId = ContractText.TrimOrNull(ParentComponentId);
         component.ComponentName = ComponentName!.Trim();
-        component.ComponentTag = ComponentTag!.Trim();
-        component.Status = ContractText.TrimOrNull(Status) ?? DefaultStatus;
+        // A structure node may have no tag; the endpoint gives it one so tags stay unique per asset.
+        component.ComponentTag = ComponentTag?.Trim() ?? string.Empty;
+        component.Status = ContractText.TrimOrNull(Status) is { } status
+            ? Statuses.FirstOrDefault(known => string.Equals(known, status, StringComparison.OrdinalIgnoreCase)) ?? status
+            : DefaultStatus;
         component.Model = ContractText.TrimOrNull(Model);
         component.Manufacturer = ContractText.TrimOrNull(Manufacturer);
         component.PartNumber = ContractText.TrimOrNull(PartNumber);
@@ -65,8 +76,23 @@ public sealed record SaveAssetComponentRequest(
         component.LifecycleRatedLife = LifecycleRatedLife ?? 0;
         component.LifecycleUnit = ContractText.TrimOrNull(LifecycleUnit) ?? DefaultLifecycleUnit;
         component.Description = ContractText.TrimOrNull(Description);
+        component.Structure = Structure ?? false;
+        component.Entity = ContractText.TrimOrNull(Entity) is { } entity
+            ? Entities.FirstOrDefault(known => string.Equals(known, entity, StringComparison.OrdinalIgnoreCase)) ?? entity
+            : DefaultEntity;
+        component.RemovalDate = ContractText.DateOnly(RemovalDate);
+        component.WarrantyExpiry = ContractText.DateOnly(WarrantyExpiry);
     }
 }
+
+/// <summary>Sets one status on several components of the asset at once.</summary>
+public sealed record UpdateAssetComponentStatusRequest(
+    IReadOnlyList<string>? ComponentIds,
+    string? Status);
+
+public sealed record UpdateAssetComponentStatusResponse(
+    int UpdatedCount,
+    IReadOnlyList<string> NotFoundIds);
 
 /// <param name="LifecyclePercent">Used as a percentage of rated life (e.g. 40 for 4,000 of 10,000); null when the rated life is 0.</param>
 public sealed record AssetComponentResponse(
@@ -94,7 +120,11 @@ public sealed record AssetComponentResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    bool Structure,
+    string Entity,
+    DateTime? RemovalDate,
+    DateTime? WarrantyExpiry)
 {
     public static AssetComponentResponse FromEntity(AssetComponent component, string? parentComponentName, int childCount)
     {
@@ -123,7 +153,11 @@ public sealed record AssetComponentResponse(
             component.UpdatedBy,
             component.UpdatedAt,
             component.ClientId,
-            component.TenantId);
+            component.TenantId,
+            component.Structure,
+            component.Entity ?? SaveAssetComponentRequest.DefaultEntity,
+            component.RemovalDate,
+            component.WarrantyExpiry);
     }
 
     public static decimal? LifecyclePercentOf(AssetComponent component)
@@ -148,4 +182,6 @@ public sealed record AssetComponentNodeResponse(
     string? Status,
     decimal? LifecyclePercent,
     DateTime? ExpectedReplacementDate,
-    IReadOnlyList<AssetComponentNodeResponse> Children);
+    IReadOnlyList<AssetComponentNodeResponse> Children,
+    bool Structure = false,
+    string? Entity = null);

@@ -13,7 +13,10 @@ public sealed record CreateAssetCategoryRequest(
     string? ClientId,
     string? TenantId,
     string? ImageUrl = null,
-    AssetCategoryDetailsDto? Details = null)
+    AssetCategoryDetailsDto? Details = null,
+    string? Icon = null,
+    string? NumberingRule = null,
+    AssetCategoryTemplatesDto? Templates = null)
 {
     public AssetCategory ToEntity(CurrentUser? currentUser)
     {
@@ -25,6 +28,9 @@ public sealed record CreateAssetCategoryRequest(
             Description = ContractText.TrimOrNull(Description),
             Status = ActiveInactiveStatuses.Normalize(Status),
             ImageUrl = ContractText.TrimOrNull(ImageUrl),
+            Icon = ContractText.TrimOrNull(Icon),
+            NumberingRule = AssetCategoryNumberingRule.Normalize(NumberingRule),
+            Templates = (Templates ?? AssetCategoryTemplatesDto.Empty).ToEntity(),
             Details = Details?.ToEntity(),
             CreatedBy = ContractText.FirstNonEmpty(CreatedBy, currentUser?.UserName),
             CreatedAt = DateTime.UtcNow,
@@ -42,8 +48,15 @@ public sealed record UpdateAssetCategoryRequest(
     string? Description,
     string? Status,
     string? ImageUrl,
-    AssetCategoryDetailsDto? Details = null)
+    AssetCategoryDetailsDto? Details = null,
+    string? Icon = null,
+    string? NumberingRule = null,
+    AssetCategoryTemplatesDto? Templates = null)
 {
+    /// <remarks>
+    /// Icon, NumberingRule and Templates left out (null) keep their stored values, as Details does, so a page that
+    /// does not send them leaves them alone; send "" to clear Icon or NumberingRule.
+    /// </remarks>
     public void ApplyTo(AssetCategory category, CurrentUser? currentUser)
     {
         category.ParentCategoryId = ContractText.TrimOrNull(ParentCategoryId);
@@ -56,6 +69,18 @@ public sealed record UpdateAssetCategoryRequest(
         if (Details is not null)
         {
             category.Details = Details.ToEntity();
+        }
+        if (Icon is not null)
+        {
+            category.Icon = ContractText.TrimOrNull(Icon);
+        }
+        if (NumberingRule is not null)
+        {
+            category.NumberingRule = AssetCategoryNumberingRule.Normalize(NumberingRule);
+        }
+        if (Templates is not null)
+        {
+            category.Templates = Templates.ToEntity();
         }
         category.UpdatedBy = currentUser?.UserName;
         category.UpdatedAt = DateTime.UtcNow;
@@ -81,7 +106,10 @@ public sealed record AssetCategoryResponse(
     string? TenantId,
     AssetCategoryDetailsDto? Details,
     int SubcategoryCount = 0,
-    long AssetCount = 0)
+    long AssetCount = 0,
+    string? Icon = null,
+    string? NumberingRule = null,
+    AssetCategoryTemplatesDto? Templates = null)
 {
     /// <param name="categoriesById">All categories, to resolve the parent's name and the inherited fields and attributes.</param>
     /// <param name="assetCountsByName">Registered assets per category name (assets store the category by name); null leaves AssetCount at 0.</param>
@@ -116,8 +144,35 @@ public sealed record AssetCategoryResponse(
             category.TenantId,
             AssetCategoryDetailsDto.FromEntity(category.Details),
             AssetCategoryCounts.Subcategories(category, categoriesById),
-            assetCountsByName?.GetValueOrDefault(category.Name) ?? 0);
+            assetCountsByName?.GetValueOrDefault(category.Name) ?? 0,
+            category.Icon ?? category.Details?.Icon,
+            category.NumberingRule,
+            AssetCategoryTemplatesDto.FromEntity(category.Templates));
     }
+}
+
+public sealed record AssetCategoryTemplatesDto(string? Registration, string? Maintenance, string? Inspection)
+{
+    public static readonly AssetCategoryTemplatesDto Empty = new(null, null, null);
+
+    public AssetCategoryTemplates ToEntity() => new()
+    {
+        Registration = ContractText.TrimOrNull(Registration),
+        Maintenance = ContractText.TrimOrNull(Maintenance),
+        Inspection = ContractText.TrimOrNull(Inspection)
+    };
+
+    public static AssetCategoryTemplatesDto FromEntity(AssetCategoryTemplates? templates) =>
+        templates is null ? Empty : new(templates.Registration, templates.Maintenance, templates.Inspection);
+}
+
+/// <summary>Asset tag pattern of a category, e.g. "{TYPE}-#####": '#' marks the running number.</summary>
+public static class AssetCategoryNumberingRule
+{
+    public const int MaxLength = 24;
+
+    /// <summary>Upper-cased as the screen shows it; null when empty.</summary>
+    public static string? Normalize(string? rule) => ContractText.TrimOrNull(rule)?.ToUpperInvariant();
 }
 
 public static class AssetCategoryCounts
@@ -234,11 +289,19 @@ public static class AssetCategoryCustomFieldTypes
 {
     private static readonly string[] Types = ["Text", "Number", "Date", "Dropdown", "Checkbox"];
 
+    // Other spellings the screens use for a listed type.
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Yes / No"] = "Checkbox", ["Yes/No"] = "Checkbox"
+    };
+
     public static IEnumerable<string> All => Types;
 
-    /// <summary>Returns the type spelled as listed (e.g. "date" → "Date"), or null if it is not listed.</summary>
+    /// <summary>Returns the type spelled as listed (e.g. "date" → "Date", "Yes / No" → "Checkbox"), or null if it is not listed.</summary>
     public static string? Normalize(string? type) =>
-        Types.FirstOrDefault(listed => string.Equals(listed, type?.Trim(), StringComparison.OrdinalIgnoreCase));
+        type is not null && Aliases.TryGetValue(type.Trim(), out var listed)
+            ? listed
+            : Types.FirstOrDefault(listed => string.Equals(listed, type?.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
 public static class AssetCategoryLineage

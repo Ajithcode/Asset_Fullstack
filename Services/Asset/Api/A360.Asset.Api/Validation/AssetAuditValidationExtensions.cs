@@ -59,9 +59,14 @@ public static class AssetAuditValidationExtensions
         }
 
         if (scope.SelectionMethod == AssetAuditOptions.Filter && !saveAsDraft
-            && scope.AssetStatus is null && scope.AssetType is null && scope.Criticality is null)
+            && scope.AssetStatus is null && scope.AssetType is null && scope.Criticality is null && scope.FilterText is null)
         {
-            errors[prefix + "Scope.AssetStatus"] = ["Choose at least one filter: asset status, asset type or criticality"];
+            errors[prefix + "Scope.AssetStatus"] = ["Choose at least one filter: asset status, asset type, criticality or search text"];
+        }
+
+        if (scope.FilterText?.Length > 200)
+        {
+            errors[prefix + "Scope.FilterText"] = ["FilterText cannot be longer than 200 characters"];
         }
 
         var unknown = audit.CriteriaOptions.Where(option => AssetAuditCriteriaOptions.Normalize(option) is null).ToList();

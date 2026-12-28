@@ -11,6 +11,7 @@ public static class AssetDocumentValidationExtensions
     private const int MaxAssets = 100;
     private const int MaxTags = 20;
     private const int TagMaxLength = 50;
+    private const int VersionNoteMaxLength = 120;
 
     public static Dictionary<string, string[]> Validate(this CreateAssetDocumentRequest request)
     {
@@ -27,7 +28,14 @@ public static class AssetDocumentValidationExtensions
         }
 
         ValidateDetails(errors, request.DocumentName, request.DocumentType, request.LifecycleStage, request.Version, request.Description, request.Tags, request.Status);
-        ValidateFile(errors, request.FileName, request.FileUrl, request.FileSize, required: true);
+        ValidateExtras(errors, request.Access, request.VersionNote);
+        // A draft may be saved before its file is uploaded.
+        ValidateFile(errors, request.FileName, request.FileUrl, request.FileSize, required: request.Draft != true);
+
+        if (request.OwnerModule?.Trim().Length > CodeMaxLength)
+        {
+            errors["OwnerModule"] = [$"OwnerModule cannot be longer than {CodeMaxLength} characters"];
+        }
 
         return errors;
     }
@@ -42,9 +50,23 @@ public static class AssetDocumentValidationExtensions
         }
 
         ValidateDetails(errors, request.DocumentName, request.DocumentType, request.LifecycleStage, request.Version, request.Description, request.Tags, request.Status);
+        ValidateExtras(errors, request.Access, request.VersionNote);
         ValidateFile(errors, request.FileName, request.FileUrl, request.FileSize, required: false);
 
         return errors;
+    }
+
+    private static void ValidateExtras(Dictionary<string, string[]> errors, string? access, string? versionNote)
+    {
+        if (!string.IsNullOrWhiteSpace(access) && !AssetDocumentAccessLevels.Options.IsValid(access))
+        {
+            errors["Access"] = [$"Access must be one of: {string.Join(", ", AssetDocumentAccessLevels.Options.All)}"];
+        }
+
+        if (versionNote?.Trim().Length > VersionNoteMaxLength)
+        {
+            errors["VersionNote"] = [$"VersionNote cannot be longer than {VersionNoteMaxLength} characters"];
+        }
     }
 
     private static void ValidateDetails(

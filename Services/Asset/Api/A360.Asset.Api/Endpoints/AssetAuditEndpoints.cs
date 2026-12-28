@@ -212,7 +212,7 @@ public static class AssetAuditEndpoints
             });
         }
 
-        var found = await assetRepository.FindInScopeAsync(ScopeQuery(scope), AssetAuditValidationExtensions.MaxAssets + 1, cancellationToken);
+        var found = await FindInScopeAsync(assetRepository, scope, cancellationToken);
         return Results.Ok(PageAssets(found.Take(AssetAuditValidationExtensions.MaxAssets).Select(asset => ToAuditAsset(asset, [])).ToList(),
             found.Count > AssetAuditValidationExtensions.MaxAssets, search, page, pageSize));
     }
@@ -337,7 +337,7 @@ public static class AssetAuditEndpoints
             return Results.Conflict(new { message = $"Audit reference '{audit.AuditReference}' is already used." });
         }
 
-        var inScope = await assetRepository.FindInScopeAsync(ScopeQuery(audit.Scope), AssetAuditValidationExtensions.MaxAssets + 1, cancellationToken);
+        var inScope = await FindInScopeAsync(assetRepository, audit.Scope, cancellationToken);
         audit.Scope.TotalAssetsInScope = inScope.Count;
 
         if (audit.CurrentStep < CriteriaStep)
@@ -819,15 +819,22 @@ public static class AssetAuditEndpoints
             errors["Remarks"] = [$"Remarks cannot be longer than {MaxRemarksLength} characters"];
         }
 
+        // A few minutes' leeway for clocks ahead of the server.
+        if (request?.CompletedAt is { } completedAt && completedAt.ToUniversalTime() > DateTime.UtcNow.AddMinutes(5))
+        {
+            errors["CompletedAt"] = ["CompletedAt cannot be in the future"];
+        }
+
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
         }
 
         var userName = currentUserAccessor.GetCurrentUser()?.UserName;
+        var completedOn = request?.CompletedAt?.ToUniversalTime() ?? DateTime.UtcNow;
         audit.Status = AssetAuditRepository.CompletedStatus;
-        audit.StartedAt ??= DateTime.UtcNow;
-        audit.CompletedAt = DateTime.UtcNow;
+        audit.StartedAt ??= completedOn;
+        audit.CompletedAt = completedOn;
         // With per-asset results recorded, the count comes from them; otherwise from the request.
         audit.DiscrepancyCount = (await results.GetByAuditAsync(audit.Id, cancellationToken)).Count > 0
             ? await results.CountDiscrepanciesAsync(audit.Id, cancellationToken)
@@ -963,7 +970,7 @@ public static class AssetAuditEndpoints
             return (audit.Assets.ToList(), false);
         }
 
-        var found = await assetRepository.FindInScopeAsync(ScopeQuery(audit.Scope), AssetAuditValidationExtensions.MaxAssets + 1, cancellationToken);
+        var found = await FindInScopeAsync(assetRepository, audit.Scope, cancellationToken);
         var picked = audit.Assets.ToDictionary(asset => asset.AssetRegistrationId, StringComparer.Ordinal);
 
         var assets = found
@@ -975,6 +982,24 @@ public static class AssetAuditEndpoints
         assets.AddRange(audit.Assets.Where(asset => !inScope.Contains(asset.AssetRegistrationId)));
 
         return (assets, found.Count > AssetAuditValidationExtensions.MaxAssets || assets.Count > AssetAuditValidationExtensions.MaxAssets);
+    }
+
+    /// <summary>Assets matching the scope (at most MaxAssets + 1), narrowed by the filter text on tag or name.</summary>
+    private static async Task<IReadOnlyCollection<AssetRegistration>> FindInScopeAsync(
+        IAssetRegistrationRepository assetRepository,
+        AssetAuditScope scope,
+        CancellationToken cancellationToken)
+    {
+        var found = await assetRepository.FindInScopeAsync(ScopeQuery(scope), AssetAuditValidationExtensions.MaxAssets + 1, cancellationToken);
+        if (scope.SelectionMethod != AssetAuditOptions.Filter || string.IsNullOrWhiteSpace(scope.FilterText))
+        {
+            return found;
+        }
+
+        var text = scope.FilterText.Trim();
+        return found
+            .Where(asset => $"{asset.BasicInformation.AssetTag} {asset.BasicInformation.AssetName}".Contains(text, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 
     private static AssetScopeQuery ScopeQuery(AssetAuditScope scope) => new(

@@ -9,23 +9,24 @@ public static class AssetRegistrationOptions
 {
     // Step 1: Basic Information.
     public static readonly OptionList Statuses =
-        new("Active", "Inactive", "In Storage", "Under Maintenance", "In Repair", "Out of Service", "Lost", "Disposed");
+        new("Active", "Inactive", "In Storage", "Under Maintenance", "In Repair", "Out of Service", "Lost", "Disposed",
+            "Retired", "Standby");
 
     // Step 2: Classification.
     public static readonly OptionList FunctionPurposes =
         new("Backup Power", "Primary Power", "Production", "Cooling", "Heating", "Ventilation", "Lighting",
             "Safety & Security", "Fire Protection", "Material Handling", "Transportation", "IT & Communication",
-            "Office Use", "Other");
+            "Office Use", "Support / Utility", "Other");
 
     public static readonly OptionList TaggingMethods = new("Barcode", "RFID", "BLE", "QR Code");
 
     public static readonly OptionList ComplianceCategories =
         new("Safety Critical Equipment", "Statutory Inspection Required", "Environmental", "Fire & Life Safety",
-            "Electrical Safety", "Pressure Equipment", "Lifting Equipment", "Not Applicable");
+            "Electrical Safety", "Pressure Equipment", "Lifting Equipment", "Regulatory Inspection", "Not Applicable");
 
     public static readonly OptionList LifecycleStages =
         new("Planned", "Procured", "Received", "Installed", "Commissioned", "In Use", "Under Maintenance",
-            "Idle", "Retired", "Disposed");
+            "Under Repair", "Idle", "Retired", "Disposed");
 
     // Step 3: Location & Assignment.
     public static readonly OptionList OwnershipTypes =

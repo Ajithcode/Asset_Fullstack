@@ -295,6 +295,7 @@ public static class AssetRegistrationEndpoints
 
     private static async Task<IResult> SubmitDraftAsync(
         string assetRegistrationId,
+        [FromQuery] bool? allowDuplicates,
         IAssetRegistrationDraftRepository draftRepository,
         IAssetRegistrationRepository assetRegistrationRepository,
         ICurrentUserAccessor currentUserAccessor,
@@ -325,6 +326,17 @@ public static class AssetRegistrationEndpoints
             if (assetTagConflict is not null)
             {
                 return assetTagConflict;
+            }
+
+            // A shared serial number or barcode / QR / RFID / NFC value is only a possible duplicate:
+            // the user can review it and register anyway with allowDuplicates=true.
+            if (allowDuplicates != true)
+            {
+                var duplicateConflict = await CheckPossibleDuplicatesAsync(draft, assetRegistrationRepository, cancellationToken);
+                if (duplicateConflict is not null)
+                {
+                    return duplicateConflict;
+                }
             }
 
             var currentUser = currentUserAccessor.GetCurrentUser();
@@ -378,15 +390,25 @@ public static class AssetRegistrationEndpoints
         string? criticality = null,
         string? manufacturer = null,
         string? condition = null,
+        string? lifecycle = null,
+        string? maintenanceDue = null,
         string? sortBy = null,
         string? sortDirection = null,
         int page = 1,
         int pageSize = AssetRegistrationRepository.DefaultPageSize)
     {
+        if (!AssetListMaintenanceDue.IsValid(maintenanceDue))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["maintenanceDue"] = [$"maintenanceDue must be one of: {string.Join(", ", AssetListMaintenanceDue.All)}"]
+            });
+        }
+
         var sortDescending = string.Equals(sortDirection, "desc", StringComparison.OrdinalIgnoreCase);
 
         var result = await assetRegistrationRepository.QueryAsync(
-            new AssetRegistrationQuery(search, category, assetType, status, locationId, department, custodianUserId, criticality, manufacturer, sortBy, sortDescending, page, pageSize, condition),
+            new AssetRegistrationQuery(search, category, assetType, status, locationId, department, custodianUserId, criticality, manufacturer, sortBy, sortDescending, page, pageSize, condition, lifecycle, maintenanceDue),
             cancellationToken);
 
         return Results.Ok(AssetRegistrationListResponse.FromResult(
@@ -653,6 +675,51 @@ public static class AssetRegistrationEndpoints
         }
 
         return null;
+    }
+
+    private static async Task<IResult?> CheckPossibleDuplicatesAsync(
+        AssetRegistrationDraft draft,
+        IAssetRegistrationRepository assetRegistrationRepository,
+        CancellationToken cancellationToken)
+    {
+        var basic = draft.BasicInformation ?? new AssetBasicInformation();
+        var identifiers = new[] { basic.Barcode, basic.QrCode, basic.RfidTagId, basic.NfcUid }
+            .Concat((draft.AdditionalInformation?.Identifiers ?? []).Select(identifier => identifier.Value))
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var matches = await assetRegistrationRepository.FindPossibleDuplicatesAsync(basic.SerialNumber, identifiers, draft.AssetRegistrationId, cancellationToken);
+        if (matches.Count == 0)
+        {
+            return null;
+        }
+
+        bool Same(string? value, string? other) => !string.IsNullOrWhiteSpace(value) && string.Equals(value.Trim(), other?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        var duplicates = matches.Select(match =>
+        {
+            var fields = new List<string>();
+            if (Same(basic.SerialNumber, match.BasicInformation.SerialNumber))
+            {
+                fields.Add("Serial Number");
+            }
+
+            var matchCodes = new[] { match.BasicInformation.Barcode, match.BasicInformation.QrCode, match.BasicInformation.RfidTagId, match.BasicInformation.NfcUid };
+            if (identifiers.Any(code => matchCodes.Any(matchCode => Same(code, matchCode))))
+            {
+                fields.Add("Barcode / QR / RFID / NFC");
+            }
+
+            return new { assetRegistrationId = match.AssetRegistrationId, assetTag = match.BasicInformation.AssetTag, assetName = match.BasicInformation.AssetName, fields };
+        }).ToList();
+
+        return Results.Conflict(new
+        {
+            message = "Possible duplicate: another registered asset has the same serial number or barcode / QR / RFID / NFC value. Use a new value, or submit again with allowDuplicates=true to register anyway.",
+            duplicates
+        });
     }
 
     private static IResult DraftNotFound(string assetRegistrationId)

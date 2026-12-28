@@ -10,12 +10,35 @@ public static class AssetCategoryValidationExtensions
 
     public static Dictionary<string, string[]> Validate(this CreateAssetCategoryRequest request)
     {
-        return ValidateDetails(ValidateFields(request.Name, request.Code, request.Description, request.Status), request.Details);
+        var errors = ValidateDetails(ValidateFields(request.Name, request.Code, request.Description, request.Status), request.Details);
+        ValidateNumberingRule(errors, request.NumberingRule);
+        return errors;
     }
 
     public static Dictionary<string, string[]> Validate(this UpdateAssetCategoryRequest request)
     {
-        return ValidateDetails(ValidateFields(request.Name, request.Code, request.Description, request.Status), request.Details);
+        var errors = ValidateDetails(ValidateFields(request.Name, request.Code, request.Description, request.Status), request.Details);
+        ValidateNumberingRule(errors, request.NumberingRule);
+        return errors;
+    }
+
+    // Empty is allowed: the category then inherits its ancestor's rule.
+    private static void ValidateNumberingRule(Dictionary<string, string[]> errors, string? numberingRule)
+    {
+        var rule = numberingRule?.Trim();
+        if (string.IsNullOrEmpty(rule))
+        {
+            return;
+        }
+
+        if (!rule.Contains('#'))
+        {
+            errors["NumberingRule"] = ["A numbering rule needs a running number, e.g. {TYPE}-#####"];
+        }
+        else if (rule.Length > AssetCategoryNumberingRule.MaxLength)
+        {
+            errors["NumberingRule"] = [$"NumberingRule cannot be longer than {AssetCategoryNumberingRule.MaxLength} characters"];
+        }
     }
 
     public static Dictionary<string, string[]> Validate(this DuplicateAssetCategoryRequest request)

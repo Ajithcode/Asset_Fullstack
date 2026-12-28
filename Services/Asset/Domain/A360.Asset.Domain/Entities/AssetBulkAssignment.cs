@@ -143,6 +143,10 @@ public sealed class AssetBulkAssignmentValues
 
     [BsonElement("notes")]
     public string? Notes { get; set; }
+
+    // Optional Assignment Type (role), e.g. "Custodianship"; see AssetAssignmentRecord.Role.
+    [BsonElement("role")]
+    public string? Role { get; set; }
 }
 
 public sealed class AssetBulkAssignmentIssue
@@ -212,6 +216,9 @@ public sealed class AssetBulkAssignmentResolved
     // The active assignment the asset is already in, e.g. "ASG-000012".
     [BsonElement("current_assignment_number")]
     public string? CurrentAssignmentNumber { get; set; }
+
+    [BsonElement("role")]
+    public string? Role { get; set; }
 }
 
 /// <summary>Step 4: values applied to every row that leaves them blank.</summary>

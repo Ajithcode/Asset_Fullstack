@@ -25,6 +25,7 @@ public static class AssetComponentEndpoints
         group.MapGet("/summary", GetComponentSummaryAsync).WithName("GetAssetComponentSummary");
         group.MapGet("/{componentId}", GetComponentByIdAsync).WithName("GetAssetComponentById");
         group.MapPost("", CreateComponentAsync).WithName("CreateAssetComponent");
+        group.MapPut("/status", UpdateComponentStatusAsync).WithName("UpdateAssetComponentStatus");
         group.MapPut("/{componentId}", UpdateComponentAsync).WithName("UpdateAssetComponent");
         group.MapDelete("/{componentId}", DeleteComponentAsync).WithName("DeleteAssetComponent");
 
@@ -39,6 +40,7 @@ public static class AssetComponentEndpoints
         string? search = null,
         string? status = null,
         string? parentComponentId = null,
+        string? entity = null,
         int page = 1,
         int pageSize = DefaultPageSize)
     {
@@ -63,6 +65,12 @@ public static class AssetComponentEndpoints
         if (!string.IsNullOrWhiteSpace(status))
         {
             components = components.Where(component => string.Equals(component.Status, status.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrWhiteSpace(entity))
+        {
+            components = components.Where(component => string.Equals(
+                component.Entity ?? SaveAssetComponentRequest.DefaultEntity, entity.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
         // "root" lists top-level components; an id lists that component's direct children.
@@ -153,6 +161,7 @@ public static class AssetComponentEndpoints
         }
 
         var component = request.ToEntity(assetRegistrationId, currentUserAccessor.GetCurrentUser());
+        await AssignStructureTagAsync(component, repository, cancellationToken);
 
         var problem = await CheckParentAndTagAsync(component, null, repository, cancellationToken);
         if (problem is not null)
@@ -177,19 +186,33 @@ public static class AssetComponentEndpoints
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
-        var validationErrors = request.Validate();
-        if (validationErrors.Count > 0)
-        {
-            return Results.ValidationProblem(validationErrors);
-        }
-
         var component = await repository.GetByIdAsync(componentId, cancellationToken);
         if (component is null || component.IsDeleted || component.AssetRegistrationId != assetRegistrationId)
         {
             return ComponentNotFound(componentId);
         }
 
+        var validationErrors = request.Validate();
+
+        // A component saved before the status list was fixed may keep the status it already has.
+        if (string.Equals(request.Status?.Trim(), component.Status, StringComparison.OrdinalIgnoreCase))
+        {
+            validationErrors.Remove("Status");
+        }
+
+        if (validationErrors.Count > 0)
+        {
+            return Results.ValidationProblem(validationErrors);
+        }
+
+        var previousTag = component.ComponentTag;
         request.ApplyTo(component, currentUserAccessor.GetCurrentUser());
+        if (string.IsNullOrEmpty(component.ComponentTag))
+        {
+            component.ComponentTag = previousTag;
+        }
+
+        await AssignStructureTagAsync(component, repository, cancellationToken);
 
         var problem = await CheckParentAndTagAsync(component, componentId, repository, cancellationToken);
         if (problem is not null)
@@ -205,6 +228,59 @@ public static class AssetComponentEndpoints
         await eventLogger.LogAsync(EntityType, component.ComponentTag, $"{assetRegistrationId} - {component.ComponentName}", EventAction.Updated, cancellationToken);
 
         return Results.Ok(new ComponentLookup(await repository.GetByAssetAsync(assetRegistrationId, cancellationToken)).ToResponse(component));
+    }
+
+    /// <summary>Sets one status on several components of the asset, e.g. marking checked rows "Needs Replacement".</summary>
+    private static async Task<IResult> UpdateComponentStatusAsync(
+        string assetRegistrationId,
+        UpdateAssetComponentStatusRequest request,
+        IAssetComponentRepository repository,
+        IAssetRegistrationRepository assetRepository,
+        ICurrentUserAccessor currentUserAccessor,
+        IEventLogger eventLogger,
+        CancellationToken cancellationToken)
+    {
+        var validationErrors = request.Validate();
+        if (validationErrors.Count > 0)
+        {
+            return Results.ValidationProblem(validationErrors);
+        }
+
+        if (await assetRepository.GetByAssetRegistrationIdAsync(assetRegistrationId, cancellationToken) is null)
+        {
+            return AssetNotFound(assetRegistrationId);
+        }
+
+        var status = SaveAssetComponentRequest.Statuses.First(known => string.Equals(known, request.Status!.Trim(), StringComparison.OrdinalIgnoreCase));
+        var componentsById = (await repository.GetByAssetAsync(assetRegistrationId, cancellationToken)).ToDictionary(component => component.Id);
+        var currentUser = currentUserAccessor.GetCurrentUser();
+        var notFound = new List<string>();
+        var updated = 0;
+
+        foreach (var componentId in request.ComponentIds!.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).Distinct())
+        {
+            if (!componentsById.TryGetValue(componentId, out var component))
+            {
+                notFound.Add(componentId);
+                continue;
+            }
+
+            component.Status = status;
+            component.UpdatedBy = currentUser?.UserName;
+            component.UpdatedAt = DateTime.UtcNow;
+
+            if (await repository.UpdateAsync(componentId, component, cancellationToken))
+            {
+                updated++;
+                await eventLogger.LogAsync(EntityType, component.ComponentTag, $"{assetRegistrationId} - {component.ComponentName}", EventAction.Updated, cancellationToken);
+            }
+            else
+            {
+                notFound.Add(componentId);
+            }
+        }
+
+        return Results.Ok(new UpdateAssetComponentStatusResponse(updated, notFound));
     }
 
     private static async Task<IResult> DeleteComponentAsync(
@@ -269,6 +345,27 @@ public static class AssetComponentEndpoints
         }
 
         return null;
+    }
+
+    // A structure node saved without a tag gets the next free STR-### tag, keeping tags unique per asset.
+    private static async Task AssignStructureTagAsync(AssetComponent component, IAssetComponentRepository repository, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrEmpty(component.ComponentTag))
+        {
+            return;
+        }
+
+        var used = (await repository.GetByAssetAsync(component.AssetRegistrationId, cancellationToken))
+            .Select(existing => existing.ComponentTag)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var number = 1;
+        while (used.Contains($"STR-{number:D3}"))
+        {
+            number++;
+        }
+
+        component.ComponentTag = $"STR-{number:D3}";
     }
 
     // Walks up from the proposed parent; reaching the component being moved means the move would create a loop.

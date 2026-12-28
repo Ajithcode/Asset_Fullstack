@@ -6,6 +6,8 @@ public static class AssetRelationshipValidationExtensions
 {
     private const int MaxMainAssets = 100;
     private const int MaxSubAssets = 200;
+    private const int TextMaxLength = 200;
+    private const int RemarksMaxLength = 500;
 
     public static Dictionary<string, string[]> Validate(this SaveAssetRelationshipsRequest request)
     {
@@ -96,6 +98,36 @@ public static class AssetRelationshipValidationExtensions
             if (!string.IsNullOrWhiteSpace(subAsset.RelationshipType) && !AssetRelationshipTypes.IsValid(subAsset.RelationshipType))
             {
                 errors[$"{itemPrefix}.RelationshipType"] = [$"RelationshipType must be one of: {string.Join(", ", AssetRelationshipTypes.All)}"];
+            }
+
+            if (!string.IsNullOrWhiteSpace(subAsset.Direction) && AssetRelationshipDirections.Normalize(subAsset.Direction) is null)
+            {
+                errors[$"{itemPrefix}.Direction"] = [$"Direction must be one of: {string.Join(", ", AssetRelationshipDirections.All)}"];
+            }
+
+            if (!string.IsNullOrWhiteSpace(subAsset.Status) && AssetRelationshipLinkStatuses.Normalize(subAsset.Status) is null)
+            {
+                errors[$"{itemPrefix}.Status"] = [$"Status must be one of: {string.Join(", ", AssetRelationshipLinkStatuses.All)}"];
+            }
+
+            if (subAsset.Since is { } since && subAsset.To is { } to && to.Date < since.Date)
+            {
+                errors[$"{itemPrefix}.To"] = ["To cannot be before Since"];
+            }
+
+            if (subAsset.Description?.Trim().Length > RemarksMaxLength)
+            {
+                errors[$"{itemPrefix}.Description"] = [$"Description cannot be longer than {RemarksMaxLength} characters"];
+            }
+
+            if (subAsset.Reference?.Trim().Length > TextMaxLength)
+            {
+                errors[$"{itemPrefix}.Reference"] = [$"Reference cannot be longer than {TextMaxLength} characters"];
+            }
+
+            if (subAsset.Remarks?.Trim().Length > RemarksMaxLength)
+            {
+                errors[$"{itemPrefix}.Remarks"] = [$"Remarks cannot be longer than {RemarksMaxLength} characters"];
             }
 
             index++;

@@ -1,4 +1,5 @@
 ﻿using A360.Asset.Domain.Entities;
+using A360.Asset.Repository.Repositories;
 
 namespace A360.Asset.Api.Contracts;
 
@@ -15,6 +16,9 @@ namespace A360.Asset.Api.Contracts;
 /// </param>
 /// <param name="Remarks">Assignment Notes on step 2.</param>
 /// <param name="Notes">Notes / Remarks on step 3.</param>
+/// <param name="Role">Assignment Type (role), one of AssetAssignmentRoles.All.</param>
+/// <param name="RequireAcceptance">The assignee must accept; the assignment starts with Acceptance "Pending" (otherwise "Not Required").</param>
+/// <param name="RequireApproval">The assignment must be approved; it starts with Approval "Pending" (otherwise "Approved").</param>
 public sealed record CreateAssetAssignmentRequest(
     string? SelectionMode,
     IReadOnlyCollection<string>? AssetRegistrationIds,
@@ -38,7 +42,12 @@ public sealed record CreateAssetAssignmentRequest(
     AssetAssignmentCustomFieldsRequest? CustomFields,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId);
+    string? TenantId,
+    string? Role = null,
+    bool RequireAcceptance = false,
+    string? AcceptanceMethod = null,
+    bool RequireApproval = false,
+    string? Approver = null);
 
 public sealed record AssetAssignmentEmployeeRequest(
     string? EmployeeId,
@@ -284,7 +293,11 @@ public sealed record AssetAssignmentListResponse(
 public sealed record AssetAssignmentOptionsResponse(
     IEnumerable<string> AssignTo,
     IEnumerable<string> OtherEntityTypes,
-    IEnumerable<string> SelectionModes);
+    IEnumerable<string> SelectionModes,
+    IEnumerable<string>? Roles = null,
+    IEnumerable<string>? AcceptanceStatuses = null,
+    IEnumerable<string>? ApprovalStatuses = null,
+    IEnumerable<string>? Statuses = null);
 
 public static class AssetAssignmentTargets
 {
@@ -295,11 +308,67 @@ public static class AssetAssignmentTargets
 
     public static IEnumerable<string> All => [Employee, Department, Location, OtherEntity];
 
+    // The Assignments screen calls the fourth assignee type "Other".
+    public const string OtherAlias = "Other";
+
     public static bool IsValid(string? target) => Normalize(target) is not null;
 
-    /// <summary>Standard spelling, e.g. "other entity" as "Other Entity"; null when not recognised.</summary>
+    /// <summary>Standard spelling, e.g. "other entity" or "Other" as "Other Entity"; null when not recognised.</summary>
     public static string? Normalize(string? target) =>
-        All.FirstOrDefault(value => string.Equals(value, target?.Trim(), StringComparison.OrdinalIgnoreCase));
+        string.Equals(target?.Trim(), OtherAlias, StringComparison.OrdinalIgnoreCase)
+            ? OtherEntity
+            : All.FirstOrDefault(value => string.Equals(value, target?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>Assignment Type: the role the assignee plays for the asset. One asset can hold several roles at once.</summary>
+public static class AssetAssignmentRoles
+{
+    public static IEnumerable<string> All => ["Ownership", "Custodianship", "User", "Location", "Project", "Temporary", "Customer"];
+
+    public static bool IsValid(string? role) => Normalize(role) is not null;
+
+    public static string? Normalize(string? role) =>
+        All.FirstOrDefault(value => string.Equals(value, role?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Whether an active assignment holding <paramref name="existingRole"/> stands in the way of a new one with
+    /// <paramref name="newRole"/>: always when either has no role, otherwise only for the same role.
+    /// </summary>
+    public static bool Clashes(string? existingRole, string? newRole) =>
+        newRole is null || existingRole is null || string.Equals(existingRole, newRole, StringComparison.OrdinalIgnoreCase);
+}
+
+public static class AssetAssignmentAcceptanceStatuses
+{
+    public const string Accepted = "Accepted";
+    public const string Pending = "Pending";
+    public const string Declined = "Declined";
+    public const string NotRequired = "Not Required";
+
+    public static IEnumerable<string> All => [Accepted, Pending, Declined, NotRequired];
+}
+
+public static class AssetAssignmentApprovalStatuses
+{
+    public const string Approved = "Approved";
+    public const string Pending = "Pending";
+    public const string Rejected = "Rejected";
+
+    public static IEnumerable<string> All => [Approved, Pending, Rejected];
+}
+
+/// <summary>An active assignment is overdue once its expected return date (ToDate, or the other entity's expected return) has passed.</summary>
+public static class AssetAssignmentOverdue
+{
+    public const string Status = "Overdue";
+
+    public static DateTime? ExpectedReturnDate(AssetAssignmentRecord assignment) =>
+        assignment.ToDate ?? assignment.OtherEntity?.ExpectedReturnDate;
+
+    public static bool IsOverdue(AssetAssignmentRecord assignment, DateTime? today = null) =>
+        string.Equals(assignment.Status, AssetAssignmentRepository.ActiveStatus, StringComparison.Ordinal)
+        && ExpectedReturnDate(assignment) is { } expected
+        && expected.Date < (today ?? DateTime.UtcNow).Date;
 }
 
 public static class AssetAssignmentOtherEntityTypes
@@ -359,6 +428,8 @@ internal static class AssetAssignmentAssets
 }
 
 /// <param name="AssignedToName">The employee, department, site or entity name, for the summary panel.</param>
+/// <param name="IsOverdue">Active and its expected return date has passed.</param>
+/// <param name="DisplayStatus">Status as the list shows it: "Overdue" for an overdue active assignment, otherwise Status.</param>
 public sealed record AssetAssignmentResponse(
     string Id,
     string AssignmentNumber,
@@ -391,10 +462,24 @@ public sealed record AssetAssignmentResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? Role,
+    bool RequireAcceptance,
+    string? AcceptanceMethod,
+    string? Acceptance,
+    string? SignedBy,
+    DateTime? SignedOn,
+    bool RequireApproval,
+    string? Approver,
+    string? Approval,
+    string? ApprovedBy,
+    bool IsOverdue,
+    string? DisplayStatus)
 {
     public static AssetAssignmentResponse FromEntity(AssetAssignmentRecord assignment)
     {
+        var isOverdue = AssetAssignmentOverdue.IsOverdue(assignment);
+
         return new AssetAssignmentResponse(
             assignment.Id,
             assignment.AssignmentNumber,
@@ -427,6 +512,18 @@ public sealed record AssetAssignmentResponse(
             assignment.UpdatedBy,
             assignment.UpdatedAt,
             assignment.ClientId,
-            assignment.TenantId);
+            assignment.TenantId,
+            assignment.Role,
+            assignment.RequireAcceptance,
+            assignment.AcceptanceMethod,
+            assignment.Acceptance,
+            assignment.SignedBy,
+            assignment.SignedOn,
+            assignment.RequireApproval,
+            assignment.Approver,
+            assignment.Approval,
+            assignment.ApprovedBy,
+            isOverdue,
+            isOverdue ? AssetAssignmentOverdue.Status : assignment.Status);
     }
 }

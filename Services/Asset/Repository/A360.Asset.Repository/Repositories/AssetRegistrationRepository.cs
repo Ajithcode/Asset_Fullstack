@@ -26,7 +26,14 @@ public sealed class AssetRegistrationRepository
         ["status"] = "basic_information.status",
         ["criticality"] = CriticalityRankField,
         ["nextMaintenance"] = "additional_information.operational.next_maintenance_date",
-        ["createdAt"] = "created_at"
+        ["createdAt"] = "created_at",
+        ["manufacturer"] = "purchase_warranty.purchase.manufacturer",
+        ["model"] = "basic_information.model",
+        ["condition"] = "basic_information.condition",
+        ["warranty"] = "purchase_warranty.warranty.warranty_end_date",
+        ["lifecycle"] = "classification.lifecycle_stage",
+        ["subCategory"] = "classification.sub_category",
+        ["serialNumber"] = "basic_information.serial_number"
     };
 
     // Criticality sorts by severity (Low → Critical) rather than alphabetically.
@@ -155,11 +162,16 @@ public sealed class AssetRegistrationRepository
                 Builders<AssetRegistration>.Filter.Regex(asset => asset.BasicInformation.Barcode, pattern),
                 Builders<AssetRegistration>.Filter.Regex(asset => asset.BasicInformation.RfidTagId, pattern),
                 Builders<AssetRegistration>.Filter.Regex(asset => asset.BasicInformation.NfcUid, pattern),
+                Builders<AssetRegistration>.Filter.Regex(asset => asset.BasicInformation.QrCode, pattern),
+                Builders<AssetRegistration>.Filter.Regex(asset => asset.BasicInformation.Model, pattern),
+                Builders<AssetRegistration>.Filter.Regex(asset => asset.Classification.SubCategory, pattern),
                 Builders<AssetRegistration>.Filter.Regex(asset => asset.AssetRegistrationId, pattern)));
         }
 
         AddEquals(filters, asset => asset.Classification.Category, query.Category);
         AddEquals(filters, asset => asset.Classification.AssetType, query.AssetType);
+        AddEquals(filters, asset => asset.Classification.LifecycleStage, query.LifecycleStage);
+        AddMaintenanceDue(filters, query.MaintenanceDue);
         AddEquals(filters, asset => asset.Classification.Department, query.Department);
         AddEquals(filters, asset => asset.Classification.Criticality, query.Criticality);
         AddEquals(filters, asset => asset.LocationAssignment.Assignment.AssignedToUserId, query.CustodianUserId);
@@ -248,6 +260,8 @@ public sealed class AssetRegistrationRepository
         var projection = Builders<AssetRegistration>.Projection
             .Include(asset => asset.BasicInformation.Status)
             .Include(asset => asset.BasicInformation.Condition)
+            .Include(asset => asset.BasicInformation.Model)
+            .Include(asset => asset.Classification.LifecycleStage)
             .Include(asset => asset.Classification.Category)
             .Include(asset => asset.Classification.AssetType)
             .Include(asset => asset.Classification.Department)
@@ -364,6 +378,86 @@ public sealed class AssetRegistrationRepository
         return counts;
     }
 
+    public async Task<IReadOnlyCollection<AssetRegistration>> FindPossibleDuplicatesAsync(
+        string? serialNumber,
+        IReadOnlyCollection<string> identifiers,
+        string? excludeAssetRegistrationId,
+        CancellationToken cancellationToken = default)
+    {
+        static string[] Spellings(IEnumerable<string> values) => values
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim())
+            .SelectMany(value => new[] { value, value.ToUpperInvariant(), value.ToLowerInvariant() })
+            .Distinct()
+            .ToArray();
+
+        var serials = Spellings(serialNumber is null ? [] : [serialNumber]);
+        var codes = Spellings(identifiers);
+        if (serials.Length == 0 && codes.Length == 0)
+        {
+            return [];
+        }
+
+        var filter = Builders<AssetRegistration>.Filter;
+        var matchFilters = new List<FilterDefinition<AssetRegistration>>();
+        if (serials.Length > 0)
+        {
+            matchFilters.Add(filter.In(asset => asset.BasicInformation.SerialNumber, serials));
+        }
+
+        if (codes.Length > 0)
+        {
+            matchFilters.Add(filter.In(asset => asset.BasicInformation.Barcode, codes));
+            matchFilters.Add(filter.In(asset => asset.BasicInformation.QrCode, codes));
+            matchFilters.Add(filter.In(asset => asset.BasicInformation.RfidTagId, codes));
+            matchFilters.Add(filter.In(asset => asset.BasicInformation.NfcUid, codes));
+        }
+
+        return await Collection
+            .Find(filter.And(
+                filter.Eq(asset => asset.IsDeleted, false),
+                filter.Ne(asset => asset.AssetRegistrationId, excludeAssetRegistrationId),
+                filter.Or(matchFilters)))
+            .Limit(10)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<IReadOnlyDictionary<string, long>> CountByModelAsync(CancellationToken cancellationToken = default)
+    {
+        return CountByFieldAsync("$basic_information.model", cancellationToken);
+    }
+
+    public Task<IReadOnlyDictionary<string, long>> CountByAssetTypeAsync(CancellationToken cancellationToken = default)
+    {
+        return CountByFieldAsync("$classification.asset_type", cancellationToken);
+    }
+
+    private async Task<IReadOnlyDictionary<string, long>> CountByFieldAsync(string field, CancellationToken cancellationToken)
+    {
+        var groups = await Collection.Aggregate()
+            .Match(asset => !asset.IsDeleted)
+            .Group(new BsonDocument
+            {
+                ["_id"] = field,
+                ["count"] = new BsonDocument("$sum", 1)
+            })
+            .ToListAsync(cancellationToken);
+
+        var counts = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in groups)
+        {
+            if (!group["_id"].IsString || string.IsNullOrWhiteSpace(group["_id"].AsString))
+            {
+                continue;
+            }
+
+            var name = group["_id"].AsString.Trim();
+            counts[name] = counts.GetValueOrDefault(name) + group["count"].ToInt64();
+        }
+
+        return counts;
+    }
+
     public async Task<long> CountForExportAsync(AssetExportQuery query, CancellationToken cancellationToken = default)
     {
         return await Collection.CountDocumentsAsync(ExportFilter(query), cancellationToken: cancellationToken);
@@ -417,6 +511,33 @@ public sealed class AssetRegistrationRepository
         }
 
         return Builders<AssetRegistration>.Filter.And(filters);
+    }
+
+    private static void AddMaintenanceDue(List<FilterDefinition<AssetRegistration>> filters, string? maintenanceDue)
+    {
+        if (string.IsNullOrWhiteSpace(maintenanceDue))
+        {
+            return;
+        }
+
+        var filter = Builders<AssetRegistration>.Filter;
+        var today = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+
+        switch (maintenanceDue.Trim().ToLowerInvariant())
+        {
+            case AssetListMaintenanceDue.None:
+                filters.Add(filter.Eq(asset => asset.AdditionalInformation.Operational.NextMaintenanceDate, null));
+                break;
+            case AssetListMaintenanceDue.Overdue:
+                filters.Add(filter.Lt(asset => asset.AdditionalInformation.Operational.NextMaintenanceDate, today));
+                break;
+            case AssetListMaintenanceDue.Within30Days:
+            case AssetListMaintenanceDue.Within90Days:
+                var days = int.Parse(maintenanceDue.Trim());
+                filters.Add(filter.Gte(asset => asset.AdditionalInformation.Operational.NextMaintenanceDate, today));
+                filters.Add(filter.Lt(asset => asset.AdditionalInformation.Operational.NextMaintenanceDate, today.AddDays(days + 1)));
+                break;
+        }
     }
 
     private static void AddEquals(

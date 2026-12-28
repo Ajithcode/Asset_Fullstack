@@ -22,6 +22,8 @@ public static class AssetDisposalValidationExtensions
     private const int PhoneMaxLength = 30;
     private const int RemarksMaxLength = 500;
     private const int JustificationMaxLength = 1000;
+    private const int MaxChecks = 100;
+    private const int CheckKeyMaxLength = 50;
 
     private static readonly string[] AttachmentTypes = ["PDF", "DOC", "DOCX", "XLS", "XLSX", "JPG", "JPEG", "PNG", "ZIP"];
 
@@ -79,6 +81,33 @@ public static class AssetDisposalValidationExtensions
         }
     }
 
+    /// <summary>Pre-disposal checks sent with step 2.</summary>
+    public static void ValidateChecks(this AssetDisposalRequest request, Dictionary<string, string[]> errors)
+    {
+        if (request.Checks.Count > MaxChecks)
+        {
+            errors["Checks"] = [$"At most {MaxChecks} checks can be recorded"];
+            return;
+        }
+
+        var index = 0;
+        foreach (var check in request.Checks)
+        {
+            Required(errors, $"Checks[{index}].Key", check.Key);
+            MaxLength(errors, $"Checks[{index}].Key", check.Key, CheckKeyMaxLength);
+            Option(errors, $"Checks[{index}].State", check.State, AssetDisposalOptions.CheckStates, saveAsDraft: true);
+            MaxLength(errors, $"Checks[{index}].Detail", check.Detail, RemarksMaxLength);
+            index++;
+        }
+    }
+
+    /// <summary>Text of a note added to a request.</summary>
+    public static void ValidateNote(string? text, Dictionary<string, string[]> errors)
+    {
+        Required(errors, "Text", text);
+        MaxLength(errors, "Text", text, RemarksMaxLength);
+    }
+
     /// <summary>Step 3: Disposal Method.</summary>
     public static void ValidateMethod(this AssetDisposalRequest request, Dictionary<string, string[]> errors, bool saveAsDraft, string prefix = "")
     {
@@ -109,6 +138,16 @@ public static class AssetDisposalValidationExtensions
         MaxLength(errors, prefix + "Method.ContactPerson", method.ContactPerson, ShortTextMaxLength);
         MaxLength(errors, prefix + "Method.ContactNumber", method.ContactNumber, PhoneMaxLength);
         MaxLength(errors, prefix + "Method.Instructions", method.Instructions, RemarksMaxLength);
+
+        if (request.Cost is < 0 or > MaxValue)
+        {
+            errors[prefix + "Cost"] = ["Disposal cost cannot be negative"];
+        }
+
+        if (request.BookValue is < 0 or > MaxValue)
+        {
+            errors[prefix + "BookValue"] = ["BookValue must be 0 or more"];
+        }
     }
 
     /// <summary>Step 4: Approval Workflow, Attachments and Additional Remarks.</summary>

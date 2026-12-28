@@ -21,6 +21,7 @@ public static class AssetDedupEndpoints
     private const string DismissalEntityType = "AssetDedupDismissal";
     private const string AssetEntityType = "AssetRegistration";
     private const int MaxNotesLength = 500;
+    private const int MaxApprovedByLength = 200;
     private const int MaxGroupPageSize = 1000;
 
     public static IEndpointRouteBuilder MapAssetDedupEndpoints(this IEndpointRouteBuilder routes)
@@ -81,6 +82,27 @@ public static class AssetDedupEndpoints
             errors["Thresholds"] = ["Thresholds must go High > Medium > Low, between 1 and 100"];
         }
 
+        Dictionary<string, int>? weights = null;
+        if (request.Weights is { Count: > 0 })
+        {
+            weights = request.Weights
+                .Where(weight => !string.IsNullOrWhiteSpace(weight.Key))
+                .ToDictionary(weight => weight.Key.Trim(), weight => weight.Value, StringComparer.Ordinal);
+
+            if (weights.Keys.FirstOrDefault(field => !AssetDedupFields.Match.Contains(field)) is { } unknownWeight)
+            {
+                errors["Weights"] = [$"Unknown field '{unknownWeight}'. Allowed: {string.Join(", ", AssetDedupFields.Match)}"];
+            }
+            else if (weights.Values.Any(weight => weight is < 0 or > 100))
+            {
+                errors["Weights"] = ["Weights must be between 0 and 100"];
+            }
+            else if (!fields.Any(field => AssetDedupMatcher.WeightOf(field, new AssetDedupRules { Fields = fields, Weights = weights }) > 0))
+            {
+                errors["Weights"] = ["At least one matching field needs a weight above 0"];
+            }
+        }
+
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
@@ -96,6 +118,9 @@ public static class AssetDedupEndpoints
         rules.Medium = request.Medium;
         rules.Low = request.Low;
         rules.IncludeInactive = request.IncludeInactive;
+        rules.Weights = weights;
+        rules.AutoMerge = request.AutoMerge;
+        rules.AiAssist = request.AiAssist;
         rules.UpdatedBy = userName;
         rules.UpdatedAt = DateTime.UtcNow;
 
@@ -352,6 +377,11 @@ public static class AssetDedupEndpoints
             errors["Notes"] = [$"Notes can be at most {MaxNotesLength} characters"];
         }
 
+        if (request.ApprovedBy?.Trim().Length > MaxApprovedByLength)
+        {
+            errors["ApprovedBy"] = [$"ApprovedBy can be at most {MaxApprovedByLength} characters"];
+        }
+
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
@@ -407,6 +437,7 @@ public static class AssetDedupEndpoints
             FieldSources = fieldSources,
             FinalValues = AssetDedupFields.Merge.ToDictionary(field => field, field => FieldValue(finalRecord, field)),
             Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
+            ApprovedBy = string.IsNullOrWhiteSpace(request.ApprovedBy) ? null : request.ApprovedBy.Trim(),
             CreatedBy = userName,
             CreatedAt = now
         }, cancellationToken);
@@ -465,8 +496,15 @@ public static class AssetDedupEndpoints
             case "type":
                 target.Classification.AssetType = source.Classification.AssetType;
                 break;
+            case "manufacturer":
+                target.BasicInformation.Manufacturer = source.BasicInformation.Manufacturer;
+                target.PurchaseWarranty.Purchase.Manufacturer = source.PurchaseWarranty.Purchase.Manufacturer;
+                break;
             case "model":
                 target.BasicInformation.Model = source.BasicInformation.Model;
+                break;
+            case "rfid":
+                target.BasicInformation.RfidTagId = source.BasicInformation.RfidTagId;
                 break;
             case "serialNumber":
                 target.BasicInformation.SerialNumber = source.BasicInformation.SerialNumber;
@@ -498,7 +536,9 @@ public static class AssetDedupEndpoints
     {
         "name" => record.Name,
         "type" => record.Type,
+        "manufacturer" => record.Manufacturer,
         "model" => record.Model,
+        "rfid" => record.Rfid,
         "serialNumber" => record.SerialNumber,
         "category" => record.Category,
         "location" => record.Location,

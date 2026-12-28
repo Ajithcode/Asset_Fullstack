@@ -31,12 +31,43 @@ public static class CustomFieldTypes
     public const string Checkbox = "Checkbox";
     public const string Compound = "Compound";
     public const string Lookup = "Lookup";
+    public const string Decimal = "Decimal";
+    public const string DateTime = "Date-Time";
+    public const string MultiSelect = "Multi-select";
+    public const string UnitNumeric = "Unit-based Numeric";
+    public const string AssetReference = "Asset Reference";
+    public const string File = "File";
+    public const string Calculated = "Calculated";
+    public const string ReadOnlyIntegration = "Read-only Integration";
 
-    public static IEnumerable<string> All => [Text, TextArea, Number, Date, Dropdown, Checkbox, Compound, Lookup];
+    public static IEnumerable<string> All =>
+    [
+        Text, TextArea, Number, Date, Dropdown, Checkbox, Compound, Lookup,
+        Decimal, DateTime, MultiSelect, UnitNumeric, AssetReference, File, Calculated, ReadOnlyIntegration
+    ];
 
-    /// <summary>Returns the type spelled as listed (e.g. "date" → "Date"), or null if it is not listed.</summary>
+    // Other spellings the screens use for a listed type.
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Text Area"] = TextArea,
+        ["Yes / No"] = Checkbox,
+        ["Yes/No"] = Checkbox
+    };
+
+    /// <summary>Types whose value comes from a formula or another system, so they are never required or edited by hand.</summary>
+    public static bool IsSystemFilled(string? type) => type is Calculated or ReadOnlyIntegration;
+
+    public static bool IsNumeric(string? type) => type is Number or Decimal or UnitNumeric;
+
+    public static bool IsText(string? type) => type is Text or TextArea;
+
+    public static bool HasOptions(string? type) => type is Dropdown or MultiSelect;
+
+    /// <summary>Returns the type spelled as listed (e.g. "date" → "Date", "Text Area" → "TextArea"), or null if it is not listed.</summary>
     public static string? Normalize(string? type) =>
-        All.FirstOrDefault(listed => string.Equals(listed, type?.Trim(), StringComparison.OrdinalIgnoreCase));
+        type is not null && Aliases.TryGetValue(type.Trim(), out var listed)
+            ? listed
+            : All.FirstOrDefault(listed => string.Equals(listed, type?.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>Standard asset fields that layouts can place alongside custom fields; custom fields cannot reuse these names.</summary>
@@ -90,7 +121,19 @@ public sealed record SaveAssetCustomFieldRequest(
     string? LookupSource,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? Unit = null,
+    string? Formula = null,
+    string? IntegrationSource = null,
+    string? ApiKey = null,
+    bool? Inherit = null,
+    decimal? MinValue = null,
+    decimal? MaxValue = null,
+    int? MaxLength = null,
+    string? Pattern = null,
+    string? VisibleWhenField = null,
+    string? VisibleWhenValue = null,
+    List<string>? EditRoles = null)
 {
     public const string AllComponents = "All Components";
 
@@ -104,19 +147,22 @@ public sealed record SaveAssetCustomFieldRequest(
             CreatedAt = DateTime.UtcNow,
             ClientId = ContractText.FirstNonEmpty(ClientId, currentUser?.ClientId),
             TenantId = ContractText.FirstNonEmpty(TenantId, currentUser?.TenantId),
-            IsDeleted = false
+            IsDeleted = false,
+            SchemaVersion = 1
         };
 
         CopyFieldsTo(field);
         return field;
     }
 
-    /// <remarks>Scope and field type are kept as created.</remarks>
+    /// <remarks>Scope and field type are kept as created; each save moves the schema version up by one.</remarks>
     public void ApplyTo(AssetCustomFieldDefinition field, CurrentUser? currentUser)
     {
         CopyFieldsTo(field);
+        // Fields created before versioning count as version 1.
+        field.SchemaVersion = Math.Max(field.SchemaVersion, 1) + 1;
         field.UpdatedBy = currentUser?.UserName;
-        field.UpdatedAt = DateTime.UtcNow;
+        field.UpdatedAt = System.DateTime.UtcNow;
     }
 
     private void CopyFieldsTo(AssetCustomFieldDefinition field)
@@ -129,16 +175,20 @@ public sealed record SaveAssetCustomFieldRequest(
         field.AppliesToCategoryId = field.Scope == CustomFieldScopes.Category ? ContractText.TrimOrNull(AppliesToCategoryId) : null;
         field.ComponentType = field.Scope == CustomFieldScopes.Component ? ContractText.TrimOrNull(ComponentType) ?? AllComponents : null;
 
-        field.Required = Required ?? false;
+        // Calculated and integration values are filled by the system, so they cannot be required.
+        field.Required = !CustomFieldTypes.IsSystemFilled(field.FieldType) && (Required ?? false);
         field.ShowInDetails = ShowInDetails ?? true;
         field.IncludeInSearch = IncludeInSearch ?? false;
         field.Status = ActiveInactiveStatuses.Normalize(Status);
-        field.DefaultValue = ContractText.TrimOrNull(DefaultValue);
+        // Values from a formula, another system or a file have no default.
+        field.DefaultValue = CustomFieldTypes.IsSystemFilled(field.FieldType) || field.FieldType is CustomFieldTypes.Compound or CustomFieldTypes.File
+            ? null
+            : ContractText.TrimOrNull(DefaultValue);
         field.Description = ContractText.TrimOrNull(Description);
         field.HelpText = ContractText.TrimOrNull(HelpText);
 
         // Type-specific settings are kept only for the type they belong to.
-        field.Options = field.FieldType == CustomFieldTypes.Dropdown
+        field.Options = CustomFieldTypes.HasOptions(field.FieldType)
             ? ContractText.CleanList(Options, StringComparer.OrdinalIgnoreCase)
             : [];
         field.CompoundParts = field.FieldType == CustomFieldTypes.Compound
@@ -153,7 +203,29 @@ public sealed record SaveAssetCustomFieldRequest(
                 .ToList()
             : [];
         field.LookupSource = field.FieldType == CustomFieldTypes.Lookup ? ContractText.TrimOrNull(LookupSource) : null;
+        field.Unit = field.FieldType == CustomFieldTypes.UnitNumeric ? ContractText.TrimOrNull(Unit) : null;
+        field.Formula = field.FieldType == CustomFieldTypes.Calculated ? ContractText.TrimOrNull(Formula) : null;
+        field.IntegrationSource = field.FieldType == CustomFieldTypes.ReadOnlyIntegration ? ContractText.TrimOrNull(IntegrationSource) : null;
+        field.ApiKey = ContractText.TrimOrNull(ApiKey) ?? DefaultApiKey(field.Scope, field.FieldName);
+        field.Inherit = field.Scope == CustomFieldScopes.Category && (Inherit ?? true);
+
+        var numeric = CustomFieldTypes.IsNumeric(field.FieldType);
+        var text = CustomFieldTypes.IsText(field.FieldType);
+        field.MinValue = numeric ? MinValue : null;
+        field.MaxValue = numeric ? MaxValue : null;
+        field.MaxLength = text ? MaxLength : null;
+        field.Pattern = text ? ContractText.TrimOrNull(Pattern) : null;
+
+        field.VisibleWhenField = ContractText.TrimOrNull(VisibleWhenField);
+        field.VisibleWhenValue = field.VisibleWhenField is null ? null : ContractText.TrimOrNull(VisibleWhenValue);
+        field.EditRoles = CustomFieldTypes.IsSystemFilled(field.FieldType)
+            ? []
+            : ContractText.CleanList(EditRoles, StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>E.g. "asset.custom.power_rating", or "component.custom.weight" for a component field.</summary>
+    public static string DefaultApiKey(string scope, string fieldName) =>
+        $"{(scope == CustomFieldScopes.Component ? "component" : "asset")}.custom.{fieldName}";
 }
 
 public sealed record AssetCustomFieldResponse(
@@ -183,7 +255,20 @@ public sealed record AssetCustomFieldResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? Unit,
+    string? Formula,
+    string? IntegrationSource,
+    string? ApiKey,
+    bool Inherit,
+    decimal? MinValue,
+    decimal? MaxValue,
+    int? MaxLength,
+    string? Pattern,
+    string? VisibleWhenField,
+    string? VisibleWhenValue,
+    IReadOnlyList<string> EditRoles,
+    int SchemaVersion)
 {
     public static AssetCustomFieldResponse FromEntity(AssetCustomFieldDefinition field, string? groupName, string? categoryName)
     {
@@ -214,7 +299,20 @@ public sealed record AssetCustomFieldResponse(
             field.UpdatedBy,
             field.UpdatedAt,
             field.ClientId,
-            field.TenantId);
+            field.TenantId,
+            field.Unit,
+            field.Formula,
+            field.IntegrationSource,
+            field.ApiKey ?? SaveAssetCustomFieldRequest.DefaultApiKey(field.Scope, field.FieldName),
+            field.Inherit,
+            field.MinValue,
+            field.MaxValue,
+            field.MaxLength,
+            field.Pattern,
+            field.VisibleWhenField,
+            field.VisibleWhenValue,
+            field.EditRoles,
+            Math.Max(field.SchemaVersion, 1));
     }
 }
 
@@ -259,7 +357,24 @@ public sealed record SaveAssetFieldGroupRequest(
     List<string>? FieldIds,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId);
+    string? TenantId,
+    // "Asset" (default) or "Component".
+    string? Kind = null,
+    // Position of the group; leave out to keep the current one (new groups go last).
+    int? Order = null);
+
+/// <summary>Whether a field group is for asset fields or component fields.</summary>
+public static class AssetFieldGroupKinds
+{
+    public const string Asset = "Asset";
+    public const string Component = "Component";
+
+    public static IEnumerable<string> All => [Asset, Component];
+
+    /// <summary>Returns the kind spelled as listed (e.g. "component" → "Component"), or null if it is not listed.</summary>
+    public static string? Normalize(string? kind) =>
+        All.FirstOrDefault(listed => string.Equals(listed, kind?.Trim(), StringComparison.OrdinalIgnoreCase));
+}
 
 public sealed record AssetFieldGroupFieldResponse(
     string Id,
@@ -279,7 +394,9 @@ public sealed record AssetFieldGroupResponse(
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt)
+    DateTime? UpdatedAt,
+    string Kind,
+    int Order)
 {
     public static AssetFieldGroupResponse FromEntity(AssetFieldGroup group, IEnumerable<AssetCustomFieldDefinition> groupFields)
     {
@@ -299,7 +416,9 @@ public sealed record AssetFieldGroupResponse(
             group.CreatedBy,
             group.CreatedAt,
             group.UpdatedBy,
-            group.UpdatedAt);
+            group.UpdatedAt,
+            group.Kind ?? AssetFieldGroupKinds.Asset,
+            group.Order);
     }
 }
 

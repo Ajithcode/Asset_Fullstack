@@ -13,7 +13,15 @@ public static class AssetComponentValidationExtensions
         var errors = new Dictionary<string, string[]>();
 
         RequireText(errors, "ComponentName", request.ComponentName, NameMaxLength);
-        RequireText(errors, "ComponentTag", request.ComponentTag, CodeMaxLength);
+
+        // A structure node only groups components, so its tag is optional.
+        if (request.Structure != true || !string.IsNullOrWhiteSpace(request.ComponentTag))
+        {
+            RequireText(errors, "ComponentTag", request.ComponentTag, CodeMaxLength);
+        }
+
+        CheckAllowed(errors, "Status", request.Status, SaveAssetComponentRequest.Statuses);
+        CheckAllowed(errors, "Entity", request.Entity, SaveAssetComponentRequest.Entities);
 
         if (request.ExpectedReplacementDate is { } replacement
             && request.InstalledDate is { } installed
@@ -31,6 +39,17 @@ public static class AssetComponentValidationExtensions
         {
             errors["LifecycleRatedLife"] = ["LifecycleRatedLife cannot be negative"];
         }
+        else if (request.LifecycleRatedLife > 0 && request.LifecycleUsed > request.LifecycleRatedLife)
+        {
+            errors["LifecycleUsed"] = ["LifecycleUsed cannot be more than LifecycleRatedLife"];
+        }
+
+        if (request.RemovalDate is { } removal
+            && request.InstalledDate is { } installedOn
+            && removal.Date < installedOn.Date)
+        {
+            errors["RemovalDate"] = ["RemovalDate cannot be before InstalledDate"];
+        }
 
         if (request.Description?.Trim().Length > DescriptionMaxLength)
         {
@@ -38,6 +57,37 @@ public static class AssetComponentValidationExtensions
         }
 
         return errors;
+    }
+
+    public static Dictionary<string, string[]> Validate(this UpdateAssetComponentStatusRequest request)
+    {
+        var errors = new Dictionary<string, string[]>();
+
+        if (request.ComponentIds is null || !request.ComponentIds.Any(id => !string.IsNullOrWhiteSpace(id)))
+        {
+            errors["ComponentIds"] = ["At least one component id is required"];
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Status))
+        {
+            errors["Status"] = ["Status is required"];
+        }
+        else
+        {
+            CheckAllowed(errors, "Status", request.Status, SaveAssetComponentRequest.Statuses);
+        }
+
+        return errors;
+    }
+
+    // Checked only when a value is sent, so saving a component without it keeps working.
+    private static void CheckAllowed(Dictionary<string, string[]> errors, string field, string? value, string[] allowed)
+    {
+        if (!string.IsNullOrWhiteSpace(value)
+            && !allowed.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase))
+        {
+            errors[field] = [$"{field} must be one of: {string.Join(", ", allowed)}"];
+        }
     }
 
     private static void RequireText(Dictionary<string, string[]> errors, string field, string? value, int maxLength)

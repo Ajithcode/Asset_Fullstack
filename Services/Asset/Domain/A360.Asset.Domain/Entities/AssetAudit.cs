@@ -141,6 +141,10 @@ public sealed class AssetAuditScope
     [BsonElement("criticality")]
     public string? Criticality { get; set; }
 
+    // Text the asset tag or name must contain.
+    [BsonElement("filter_text")]
+    public string? FilterText { get; set; }
+
     // Counted when the scope is saved, for the Audit Summary panel.
     [BsonElement("total_assets_in_scope")]
     public int TotalAssetsInScope { get; set; }
@@ -265,7 +269,7 @@ public sealed class AssetAuditSchedule
     [BsonElement("end_date")]
     public DateTime? EndDate { get; set; }
 
-    // "Weekdays (Mon - Fri)", "All Days" or "Custom".
+    // "Weekdays (Mon - Fri)", "Mon - Sat", "All Days" or "Custom".
     [BsonElement("working_days")]
     public string? WorkingDays { get; set; }
 

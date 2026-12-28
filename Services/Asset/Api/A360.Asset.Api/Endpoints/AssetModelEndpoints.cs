@@ -29,6 +29,7 @@ public static class AssetModelEndpoints
     private static async Task<IResult> GetModelsAsync(
         IAssetModelRepository repository,
         IAssetCategoryTypeRepository typeRepository,
+        IAssetRegistrationRepository assetRepository,
         CancellationToken cancellationToken,
         string? search = null,
         string? status = null,
@@ -65,10 +66,14 @@ public static class AssetModelEndpoints
         }
 
         var typeNames = (await typeRepository.GetAllAsync(cancellationToken)).ToDictionary(type => type.Id, type => type.TypeName);
+        var assetCounts = await assetRepository.CountByModelAsync(cancellationToken);
 
         return Results.Ok(models
             .OrderBy(model => model.ModelName, StringComparer.OrdinalIgnoreCase)
-            .Select(model => AssetModelResponse.FromEntity(model, typeNames.GetValueOrDefault(model.AssetTypeId)))
+            .Select(model => AssetModelResponse.FromEntity(
+                model,
+                typeNames.GetValueOrDefault(model.AssetTypeId),
+                AssetModelResponse.CountAssets(model, assetCounts)))
             .ToList());
     }
 
@@ -76,18 +81,20 @@ public static class AssetModelEndpoints
         string id,
         IAssetModelRepository repository,
         IAssetCategoryTypeRepository typeRepository,
+        IAssetRegistrationRepository assetRepository,
         CancellationToken cancellationToken)
     {
         var model = await repository.GetByIdAsync(id, cancellationToken);
         return model is null || model.IsDeleted
             ? NotFound(id)
-            : Results.Ok(await ToResponseAsync(model, typeRepository, cancellationToken));
+            : Results.Ok(await ToResponseAsync(model, typeRepository, assetRepository, cancellationToken));
     }
 
     private static async Task<IResult> CreateModelAsync(
         SaveAssetModelRequest request,
         IAssetModelRepository repository,
         IAssetCategoryTypeRepository typeRepository,
+        IAssetRegistrationRepository assetRepository,
         ICurrentUserAccessor currentUserAccessor,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -111,7 +118,7 @@ public static class AssetModelEndpoints
 
         return Results.Created(
             $"/api/asset-models/{model.Id}",
-            await ToResponseAsync(model, typeRepository, cancellationToken));
+            await ToResponseAsync(model, typeRepository, assetRepository, cancellationToken));
     }
 
     private static async Task<IResult> UpdateModelAsync(
@@ -119,6 +126,7 @@ public static class AssetModelEndpoints
         SaveAssetModelRequest request,
         IAssetModelRepository repository,
         IAssetCategoryTypeRepository typeRepository,
+        IAssetRegistrationRepository assetRepository,
         ICurrentUserAccessor currentUserAccessor,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -150,12 +158,13 @@ public static class AssetModelEndpoints
 
         await eventLogger.LogAsync(EntityType, model.ModelCode, model.ModelName, EventAction.Updated, cancellationToken);
 
-        return Results.Ok(await ToResponseAsync(model, typeRepository, cancellationToken));
+        return Results.Ok(await ToResponseAsync(model, typeRepository, assetRepository, cancellationToken));
     }
 
     private static async Task<IResult> DeleteModelAsync(
         string id,
         IAssetModelRepository repository,
+        IAssetRegistrationRepository assetRepository,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -163,6 +172,12 @@ public static class AssetModelEndpoints
         if (model is null || model.IsDeleted)
         {
             return NotFound(id);
+        }
+
+        var assetCount = AssetModelResponse.CountAssets(model, await assetRepository.CountByModelAsync(cancellationToken));
+        if (assetCount > 0)
+        {
+            return Results.Conflict(new { message = $"Model '{model.ModelName}' is used by {assetCount} registered asset(s). Change their model first." });
         }
 
         if (!await repository.DeleteAsync(id, cancellationToken))
@@ -203,10 +218,15 @@ public static class AssetModelEndpoints
         return null;
     }
 
-    private static async Task<AssetModelResponse> ToResponseAsync(AssetModel model, IAssetCategoryTypeRepository typeRepository, CancellationToken cancellationToken)
+    private static async Task<AssetModelResponse> ToResponseAsync(
+        AssetModel model,
+        IAssetCategoryTypeRepository typeRepository,
+        IAssetRegistrationRepository assetRepository,
+        CancellationToken cancellationToken)
     {
         var type = await typeRepository.GetByIdAsync(model.AssetTypeId, cancellationToken);
-        return AssetModelResponse.FromEntity(model, type?.TypeName);
+        var assetCounts = await assetRepository.CountByModelAsync(cancellationToken);
+        return AssetModelResponse.FromEntity(model, type?.TypeName, AssetModelResponse.CountAssets(model, assetCounts));
     }
 
     private static IResult NotFound(string id)

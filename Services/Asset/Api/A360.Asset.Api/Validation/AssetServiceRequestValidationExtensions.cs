@@ -33,6 +33,8 @@ public static class AssetServiceRequestValidationExtensions
 
         Option(errors, "RequestType", request.RequestType, AssetServiceRequestOptions.RequestTypes, saveAsDraft);
         Option(errors, "Priority", request.Priority, AssetServiceRequestOptions.Priorities, saveAsDraft);
+        Option(errors, "Category", request.Category, AssetServiceRequestOptions.Categories, saveAsDraft: true);
+        ValidateRating(errors, request.Rating);
 
         if (!saveAsDraft)
         {
@@ -82,6 +84,14 @@ public static class AssetServiceRequestValidationExtensions
 
         ValidateAttachments(errors, "Attachments", request.Attachments, MaxAttachments);
         return errors;
+    }
+
+    public static void ValidateRating(Dictionary<string, string[]> errors, int? rating)
+    {
+        if (rating is < 0 or > AssetServiceRequestOptions.MaxRating)
+        {
+            errors["Rating"] = [$"Rating must be between 1 and {AssetServiceRequestOptions.MaxRating} (0 clears it)"];
+        }
     }
 
     /// <summary>An update: a message or a new status (or both), and its attachments.</summary>

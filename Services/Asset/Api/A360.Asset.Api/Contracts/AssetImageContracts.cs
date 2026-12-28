@@ -18,7 +18,11 @@ public sealed record CreateAssetImagesRequest(
     string? Description,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? Source = null,
+    DateTime? CapturedAt = null,
+    string? Component = null,
+    string? LinkedRef = null)
 {
     public AssetImage ToEntity(AssetRegistration asset, AssetImageFileRequest file, CurrentUser? currentUser)
     {
@@ -32,6 +36,10 @@ public sealed record CreateAssetImagesRequest(
             Location = ContractText.TrimOrNull(Location) ?? asset.LocationAssignment.Location.LocationPath,
             Remarks = ContractText.TrimOrNull(Remarks),
             Description = ContractText.TrimOrNull(Description),
+            Source = AssetImageOptions.Sources.NormalizeOrKeep(Source),
+            CapturedAt = file.CapturedAt ?? CapturedAt,
+            Component = ContractText.TrimOrNull(Component),
+            LinkedRef = ContractText.TrimOrNull(LinkedRef),
             CreatedBy = ContractText.FirstNonEmpty(CreatedBy, currentUser?.UserName),
             CreatedAt = DateTime.UtcNow,
             ClientId = ContractText.FirstNonEmpty(ClientId, currentUser?.ClientId),
@@ -46,6 +54,7 @@ public sealed record CreateAssetImagesRequest(
 
 /// <summary>One uploaded image file. Width and height are the resolution read by the browser.</summary>
 /// <param name="ImageName">Defaults to the file name without its extension.</param>
+/// <param name="CapturedAt">Original capture time read from the file (EXIF); overrides the request's CapturedAt.</param>
 public sealed record AssetImageFileRequest(
     string? ImageName,
     string? FileName,
@@ -53,7 +62,8 @@ public sealed record AssetImageFileRequest(
     string? ContentType,
     long? FileSize,
     int? Width,
-    int? Height)
+    int? Height,
+    DateTime? CapturedAt = null)
 {
     public void CopyTo(AssetImage image)
     {
@@ -68,6 +78,7 @@ public sealed record AssetImageFileRequest(
 }
 
 /// <summary>Edit from the Image Details panel. Leave File empty to keep the current file.</summary>
+/// <param name="Annotations">The full list of pins; null keeps the current pins.</param>
 public sealed record UpdateAssetImageRequest(
     string? AssetRegistrationId,
     string? ImageName,
@@ -76,7 +87,12 @@ public sealed record UpdateAssetImageRequest(
     string? Location,
     string? Remarks,
     string? Description,
-    AssetImageFileRequest? File)
+    AssetImageFileRequest? File,
+    string? Source = null,
+    DateTime? CapturedAt = null,
+    string? Component = null,
+    string? LinkedRef = null,
+    IReadOnlyCollection<AssetImageAnnotationRequest>? Annotations = null)
 {
     public void ApplyTo(AssetImage image, AssetRegistration asset, CurrentUser? currentUser)
     {
@@ -95,12 +111,34 @@ public sealed record UpdateAssetImageRequest(
         image.Location = ContractText.TrimOrNull(Location) ?? asset.LocationAssignment.Location.LocationPath;
         image.Remarks = ContractText.TrimOrNull(Remarks);
         image.Description = ContractText.TrimOrNull(Description);
+        // Left out = unchanged, so older clients keep the stored values.
+        image.Source = AssetImageOptions.Sources.NormalizeOrKeep(Source) ?? image.Source;
+        image.CapturedAt = CapturedAt ?? File?.CapturedAt ?? image.CapturedAt;
+        image.Component = Component is null ? image.Component : ContractText.TrimOrNull(Component);
+        image.LinkedRef = LinkedRef is null ? image.LinkedRef : ContractText.TrimOrNull(LinkedRef);
+        if (Annotations is not null)
+        {
+            image.Annotations = Annotations
+                .Select(a => new AssetImageAnnotation { X = a.X, Y = a.Y, Label = a.Label!.Trim() })
+                .ToList();
+        }
         image.UpdatedBy = currentUser?.UserName;
         image.UpdatedAt = DateTime.UtcNow;
     }
 }
 
 public sealed record DeleteAssetImagesRequest(IReadOnlyCollection<string>? Ids);
+
+/// <summary>A labelled pin; X and Y are percentages (0-100) of the image size.</summary>
+public sealed record AssetImageAnnotationRequest(double X, double Y, string? Label);
+
+public sealed record AssetImageAnnotationResponse(double X, double Y, string Label);
+
+/// <summary>Choices of the Asset Images screen.</summary>
+public static class AssetImageOptions
+{
+    public static readonly OptionList Sources = new("Registration", "Mobile", "Inspection", "Maintenance", "IoT", "Audit");
+}
 
 /// <summary>File types and size accepted by the Upload Images form.</summary>
 public static class AssetImageFiles
@@ -137,7 +175,13 @@ public sealed record AssetImageResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? Source = null,
+    DateTime? CapturedAt = null,
+    string? Component = null,
+    string? LinkedRef = null,
+    IReadOnlyCollection<AssetImageAnnotationResponse>? Annotations = null,
+    bool IsPrimary = false)
 {
     public static AssetImageResponse FromEntity(AssetImage image)
     {
@@ -164,7 +208,13 @@ public sealed record AssetImageResponse(
             image.UpdatedBy,
             image.UpdatedAt,
             image.ClientId,
-            image.TenantId);
+            image.TenantId,
+            image.Source,
+            image.CapturedAt,
+            image.Component,
+            image.LinkedRef,
+            image.Annotations.Select(a => new AssetImageAnnotationResponse(a.X, a.Y, a.Label)).ToList(),
+            image.IsPrimary);
     }
 }
 
@@ -178,10 +228,14 @@ public sealed record AssetImageListResponse(
 public sealed record AssetImageFilterOptionsResponse(
     IReadOnlyList<string> ImageTypes,
     IReadOnlyList<string> Tags,
-    IReadOnlyList<string> Uploaders)
+    IReadOnlyList<string> Uploaders,
+    IReadOnlyList<string> Sources,
+    IReadOnlyList<string> Components)
 {
     public static AssetImageFilterOptionsResponse From(IReadOnlyCollection<AssetImage> images) => new(
         FilterOptionValues.Distinct(images.Select(image => image.ImageType)),
         FilterOptionValues.Distinct(images.SelectMany(image => image.Tags)),
-        FilterOptionValues.Distinct(images.Select(image => image.CreatedBy)));
+        FilterOptionValues.Distinct(images.Select(image => image.CreatedBy)),
+        AssetImageOptions.Sources.All,
+        FilterOptionValues.Distinct(images.Select(image => image.Component)));
 }

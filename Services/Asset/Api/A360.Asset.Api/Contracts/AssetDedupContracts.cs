@@ -1,3 +1,4 @@
+using A360.Asset.Api.Endpoints;
 using A360.Asset.Domain.Entities;
 
 namespace A360.Asset.Api.Contracts;
@@ -5,22 +6,32 @@ namespace A360.Asset.Api.Contracts;
 /// <summary>Field keys used by the Asset Merge / Dedup screen.</summary>
 public static class AssetDedupFields
 {
-    /// <summary>Fields duplicate detection can compare.</summary>
-    public static readonly IReadOnlyList<string> Match = ["name", "serialNumber", "model", "manufacturer", "category", "location"];
+    /// <summary>
+    /// Fields duplicate detection can compare. mfrSerial is manufacturer + serial number, mfrModel manufacturer + model;
+    /// erpRef is the ERP / finance asset reference and rfid the RFID / unique tag id.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Match =
+        ["name", "serialNumber", "model", "manufacturer", "category", "location", "mfrSerial", "erpRef", "rfid", "mfrModel"];
 
     /// <summary>Fields whose value is chosen from one of the records when merging.</summary>
-    public static readonly IReadOnlyList<string> Merge = ["name", "type", "model", "serialNumber", "category", "location", "status", "purchaseDate", "supplier", "value"];
+    public static readonly IReadOnlyList<string> Merge =
+        ["name", "type", "manufacturer", "model", "serialNumber", "rfid", "category", "location", "status", "purchaseDate", "supplier", "value"];
 }
 
 // ===== Rules =====
 
+/// <param name="Weights">Optional weight (0-100) per match field, at least one above 0; fields left out use their default weight.</param>
 public sealed record AssetDedupRulesRequest(
     List<string>? Fields,
     int High,
     int Medium,
     int Low,
-    bool IncludeInactive);
+    bool IncludeInactive,
+    Dictionary<string, int>? Weights = null,
+    bool AutoMerge = false,
+    bool AiAssist = false);
 
+/// <param name="Weights">The weight used for every match field (saved or default).</param>
 public sealed record AssetDedupRulesResponse(
     IReadOnlyList<string> Fields,
     int High,
@@ -29,15 +40,21 @@ public sealed record AssetDedupRulesResponse(
     bool IncludeInactive,
     DateTime? LastScanAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt)
+    DateTime? UpdatedAt,
+    IReadOnlyDictionary<string, int> Weights,
+    bool AutoMerge,
+    bool AiAssist)
 {
     public static AssetDedupRulesResponse FromEntity(AssetDedupRules rules) => new(
-        rules.Fields, rules.High, rules.Medium, rules.Low, rules.IncludeInactive, rules.LastScanAt, rules.UpdatedBy ?? rules.CreatedBy, rules.UpdatedAt ?? rules.CreatedAt);
+        rules.Fields, rules.High, rules.Medium, rules.Low, rules.IncludeInactive, rules.LastScanAt, rules.UpdatedBy ?? rules.CreatedBy, rules.UpdatedAt ?? rules.CreatedAt,
+        AssetDedupFields.Match.ToDictionary(field => field, field => AssetDedupMatcher.WeightOf(field, rules)), rules.AutoMerge, rules.AiAssist);
 }
 
 // ===== Duplicate groups =====
 
 /// <summary>One asset as compared and merged on the screen.</summary>
+/// <param name="Rfid">The asset's RFID tag id; empty when it has none.</param>
+/// <param name="ErpRef">ERP asset reference. Always null: asset registrations do not hold an ERP reference yet.</param>
 public sealed record AssetDedupRecordResponse(
     string Tag,
     string AssetRegistrationId,
@@ -55,7 +72,9 @@ public sealed record AssetDedupRecordResponse(
     string LastModified,
     string ModifiedBy,
     string Source,
-    bool InRegister);
+    bool InRegister,
+    string Rfid,
+    string? ErpRef);
 
 public sealed record AssetDedupMemberResponse(int Score, string? Confidence, AssetDedupRecordResponse Record);
 
@@ -108,7 +127,8 @@ public sealed record MergeAssetsRequest(
     string? PrimaryTag,
     List<string>? MergedTags,
     Dictionary<string, string>? FieldSources,
-    string? Notes);
+    string? Notes,
+    string? ApprovedBy = null);
 
 public sealed record AssetMergeResponse(
     string Id,
@@ -119,10 +139,11 @@ public sealed record AssetMergeResponse(
     IReadOnlyDictionary<string, string> Fields,
     string? Notes,
     DateTime? MergedAt,
-    string? MergedBy)
+    string? MergedBy,
+    string? ApprovedBy)
 {
     public static AssetMergeResponse FromEntity(AssetMerge merge) => new(
-        merge.Id, merge.PrimaryTag, merge.MergedTags, merge.FieldSources, merge.FinalValues, merge.Notes, merge.CreatedAt, merge.CreatedBy);
+        merge.Id, merge.PrimaryTag, merge.MergedTags, merge.FieldSources, merge.FinalValues, merge.Notes, merge.CreatedAt, merge.CreatedBy, merge.ApprovedBy);
 }
 
 public sealed record AssetMergeListResponse(IReadOnlyList<AssetMergeResponse> Items, long Total, int Page, int PageSize);

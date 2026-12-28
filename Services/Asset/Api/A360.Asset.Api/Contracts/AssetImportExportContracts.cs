@@ -209,7 +209,8 @@ public sealed record AssetImportMappingResponse(
     IReadOnlyCollection<string> MissingMandatory,
     bool CanValidate,
     IReadOnlyDictionary<string, string> SuggestedMapping,
-    IReadOnlyCollection<AssetImportFieldResponse> Fields);
+    IReadOnlyCollection<AssetImportFieldResponse> Fields,
+    IReadOnlyDictionary<string, string>? FixedValues = null);
 
 public sealed record AssetImportUploadResponse(
     AssetImportJobResponse Import,
@@ -218,7 +219,14 @@ public sealed record AssetImportUploadResponse(
 
 /// <param name="ImportType">Changes the import type picked on upload; omit to keep it.</param>
 /// <param name="Mapping">File column → Asset360 field key. A null or empty key leaves the column unmapped.</param>
-public sealed record SaveAssetImportMappingRequest(string? ImportType, Dictionary<string, string?>? Mapping);
+/// <param name="FixedValues">
+/// Asset360 field key → value used for every row whose cell is empty (or when no column is mapped to the field).
+/// Omit to keep the fixed values saved earlier; send an empty object to clear them.
+/// </param>
+public sealed record SaveAssetImportMappingRequest(
+    string? ImportType,
+    Dictionary<string, string?>? Mapping,
+    Dictionary<string, string?>? FixedValues = null);
 
 public sealed record AssetImportIssueResponse(string? Field, string? Column, string Message);
 

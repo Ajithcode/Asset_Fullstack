@@ -66,6 +66,7 @@ public static class AssetDisposalEndpoints
         group.MapPost("/{id}/skip", SkipAsync).WithName("SkipAssetDisposalApprovalLevel");
         group.MapPost("/{id}/complete", CompleteAsync).WithName("CompleteAssetDisposalRequest");
         group.MapPost("/{id}/cancel", CancelAsync).WithName("CancelAssetDisposalRequest");
+        group.MapPost("/{id}/notes", AddNoteAsync).WithName("AddAssetDisposalNote");
 
         group.MapGet("/{id}", GetRequestAsync).WithName("GetAssetDisposalRequest");
         group.MapDelete("/{id}", DeleteRequestAsync).WithName("DeleteAssetDisposalRequest");
@@ -103,7 +104,16 @@ public static class AssetDisposalEndpoints
         pageSize = pageSize is < 1 or > AssetDisposalRequestRepository.MaxPageSize ? AssetDisposalRequestRepository.DefaultPageSize : pageSize;
 
         var result = await repository.QueryAsync(
-            new AssetDisposalRequestQuery(search, status, method, reason, approverUserId, ContractText.DateOnly(fromDate), ContractText.DateOnly(toDate), page, pageSize),
+            new AssetDisposalRequestQuery(
+                search,
+                AssetDisposalOptions.NormalizeStatusFilter(status),
+                AssetDisposalOptions.WithEquivalents(AssetDisposalOptions.MethodNames, method),
+                AssetDisposalOptions.WithEquivalents(AssetDisposalOptions.Reasons, reason),
+                approverUserId,
+                ContractText.DateOnly(fromDate),
+                ContractText.DateOnly(toDate),
+                page,
+                pageSize),
             cancellationToken);
 
         return Results.Ok(new AssetDisposalRequestListResponse(
@@ -227,8 +237,13 @@ public static class AssetDisposalEndpoints
         request.Assets = selections
             .Select(selection => ToDisposalAsset(assets[selection.Id], selection.EstimatedValue))
             .ToList();
+        if (body.Checks is not null)
+        {
+            request.Checks = body.Checks.Select(check => check.ToEntity()).ToList();
+        }
 
         request.ValidateAssets(errors, IsDraftSave(request, saveAsDraft));
+        request.ValidateChecks(errors);
         return errors.Count > 0
             ? Results.ValidationProblem(errors)
             : await SaveStepAsync(request, AssetsStep, $"{request.Assets.Count} assets selected", repository, currentUserAccessor, eventLogger, cancellationToken);
@@ -359,6 +374,8 @@ public static class AssetDisposalEndpoints
         }
 
         request.Method = body.ToEntity();
+        request.Cost = body.Cost;
+        request.BookValue = body.BookValue;
 
         var errors = new Dictionary<string, string[]>();
         request.ValidateMethod(errors, IsDraftSave(request, saveAsDraft));
@@ -486,7 +503,7 @@ public static class AssetDisposalEndpoints
         CancellationToken cancellationToken) =>
         DecideAsync(id, AssetDisposalRequestRepository.Approved, body?.Comments, repository, currentUserAccessor, eventLogger, cancellationToken);
 
-    /// <summary>Rejects the request at the current level; Comments are required. The requester can edit and resubmit it.</summary>
+    /// <summary>Rejects the request at the current level; Comments are optional (kept as a note). The requester can edit and resubmit it.</summary>
     private static Task<IResult> RejectAsync(
         string id,
         AssetDisposalDecisionRequest? body,
@@ -529,11 +546,8 @@ public static class AssetDisposalEndpoints
 
         var errors = new Dictionary<string, string[]>();
         comments = ContractText.TrimOrNull(comments);
-        if (decision == AssetDisposalRequestRepository.Rejected && comments is null)
-        {
-            errors["Comments"] = ["Give a reason for rejecting"];
-        }
-        else if (comments?.Length > CommentsMaxLength)
+        // A reason for rejecting is optional; when given it is also kept as a note.
+        if (comments?.Length > CommentsMaxLength)
         {
             errors["Comments"] = [$"Comments cannot be longer than {CommentsMaxLength} characters"];
         }
@@ -569,6 +583,10 @@ public static class AssetDisposalEndpoints
         if (decision == AssetDisposalRequestRepository.Rejected)
         {
             request.Status = AssetDisposalRequestRepository.RejectedStatus;
+            if (comments is not null)
+            {
+                request.Notes.Add(new AssetDisposalNote { Text = $"Rejected: {comments}", By = currentUser?.UserName, At = DateTime.UtcNow });
+            }
         }
         else if (request.Approvers.All(approver => approver.Status != AssetDisposalRequestRepository.PendingApproval
             || approver.ApprovalType != AssetDisposalOptions.Mandatory))
@@ -666,7 +684,7 @@ public static class AssetDisposalEndpoints
         return Results.Ok(AssetDisposalRequestResponse.FromEntity(request));
     }
 
-    /// <summary>Cancels a request that has not been completed. Its assets are untouched.</summary>
+    /// <summary>Cancels a draft or a request waiting for approval. Its assets are untouched.</summary>
     private static async Task<IResult> CancelAsync(
         string id,
         CancelAssetDisposalRequest? body,
@@ -681,9 +699,9 @@ public static class AssetDisposalEndpoints
             return RequestNotFound(id);
         }
 
-        if (request.Status is AssetDisposalRequestRepository.CompletedStatus or AssetDisposalRequestRepository.CancelledStatus)
+        if (request.Status is not (AssetDisposalRequestRepository.DraftStatus or AssetDisposalRequestRepository.PendingApprovalStatus))
         {
-            return Results.Conflict(new { message = $"Request {request.RequestNumber} is already {request.Status}." });
+            return Results.Conflict(new { message = $"Request {request.RequestNumber} is {request.Status} and can't be cancelled." });
         }
 
         var reason = ContractText.TrimOrNull(body?.Reason);
@@ -705,6 +723,40 @@ public static class AssetDisposalEndpoints
         }
 
         await eventLogger.LogAsync(EntityType, request.Id, $"{Describe(request)} cancelled", EventAction.Updated, cancellationToken);
+        return Results.Ok(AssetDisposalRequestResponse.FromEntity(request));
+    }
+
+    /// <summary>Adds a note to the request, at any status.</summary>
+    private static async Task<IResult> AddNoteAsync(
+        string id,
+        AddAssetDisposalNoteRequest body,
+        IAssetDisposalRequestRepository repository,
+        ICurrentUserAccessor currentUserAccessor,
+        IEventLogger eventLogger,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        AssetDisposalValidationExtensions.ValidateNote(body.Text, errors);
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        var request = await FindAsync(id, repository, cancellationToken);
+        if (request is null)
+        {
+            return RequestNotFound(id);
+        }
+
+        var userName = currentUserAccessor.GetCurrentUser()?.UserName;
+        request.Notes.Add(new AssetDisposalNote { Text = body.Text!.Trim(), By = userName, At = DateTime.UtcNow });
+
+        if (!await SaveAsync(request, repository, userName, cancellationToken))
+        {
+            return RequestNotFound(id);
+        }
+
+        await eventLogger.LogAsync(EntityType, request.Id, $"{Describe(request)} - note added", EventAction.Updated, cancellationToken);
         return Results.Ok(AssetDisposalRequestResponse.FromEntity(request));
     }
 

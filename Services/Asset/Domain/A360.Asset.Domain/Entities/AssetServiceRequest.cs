@@ -6,7 +6,7 @@ namespace A360.Asset.Domain.Entities;
 /// <summary>A request for service on one asset (repair, inspection…), raised from the asset's Service Requests page.</summary>
 /// <remarks>
 /// Holds the New Service Request form, plus the Updates, Attachments and Related tabs.
-/// Status is BaseEntity.Status: Draft, Open, In Progress, On Hold, Approved, Closed or Cancelled.
+/// Status is BaseEntity.Status: Draft, Open, In Progress, On Hold, Approved, Resolved, Closed or Cancelled.
 /// Asset, person and work order names are copied when saved, so the request can be shown without loading them.
 /// </remarks>
 [BsonIgnoreExtraElements]
@@ -106,6 +106,22 @@ public sealed class AssetServiceRequest : BaseEntity
 
     [BsonElement("submitted_at")]
     public DateTime? SubmittedAt { get; set; }
+
+    // "Mechanical", "Electrical", "General" or "Others"; separate from RequestType.
+    [BsonElement("category")]
+    public string? Category { get; set; }
+
+    // Requester's satisfaction, 1 to 5; 0 or null when not rated.
+    [BsonElement("rating")]
+    public int? Rating { get; set; }
+
+    // First response: set when the request is first assigned, linked to a work order or moved In Progress.
+    [BsonElement("responded_at")]
+    public DateTime? RespondedAt { get; set; }
+
+    // Set when the request is Resolved (or Closed); cleared when it is reopened.
+    [BsonElement("resolved_at")]
+    public DateTime? ResolvedAt { get; set; }
 }
 
 /// <summary>The asset, as it was when the request was raised.</summary>
@@ -172,7 +188,7 @@ public sealed class AssetServiceRequestAttachment
     [BsonElement("file_url")]
     public string FileUrl { get; set; } = string.Empty;
 
-    // "Image", "PDF", "Document", "Spreadsheet" or "Video", from the file extension.
+    // "Image", "PDF", "Document", "Spreadsheet", "Audio" or "Video", from the file extension.
     [BsonElement("file_type")]
     public string? FileType { get; set; }
 

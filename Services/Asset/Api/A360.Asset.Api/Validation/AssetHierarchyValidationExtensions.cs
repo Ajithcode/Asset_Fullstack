@@ -6,6 +6,7 @@ public static class AssetHierarchyValidationExtensions
 {
     private const int NameMaxLength = 100;
     private const int CodeMaxLength = 50;
+    private const int DescriptionMaxLength = 500;
 
     public static Dictionary<string, string[]> Validate(this SaveAssetHierarchyItemRequest request)
     {
@@ -39,9 +40,19 @@ public static class AssetHierarchyValidationExtensions
             errors["ManufacturerName"] = [$"ManufacturerName cannot be longer than {NameMaxLength} characters"];
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Status) && !ActiveInactiveStatuses.IsValid(request.Status))
+        if (!string.IsNullOrWhiteSpace(request.Status) && !AssetHierarchyStatuses.IsValid(request.Status))
         {
-            errors["Status"] = [$"Status must be one of: {string.Join(", ", ActiveInactiveStatuses.All)}"];
+            errors["Status"] = [$"Status must be one of: {string.Join(", ", AssetHierarchyStatuses.All)}"];
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.HierarchyType) && !AssetHierarchyTypes.IsValid(request.HierarchyType))
+        {
+            errors["HierarchyType"] = [$"HierarchyType must be one of: {string.Join(", ", AssetHierarchyTypes.All)}"];
+        }
+
+        if (request.Description?.Trim().Length > DescriptionMaxLength)
+        {
+            errors["Description"] = [$"Description cannot be longer than {DescriptionMaxLength} characters"];
         }
 
         return errors;

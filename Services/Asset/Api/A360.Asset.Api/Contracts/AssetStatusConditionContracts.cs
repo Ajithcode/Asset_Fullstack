@@ -16,7 +16,20 @@ public static class AssetStatusConditionOptions
     public const string ApprovalRejected = "Rejected";
 
     /// <summary>Statuses an asset can be moved to on this page.</summary>
-    public static readonly OptionList Statuses = new("Active", "Under Maintenance", "Out of Service");
+    public static readonly OptionList Statuses = new("Active", "Standby", "Under Maintenance", "In Repair", "Out of Service");
+
+    /// <summary>Statuses that count as available for operation (Operational Assets card).</summary>
+    public static readonly IReadOnlyList<string> OperationalStatuses = ["Active", "Standby"];
+
+    public const string LifecycleInService = "In Service";
+    public const string LifecycleRetired = "Retired";
+    public const string LifecycleDisposed = "Disposed";
+
+    /// <summary>Assessment due states of the Asset Summary filter.</summary>
+    public static readonly OptionList DueStates = new("Overdue", "Due Soon", "Not Due", "Not Scheduled");
+
+    /// <summary>Change History "kind" filter: status changes or condition assessments.</summary>
+    public static readonly OptionList ChangeKinds = new("status", "condition");
 
     public static readonly OptionList Conditions = new("Excellent", "Good", "Fair", "Poor", "Critical");
 
@@ -26,14 +39,19 @@ public static class AssetStatusConditionOptions
         "Performance Degradation", "Mechanical Failure", "Electrical Fault", "Abnormal Vibration", "Overheating",
         "Leakage", "Wear and Tear", "Damage / Accident", "Safety Concern", "Scheduled Maintenance",
         "Preventive Maintenance", "Repair Completed", "Overhaul Completed", "Inspection Finding",
-        "Calibration Due", "Routine Assessment", "Other");
+        "Calibration Due", "Routine Assessment", "No Current Demand", "Standby Duty", "Shift Pattern", "Other");
 
     public static readonly OptionList AssessmentMethods = new(
         "Visual Inspection", "Functional Test", "Performance Test", "Vibration Analysis", "Thermography",
         "Oil Analysis", "Ultrasonic Test", "Sensor Reading", "Other");
 
     public static readonly OptionList AssessmentSources = new(
-        "Inspection", "Maintenance", "Manual", "IoT Alert", "Audit", "Operator Report");
+        "Inspection", "Maintenance", "Manual", "IoT", "IoT Alert", "Audit", "Operator Report");
+
+    /// <summary>Sources whose readings come from a device; no "assessed by" person is needed.</summary>
+    public static bool IsIoTSource(string? source) =>
+        string.Equals(source?.Trim(), "IoT", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(source?.Trim(), "IoT Alert", StringComparison.OrdinalIgnoreCase);
 
     public static readonly OptionList OperationalImpacts = new(
         "No Impact", "Reduced Capacity", "Partial Shutdown", "Full Shutdown", "Safety Risk");
@@ -57,6 +75,12 @@ public static class AssetStatusConditionOptions
         [
             "Mechanical Failure", "Electrical Fault", "Damage / Accident", "Safety Concern", "Leakage", "Overheating",
             "Abnormal Vibration", "Inspection Finding", "Other"
+        ],
+        ["Standby"] = ["No Current Demand", "Standby Duty", "Shift Pattern", "Other"],
+        ["In Repair"] =
+        [
+            "Mechanical Failure", "Electrical Fault", "Leakage", "Overheating", "Abnormal Vibration", "Damage / Accident",
+            "Inspection Finding", "Other"
         ]
     };
 
@@ -65,7 +89,9 @@ public static class AssetStatusConditionOptions
     {
         ["Active"] = ["No Impact", "Reduced Capacity"],
         ["Under Maintenance"] = ["Reduced Capacity", "Partial Shutdown", "Full Shutdown", "Safety Risk"],
-        ["Out of Service"] = ["Full Shutdown", "Partial Shutdown", "Safety Risk"]
+        ["Out of Service"] = ["Full Shutdown", "Partial Shutdown", "Safety Risk"],
+        ["Standby"] = ["No Impact", "Reduced Capacity"],
+        ["In Repair"] = ["Reduced Capacity", "Partial Shutdown", "Full Shutdown", "Safety Risk"]
     };
 
     /// <summary>Assessment methods that fit each assessment source.</summary>
@@ -74,6 +100,7 @@ public static class AssetStatusConditionOptions
         ["Inspection"] = ["Visual Inspection", "Functional Test", "Thermography", "Ultrasonic Test", "Vibration Analysis", "Oil Analysis", "Other"],
         ["Maintenance"] = ["Functional Test", "Performance Test", "Vibration Analysis", "Oil Analysis", "Thermography", "Visual Inspection", "Other"],
         ["Manual"] = ["Visual Inspection", "Functional Test", "Other"],
+        ["IoT"] = ["Sensor Reading", "Vibration Analysis", "Performance Test", "Other"],
         ["IoT Alert"] = ["Sensor Reading", "Vibration Analysis", "Performance Test", "Other"],
         ["Audit"] = ["Visual Inspection", "Functional Test", "Other"],
         ["Operator Report"] = ["Visual Inspection", "Functional Test", "Performance Test", "Other"]
@@ -88,6 +115,65 @@ public static class AssetStatusConditionOptions
 
     /// <summary>Assets whose next assessment is due within this many days (or overdue) count as "due".</summary>
     public const int AssessmentDueWithinDays = 30;
+
+    /// <summary>
+    /// Lifecycle state of the asset, kept apart from its operational status: Disposed or Retired when the
+    /// asset status or lifecycle stage says so, otherwise In Service.
+    /// </summary>
+    public static string LifecycleStateOf(AssetRegistration asset)
+    {
+        bool Is(string? value, string word) => value?.Contains(word, StringComparison.OrdinalIgnoreCase) == true;
+        var status = asset.BasicInformation.Status;
+        var stage = asset.Classification.LifecycleStage;
+        if (Is(status, LifecycleDisposed) || Is(stage, LifecycleDisposed))
+        {
+            return LifecycleDisposed;
+        }
+        return Is(status, LifecycleRetired) || Is(stage, LifecycleRetired) ? LifecycleRetired : LifecycleInService;
+    }
+
+    /// <summary>Overdue, Due Soon (within <see cref="AssessmentDueWithinDays"/>), Not Due or Not Scheduled.</summary>
+    public static string DueStateOf(DateTime? nextAssessmentDue, string lifecycleState)
+    {
+        if (nextAssessmentDue is null || lifecycleState != LifecycleInService)
+        {
+            return "Not Scheduled";
+        }
+        var today = DateTime.UtcNow.Date;
+        var due = nextAssessmentDue.Value.Date;
+        return due < today ? "Overdue" : due <= today.AddDays(AssessmentDueWithinDays) ? "Due Soon" : "Not Due";
+    }
+
+    /// <summary>
+    /// Why a change is high impact (needs a justification): an Out of Service move of a Critical / High asset,
+    /// return to service from Out of Service, In Repair to Out of Service, or a downgrade to Critical condition.
+    /// </summary>
+    public static IReadOnlyList<string> HighImpactReasons(AssetRegistration asset, string? newStatus, string? newCondition)
+    {
+        var reasons = new List<string>();
+        var current = asset.BasicInformation.Status;
+        var criticality = asset.Classification.Criticality ?? asset.BasicInformation.Criticality;
+        bool Same(string? a, string? b) => string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
+        var statusChange = !string.IsNullOrWhiteSpace(newStatus) && !Same(newStatus, current);
+
+        if (statusChange && Same(newStatus, "Out of Service") && (Same(criticality, "Critical") || Same(criticality, "High")))
+        {
+            reasons.Add($"{criticality} asset taken out of service");
+        }
+        if (statusChange && Same(current, "Out of Service") && Same(newStatus, "Active"))
+        {
+            reasons.Add("Return to service needs verification");
+        }
+        if (statusChange && Same(current, "In Repair") && Same(newStatus, "Out of Service"))
+        {
+            reasons.Add("Repair not possible: asset taken out of service");
+        }
+        if (Same(newCondition, "Critical") && !Same(asset.BasicInformation.Condition, "Critical"))
+        {
+            reasons.Add("Condition downgraded to Critical");
+        }
+        return reasons;
+    }
 
     /// <summary>Health score recorded with a condition when no measured score is available.</summary>
     public static decimal HealthScoreFor(string? condition) => condition switch
@@ -228,7 +314,9 @@ public sealed record AssetStatusConditionAssetResponse(
     string? LastAssessmentSource,
     DateTime? NextAssessmentDue,
     string? PendingChangeId,
-    string? PendingChangeNumber)
+    string? PendingChangeNumber,
+    string LifecycleState,
+    string? LastUpdatedBy)
 {
     public static AssetStatusConditionAssetResponse From(
         AssetRegistration asset,
@@ -240,9 +328,11 @@ public sealed record AssetStatusConditionAssetResponse(
         var location = asset.LocationAssignment.Location;
 
         // Whichever is more recent: an approved change from this page or a condition assessment from the asset tab.
-        DateTime? lastDate = latest?.ConditionAssessmentDate;
-        string? lastSource = latest?.AssessmentSource;
-        decimal? health = latest is null ? null : AssetStatusConditionOptions.HealthScoreFor(latest.NewCondition);
+        // A status-only change carries no condition assessment.
+        var assessed = latest is not null && !string.IsNullOrWhiteSpace(latest.NewCondition) ? latest : null;
+        DateTime? lastDate = assessed?.ConditionAssessmentDate;
+        string? lastSource = assessed?.AssessmentSource;
+        decimal? health = assessed is null ? null : AssetStatusConditionOptions.HealthScoreFor(assessed.NewCondition);
         if (assessment is not null && (lastDate is null || assessment.AssessmentDate >= lastDate))
         {
             lastDate = assessment.AssessmentDate;
@@ -273,7 +363,9 @@ public sealed record AssetStatusConditionAssetResponse(
             lastSource,
             latest?.NextAssessmentDue,
             pending?.Id,
-            pending?.ChangeNumber);
+            pending?.ChangeNumber,
+            AssetStatusConditionOptions.LifecycleStateOf(asset),
+            latest is null ? null : latest.SubmittedBy ?? latest.UpdatedBy ?? latest.CreatedBy);
     }
 }
 

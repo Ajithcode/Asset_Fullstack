@@ -42,6 +42,19 @@ public sealed class AssetImageRepository
         AddEquals(filters, image => image.AssetRegistrationId, query.AssetRegistrationId);
         AddEquals(filters, image => image.ImageType, query.ImageType);
         AddEquals(filters, image => image.CreatedBy, query.UploadedBy);
+        AddEquals(filters, image => image.Source, query.Source);
+
+        // "asset" means asset-level images only (no component).
+        if (string.Equals(query.Component?.Trim(), "asset", StringComparison.OrdinalIgnoreCase))
+        {
+            filters.Add(Builders<AssetImage>.Filter.Or(
+                Builders<AssetImage>.Filter.Eq(image => image.Component, null),
+                Builders<AssetImage>.Filter.Eq(image => image.Component, string.Empty)));
+        }
+        else
+        {
+            AddEquals(filters, image => image.Component, query.Component);
+        }
 
         if (!string.IsNullOrWhiteSpace(query.Tag))
         {
@@ -90,8 +103,30 @@ public sealed class AssetImageRepository
             .Project<AssetImage>(Builders<AssetImage>.Projection
                 .Include(image => image.ImageType)
                 .Include(image => image.Tags)
-                .Include(image => image.CreatedBy))
+                .Include(image => image.CreatedBy)
+                .Include(image => image.Source)
+                .Include(image => image.Component))
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task SetPrimaryAsync(string assetRegistrationId, string imageId, string? updatedBy, CancellationToken cancellationToken = default)
+    {
+        var builder = Builders<AssetImage>.Filter;
+        var now = DateTime.UtcNow;
+        await Collection.UpdateManyAsync(
+            builder.And(
+                builder.Eq(image => image.AssetRegistrationId, assetRegistrationId.Trim()),
+                builder.Eq(image => image.IsPrimary, true),
+                builder.Ne(image => image.Id, imageId)),
+            Builders<AssetImage>.Update.Set(image => image.IsPrimary, false),
+            cancellationToken: cancellationToken);
+        await Collection.UpdateOneAsync(
+            builder.Eq(image => image.Id, imageId),
+            Builders<AssetImage>.Update
+                .Set(image => image.IsPrimary, true)
+                .Set(image => image.UpdatedBy, updatedBy)
+                .Set(image => image.UpdatedAt, now),
+            cancellationToken: cancellationToken);
     }
 
     public async Task<IReadOnlyCollection<AssetImage>> GetByAssetRegistrationIdAsync(string assetRegistrationId, CancellationToken cancellationToken = default)

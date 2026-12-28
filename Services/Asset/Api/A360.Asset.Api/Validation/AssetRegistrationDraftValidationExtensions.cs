@@ -12,17 +12,34 @@ public static class AssetRegistrationDraftValidationExtensions
     // Options shown as radio buttons on the Classification step.
     private static readonly OptionList TaggingMethods = AssetRegistrationOptions.TaggingMethods;
 
-    private const int RemarksMaxLength = 500;
+    // Short values the registration screen sends for the tagging method radio buttons.
+    private static readonly Dictionary<string, string> TaggingMethodAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["qr"] = "QR Code", ["qrcode"] = "QR Code", ["qr-code"] = "QR Code"
+    };
 
-    /// <summary>Returns the tagging method spelled as listed (e.g. "qr code" → "QR Code"), or the value unchanged if it is not listed.</summary>
+    private const int RemarksMaxLength = 500;
+    private const int DescriptionMaxLength = 500;
+
+    /// <summary>Returns the tagging method spelled as listed (e.g. "qr code" or "qr" → "QR Code"), or the value unchanged if it is not listed.</summary>
     public static string? NormalizeTaggingMethod(string? taggingMethod)
     {
+        if (taggingMethod is not null && TaggingMethodAliases.TryGetValue(taggingMethod.Trim(), out var listed))
+        {
+            return listed;
+        }
+
         return TaggingMethods.Normalize(taggingMethod) ?? taggingMethod;
     }
 
     public static Dictionary<string, string[]> Validate(this AssetBasicInformationDto? request, bool saveAsDraft)
     {
         var errors = new Dictionary<string, string[]>();
+
+        if (request?.Description?.Trim().Length > DescriptionMaxLength)
+        {
+            errors["Description"] = [$"Description cannot be longer than {DescriptionMaxLength} characters"];
+        }
 
         if (saveAsDraft)
         {
@@ -51,9 +68,14 @@ public static class AssetRegistrationDraftValidationExtensions
             Require(errors, "LifecycleStage", request?.LifecycleStage);
         }
 
-        if (!string.IsNullOrWhiteSpace(request?.TaggingMethod) && !TaggingMethods.IsValid(request.TaggingMethod))
+        if (!string.IsNullOrWhiteSpace(request?.TaggingMethod) && !TaggingMethods.IsValid(NormalizeTaggingMethod(request.TaggingMethod)))
         {
             errors["TaggingMethod"] = [$"TaggingMethod must be one of: {string.Join(", ", TaggingMethods.All)}"];
+        }
+
+        if (request?.UsefulLifeYears <= 0)
+        {
+            errors["UsefulLifeYears"] = ["UsefulLifeYears must be greater than 0"];
         }
 
         return errors;
@@ -68,8 +90,13 @@ public static class AssetRegistrationDraftValidationExtensions
             // Location levels are picked from the hierarchy, so their ids are what must be present.
             Require(errors, "Location.CountryId", request?.Location?.CountryId);
             Require(errors, "Location.SiteId", request?.Location?.SiteId);
-            Require(errors, "Location.BuildingId", request?.Location?.BuildingId);
-            Require(errors, "Location.FloorId", request?.Location?.FloorId);
+
+            // An outdoor zone sits directly under the site, so it has no building or floor.
+            if (!IsOutdoorZone(request?.Location))
+            {
+                Require(errors, "Location.BuildingId", request?.Location?.BuildingId);
+                Require(errors, "Location.FloorId", request?.Location?.FloorId);
+            }
             Require(errors, "Assignment.CustodianDepartment", request?.Assignment?.CustodianDepartment);
         }
 
@@ -234,6 +261,30 @@ public static class AssetRegistrationDraftValidationExtensions
             errors["CustomFields"] = [$"Custom field names must be unique: {string.Join(", ", duplicateFieldNames)}"];
         }
 
+        var customFieldTooLong = (request.CustomFields ?? [])
+            .Where(field => field?.MaxLength is > 0 && field.Value?.Trim().Length > field.MaxLength)
+            .Select(field => field.FieldName!.Trim())
+            .ToList();
+        if (customFieldTooLong.Count > 0)
+        {
+            errors["CustomFields.Value"] = [$"Value is longer than the field allows: {string.Join(", ", customFieldTooLong)}"];
+        }
+
+        if ((request.CustomFields ?? []).Any(field => field?.MaxLength <= 0))
+        {
+            errors["CustomFields.MaxLength"] = ["MaxLength must be greater than 0"];
+        }
+
+        var unknownIdentifierTypes = (request.Identifiers ?? [])
+            .Where(identifier => !string.IsNullOrWhiteSpace(identifier?.Type) && !AssetIdentifierTypes.All.IsValid(AssetIdentifierTypes.Normalize(identifier.Type)))
+            .Select(identifier => identifier.Type!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (unknownIdentifierTypes.Count > 0)
+        {
+            errors["Identifiers.Type"] = [$"Identifier type must be one of: {string.Join(", ", AssetIdentifierTypes.All.All)}"];
+        }
+
         ValidateDocuments(errors, "Attachments", request.Attachments);
 
         return errors;
@@ -268,6 +319,15 @@ public static class AssetRegistrationDraftValidationExtensions
         AddStepErrors(errors, "AdditionalInformation", AssetAdditionalInformationDto.FromSection(asset.AdditionalInformation).Validate(saveAsDraft: false));
 
         return errors;
+    }
+
+    /// <summary>A zone picked without a building and floor is an outdoor zone (Site → Outdoor Zone in the hierarchy).</summary>
+    private static bool IsOutdoorZone(AssetLocationDto? location)
+    {
+        return location is not null
+            && !string.IsNullOrWhiteSpace(location.ZoneId)
+            && string.IsNullOrWhiteSpace(location.BuildingId)
+            && string.IsNullOrWhiteSpace(location.FloorId);
     }
 
     private static void AddStepErrors(Dictionary<string, string[]> errors, string step, Dictionary<string, string[]> stepErrors)

@@ -17,6 +17,9 @@ public sealed class AssetAssignmentRepository
     // Ended with End Assignment; its assets were released.
     public const string ReturnedStatus = "Returned";
 
+    // Not stored: an active assignment whose expected return date has passed.
+    public const string OverdueStatus = "Overdue";
+
     public const int DefaultPageSize = 10;
     public const int MaxPageSize = 200;
 
@@ -60,6 +63,30 @@ public sealed class AssetAssignmentRepository
             filters.Add(Builders<AssetAssignmentRecord>.Filter.Eq("assets.asset_registration_id", query.AssetRegistrationId.Trim()));
         }
 
+        if (!string.IsNullOrWhiteSpace(query.Role))
+        {
+            var pattern = new BsonRegularExpression($"^{Regex.Escape(query.Role.Trim())}$", "i");
+            filters.Add(Builders<AssetAssignmentRecord>.Filter.Regex(assignment => assignment.Role, pattern));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Department))
+        {
+            var pattern = new BsonRegularExpression($"^{Regex.Escape(query.Department.Trim())}$", "i");
+            filters.Add(Builders<AssetAssignmentRecord>.Filter.Or(
+                Builders<AssetAssignmentRecord>.Filter.Regex("employee.department_name", pattern),
+                Builders<AssetAssignmentRecord>.Filter.Regex("department.department_name", pattern),
+                Builders<AssetAssignmentRecord>.Filter.Eq("employee.department_id", query.Department.Trim()),
+                Builders<AssetAssignmentRecord>.Filter.Eq("department.department_id", query.Department.Trim())));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Location))
+        {
+            var pattern = new BsonRegularExpression(Regex.Escape(query.Location.Trim()), "i");
+            filters.Add(Builders<AssetAssignmentRecord>.Filter.Or(
+                Builders<AssetAssignmentRecord>.Filter.Regex("location.location_path", pattern),
+                Builders<AssetAssignmentRecord>.Filter.Eq("location.site_id", query.Location.Trim())));
+        }
+
         if (query.FromDate is not null)
         {
             filters.Add(Builders<AssetAssignmentRecord>.Filter.Or(
@@ -75,7 +102,12 @@ public sealed class AssetAssignmentRepository
         // Status is applied after the counts, so the summary keeps every status while one is selected.
         var withoutStatus = Builders<AssetAssignmentRecord>.Filter.And(filters);
         var filter = withoutStatus;
-        if (!string.IsNullOrWhiteSpace(query.Status))
+        var overdue = OverdueFilter((query.Today ?? DateTime.UtcNow).Date);
+        if (string.Equals(query.Status?.Trim(), OverdueStatus, StringComparison.OrdinalIgnoreCase))
+        {
+            filter = Builders<AssetAssignmentRecord>.Filter.And(withoutStatus, overdue);
+        }
+        else if (!string.IsNullOrWhiteSpace(query.Status))
         {
             var pattern = new BsonRegularExpression($"^{Regex.Escape(query.Status.Trim())}$", "i");
             filter = Builders<AssetAssignmentRecord>.Filter.And(
@@ -103,15 +135,31 @@ public sealed class AssetAssignmentRepository
         var statusCounts = statuses
             .GroupBy(status => status ?? string.Empty)
             .ToDictionary(group => group.Key, group => (long)group.Count());
+        statusCounts[OverdueStatus] = await Collection.CountDocumentsAsync(
+            Builders<AssetAssignmentRecord>.Filter.And(withoutStatus, overdue), cancellationToken: cancellationToken);
 
         return new AssetAssignmentQueryResult(items, totalCount, statusCounts);
+    }
+
+    /// <summary>Active, and the expected return date (ToDate, or the other entity's expected return when open) is before today.</summary>
+    private static FilterDefinition<AssetAssignmentRecord> OverdueFilter(DateTime today)
+    {
+        var filter = Builders<AssetAssignmentRecord>.Filter;
+        return filter.And(
+            filter.Eq(assignment => assignment.Status, ActiveStatus),
+            filter.Or(
+                filter.Lt(assignment => assignment.ToDate, today),
+                filter.And(
+                    filter.Eq(assignment => assignment.ToDate, null),
+                    filter.Lt("other_entity.expected_return_date", today))));
     }
 
     public async Task<IReadOnlyCollection<string>> GetAssignedAssetIdsAsync(
         IReadOnlyCollection<string> assetRegistrationIds,
         DateTime asOf,
         string? excludeAssignmentId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? role = null)
     {
         if (assetRegistrationIds.Count == 0)
         {
@@ -131,6 +179,16 @@ public sealed class AssetAssignmentRepository
         if (!string.IsNullOrWhiteSpace(excludeAssignmentId))
         {
             filters.Add(Builders<AssetAssignmentRecord>.Filter.Ne(assignment => assignment.Id, excludeAssignmentId));
+        }
+
+        // Another role on the same asset does not clash; a record saved without a role still does.
+        if (!string.IsNullOrWhiteSpace(role))
+        {
+            filters.Add(Builders<AssetAssignmentRecord>.Filter.Or(
+                Builders<AssetAssignmentRecord>.Filter.Eq(assignment => assignment.Role, null),
+                Builders<AssetAssignmentRecord>.Filter.Regex(
+                    assignment => assignment.Role,
+                    new BsonRegularExpression($"^{Regex.Escape(role.Trim())}$", "i"))));
         }
 
         var assigned = await Collection

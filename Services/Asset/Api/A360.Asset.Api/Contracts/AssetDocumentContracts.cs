@@ -24,7 +24,12 @@ public sealed record CreateAssetDocumentRequest(
     long? FileSize,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? Access = null,
+    bool? Notify = null,
+    bool? Draft = null,
+    string? VersionNote = null,
+    string? OwnerModule = null)
 {
     public AssetDocumentRecord ToEntity(AssetRegistration asset, CurrentUser? currentUser)
     {
@@ -41,10 +46,16 @@ public sealed record CreateAssetDocumentRequest(
             Description = ContractText.TrimOrNull(Description),
             Tags = ContractText.CleanList(Tags, StringComparer.OrdinalIgnoreCase),
             Status = ContractText.TrimOrNull(Status) ?? AssetDocumentStatuses.Active,
-            FileName = FileName!.Trim(),
-            FileUrl = FileUrl!.Trim(),
+            FileName = ContractText.TrimOrNull(FileName) ?? string.Empty,
+            FileUrl = ContractText.TrimOrNull(FileUrl) ?? string.Empty,
             ContentType = ContractText.TrimOrNull(ContentType),
             FileSize = FileSize,
+            Access = AssetDocumentAccessLevels.Normalize(Access) ?? AssetDocumentAccessLevels.Default,
+            // Expiry reminders default on for documents that expire.
+            Notify = Notify ?? ExpiryDate is not null,
+            Draft = Draft ?? false,
+            VersionNote = ContractText.TrimOrNull(VersionNote),
+            OwnerModule = AssetDocumentOwnerModules.Normalize(OwnerModule),
             CreatedBy = ContractText.FirstNonEmpty(CreatedBy, currentUser?.UserName),
             CreatedAt = DateTime.UtcNow,
             ClientId = ContractText.FirstNonEmpty(ClientId, currentUser?.ClientId),
@@ -70,7 +81,11 @@ public sealed record UpdateAssetDocumentRequest(
     string? FileName,
     string? FileUrl,
     string? ContentType,
-    long? FileSize)
+    long? FileSize,
+    string? Access = null,
+    bool? Notify = null,
+    bool? Draft = null,
+    string? VersionNote = null)
 {
     public void ApplyTo(AssetDocumentRecord document, AssetRegistration asset, CurrentUser? currentUser)
     {
@@ -85,6 +100,10 @@ public sealed record UpdateAssetDocumentRequest(
         document.Description = ContractText.TrimOrNull(Description);
         document.Tags = ContractText.CleanList(Tags, StringComparer.OrdinalIgnoreCase);
         document.Status = ContractText.TrimOrNull(Status) ?? AssetDocumentStatuses.Active;
+        // Left out = unchanged, so older clients keep the stored values.
+        document.Access = AssetDocumentAccessLevels.Normalize(Access) ?? document.Access ?? AssetDocumentAccessLevels.Default;
+        document.Notify = Notify ?? document.Notify;
+        document.Draft = Draft ?? document.Draft;
 
         if (!string.IsNullOrWhiteSpace(FileUrl))
         {
@@ -92,6 +111,11 @@ public sealed record UpdateAssetDocumentRequest(
             document.FileName = FileName!.Trim();
             document.ContentType = ContractText.TrimOrNull(ContentType);
             document.FileSize = FileSize;
+            document.VersionNote = ContractText.TrimOrNull(VersionNote);
+        }
+        else if (VersionNote is not null)
+        {
+            document.VersionNote = ContractText.TrimOrNull(VersionNote);
         }
 
         document.UpdatedBy = currentUser?.UserName;
@@ -107,6 +131,32 @@ public static class AssetDocumentStatuses
     public const string Inactive = "Inactive";
 
     public static IEnumerable<string> All => [Active, Inactive];
+}
+
+/// <summary>Who may see a document.</summary>
+public static class AssetDocumentAccessLevels
+{
+    public const string Default = "Internal";
+
+    public static readonly OptionList Options = new("Public", "Internal", "Restricted", "Confidential");
+
+    public static string? Normalize(string? value) => Options.Normalize(value);
+}
+
+/// <summary>Module that owns a document in the common document repository; Assets only edits its own.</summary>
+public static class AssetDocumentOwnerModules
+{
+    public const string Assets = "Assets";
+
+    public static readonly OptionList Options = new(
+        Assets, "Procurement", "ERP", "Maintenance", "Inspection", "Compliance", "Warranty", "Lifecycle", "Disposal");
+
+    public static string? Normalize(string? value) => Options.NormalizeOrKeep(value);
+
+    /// <summary>True when another module owns the document, so it is read-only in Assets.</summary>
+    public static bool IsReadOnly(AssetDocumentRecord document) =>
+        !string.IsNullOrWhiteSpace(document.OwnerModule)
+        && !string.Equals(document.OwnerModule.Trim(), Assets, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>File types and size accepted by the Upload Document form.</summary>
@@ -142,7 +192,13 @@ public sealed record AssetDocumentResponse(
     DateTime? UpdatedAt,
     string? ClientId,
     string? TenantId,
-    bool IsExpired = false)
+    bool IsExpired = false,
+    string? Access = null,
+    bool Notify = false,
+    bool Draft = false,
+    string? VersionNote = null,
+    string? OwnerModule = null,
+    bool IsReadOnly = false)
 {
     public static AssetDocumentResponse FromEntity(AssetDocumentRecord document)
     {
@@ -170,7 +226,13 @@ public sealed record AssetDocumentResponse(
             document.UpdatedAt,
             document.ClientId,
             document.TenantId,
-            status == AssetDocumentEffectiveStatus.Expired);
+            status == AssetDocumentEffectiveStatus.Expired,
+            document.Access ?? AssetDocumentAccessLevels.Default,
+            document.Notify,
+            document.Draft,
+            document.VersionNote,
+            document.OwnerModule ?? AssetDocumentOwnerModules.Assets,
+            AssetDocumentOwnerModules.IsReadOnly(document));
     }
 }
 
@@ -185,7 +247,7 @@ public sealed record AssetDocumentFilterOptionsResponse(
     public static AssetDocumentFilterOptionsResponse From(IReadOnlyCollection<AssetDocumentRecord> documents) => new(
         FilterOptionValues.Distinct(documents.Select(document => document.DocumentType)),
         FilterOptionValues.Distinct(documents.Select(document => document.LifecycleStage)),
-        [AssetDocumentEffectiveStatus.Active, AssetDocumentEffectiveStatus.Expired, AssetDocumentEffectiveStatus.Inactive],
+        [AssetDocumentEffectiveStatus.Active, AssetDocumentEffectiveStatus.Expired, AssetDocumentEffectiveStatus.Draft, AssetDocumentEffectiveStatus.Inactive],
         FilterOptionValues.Distinct(documents.SelectMany(document => document.Tags)),
         FilterOptionValues.Distinct(documents.Select(document => document.CreatedBy)));
 }

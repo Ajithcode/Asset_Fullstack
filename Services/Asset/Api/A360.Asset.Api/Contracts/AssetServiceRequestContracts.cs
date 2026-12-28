@@ -10,12 +10,29 @@ public static class AssetServiceRequestOptions
 
     public static readonly OptionList Priorities = new("Low", "Medium", "High", "Critical");
 
+    public static readonly OptionList Categories = new("Mechanical", "Electrical", "General", "Others");
+
+    public const int MaxRating = 5;
+
+    /// <summary>
+    /// Resolution SLA in days, used for the target date when none is entered: High 2, Medium 3, Low 5
+    /// (Critical as High).
+    /// </summary>
+    public static int? ResolutionDays(string? priority) => priority switch
+    {
+        "Critical" or "High" => 2,
+        "Medium" => 3,
+        "Low" => 5,
+        _ => null
+    };
+
     // Statuses a request can be moved to with an update; Draft is left by submitting.
     public static readonly OptionList UpdateStatuses = new(
         AssetServiceRequestRepository.OpenStatus,
         AssetServiceRequestRepository.InProgressStatus,
         AssetServiceRequestRepository.OnHoldStatus,
         AssetServiceRequestRepository.ApprovedStatus,
+        AssetServiceRequestRepository.ResolvedStatus,
         AssetServiceRequestRepository.ClosedStatus,
         AssetServiceRequestRepository.CancelledStatus);
 
@@ -48,6 +65,9 @@ public static class AssetServiceRequestOptions
         [".xls"] = "Spreadsheet",
         [".xlsx"] = "Spreadsheet",
         [".csv"] = "Spreadsheet",
+        [".mp3"] = "Audio",
+        [".m4a"] = "Audio",
+        [".wav"] = "Audio",
         [".mp4"] = "Video"
     };
 
@@ -55,7 +75,7 @@ public static class AssetServiceRequestOptions
 
     public static IEnumerable<string> FileExtensions => FileTypesByExtension.Keys;
 
-    /// <summary>"Image", "PDF", "Document", "Spreadsheet" or "Video"; null for other files.</summary>
+    /// <summary>"Image", "PDF", "Document", "Spreadsheet", "Audio" or "Video"; null for other files.</summary>
     public static string? FileTypeOf(string? fileName) =>
         FileTypesByExtension.GetValueOrDefault(Path.GetExtension(fileName ?? string.Empty));
 }
@@ -76,6 +96,9 @@ public static class AssetServiceRequestOptions
 /// <param name="RelatedWorkOrderId">A work order number to link, e.g. "WO-2025-076".</param>
 /// <param name="RelatedServiceRequest">Another request's number, e.g. "SR-2025-015".</param>
 /// <param name="Attachments">Files already uploaded through the Media service. On edit, leave empty (null) to keep the current ones.</param>
+/// <param name="TargetDate">Defaults to the requested date plus the priority's resolution SLA (High 2, Medium 3, Low 5 days).</param>
+/// <param name="Category">"Mechanical", "Electrical", "General" or "Others"; optional.</param>
+/// <param name="Rating">1 to 5 (0 clears it); null keeps the current rating.</param>
 public sealed record SaveAssetServiceRequestRequest(
     string? AssetRegistrationId,
     string? Title,
@@ -100,7 +123,12 @@ public sealed record SaveAssetServiceRequestRequest(
     string? ReferenceNumber,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId);
+    string? TenantId,
+    string? Category = null,
+    int? Rating = null);
+
+/// <summary>The requester's satisfaction rating, 1 to 5 (0 clears it).</summary>
+public sealed record RateAssetServiceRequestRequest(int? Rating);
 
 public sealed record AssetServiceRequestReferenceRequest(string? Id, string? Name)
 {
@@ -200,7 +228,8 @@ public sealed record AssetServiceRequestOptionsResponse(
     IEnumerable<string> UpdateTypes,
     IEnumerable<string> FileTypes,
     IEnumerable<string> FileExtensions,
-    IEnumerable<string> RelatedAssetTypes);
+    IEnumerable<string> RelatedAssetTypes,
+    IEnumerable<string>? Categories = null);
 
 /// <summary>The tab counts and the Related Information panel.</summary>
 /// <param name="RelatedCount">Work orders + related assets + spare parts + documents (the Related tab).</param>
@@ -260,7 +289,11 @@ public sealed record AssetServiceRequestResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? Category = null,
+    int? Rating = null,
+    DateTime? RespondedAt = null,
+    DateTime? ResolvedAt = null)
 {
     public static AssetServiceRequestResponse FromEntity(AssetServiceRequest request) => new(
         request.Id,
@@ -294,7 +327,11 @@ public sealed record AssetServiceRequestResponse(
         request.UpdatedBy,
         request.UpdatedAt,
         request.ClientId,
-        request.TenantId);
+        request.TenantId,
+        request.Category,
+        request.Rating,
+        request.RespondedAt,
+        request.ResolvedAt);
 }
 
 /// <summary>One row of a service request list, or of Recent Service Requests.</summary>
@@ -314,7 +351,12 @@ public sealed record AssetServiceRequestListItemResponse(
     string? RequestedBy,
     string? AssignedTo,
     string? WorkOrderId,
-    int AttachmentsCount)
+    int AttachmentsCount,
+    string? Category = null,
+    int? Rating = null,
+    DateTime? RespondedAt = null,
+    DateTime? ResolvedAt = null,
+    DateTime? CreatedAt = null)
 {
     public static AssetServiceRequestListItemResponse FromEntity(AssetServiceRequest request) => new(
         request.Id,
@@ -332,7 +374,12 @@ public sealed record AssetServiceRequestListItemResponse(
         request.RequestedBy?.Name,
         request.AssignedTo?.Name,
         request.WorkOrders.FirstOrDefault()?.WorkOrderId,
-        request.Attachments.Count);
+        request.Attachments.Count,
+        request.Category,
+        request.Rating,
+        request.RespondedAt,
+        request.ResolvedAt,
+        request.CreatedAt);
 }
 
 /// <param name="StatusCounts">Counts per status for the same filters except Status.</param>

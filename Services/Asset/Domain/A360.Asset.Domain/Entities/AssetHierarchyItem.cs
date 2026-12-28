@@ -7,7 +7,7 @@ namespace A360.Asset.Domain.Entities;
 /// <remarks>
 /// Items nest through ParentId (null for a top-level item). Asset type and model link to their masters in this
 /// service; the manufacturer links to Master Management. Each keeps its name as it was when saved.
-/// Status (Active/Inactive) is kept in BaseEntity.Status.
+/// Status (Active, Under Maintenance, In Repair, Inactive) is kept in BaseEntity.Status.
 /// </remarks>
 [BsonIgnoreExtraElements]
 public sealed class AssetHierarchyItem : BaseEntity
@@ -41,4 +41,12 @@ public sealed class AssetHierarchyItem : BaseEntity
 
     [BsonElement("manufacturer_name")]
     public string? ManufacturerName { get; set; }
+
+    [BsonElement("description")]
+    public string? Description { get; set; }
+
+    // Which tree the item belongs to: "Physical" (System > Equipment > Assembly) or "Functional" (Function > Asset).
+    // Items saved before this field existed have no value and are read as Physical.
+    [BsonElement("hierarchy_type")]
+    public string? HierarchyType { get; set; }
 }

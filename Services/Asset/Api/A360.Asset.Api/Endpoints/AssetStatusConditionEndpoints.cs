@@ -27,6 +27,8 @@ public static class AssetStatusConditionEndpoints
     private const int MaxEvidence = 20;
     private const int AssetPageSizeMax = 100;
     private const int LookupLimit = 200;
+    // Filters that need the change history (site, source, due, dates) are applied in memory over at most this many assets.
+    private const int AssetScanLimit = 5000;
 
     public static RouteGroupBuilder MapAssetStatusConditionEndpoints(this IEndpointRouteBuilder routes)
     {
@@ -119,7 +121,7 @@ public static class AssetStatusConditionEndpoints
 
         return Results.Ok(new AssetStatusConditionSummaryResponse(
             all.StatusCounts.Values.Sum(),
-            StatusCount("Active"),
+            AssetStatusConditionOptions.OperationalStatuses.Sum(StatusCount),
             StatusCount("Under Maintenance"),
             StatusCount("Out of Service"),
             poorOrCritical.TotalCount,
@@ -129,6 +131,11 @@ public static class AssetStatusConditionEndpoints
     }
 
     /// <summary>Asset Summary tab: registered assets with their current status and condition.</summary>
+    /// <param name="site">Site name.</param>
+    /// <param name="source">Source of the last assessment.</param>
+    /// <param name="due">Overdue, Due Soon, Not Due or Not Scheduled (next assessment due).</param>
+    /// <param name="from">Last assessment on or after this day.</param>
+    /// <param name="to">Last assessment on or before this day.</param>
     private static async Task<IResult> GetAssetsAsync(
         IAssetRegistrationRepository assetRepository,
         IAssetStatusConditionChangeRepository repository,
@@ -137,35 +144,114 @@ public static class AssetStatusConditionEndpoints
         string? search = null,
         string? status = null,
         string? condition = null,
+        string? site = null,
+        string? category = null,
+        string? assetType = null,
+        string? criticality = null,
+        string? source = null,
+        string? due = null,
+        DateTime? from = null,
+        DateTime? to = null,
+        string? assetRegistrationId = null,
         int page = 1,
         int pageSize = 20)
     {
         page = page < 1 ? 1 : page;
         pageSize = pageSize is < 1 or > AssetPageSizeMax ? 20 : pageSize;
 
-        var result = await assetRepository.QueryAsync(
-            AssetQuery(search, AssetStatusConditionOptions.Statuses.NormalizeOrKeep(status), NormalizeConditions(condition), page, pageSize),
-            cancellationToken);
+        var normalizedStatus = status?.Contains(',') == true
+            ? string.Join(',', SplitList(status).Select(AssetStatusConditionOptions.Statuses.NormalizeOrKeep))
+            : AssetStatusConditionOptions.Statuses.NormalizeOrKeep(status);
+        var normalizedConditions = NormalizeConditions(condition);
+        // A comma-separated status list ("Active,Standby") is matched in memory too.
+        var inMemory = normalizedStatus?.Contains(',') == true || !string.IsNullOrWhiteSpace(site) || !string.IsNullOrWhiteSpace(source) || !string.IsNullOrWhiteSpace(due)
+            || from is not null || to is not null || !string.IsNullOrWhiteSpace(assetRegistrationId);
 
-        var ids = result.Items.Select(asset => asset.AssetRegistrationId).ToList();
+        if (!inMemory)
+        {
+            var result = await assetRepository.QueryAsync(
+                AssetQuery(search, normalizedStatus, normalizedConditions, page, pageSize, category, assetType, criticality),
+                cancellationToken);
+            var rows = await BuildAssetRowsAsync(result.Items, repository, assessmentRepository, cancellationToken);
+            return Results.Ok(new AssetStatusConditionAssetListResponse(rows, result.TotalCount, page, pageSize));
+        }
+
+        // Asset register filters first, then the ones that need the latest change / assessment of each asset.
+        var assets = new List<AssetRegistration>();
+        if (!string.IsNullOrWhiteSpace(assetRegistrationId))
+        {
+            var one = await FindAssetAsync(assetRegistrationId, assetRepository, cancellationToken);
+            if (one is not null && !one.IsDeleted)
+            {
+                assets.Add(one);
+            }
+        }
+        else
+        {
+            const int scanPageSize = AssetRegistrationRepository.MaxPageSize;
+            for (var scanPage = 1; assets.Count < AssetScanLimit; scanPage++)
+            {
+                var batch = await assetRepository.QueryAsync(
+                    AssetQuery(search, normalizedStatus, normalizedConditions, scanPage, scanPageSize, category, assetType, criticality),
+                    cancellationToken);
+                assets.AddRange(batch.Items);
+                if (batch.Items.Count < scanPageSize || assets.Count >= batch.TotalCount)
+                {
+                    break;
+                }
+            }
+        }
+
+        var all = await BuildAssetRowsAsync(assets, repository, assessmentRepository, cancellationToken);
+        var statuses = SplitList(normalizedStatus);
+        var conditions = SplitList(normalizedConditions);
+        bool Same(string? a, string? b) => string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
+        var filtered = all.Where(row =>
+                (statuses.Count == 0 || statuses.Any(s => Same(s, row.Status)))
+                && (conditions.Count == 0 || conditions.Any(c => Same(c, row.Condition)))
+                && (string.IsNullOrWhiteSpace(site) || Same(site, row.SiteName))
+                && (string.IsNullOrWhiteSpace(category) || Same(category, row.Category))
+                && (string.IsNullOrWhiteSpace(assetType) || Same(assetType, row.AssetType))
+                && (string.IsNullOrWhiteSpace(criticality) || Same(criticality, row.Criticality))
+                && (string.IsNullOrWhiteSpace(source) || Same(source, row.LastAssessmentSource)
+                    || (AssetStatusConditionOptions.IsIoTSource(source) && AssetStatusConditionOptions.IsIoTSource(row.LastAssessmentSource)))
+                && (string.IsNullOrWhiteSpace(due) || Same(due, AssetStatusConditionOptions.DueStateOf(row.NextAssessmentDue, row.LifecycleState)))
+                && (from is null || (row.LastAssessmentDate is not null && row.LastAssessmentDate.Value.Date >= from.Value.Date))
+                && (to is null || (row.LastAssessmentDate is not null && row.LastAssessmentDate.Value.Date <= to.Value.Date)))
+            .ToList();
+
+        return Results.Ok(new AssetStatusConditionAssetListResponse(
+            filtered.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
+            filtered.Count,
+            page,
+            pageSize));
+    }
+
+    /// <summary>Asset Summary rows: each asset with its latest approved change, latest assessment and pending change.</summary>
+    private static async Task<List<AssetStatusConditionAssetResponse>> BuildAssetRowsAsync(
+        IReadOnlyCollection<AssetRegistration> assets,
+        IAssetStatusConditionChangeRepository repository,
+        IAssetConditionAssessmentRepository assessmentRepository,
+        CancellationToken cancellationToken)
+    {
+        var ids = assets.Select(asset => asset.AssetRegistrationId).ToList();
         var latest = (await repository.GetLatestApprovedPerAssetAsync(ids, cancellationToken)).ToDictionary(c => c.AssetRegistrationId);
+        var assessments = (await assessmentRepository.GetLatestPerAssetAsync(ids, cancellationToken)).ToDictionary(a => a.AssetRegistrationId);
         var pending = (await repository.GetPendingForAssetsAsync(ids, cancellationToken))
             .GroupBy(c => c.AssetRegistrationId)
             .ToDictionary(g => g.Key, g => g.First());
 
-        var items = new List<AssetStatusConditionAssetResponse>(result.Items.Count);
-        foreach (var asset in result.Items)
-        {
-            var assessment = await assessmentRepository.GetLatestAsync(asset.AssetRegistrationId, cancellationToken);
-            items.Add(AssetStatusConditionAssetResponse.From(
+        return assets
+            .Select(asset => AssetStatusConditionAssetResponse.From(
                 asset,
                 latest.GetValueOrDefault(asset.AssetRegistrationId),
-                assessment,
-                pending.GetValueOrDefault(asset.AssetRegistrationId)));
-        }
-
-        return Results.Ok(new AssetStatusConditionAssetListResponse(items, result.TotalCount, page, pageSize));
+                assessments.GetValueOrDefault(asset.AssetRegistrationId),
+                pending.GetValueOrDefault(asset.AssetRegistrationId)))
+            .ToList();
     }
+
+    private static List<string> SplitList(string? values) =>
+        (values ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
     /// <summary>Asset Information and Current Snapshot of the update page. Accepts the asset registration id or the asset tag.</summary>
     private static async Task<IResult> GetAssetAsync(
@@ -196,6 +282,10 @@ public static class AssetStatusConditionEndpoints
         string? status = null,
         string? condition = null,
         string? state = null,
+        string? kind = null,
+        string? site = null,
+        DateTime? from = null,
+        DateTime? to = null,
         int page = 1,
         int pageSize = AssetStatusConditionChangeRepository.DefaultPageSize)
     {
@@ -210,7 +300,11 @@ public static class AssetStatusConditionEndpoints
                 NormalizeConditions(condition),
                 AssetStatusConditionOptions.States.NormalizeOrKeep(state),
                 page,
-                pageSize),
+                pageSize,
+                AssetStatusConditionOptions.ChangeKinds.Normalize(kind),
+                ContractText.TrimOrNull(site),
+                from,
+                to),
             cancellationToken);
 
         return Results.Ok(new AssetStatusConditionChangeListResponse(
@@ -423,8 +517,11 @@ public static class AssetStatusConditionEndpoints
         change.SubmittedBy = user;
         change.SubmittedAt = now;
 
-        var statusChanged = !string.Equals(change.NewStatus, change.PreviousStatus, StringComparison.OrdinalIgnoreCase);
-        var conditionChanged = !string.Equals(change.NewCondition, change.PreviousCondition, StringComparison.OrdinalIgnoreCase);
+        // Status and condition are updated independently: an empty value leaves that part unchanged.
+        var statusChanged = !string.IsNullOrEmpty(change.NewStatus)
+            && !string.Equals(change.NewStatus, change.PreviousStatus, StringComparison.OrdinalIgnoreCase);
+        var conditionChanged = !string.IsNullOrEmpty(change.NewCondition)
+            && !string.Equals(change.NewCondition, change.PreviousCondition, StringComparison.OrdinalIgnoreCase);
         if (!statusChanged && !conditionChanged)
         {
             // A re-assessment that confirms the current status and condition needs no approval.
@@ -452,9 +549,22 @@ public static class AssetStatusConditionEndpoints
         var errors = new Dictionary<string, string[]>();
         void Add(string field, string message) => errors[field] = [message];
 
-        if (string.Equals(asset.BasicInformation.Status, "Disposed", StringComparison.OrdinalIgnoreCase))
+        var submit = body.Submit;
+        var statusGiven = !string.IsNullOrWhiteSpace(body.NewStatus);
+        var conditionGiven = !string.IsNullOrWhiteSpace(body.NewCondition);
+        var statusChange = statusGiven
+            && !string.Equals(body.NewStatus!.Trim(), asset.BasicInformation.Status?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+        if (submit && !statusGiven && !conditionGiven)
         {
-            Add("AssetRegistrationId", "Disposed assets cannot be updated");
+            Add("NewStatus", "Choose a new operational status, a new condition, or both");
+        }
+
+        // Retired and Disposed are lifecycle states (Asset Lifecycle / Disposal); the operational status stays as it is.
+        var lifecycle = AssetStatusConditionOptions.LifecycleStateOf(asset);
+        if (statusChange && lifecycle != AssetStatusConditionOptions.LifecycleInService)
+        {
+            Add("NewStatus", $"The asset is {lifecycle.ToLowerInvariant()}; its operational status cannot be changed");
         }
 
         void CheckOption(string field, string label, string? value, OptionList options, bool required)
@@ -472,9 +582,11 @@ public static class AssetStatusConditionEndpoints
             }
         }
 
-        var submit = body.Submit;
-        CheckOption("NewStatus", "New status", body.NewStatus, AssetStatusConditionOptions.Statuses, submit);
-        CheckOption("NewCondition", "New condition", body.NewCondition, AssetStatusConditionOptions.Conditions, submit);
+        if (!errors.ContainsKey("NewStatus"))
+        {
+            CheckOption("NewStatus", "New status", body.NewStatus, AssetStatusConditionOptions.Statuses, false);
+        }
+        CheckOption("NewCondition", "New condition", body.NewCondition, AssetStatusConditionOptions.Conditions, false);
         // Reason and method can also come from master data (failure reasons, inspection types), so any text is accepted.
         void CheckText(string field, string label, string? value, bool required)
         {
@@ -491,21 +603,22 @@ public static class AssetStatusConditionEndpoints
             }
         }
 
-        CheckText("ReasonCode", "Reason / failure code", body.ReasonCode, submit);
-        CheckText("AssessmentMethod", "Assessment method", body.AssessmentMethod, submit);
-        CheckOption("AssessmentSource", "Assessment source", body.AssessmentSource, AssetStatusConditionOptions.AssessmentSources, submit);
+        // Status fields are needed only for a new status, assessment fields only for a new condition.
+        CheckText("ReasonCode", "Reason / failure code", body.ReasonCode, submit && statusChange);
+        CheckText("AssessmentMethod", "Assessment method", body.AssessmentMethod, submit && conditionGiven);
+        CheckOption("AssessmentSource", "Assessment source", body.AssessmentSource, AssetStatusConditionOptions.AssessmentSources, submit && conditionGiven);
         CheckOption("OperationalImpact", "Operational impact", body.OperationalImpact, AssetStatusConditionOptions.OperationalImpacts, false);
         CheckOption("DowntimeUnit", "Downtime unit", body.DowntimeUnit, AssetStatusConditionOptions.DowntimeUnits, false);
 
         // A little leeway for clocks ahead of the server.
         var latestAllowed = DateTime.UtcNow.AddDays(1);
-        if (submit && body.StatusEffectiveFrom is null)
+        if (submit && statusGiven && body.StatusEffectiveFrom is null)
         {
             Add("StatusEffectiveFrom", "Status effective from is required");
         }
         if (body.ConditionAssessmentDate is null)
         {
-            if (submit)
+            if (submit && conditionGiven)
             {
                 Add("ConditionAssessmentDate", "Condition assessment date is required");
             }
@@ -520,7 +633,8 @@ public static class AssetStatusConditionEndpoints
             Add("NextAssessmentDue", "Next assessment due must be after the condition assessment date");
         }
 
-        if (submit && string.IsNullOrWhiteSpace(body.AssessedBy))
+        // IoT readings come from a device, not a person.
+        if (submit && conditionGiven && !AssetStatusConditionOptions.IsIoTSource(body.AssessmentSource) && string.IsNullOrWhiteSpace(body.AssessedBy))
         {
             Add("AssessedBy", "Assessed by is required");
         }
@@ -529,9 +643,10 @@ public static class AssetStatusConditionEndpoints
             Add("AssessedBy", $"Assessed by cannot be longer than {TextMaxLength} characters");
         }
 
-        if (submit && string.IsNullOrWhiteSpace(body.Remarks))
+        var highImpact = AssetStatusConditionOptions.HighImpactReasons(asset, body.NewStatus, body.NewCondition);
+        if (submit && highImpact.Count > 0 && string.IsNullOrWhiteSpace(body.Remarks))
         {
-            Add("Remarks", "Remarks / justification is required");
+            Add("Remarks", $"Remarks / justification is required for this high-impact change ({string.Join("; ", highImpact)})");
         }
         else if (body.Remarks?.Trim().Length > RemarksMaxLength)
         {
@@ -670,11 +785,24 @@ public static class AssetStatusConditionEndpoints
         CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        asset.BasicInformation.Status = change.NewStatus;
-        asset.BasicInformation.Condition = change.NewCondition;
+        // Only what the change contains is applied: status and condition are independent.
+        if (!string.IsNullOrEmpty(change.NewStatus))
+        {
+            asset.BasicInformation.Status = change.NewStatus;
+        }
+        if (!string.IsNullOrEmpty(change.NewCondition))
+        {
+            asset.BasicInformation.Condition = change.NewCondition;
+        }
         asset.UpdatedBy = user;
         asset.UpdatedAt = now;
         await assetRepository.UpdateAsync(asset.Id, asset, cancellationToken);
+
+        if (string.IsNullOrEmpty(change.NewCondition))
+        {
+            change.AppliedAt = now;
+            return;
+        }
 
         var assessedOn = ContractText.DateOnly(change.ConditionAssessmentDate ?? now)!.Value;
         await assessmentRepository.CreateAsync(new AssetConditionAssessment
@@ -700,8 +828,11 @@ public static class AssetStatusConditionEndpoints
 
     // ======================= Helpers =======================
 
-    private static AssetRegistrationQuery AssetQuery(string? search, string? status, string? condition, int page, int pageSize) =>
-        new(search, null, null, status, null, null, null, null, null, "assetTag", false, page, pageSize, condition);
+    private static AssetRegistrationQuery AssetQuery(
+        string? search, string? status, string? condition, int page, int pageSize,
+        string? category = null, string? assetType = null, string? criticality = null) =>
+        new(search, ContractText.TrimOrNull(category), ContractText.TrimOrNull(assetType), status, null, null, null,
+            ContractText.TrimOrNull(criticality), null, "assetTag", false, page, pageSize, condition);
 
     /// <summary>"poor, critical" as "Poor,Critical"; unknown values are kept so they match nothing.</summary>
     private static string? NormalizeConditions(string? conditions) =>

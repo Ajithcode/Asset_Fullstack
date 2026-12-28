@@ -465,6 +465,42 @@ public static class AssetImportExportEndpoints
             }
         }
 
+        List<AssetImportFixedValue>? fixedValues = null;
+        if (request.FixedValues is not null)
+        {
+            fixedValues = [];
+            foreach (var (key, value) in request.FixedValues)
+            {
+                var text = ContractText.TrimOrNull(value);
+                if (text is null)
+                {
+                    continue;
+                }
+
+                var field = catalog.Find(key);
+                if (field is null)
+                {
+                    errors[$"FixedValues.{key}"] = [$"'{key}' is not an Asset360 field"];
+                }
+                else if (!field.Importable || field.Set is null)
+                {
+                    errors[$"FixedValues.{key}"] = [$"{field.Label} is calculated by Asset360 and cannot be imported"];
+                }
+                else if (Parse(field, text).Error is { } parseError)
+                {
+                    errors[$"FixedValues.{key}"] = [parseError];
+                }
+                else if (fixedValues.Any(item => item.Field == field.Key))
+                {
+                    errors[$"FixedValues.{key}"] = [$"{field.Label} is given more than once"];
+                }
+                else
+                {
+                    fixedValues.Add(new AssetImportFixedValue { Field = field.Key, Value = text });
+                }
+            }
+        }
+
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
@@ -472,6 +508,10 @@ public static class AssetImportExportEndpoints
 
         import.ImportType = importType;
         import.Mapping = mapping;
+        if (fixedValues is not null)
+        {
+            import.FixedValues = fixedValues;
+        }
         ResetValidation(job, AssetImportExportJobRepository.MappedStatus, step: 3);
 
         if (!await SaveAsync(job, repository, currentUserAccessor, cancellationToken))
@@ -1074,6 +1114,27 @@ public static class AssetImportExportEndpoints
                 }
             }
 
+            // Fixed values fill the fields this row leaves empty (or that no column is mapped to).
+            foreach (var fixedValue in import.FixedValues)
+            {
+                var field = catalog.Find(fixedValue.Field);
+                if (field?.Set is null || unreadable.Contains(field.Key) || values.Any(item => item.Field.Key == field.Key))
+                {
+                    continue;
+                }
+
+                var (value, error) = Parse(field, fixedValue.Value);
+                if (error is not null)
+                {
+                    AddIssue(field, $"Fixed value: {error}");
+                    unreadable.Add(field.Key);
+                }
+                else
+                {
+                    values.Add((field, value!));
+                }
+            }
+
             // Find the asset the row updates.
             var idText = IdOf(row);
             var tagText = TagOf(row);
@@ -1391,7 +1452,10 @@ public static class AssetImportExportEndpoints
     /// <summary>Labels of the mandatory fields not mapped yet, for the import type.</summary>
     private static List<string> MissingMandatory(AssetImportJobDetails import, AssetImportFieldCatalog catalog)
     {
-        var mappedKeys = MappedFields(import, catalog).Select(map => map.Field.Key).ToHashSet();
+        // A field with a fixed value is filled on every row, so it counts as mapped.
+        var mappedKeys = MappedFields(import, catalog).Select(map => map.Field.Key)
+            .Concat(import.FixedValues.Select(fixedValue => fixedValue.Field))
+            .ToHashSet();
         if (import.ImportType == AssetImportTypes.Update)
         {
             return mappedKeys.Contains(AssetImportFields.AssetId) || mappedKeys.Contains(AssetImportFields.AssetTag)
@@ -1466,7 +1530,8 @@ public static class AssetImportExportEndpoints
             missing,
             missing.Count == 0,
             SuggestMapping(import.Columns, import.ImportType, catalog),
-            catalog.Importable.Select(field => AssetImportFieldResponse.FromField(field, import.ImportType)).ToList());
+            catalog.Importable.Select(field => AssetImportFieldResponse.FromField(field, import.ImportType)).ToList(),
+            import.FixedValues.ToDictionary(fixedValue => fixedValue.Field, fixedValue => fixedValue.Value));
     }
 
     private static AssetImportRecordResponse ToRecord(AssetImportJobDetails import, AssetImportJobRow row, AssetImportFieldCatalog catalog)

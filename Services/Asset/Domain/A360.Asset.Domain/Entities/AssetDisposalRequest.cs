@@ -83,6 +83,47 @@ public sealed class AssetDisposalRequest : BaseEntity
 
     [BsonElement("cancelled_reason")]
     public string? CancelledReason { get; set; }
+
+    // Financial valuation: disposal cost (vendor, transport, data wipe) and the current book value, in Currency.
+    [BsonElement("disposal_cost")]
+    public decimal? Cost { get; set; }
+
+    [BsonElement("book_value")]
+    public decimal? BookValue { get; set; }
+
+    // Pre-disposal checks (open work orders, custody, dependencies, ...) as last recorded.
+    [BsonElement("checks")]
+    public List<AssetDisposalCheck> Checks { get; set; } = [];
+
+    // Notes added along the way, oldest first.
+    [BsonElement("notes")]
+    public List<AssetDisposalNote> Notes { get; set; } = [];
+}
+
+/// <summary>One pre-disposal check, e.g. "wo" (open work orders) or "custody".</summary>
+public sealed class AssetDisposalCheck
+{
+    [BsonElement("key")]
+    public string Key { get; set; } = string.Empty;
+
+    // "pass", "blocked" or "pending".
+    [BsonElement("state")]
+    public string State { get; set; } = string.Empty;
+
+    [BsonElement("detail")]
+    public string? Detail { get; set; }
+}
+
+public sealed class AssetDisposalNote
+{
+    [BsonElement("text")]
+    public string Text { get; set; } = string.Empty;
+
+    [BsonElement("by")]
+    public string? By { get; set; }
+
+    [BsonElement("at")]
+    public DateTime At { get; set; }
 }
 
 /// <summary>A user picked from a list, e.g. Requested By or an approver.</summary>
@@ -146,7 +187,7 @@ public sealed class AssetDisposalAsset
 
 public sealed class AssetDisposalMethod
 {
-    // "Recycle", "Scrap", "Return to Vendor", "Donate" or "Sell / Auction".
+    // "Recycle", "Scrap", "Return to Vendor", "Donation", "Sale", "Auction" (older: "Donate", "Sell / Auction").
     [BsonElement("method")]
     public string? Method { get; set; }
 

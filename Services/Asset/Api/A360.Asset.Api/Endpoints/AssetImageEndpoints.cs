@@ -23,6 +23,7 @@ public static class AssetImageEndpoints
         group.MapGet("/{id}", GetImageByIdAsync).WithName("GetAssetImageById");
         group.MapPost("", CreateImagesAsync).WithName("CreateAssetImages");
         group.MapPut("/{id}", UpdateImageAsync).WithName("UpdateAssetImage");
+        group.MapPost("/{id}/primary", SetPrimaryImageAsync).WithName("SetPrimaryAssetImage");
         group.MapDelete("/{id}", DeleteImageAsync).WithName("DeleteAssetImage");
         group.MapPost("/bulk-delete", DeleteImagesAsync).WithName("DeleteAssetImages");
 
@@ -39,6 +40,8 @@ public static class AssetImageEndpoints
         string? uploadedBy = null,
         DateTime? from = null,
         DateTime? to = null,
+        string? source = null,
+        string? component = null,
         int page = 1,
         int pageSize = AssetImageRepository.DefaultPageSize)
     {
@@ -46,7 +49,8 @@ public static class AssetImageEndpoints
         pageSize = pageSize is < 1 or > AssetImageRepository.MaxPageSize ? AssetImageRepository.DefaultPageSize : pageSize;
 
         var result = await repository.QueryAsync(
-            new AssetImageQuery(search, assetRegistrationId, imageType, page, pageSize, tag, uploadedBy, from, to),
+            new AssetImageQuery(search, assetRegistrationId, imageType, page, pageSize, tag, uploadedBy, from, to,
+                AssetImageOptions.Sources.NormalizeOrKeep(source), component),
             cancellationToken);
 
         return Results.Ok(new AssetImageListResponse(
@@ -164,6 +168,30 @@ public static class AssetImageEndpoints
 
         await eventLogger.LogAsync(EntityType, image.Id, $"{asset.AssetRegistrationId} - {image.ImageName}", EventAction.Updated, cancellationToken);
 
+        return Results.Ok(AssetImageResponse.FromEntity(image));
+    }
+
+    /// <summary>Makes the image the asset's primary image (header and Asset 360 profile); the asset's other images lose the flag.</summary>
+    private static async Task<IResult> SetPrimaryImageAsync(
+        string id,
+        IAssetImageRepository repository,
+        ICurrentUserAccessor currentUserAccessor,
+        IEventLogger eventLogger,
+        CancellationToken cancellationToken)
+    {
+        var image = await repository.GetByIdAsync(id, cancellationToken);
+        if (image is null || image.IsDeleted)
+        {
+            return ImageNotFound(id);
+        }
+
+        var user = currentUserAccessor.GetCurrentUser()?.UserName;
+        await repository.SetPrimaryAsync(image.AssetRegistrationId, image.Id, user, cancellationToken);
+        image.IsPrimary = true;
+        image.UpdatedBy = user;
+        image.UpdatedAt = DateTime.UtcNow;
+
+        await eventLogger.LogAsync(EntityType, image.Id, $"{image.AssetRegistrationId} - {image.ImageName} set as primary image", EventAction.Updated, cancellationToken);
         return Results.Ok(AssetImageResponse.FromEntity(image));
     }
 

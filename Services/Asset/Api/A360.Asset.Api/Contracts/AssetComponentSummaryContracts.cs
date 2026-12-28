@@ -26,7 +26,7 @@ public sealed record AssetComponentSummaryResponse(
 
 public static class AssetComponentSummary
 {
-    public const int DueSoonDays = 90;
+    public const int DueSoonDays = 60;
 
     public static AssetComponentSummaryResponse From(IReadOnlyCollection<AssetComponent> components, DateTime? now = null)
     {
@@ -92,7 +92,9 @@ public static class AssetComponentSummary
                     child.Status,
                     AssetComponentResponse.LifecyclePercentOf(child),
                     child.ExpectedReplacementDate,
-                    Build(child.Id, [.. path, child.Id])))
+                    Build(child.Id, [.. path, child.Id]),
+                    child.Structure,
+                    child.Entity ?? SaveAssetComponentRequest.DefaultEntity))
                 .ToList();
 
         return Build(string.Empty, []);

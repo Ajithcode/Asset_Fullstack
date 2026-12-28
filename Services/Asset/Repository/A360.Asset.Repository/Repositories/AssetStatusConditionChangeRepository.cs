@@ -54,6 +54,37 @@ public sealed class AssetStatusConditionChangeRepository
             filters.Add(builder.In(change => change.NewCondition, conditions));
         }
         AddEquals(filters, change => change.State, query.State);
+        AddEquals(filters, change => change.SiteName, query.Site);
+
+        if (string.Equals(query.Kind, "status", StringComparison.OrdinalIgnoreCase))
+        {
+            // The change gives a new status different from the one the asset had.
+            filters.Add(new BsonDocument("$expr", new BsonDocument("$and", new BsonArray
+            {
+                new BsonDocument("$gt", new BsonArray { "$new_status", "" }),
+                new BsonDocument("$ne", new BsonArray { "$new_status", "$previous_status" })
+            })));
+        }
+        else if (string.Equals(query.Kind, "condition", StringComparison.OrdinalIgnoreCase))
+        {
+            filters.Add(builder.And(builder.Ne(change => change.NewCondition, null), builder.Ne(change => change.NewCondition, string.Empty)));
+        }
+
+        // Last updated (or created, when never updated) within the range.
+        if (query.From is not null)
+        {
+            var from = query.From.Value.Date;
+            filters.Add(builder.Or(
+                builder.Gte(change => change.UpdatedAt, from),
+                builder.And(builder.Eq(change => change.UpdatedAt, null), builder.Gte(change => change.CreatedAt, from))));
+        }
+        if (query.To is not null)
+        {
+            var before = query.To.Value.Date.AddDays(1);
+            filters.Add(builder.Or(
+                builder.Lt(change => change.UpdatedAt, before),
+                builder.And(builder.Eq(change => change.UpdatedAt, null), builder.Lt(change => change.CreatedAt, before))));
+        }
 
         var filter = builder.And(filters);
         var page = query.Page < 1 ? 1 : query.Page;

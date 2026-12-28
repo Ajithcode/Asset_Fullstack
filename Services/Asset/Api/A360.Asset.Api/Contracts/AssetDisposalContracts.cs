@@ -17,7 +17,8 @@ public static class AssetDisposalOptions
     public const string DisposedAssetStatus = "Disposed";
 
     public static readonly OptionList Reasons =
-        new("End of Life", "Damaged Beyond Repair", "Obsolete", "Uneconomical to Repair", "Lost / Stolen", "Surplus / Not Required", "Other");
+        new("End of Life", "Damaged Beyond Repair", "Obsolete", "Uneconomical to Repair", "Replaced by Upgrade", "Lost / Stolen",
+            "Surplus", "Surplus / Not Required", "Other");
 
     public static readonly OptionList Priorities = new("Low", NormalPriority, "High", "Urgent");
 
@@ -27,8 +28,39 @@ public static class AssetDisposalOptions
         new("Scrap", "Dispose as scrap (material recovery).", false),
         new("Return to Vendor", "Return to original vendor or supplier.", true),
         new("Donate", "Donate to approved organization.", true),
-        new("Sell / Auction", "Sell or auction to a buyer.", true)
+        new("Sell / Auction", "Sell or auction to a buyer.", true),
+        new("Donation", "Donate to an approved organization.", true),
+        new("Sale", "Sell to a buyer at or above the valuation.", true),
+        new("Auction", "List with an auction house; highest bid wins.", true)
     ];
+
+    /// <summary>Spellings that mean the same choice (older and newer screens), matched together in the list filters.</summary>
+    private static readonly string[][] EquivalentValues =
+    [
+        ["Donation", "Donate"],
+        ["Surplus", "Surplus / Not Required"]
+    ];
+
+    /// <summary>The value with its equivalent spellings, comma-separated, for the list filters; null when empty.</summary>
+    public static string? WithEquivalents(OptionList options, string? value)
+    {
+        var normalized = options.NormalizeOrKeep(value);
+        if (normalized is null)
+        {
+            return null;
+        }
+
+        var group = EquivalentValues.FirstOrDefault(values => values.Contains(normalized, StringComparer.OrdinalIgnoreCase));
+        return group is null ? normalized : string.Join(',', group);
+    }
+
+    /// <summary>"Pending" (newer screens) is the Pending Approval status.</summary>
+    public static string? NormalizeStatusFilter(string? status) =>
+        string.Equals(status?.Trim(), "Pending", StringComparison.OrdinalIgnoreCase)
+            ? AssetDisposalRequestRepository.PendingApprovalStatus
+            : Statuses.NormalizeOrKeep(status);
+
+    public static readonly OptionList CheckStates = new("pass", "blocked", "pending");
 
     public static readonly OptionList MethodNames = new(Methods.Select(method => method.Method).ToArray());
 
@@ -84,7 +116,25 @@ public sealed record AssetDisposalPersonRequest(string? UserId, string? Name, st
 /// Step 2: the selected assets with their estimated values (also sent again when Est. Value is edited on step 3).
 /// The list replaces the saved one; names, tags and conditions are loaded on the server.
 /// </summary>
-public sealed record AssetDisposalAssetsRequest(IReadOnlyCollection<AssetDisposalAssetRequest>? Assets);
+/// <param name="Checks">Pre-disposal checks of the selected assets; null keeps the saved ones.</param>
+public sealed record AssetDisposalAssetsRequest(
+    IReadOnlyCollection<AssetDisposalAssetRequest>? Assets,
+    IReadOnlyCollection<AssetDisposalCheckRequest>? Checks = null);
+
+/// <param name="Key">e.g. "wo", "custody", "deps", "components", "compliance", "financial", "tags".</param>
+/// <param name="State">"pass", "blocked" or "pending".</param>
+public sealed record AssetDisposalCheckRequest(string? Key, string? State, string? Detail)
+{
+    public AssetDisposalCheck ToEntity() => new()
+    {
+        Key = Key?.Trim() ?? string.Empty,
+        State = AssetDisposalOptions.CheckStates.NormalizeOrKeep(State) ?? AssetDisposalOptions.CheckStates.All[2],
+        Detail = ContractText.TrimOrNull(Detail)
+    };
+}
+
+/// <summary>A note added to a request.</summary>
+public sealed record AddAssetDisposalNoteRequest(string? Text);
 
 public sealed record AssetDisposalAssetRequest(string? AssetRegistrationId, decimal? EstimatedValue);
 
@@ -94,13 +144,17 @@ public sealed record AddAssetDisposalAssetsByTagRequest(IReadOnlyCollection<stri
 /// <summary>Step 3: Disposal Method.</summary>
 /// <param name="Method">One of AssetDisposalOptions.Methods.</param>
 /// <param name="Vendor">The recycler, vendor, buyer or receiving organisation; required except for Scrap.</param>
+/// <param name="Cost">Disposal cost (vendor, transport, data wipe), 0 or more.</param>
+/// <param name="BookValue">Current book value of the selected assets.</param>
 public sealed record AssetDisposalMethodRequest(
     string? Method,
     DateTime? ExpectedDisposalDate,
     AssetDisposalVendorRequest? Vendor,
     string? ContactPerson,
     string? ContactNumber,
-    string? Instructions)
+    string? Instructions,
+    decimal? Cost = null,
+    decimal? BookValue = null)
 {
     public AssetDisposalMethod ToEntity() => new()
     {
@@ -168,7 +222,7 @@ public sealed record AssetDisposalAttachmentRequest(
     };
 }
 
-/// <summary>Approve, reject or skip the current approval level. Comments are required to reject.</summary>
+/// <summary>Approve, reject or skip the current approval level. Comments are optional.</summary>
 public sealed record AssetDisposalDecisionRequest(string? Comments);
 
 /// <summary>Marks an approved request as carried out; its assets become Disposed.</summary>
@@ -244,7 +298,11 @@ public sealed record AssetDisposalRequestResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    decimal? Cost = null,
+    decimal? BookValue = null,
+    IReadOnlyCollection<AssetDisposalCheck>? Checks = null,
+    IReadOnlyCollection<AssetDisposalNote>? Notes = null)
 {
     public static AssetDisposalRequestResponse FromEntity(AssetDisposalRequest request)
     {
@@ -297,7 +355,11 @@ public sealed record AssetDisposalRequestResponse(
             request.UpdatedBy,
             request.UpdatedAt,
             request.ClientId,
-            request.TenantId);
+            request.TenantId,
+            request.Cost,
+            request.BookValue,
+            request.Checks,
+            request.Notes);
     }
 
     /// <summary>The level now waiting for a decision: the first pending one, while the request awaits approval.</summary>
@@ -328,7 +390,9 @@ public sealed record AssetDisposalRequestListItemResponse(
     string? PendingWith,
     string? DisposalCategory,
     AssetDisposalAsset? FirstAsset,
-    DateTime? CreatedAt)
+    DateTime? CreatedAt,
+    decimal? Cost = null,
+    decimal? BookValue = null)
 {
     public static AssetDisposalRequestListItemResponse FromEntity(AssetDisposalRequest request)
     {
@@ -351,7 +415,9 @@ public sealed record AssetDisposalRequestListItemResponse(
             current is null ? null : $"{current.Approver.Name} ({current.ApprovalLevel})",
             request.DisposalCategory,
             request.Assets.FirstOrDefault(),
-            request.CreatedAt);
+            request.CreatedAt,
+            request.Cost,
+            request.BookValue);
     }
 }
 

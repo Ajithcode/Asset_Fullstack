@@ -9,11 +9,15 @@ public static class AssetImportTypes
     public const string Update = "Update";
     public const string Upsert = "Upsert";
 
+    // Clone creates new assets from rows copied from existing ones, so it is imported as Create.
+    public const string Clone = "Clone";
+
     private static readonly OptionList List = new(Create, Update, Upsert);
 
     public static IReadOnlyList<string> All => List.All;
 
-    public static string? Normalize(string? value) => List.Normalize(value);
+    public static string? Normalize(string? value) =>
+        string.Equals(value?.Trim(), Clone, StringComparison.OrdinalIgnoreCase) ? Create : List.Normalize(value);
 }
 
 /// <summary>Data types shown in the Field Mapping table; values are checked and converted by type.</summary>
@@ -96,6 +100,8 @@ public static class AssetImportExportFields
             aliases: ["tag", "tagno", "tagnumber", "assettagno", "assettagnumber", "assetcode", "equipmentno", "equipmentid", "equipmentnumber", "equipmentcode"],
             get: a => a.BasicInformation.AssetTag, set: (a, v) => a.BasicInformation.AssetTag = v),
         Text("barcode", "Barcode", BasicInformation, standard: false, get: a => a.BasicInformation.Barcode, set: (a, v) => a.BasicInformation.Barcode = v),
+        Text("qrCode", "QR Code", BasicInformation, standard: false, aliases: ["qr"],
+            get: a => a.BasicInformation.QrCode, set: (a, v) => a.BasicInformation.QrCode = v),
         Text("rfidTagId", "RFID Tag ID", BasicInformation, standard: false, aliases: ["rfid", "rfidtag"],
             get: a => a.BasicInformation.RfidTagId, set: (a, v) => a.BasicInformation.RfidTagId = v),
         Text("model", "Model", BasicInformation, standard: true, aliases: ["modelno", "modelnumber"],
@@ -140,6 +146,10 @@ public static class AssetImportExportFields
             aliases: ["compliance"], get: a => a.Classification.ComplianceCategory, set: (a, v) => a.Classification.ComplianceCategory = v),
         Lookup("lifecycleStage", "Lifecycle Stage", Classification, AssetRegistrationOptions.LifecycleStages, required: true, standard: false,
             errorKey: "LifecycleStage", aliases: ["lifecycle"], get: a => a.Classification.LifecycleStage, set: (a, v) => a.Classification.LifecycleStage = v),
+        Text("assetClass", "Asset Class", Classification, standard: false, hint: "Financial asset class, e.g. ppe-plant",
+            aliases: ["financialclass", "financialassetclass"], get: a => a.Classification.AssetClass, set: (a, v) => a.Classification.AssetClass = v),
+        Integer("usefulLifeYears", "Useful Life (Years)", Classification, standard: false, errorKey: "UsefulLifeYears",
+            get: a => a.Classification.UsefulLifeYears, set: (a, v) => a.Classification.UsefulLifeYears = v),
 
         // Location & Assignment. A sheet holds level names, not hierarchy ids; a changed name clears that level's id.
         Text("country", "Country", LocationAssignment, required: true, standard: false,
@@ -174,6 +184,10 @@ public static class AssetImportExportFields
                     assignment.AssignedToUserId = null;
                 }
             }),
+        Text("organization", "Organization", LocationAssignment, standard: false, aliases: ["organisation", "legalentity", "company"],
+            get: a => a.LocationAssignment.Assignment.Organization, set: (a, v) => a.LocationAssignment.Assignment.Organization = v),
+        Text("owner", "Owner", LocationAssignment, standard: false, hint: "Person accountable for the asset", aliases: ["assetowner"],
+            get: a => a.LocationAssignment.Assignment.Owner, set: (a, v) => a.LocationAssignment.Assignment.Owner = v),
         Lookup("ownershipType", "Ownership Type", LocationAssignment, AssetRegistrationOptions.OwnershipTypes, standard: false,
             aliases: ["ownership"], get: a => a.LocationAssignment.Assignment.OwnershipType, set: (a, v) => a.LocationAssignment.Assignment.OwnershipType = v),
         Text("responsibleTeam", "Responsible Team", LocationAssignment, standard: false, aliases: ["team"],
@@ -193,6 +207,8 @@ public static class AssetImportExportFields
             get: a => a.PurchaseWarranty.Purchase.PurchaseDate, set: (a, v) => a.PurchaseWarranty.Purchase.PurchaseDate = v),
         Date("deliveryDate", "Delivery Date", PurchaseWarranty, standard: false, errorKey: "Purchase.DeliveryDate",
             get: a => a.PurchaseWarranty.Purchase.DeliveryDate, set: (a, v) => a.PurchaseWarranty.Purchase.DeliveryDate = v),
+        Date("installationDate", "Installation Date", PurchaseWarranty, standard: false, aliases: ["installedon", "dateofinstallation"],
+            get: a => a.PurchaseWarranty.Purchase.InstallationDate, set: (a, v) => a.PurchaseWarranty.Purchase.InstallationDate = v),
         Number("purchaseCost", "Purchase Cost", PurchaseWarranty, required: true, standard: true, errorKey: "Purchase.PurchaseCost",
             hint: "Number, without tax", aliases: ["cost", "price", "amount", "purchaseprice", "purchasevalue"],
             get: a => a.PurchaseWarranty.Purchase.PurchaseCost, set: (a, v) => a.PurchaseWarranty.Purchase.PurchaseCost = v),
@@ -219,6 +235,10 @@ public static class AssetImportExportFields
             get: a => a.PurchaseWarranty.Warranty.WarrantyEndDate),
         Text("serviceProvider", "Service Provider", PurchaseWarranty, standard: false,
             get: a => a.PurchaseWarranty.Warranty.ServiceProvider, set: (a, v) => a.PurchaseWarranty.Warranty.ServiceProvider = v),
+        Text("amcContract", "AMC Contract", PurchaseWarranty, standard: false, aliases: ["amc", "amcno", "amccontractno", "amcnumber"],
+            get: a => a.PurchaseWarranty.Warranty.AmcContract, set: (a, v) => a.PurchaseWarranty.Warranty.AmcContract = v),
+        Date("amcExpiry", "AMC Expiry", PurchaseWarranty, standard: false, aliases: ["amcexpirydate", "amcenddate"],
+            get: a => a.PurchaseWarranty.Warranty.AmcExpiry, set: (a, v) => a.PurchaseWarranty.Warranty.AmcExpiry = v),
 
         // Maintenance & Technical
         Date("lastMaintenanceDate", "Last Maintenance Date", Maintenance, standard: false,
@@ -349,7 +369,7 @@ public sealed class AssetImportFieldCatalog
         var label = string.IsNullOrWhiteSpace(definition.DisplayLabel) ? name : definition.DisplayLabel.Trim();
         var (dataType, options) = definition.FieldType switch
         {
-            CustomFieldTypes.Number => (AssetImportDataTypes.Number, (OptionList?)null),
+            CustomFieldTypes.Number or CustomFieldTypes.Decimal or CustomFieldTypes.UnitNumeric => (AssetImportDataTypes.Number, (OptionList?)null),
             CustomFieldTypes.Date => (AssetImportDataTypes.Date, null),
             CustomFieldTypes.Dropdown => (AssetImportDataTypes.Lookup, new OptionList(definition.Options.Where(option => !string.IsNullOrWhiteSpace(option)).ToArray())),
             CustomFieldTypes.Checkbox => (AssetImportDataTypes.Lookup, CheckboxValues),

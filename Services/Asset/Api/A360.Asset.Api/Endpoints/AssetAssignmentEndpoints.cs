@@ -37,7 +37,11 @@ public static class AssetAssignmentEndpoints
         group.MapGet("/options", () => Results.Ok(new AssetAssignmentOptionsResponse(
             AssetAssignmentTargets.All,
             AssetAssignmentOtherEntityTypes.All,
-            AssetAssignmentSelectionModes.All))).WithName("GetAssetAssignmentOptions");
+            AssetAssignmentSelectionModes.All,
+            AssetAssignmentRoles.All,
+            AssetAssignmentAcceptanceStatuses.All,
+            AssetAssignmentApprovalStatuses.All,
+            [AssetAssignmentRepository.DraftStatus, AssetAssignmentRepository.ActiveStatus, AssetAssignmentRepository.OverdueStatus, AssetAssignmentRepository.ReturnedStatus]))).WithName("GetAssetAssignmentOptions");
         group.MapGet("/{id}", GetAssignmentByIdAsync).WithName("GetAssetAssignmentById");
         group.MapPost("", CreateAssignmentAsync).WithName("CreateAssetAssignment");
         group.MapPut("/{id}", UpdateAssignmentAsync).WithName("UpdateAssetAssignment");
@@ -58,7 +62,10 @@ public static class AssetAssignmentEndpoints
         DateTime? fromDate = null,
         DateTime? toDate = null,
         int page = 1,
-        int pageSize = AssetAssignmentRepository.DefaultPageSize)
+        int pageSize = AssetAssignmentRepository.DefaultPageSize,
+        string? role = null,
+        string? department = null,
+        string? location = null)
     {
         page = page < 1 ? 1 : page;
         pageSize = pageSize is < 1 or > AssetAssignmentRepository.MaxPageSize ? AssetAssignmentRepository.DefaultPageSize : pageSize;
@@ -66,13 +73,16 @@ public static class AssetAssignmentEndpoints
         var result = await repository.QueryAsync(
             new AssetAssignmentQuery(
                 search,
-                assignTo,
+                AssetAssignmentTargets.Normalize(assignTo) ?? assignTo,
                 status,
                 assetRegistrationId,
                 ContractText.DateOnly(fromDate),
                 ContractText.DateOnly(toDate),
                 page,
-                pageSize),
+                pageSize,
+                role,
+                department,
+                location),
             cancellationToken);
 
         return Results.Ok(new AssetAssignmentListResponse(
@@ -111,7 +121,7 @@ public static class AssetAssignmentEndpoints
     {
         var isDraft = saveAsDraft ?? false;
 
-        var validationErrors = request.Validate(isDraft);
+        var validationErrors = request.Validate(isDraft, isNew: true);
         if (validationErrors.Count > 0)
         {
             return Results.ValidationProblem(validationErrors);
@@ -135,7 +145,7 @@ public static class AssetAssignmentEndpoints
             TenantId = ContractText.FirstNonEmpty(request.TenantId, currentUser?.TenantId),
             IsDeleted = false
         };
-        CopyRequest(assignment, request, assets, isDraft, previousAssets: []);
+        CopyRequest(assignment, request, assets, isDraft, previousAssets: [], currentUser?.UserName);
 
         await repository.CreateAsync(assignment, cancellationToken);
         await eventLogger.LogAsync(EntityType, assignment.Id, Describe(assignment), EventAction.Created, cancellationToken);
@@ -195,7 +205,7 @@ public static class AssetAssignmentEndpoints
         var previousAssets = assignment.Assets;
         var currentUser = currentUserAccessor.GetCurrentUser();
 
-        CopyRequest(assignment, request, assets, isDraft, previousAssets);
+        CopyRequest(assignment, request, assets, isDraft, previousAssets, currentUser?.UserName);
         assignment.UpdatedBy = currentUser?.UserName;
         assignment.UpdatedAt = DateTime.UtcNow;
 
@@ -434,6 +444,16 @@ public static class AssetAssignmentEndpoints
             Notification = source.Notification,
             Reminder = source.Reminder,
             CustomFields = source.CustomFields,
+            Role = source.Role,
+            RequireAcceptance = source.RequireAcceptance,
+            AcceptanceMethod = source.AcceptanceMethod,
+            Acceptance = source.Acceptance,
+            SignedBy = source.SignedBy,
+            SignedOn = source.SignedOn,
+            RequireApproval = source.RequireApproval,
+            Approver = source.Approver,
+            Approval = source.Approval,
+            ApprovedBy = source.ApprovedBy,
             Status = source.Status,
             CreatedBy = source.CreatedBy,
             CreatedAt = source.CreatedAt,
@@ -443,7 +463,10 @@ public static class AssetAssignmentEndpoints
         };
     }
 
-    /// <summary>Loads every selected asset so nothing is saved when one is missing; when confirming, none may be assigned elsewhere.</summary>
+    /// <summary>
+    /// Loads every selected asset so nothing is saved when one is missing; when confirming, none may be assigned elsewhere.
+    /// With a Role, only an active assignment holding the same role (or none) clashes, so an asset can hold several roles.
+    /// </summary>
     private static async Task<(List<AssetRegistration> Assets, IResult? Error)> LoadAssetsAsync(
         CreateAssetAssignmentRequest request,
         bool isDraft,
@@ -470,12 +493,15 @@ public static class AssetAssignmentEndpoints
 
         if (!isDraft)
         {
-            var alreadyAssigned = await repository.GetAssignedAssetIdsAsync(assetIds, DateTime.UtcNow.Date, assignmentId, cancellationToken);
+            var role = AssetAssignmentRoles.Normalize(request.Role);
+            var alreadyAssigned = await repository.GetAssignedAssetIdsAsync(assetIds, DateTime.UtcNow.Date, assignmentId, cancellationToken, role);
             if (alreadyAssigned.Count > 0)
             {
                 return ([], Results.Conflict(new
                 {
-                    message = $"These assets are already assigned: {string.Join(", ", alreadyAssigned)}.",
+                    message = role is null
+                        ? $"These assets are already assigned: {string.Join(", ", alreadyAssigned)}."
+                        : $"These assets already have an active {role} assignment: {string.Join(", ", alreadyAssigned)}.",
                     assetRegistrationIds = alreadyAssigned
                 }));
             }
@@ -493,7 +519,8 @@ public static class AssetAssignmentEndpoints
         CreateAssetAssignmentRequest request,
         IReadOnlyCollection<AssetRegistration> assets,
         bool isDraft,
-        IReadOnlyCollection<AssetAssignmentAsset> previousAssets)
+        IReadOnlyCollection<AssetAssignmentAsset> previousAssets,
+        string? userName)
     {
         var previousStatuses = previousAssets
             .GroupBy(asset => asset.AssetRegistrationId, StringComparer.Ordinal)
@@ -533,6 +560,30 @@ public static class AssetAssignmentEndpoints
         assignment.Reminder = request.Reminder?.ToEntity() ?? new AssetAssignmentReminder();
         assignment.CustomFields = request.CustomFields?.ToEntity() ?? new AssetAssignmentCustomFields();
         assignment.Status = isDraft ? AssetAssignmentRepository.DraftStatus : AssetAssignmentRepository.ActiveStatus;
+        assignment.Role = AssetAssignmentRoles.Normalize(request.Role);
+        assignment.AcceptanceMethod = request.RequireAcceptance ? ContractText.TrimOrNull(request.AcceptanceMethod) : null;
+        assignment.Approver = request.RequireApproval ? ContractText.TrimOrNull(request.Approver) : null;
+
+        // Acceptance and approval start over only when first set or when the requirement changes; otherwise they keep where they stand.
+        if (assignment.Acceptance is null || assignment.RequireAcceptance != request.RequireAcceptance)
+        {
+            assignment.Acceptance = request.RequireAcceptance
+                ? AssetAssignmentAcceptanceStatuses.Pending
+                : AssetAssignmentAcceptanceStatuses.NotRequired;
+            assignment.SignedBy = null;
+            assignment.SignedOn = null;
+        }
+
+        if (assignment.Approval is null || assignment.RequireApproval != request.RequireApproval)
+        {
+            assignment.Approval = request.RequireApproval
+                ? AssetAssignmentApprovalStatuses.Pending
+                : AssetAssignmentApprovalStatuses.Approved;
+            assignment.ApprovedBy = request.RequireApproval ? null : userName;
+        }
+
+        assignment.RequireAcceptance = request.RequireAcceptance;
+        assignment.RequireApproval = request.RequireApproval;
     }
 
     /// <summary>Copies the confirmed assignment onto each asset's Location &amp; Assignment section and marks it assigned.</summary>

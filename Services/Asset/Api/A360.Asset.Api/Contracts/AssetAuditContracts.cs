@@ -23,7 +23,8 @@ public static class AssetAuditOptions
     public static readonly OptionList AppliesTo = new(AllAssets, SelectedAssets);
 
     public static readonly OptionList CheckMethods =
-        new("Visual Inspection", "Scan Barcode / RFID", "Compare with record", "Functional Test", "Measurement", "Document Review", "Photo Evidence");
+        new("Visual Inspection", "Scan Barcode / RFID", "Compare with record", "Functional Test", "Measurement", "Document Review", "Photo Evidence",
+            "Rating (1-5)", "Document Check", "Compare with telemetry");
 
     public const string LeadAuditor = "Lead Auditor";
 
@@ -33,10 +34,12 @@ public static class AssetAuditOptions
     public static readonly OptionList PlannedRoles = new(LeadAuditor, "Auditor");
 
     public const string Weekdays = "Weekdays (Mon - Fri)";
+    public const string MondayToSaturday = "Mon - Sat";
     public const string AllDays = "All Days";
     public const string CustomDays = "Custom";
 
-    public static readonly OptionList WorkingDays = new(Weekdays, AllDays, CustomDays);
+    // Matched ignoring case, so "All days" is All Days.
+    public static readonly OptionList WorkingDays = new(Weekdays, MondayToSaturday, AllDays, CustomDays);
 
     public static readonly OptionList DaysOfWeek =
         new("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday");
@@ -157,6 +160,7 @@ public sealed record AssetAuditBasicInformationRequest(
 /// <param name="SelectionMethod">One of AssetAuditOptions.SelectionMethods.</param>
 /// <param name="TagFrom">"By asset tag range": first and last tag.</param>
 /// <param name="AssetStatus">"By filter / criteria": asset status, type and criticality.</param>
+/// <param name="FilterText">"By filter / criteria": text the asset tag or name must contain.</param>
 public sealed record AssetAuditScopeRequest(
     string? LocationId,
     string? LocationName,
@@ -169,7 +173,8 @@ public sealed record AssetAuditScopeRequest(
     string? TagTo,
     string? AssetStatus,
     string? AssetType,
-    string? Criticality)
+    string? Criticality,
+    string? FilterText = null)
 {
     public AssetAuditScope ToEntity()
     {
@@ -190,7 +195,8 @@ public sealed record AssetAuditScopeRequest(
             TagTo = isTagRange ? ContractText.TrimOrNull(TagTo) : null,
             AssetStatus = isFilter ? ContractText.TrimOrNull(AssetStatus) : null,
             AssetType = isFilter ? ContractText.TrimOrNull(AssetType) : null,
-            Criticality = isFilter ? ContractText.TrimOrNull(Criticality) : null
+            Criticality = isFilter ? ContractText.TrimOrNull(Criticality) : null,
+            FilterText = isFilter ? ContractText.TrimOrNull(FilterText) : null
         };
     }
 }
@@ -352,7 +358,8 @@ public sealed record AssetAuditAttachmentRequest(
 }
 
 /// <param name="DiscrepancyCount">Findings: assets missing, damaged, moved or otherwise not as recorded.</param>
-public sealed record CompleteAssetAuditRequest(int? DiscrepancyCount, string? Remarks);
+/// <param name="CompletedAt">When the audit was completed; now when empty. Cannot be in the future.</param>
+public sealed record CompleteAssetAuditRequest(int? DiscrepancyCount, string? Remarks, DateTime? CompletedAt = null);
 
 public sealed record DeleteAssetAuditsRequest(IReadOnlyCollection<string>? Ids);
 

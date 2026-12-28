@@ -38,6 +38,9 @@ public sealed class AssetPurchase
     [BsonElement("delivery_date")]
     public DateTime? DeliveryDate { get; set; }
 
+    [BsonElement("installation_date")]
+    public DateTime? InstallationDate { get; set; }
+
     [BsonElement("purchase_cost")]
     public decimal? PurchaseCost { get; set; }
 
@@ -91,6 +94,12 @@ public sealed class AssetWarranty
 
     [BsonElement("amc_included")]
     public bool AmcIncluded { get; set; }
+
+    [BsonElement("amc_contract")]
+    public string? AmcContract { get; set; }
+
+    [BsonElement("amc_expiry")]
+    public DateTime? AmcExpiry { get; set; }
 
     [BsonElement("support_coverage")]
     public string? SupportCoverage { get; set; }

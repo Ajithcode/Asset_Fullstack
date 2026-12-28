@@ -16,6 +16,7 @@ public sealed class AssetServiceRequestRepository
     public const string InProgressStatus = "In Progress";
     public const string OnHoldStatus = "On Hold";
     public const string ApprovedStatus = "Approved";
+    public const string ResolvedStatus = "Resolved";
     public const string ClosedStatus = "Closed";
     public const string CancelledStatus = "Cancelled";
 
@@ -63,6 +64,7 @@ public sealed class AssetServiceRequestRepository
 
         AddExact(filters, "priority", query.Priority);
         AddExact(filters, "request_type", query.RequestType);
+        AddExact(filters, "category", query.Category);
 
         if (query.FromDate is not null)
         {

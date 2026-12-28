@@ -21,6 +21,13 @@ public static class CriticalityEndpoints
         group.MapGet("", GetCriticalitiesAsync)
             .WithName("GetCriticalities");
 
+        // Literal routes before /{id}
+        group.MapGet("/ranges/check", CheckRangesAsync)
+            .WithName("CheckCriticalityRanges");
+
+        group.MapPut("/ranges", SaveRangesAsync)
+            .WithName("SaveCriticalityRanges");
+
         group.MapGet("/summary", GetCriticalitySummaryAsync)
             .WithName("GetCriticalitySummary");
 
@@ -130,6 +137,13 @@ public static class CriticalityEndpoints
             return bandError;
         }
 
+        var rangeErrors = await RangeErrorsAsync(repository, criticality, cancellationToken);
+
+        if (rangeErrors.Count > 0)
+        {
+            return Results.ValidationProblem(rangeErrors);
+        }
+
         criticality = await repository.CreateAsync(
             criticality,
             cancellationToken);
@@ -202,6 +216,13 @@ public static class CriticalityEndpoints
         if (bandError is not null)
         {
             return bandError;
+        }
+
+        var rangeErrors = await RangeErrorsAsync(repository, criticality, cancellationToken);
+
+        if (rangeErrors.Count > 0)
+        {
+            return Results.ValidationProblem(rangeErrors);
         }
 
         var updated = await repository.UpdateAsync(
@@ -454,6 +475,120 @@ public static class CriticalityEndpoints
             {
                 message = $"Score band {min}-{max} overlaps '{clash.CriticalityName}' ({clash.RiskImpact!.MinScore}-{clash.RiskImpact.MaxScore})."
             });
+    }
+
+    // A level (MinScore/MaxScore) may not overlap the other active levels of its client. Gaps are only checked when the
+    // whole set is saved (ranges/check and PUT ranges), since a set is built one level at a time.
+    private static async Task<Dictionary<string, string[]>> RangeErrorsAsync(
+        ICriticalityRepository repository,
+        CriticalityEntity level,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+
+        if ((level.MinScore is null) != (level.MaxScore is null))
+        {
+            errors["MinScore"] = ["Enter both the minimum and the maximum score, or neither."];
+            return errors;
+        }
+
+        if (level.MinScore is null || !CriticalityRanges.IsActive(level))
+        {
+            return errors;
+        }
+
+        var others = (await repository.SearchAsync(new CriticalityFilter(null, null, null, null, null, level.ClientId), cancellationToken))
+            .Where(other => other.Id != level.Id);
+        var problems = CriticalityRanges.Check(others.Append(level), requireFullCoverage: false);
+
+        if (problems.Count > 0)
+        {
+            errors["MinScore"] = [.. problems];
+        }
+
+        return errors;
+    }
+
+    // Do the active level ranges of the client cover 20-100 without overlap or gaps?
+    private static async Task<IResult> CheckRangesAsync(
+        string? clientId,
+        ICriticalityRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var levels = await repository.SearchAsync(new CriticalityFilter(null, null, null, null, null, clientId), cancellationToken);
+        var problems = CriticalityRanges.Check(levels, requireFullCoverage: true);
+
+        return Results.Ok(new { valid = problems.Count == 0, problems });
+    }
+
+    // Saves the ranges, colours and order of several levels at once; the whole set must cover 20-100 without overlap or gaps.
+    private static async Task<IResult> SaveRangesAsync(
+        SaveCriticalityRangesRequest request,
+        ICriticalityRepository repository,
+        IEventLogger eventLogger,
+        CancellationToken cancellationToken)
+    {
+        if (request.Levels is null || request.Levels.Count == 0)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["Levels"] = ["Levels are required"] });
+        }
+
+        var all = (await repository.SearchAsync(new CriticalityFilter(null, null, null, null, null, request.ClientId), cancellationToken)).ToList();
+        var byId = all.ToDictionary(level => level.Id);
+        var colorPattern = new System.Text.RegularExpressions.Regex("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$");
+        var errors = new Dictionary<string, string[]>();
+
+        foreach (var item in request.Levels)
+        {
+            if (item.Id is null || !byId.TryGetValue(item.Id, out var level))
+            {
+                errors["Levels"] = [$"Level '{item.Id}' was not found."];
+                continue;
+            }
+
+            if (item.MinScore is null || item.MaxScore is null)
+            {
+                errors[level.CriticalityName] = ["Enter the minimum and the maximum score."];
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.Color) && !colorPattern.IsMatch(item.Color.Trim()))
+            {
+                errors[level.CriticalityName] = ["Color must be a hex colour such as #C62828"];
+                continue;
+            }
+
+            level.MinScore = item.MinScore;
+            level.MaxScore = item.MaxScore;
+            level.DisplayOrder = item.DisplayOrder ?? level.DisplayOrder;
+            level.Color = string.IsNullOrWhiteSpace(item.Color) ? level.Color : item.Color.Trim().ToUpperInvariant();
+            level.UpdatedBy = request.UpdatedBy;
+            level.UpdatedAt = DateTime.UtcNow;
+        }
+
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        var problems = CriticalityRanges.Check(all, requireFullCoverage: true);
+
+        if (problems.Count > 0)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["Ranges"] = [.. problems] });
+        }
+
+        foreach (var item in request.Levels)
+        {
+            var level = byId[item.Id!];
+            await repository.UpdateAsync(level.Id, level, cancellationToken);
+            await eventLogger.LogAsync("Criticality", level.Id, level.CriticalityName, EventAction.Updated, cancellationToken);
+        }
+
+        var assetCounts = await repository.CountRegisteredAssetsAsync(cancellationToken);
+
+        return Results.Ok(all.Where(level => request.Levels.Any(item => item.Id == level.Id))
+            .Select(level => CriticalityResponse.FromEntity(level, assetCounts)));
     }
 }
 

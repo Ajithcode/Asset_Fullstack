@@ -26,20 +26,26 @@ public sealed record AssetDocumentQuery(
     DateTime? Today = null);
 
 /// <summary>
-/// Status shown for a document: Inactive when set so, Expired once an active document's expiry date has passed,
-/// otherwise Active.
+/// Status shown for a document: Inactive when set so, Draft for a draft, Expired once an active document's expiry date
+/// has passed, otherwise Active.
 /// </summary>
 public static class AssetDocumentEffectiveStatus
 {
     public const string Active = "Active";
     public const string Inactive = "Inactive";
     public const string Expired = "Expired";
+    public const string Draft = "Draft";
 
     public static string Of(AssetDocumentRecord document, DateTime today)
     {
         if (string.Equals(document.Status, Inactive, StringComparison.OrdinalIgnoreCase))
         {
             return Inactive;
+        }
+
+        if (document.Draft)
+        {
+            return Draft;
         }
 
         return document.ExpiryDate is not null && document.ExpiryDate.Value.Date < today.Date ? Expired : document.Status ?? Active;
