@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, map } from 'rxjs';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { Observable, catchError, map, of, throwError } from 'rxjs';
 import { AuthService } from 'shared-ui';
 import { ASSET_API, TENANT } from '../services/asset-api';
 import { CriticalityCriterion, CriticalityLevel } from '../asset-details/asset-details';
@@ -55,6 +55,18 @@ export interface MitigationAction {
   /** Criticality expected once the action is in place. */
   reducesTo: CriticalityLevel;
   isOverdue: boolean;
+}
+
+/** One mitigation action in full (GET /api/asset-risk-mitigation-actions/{id}). */
+export interface MitigationActionDetail extends MitigationAction {
+  assetName: string;
+  assetTag: string;
+  /** ISO date-time, set when the action was completed. */
+  completedAt: string | null;
+  createdBy: string;
+  createdAt: string | null;
+  updatedBy: string;
+  updatedAt: string | null;
 }
 
 /** An asset linked to this one on the Relationships tab (read from GET /api/asset-relationships). */
@@ -322,6 +334,19 @@ function toMitigation(dto: MitigationDto): MitigationAction {
   };
 }
 
+function toMitigationDetail(dto: MitigationDto): MitigationActionDetail {
+  return {
+    ...toMitigation(dto),
+    assetName: dto.assetName ?? '',
+    assetTag: dto.assetTag ?? '',
+    completedAt: dto.completedAt,
+    createdBy: dto.createdBy ?? '',
+    createdAt: dto.createdAt,
+    updatedBy: dto.updatedBy ?? '',
+    updatedAt: dto.updatedAt,
+  };
+}
+
 function textOrNull(value: string | undefined | null): string | null {
   return value?.trim() || null;
 }
@@ -342,6 +367,20 @@ export class AssetCriticalityService {
   /** GET /api/asset-criticality/options — rating lists and the default criteria with weights. */
   getOptions(): Observable<CriticalityOptions> {
     return this.http.get<CriticalityOptions>(`${this.apiUrl}/options`);
+  }
+
+  /** GET /api/asset-criticality/current?assetRegistrationId= — the asset's current assessment; null when it has none yet (404). */
+  getCurrent(assetRegistrationId: string): Observable<CriticalityAssessment | null> {
+    const params = new HttpParams().set('assetRegistrationId', assetRegistrationId);
+    return this.http.get<CriticalityDto>(`${this.apiUrl}/current`, { params }).pipe(
+      map(toAssessment),
+      catchError((err: unknown) => (err instanceof HttpErrorResponse && err.status === 404 ? of(null) : throwError(() => err))),
+    );
+  }
+
+  /** GET /api/asset-criticality/{id} — one assessment in full (criteria, ratings, method, review dates). */
+  getAssessment(id: string): Observable<CriticalityAssessment> {
+    return this.http.get<CriticalityDto>(`${this.apiUrl}/${encodeURIComponent(id)}`).pipe(map(toAssessment));
   }
 
   /** GET /api/asset-criticality/history — every assessment of one asset, latest first (current one included). */
@@ -384,9 +423,21 @@ export class AssetCriticalityService {
   }
 
   /** GET /api/asset-risk-mitigation-actions?assetRegistrationId= */
+  /** GET /api/asset-risk-mitigation-actions/{id} — one action with its completion and audit details. */
+  getMitigation(id: string): Observable<MitigationActionDetail> {
+    return this.http.get<MitigationDto>(`${this.mitigationUrl}/${encodeURIComponent(id)}`).pipe(map(toMitigationDetail));
+  }
+
   getMitigations(assetRegistrationId: string): Observable<MitigationAction[]> {
     const params = new HttpParams().set('assetRegistrationId', assetRegistrationId).set('page', 1).set('pageSize', MAX_PAGE);
     return this.http.get<MitigationListDto>(this.mitigationUrl, { params }).pipe(map((res) => (res.items ?? []).map(toMitigation)));
+  }
+
+  /** GET /api/asset-risk-mitigation-actions/statuses — the statuses an action can have (AssetRiskMitigationStatuses.All). */
+  getMitigationStatuses(): Observable<MitigationStatus[]> {
+    return this.http
+      .get<string[]>(`${this.mitigationUrl}/statuses`)
+      .pipe(map((list) => (list ?? []).filter((s): s is MitigationStatus => (MITIGATION_STATUSES as string[]).includes(s))));
   }
 
   /** POST /api/asset-risk-mitigation-actions */

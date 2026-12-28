@@ -253,6 +253,42 @@ export interface CriticalityHistoryFilters {
   to: string;
 }
 
+/** One template version (TemplateResponse of GET /api/asset-criticality/config/templates/{id}). */
+export interface CriticalityTemplateVersion {
+  id: string;
+  code: string;
+  name: string;
+  industry: string | null;
+  description: string | null;
+  isDefault: boolean;
+  version: number;
+  isLatest: boolean;
+  isActive: boolean;
+  totalWeight: number;
+  criteria: { criterionId: string; code: string; name: string; weight: number }[];
+  createdAt: string | null;
+  createdBy: string | null;
+}
+
+/** GET /api/asset-criticality/config/approval-rules row. */
+export interface CriticalityApprovalRule {
+  id: string;
+  scenario: string;
+  label: string;
+  approverPermission: string;
+  approverRoles: string[];
+  approvalType: string;
+  requiresJustification: boolean;
+  description: string | null;
+}
+
+/** GET /api/asset-criticality/config/reassessment-rules row: review interval per level. */
+export interface CriticalityReassessmentRule {
+  id: string;
+  levelName: string;
+  reviewIntervalMonths: number;
+}
+
 /** Asset Criticality landing page API (Asset service, /api/asset-criticality). */
 @Injectable({ providedIn: 'root' })
 export class CriticalityApiService {
@@ -262,6 +298,13 @@ export class CriticalityApiService {
   assets(filters: CriticalityFilters, page: number, pageSize: number, sortBy: string, sortDir: 'asc' | 'desc'): Observable<Paged<CriticalityAssetRow>> {
     const params = toParams(filters).set('page', page).set('pageSize', pageSize).set('sortBy', sortBy).set('sortDir', sortDir);
     return this.http.get<Paged<CriticalityAssetRow>>(`${this.url}/assets`, { params });
+  }
+
+  /** GET /api/asset-criticality/export — Excel (.xlsx) of the landing list with the same filters and sort; columns = export column keys in order. */
+  exportExcel(filters: CriticalityFilters, sortBy: string, sortDir: 'asc' | 'desc', columns: string[]): Observable<Blob> {
+    let params = toParams(filters).set('sortBy', sortBy).set('sortDir', sortDir).set('format', 'xlsx');
+    if (columns.length) params = params.set('columns', columns.join(','));
+    return this.http.get(`${this.url}/export`, { params, responseType: 'blob' });
   }
 
   kpis(filters: CriticalityFilters): Observable<CriticalityKpis> {
@@ -311,6 +354,26 @@ export class CriticalityApiService {
 
   cancel(id: string): Observable<void> {
     return this.http.delete<void>(`${this.url}/assessments/${id}`);
+  }
+
+  /** GET /api/asset-criticality/config/templates/{id} — the exact template version an assessment used. */
+  template(id: string): Observable<CriticalityTemplateVersion> {
+    return this.http.get<CriticalityTemplateVersion>(`${this.url}/config/templates/${encodeURIComponent(id)}`);
+  }
+
+  /** GET /api/asset-criticality/config/templates — latest version of every assessment template. */
+  templates(): Observable<CriticalityTemplateVersion[]> {
+    return this.http.get<CriticalityTemplateVersion[]>(`${this.url}/config/templates`);
+  }
+
+  /** GET /api/asset-criticality/config/approval-rules */
+  approvalRules(): Observable<CriticalityApprovalRule[]> {
+    return this.http.get<CriticalityApprovalRule[]>(`${this.url}/config/approval-rules`);
+  }
+
+  /** GET /api/asset-criticality/config/reassessment-rules */
+  reassessmentRules(): Observable<CriticalityReassessmentRule[]> {
+    return this.http.get<CriticalityReassessmentRule[]>(`${this.url}/config/reassessment-rules`);
   }
 
   versions(assetId: string): Observable<AssessmentVersion[]> {

@@ -35,3 +35,6 @@
 .acl-level { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px; border-radius: 999px; font-weight: 600; font-size: 0.82rem; color: var(--lvl); background: color-mix(in srgb, var(--lvl) 14%, transparent); border: 1px solid color-mix(in srgb, var(--lvl) 40%, transparent); }
 .acl-level .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lvl); }
 .ad-score--none { font-size: 1.1rem; color: var(--sc-text-muted); }
+/* Template: link to the exact template version used */
+.link-btn { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--sc-primary, #4f46e5); cursor: pointer; text-decoration: underline; }
+.link-btn:disabled { opacity: 0.6; cursor: default; }

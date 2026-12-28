@@ -23,6 +23,9 @@ export interface LocationEventDto {
   details: string | null;
   createdBy: string | null;
   createdAt: string | null;
+  /** Set on events built from zone visits: the tag that was seen, and whether the visit is still open. */
+  tagId?: string;
+  isCurrent?: boolean;
 }
 
 /** GET /api/tag-ids/zone-visits row (ZoneVisitItem): one stay of a tag / asset in a zone; exitedAt null = still there (current). */
@@ -121,7 +124,7 @@ export function visitsToEvents(rows: ZoneVisitDto[], assetKey: (v: ZoneVisitDto)
   for (const v of rows) {
     const zone = v.zoneName || v.zoneId || 'Unknown location';
     const spent = fmtMinutes(v.durationSec / 60);
-    const base = { assetId: assetKey(v), assetName: assetName(v), zoneName: zone, createdBy: 'System', createdAt: null };
+    const base = { assetId: assetKey(v), assetName: assetName(v), zoneName: zone, createdBy: 'System', createdAt: null, tagId: v.tagId, isCurrent: v.isCurrent };
     out.push({
       ...base, id: `${v.visitId}-in`, eventId: `${v.visitId}-in`, eventTime: v.enteredAt,
       eventType: 'Entered Zone', details: v.isCurrent ? `Current location, ${spent} so far (BLE)` : `Time spent in zone ${spent} (BLE)`,

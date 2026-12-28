@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, map } from 'rxjs';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { Observable, catchError, map, of, throwError } from 'rxjs';
 import { AuthService } from 'shared-ui';
 import { ASSET_API, TENANT } from '../services/asset-api';
 import { Condition } from '../asset-details/asset-details';
@@ -124,6 +124,20 @@ export class AssetConditionService {
   getRecent(): Observable<ConditionAssessment[]> {
     const params = new HttpParams().set('page', 1).set('pageSize', MAX_PAGE);
     return this.http.get<ConditionAssessmentListDto>(this.apiUrl, { params }).pipe(map((res) => (res.items ?? []).map(toAssessment)));
+  }
+
+  /** GET /api/asset-condition-assessments/current?assetRegistrationId= — the latest assessment by date; null when it has none (404). */
+  getCurrent(assetRegistrationId: string): Observable<ConditionAssessment | null> {
+    const params = new HttpParams().set('assetRegistrationId', assetRegistrationId);
+    return this.http.get<ConditionAssessmentDto>(`${this.apiUrl}/current`, { params }).pipe(
+      map(toAssessment),
+      catchError((err: unknown) => (err instanceof HttpErrorResponse && err.status === 404 ? of(null) : throwError(() => err))),
+    );
+  }
+
+  /** GET /api/asset-condition-assessments/{id} */
+  getById(id: string): Observable<ConditionAssessment> {
+    return this.http.get<ConditionAssessmentDto>(`${this.apiUrl}/${encodeURIComponent(id)}`).pipe(map(toAssessment));
   }
 
   /** GET /api/asset-condition-assessments/ratings */

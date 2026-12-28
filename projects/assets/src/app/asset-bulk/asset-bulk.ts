@@ -32,7 +32,10 @@ import {
 import { AssetRecord, AssetStatus, Criticality } from 'shared-ui';
 import { iconForAsset } from '../asset-details/asset-details.service';
 import { AssetDropdownService, DropdownOption } from '../services/asset-dropdowns/asset-dropdown';
-import { AssetBulkImport, AssetExportFilters, ImportExportHistoryDto, ImportRecordDto, ImportValidateResult } from '../services/asset-bulk-import/asset-bulk-import';
+import {
+  AssetBulkImport, AssetExportFilters, FINISHED_IMPORT_STATUSES, ImportColumnMappingDto, ImportExportOptions, ImportTemplateOption, ImportExportHistoryDto, ImportJobDto,
+  ImportRecordDto, ImportValidateResult, QuickImportResultDto,
+} from '../services/asset-bulk-import/asset-bulk-import';
 import { apiErrorMessage } from '../services/asset-api';
 import { ExportColumn, ExportMenu, ExportRequest } from 'shared-ui';
 
@@ -55,10 +58,6 @@ interface FieldDef {
   aliases: string[];
 }
 
-interface TemplateDef {
-  name: string;
-  fields: FieldKey[];
-}
 
 /** One column of the uploaded file and the Asset360 field it fills. */
 /** A field of the "Mapped To (Asset360 Field)" dropdown, from GET asset-import-export/fields. */
@@ -99,7 +98,6 @@ interface CleanRow {
   exists: boolean;
 }
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const STATUSES: AssetStatus[] = ['Active', 'Under Maintenance', 'In Repair', 'Disposed', 'In Storage', 'Checked Out'];
 const CRITICALITIES: Criticality[] = ['Critical', 'High', 'Medium', 'Low'];
 
@@ -121,11 +119,6 @@ const FIELDS: FieldDef[] = [
   { key: 'nextMaintenance', label: 'Next Maintenance', type: 'Date', mandatory: false, aliases: ['next service', 'maintenance due'] },
 ];
 
-const TEMPLATES: TemplateDef[] = [
-  { name: 'Asset Master Template (Basic)', fields: ['tag', 'name', 'category', 'type', 'manufacturer', 'model', 'serialNumber', 'purchaseDate', 'site', 'area', 'status'] },
-  { name: 'Asset Master Template (Full)', fields: FIELDS.map((f) => f.key) },
-  { name: 'Asset Assignment Template', fields: ['tag', 'name', 'category', 'type', 'custodian', 'department', 'site', 'area'] },
-];
 
 
 /** Assets imported in this session (kept in memory until the import is wired to the Assets API). */
@@ -182,7 +175,7 @@ const MAX_ALERTS = 4;
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
   templateUrl: './asset-bulk.html',
   // Split to keep each stylesheet under the anyComponentStyle budget
-  styleUrls: ['./asset-bulk.css', './asset-bulk-panels.css', './asset-bulk-alerts.css'],
+  styleUrls: ['./asset-bulk.css', './asset-bulk-panels.css', './asset-bulk-alerts.css', './asset-bulk-ext.css'],
 })
 export class AssetBulk implements OnInit, OnDestroy {
   readonly icons = {
@@ -190,7 +183,34 @@ export class AssetBulk implements OnInit, OnDestroy {
     FileDown, FileSpreadsheet, FileUp, History, Info, ListChecks, Plus, Table2, Trash2, Wand2, X,
   };
   readonly fields = FIELDS;
-  readonly templates = TEMPLATES;
+  /** Import types, templates, export choices and limits, from GET asset-import-export/options. */
+  options: ImportExportOptions | null = null;
+  get templates(): ImportTemplateOption[] {
+    return this.options?.templates ?? [];
+  }
+  /** Export Type radios: the API values this page knows (EXPORT_TYPE_API), with the server's labels. */
+  get exportTypeOptions(): { type: ExportType; label: string }[] {
+    return (this.options?.exportTypes ?? []).flatMap((o) => {
+      const type = (Object.keys(EXPORT_TYPE_API) as ExportType[]).find((k) => EXPORT_TYPE_API[k] === o.value);
+      return type ? [{ type, label: o.label }] : [];
+    });
+  }
+  /** Select Fields choices; values are the API field sets in lower case (standard / all / custom). */
+  get fieldSetOptions(): { value: FieldSet; label: string }[] {
+    return (this.options?.fieldSets ?? []).map((o) => ({ value: o.value.toLowerCase() as FieldSet, label: o.label }));
+  }
+  /** Import Type radios; values in lower case (create / update / upsert). */
+  get importTypeOptions(): { value: ImportType; label: string }[] {
+    return (this.options?.importTypes ?? []).map((o) => ({ value: o.value.toLowerCase() as ImportType, label: o.label }));
+  }
+  /** Upload formats the server takes, e.g. "Microsoft Excel (.xlsx) or CSV (.csv)". */
+  get fileFormatsText(): string {
+    return (this.options?.fileFormats ?? []).map((o) => o.label).join(' or ');
+  }
+  /** Largest file the server takes (0 until the options are loaded). */
+  get maxFileBytes(): number {
+    return this.options?.maxFileSizeBytes ?? 0;
+  }
   readonly steps = ['Download Template', 'Upload File', 'Map Fields', 'Validate', 'Import'];
   /** Master data lists; empty until a master data API serves them. */
   /** Export filter dropdowns, loaded from the master data APIs when the page opens. */
@@ -281,6 +301,158 @@ export class AssetBulk implements OnInit, OnDestroy {
     });
   }
 
+  // ===== Resume / view an import from the history (GET imports/{id}, imports/{id}/rows, imports/{id}/mapping) =====
+
+  /** A finished import opened read-only from the history; null when closed. */
+  jobView: { job: ImportJobDto; mapping: ImportColumnMappingDto[]; columns: string[]; rows: (string | null)[][]; total: number } | null = null;
+  /** Id of the import being opened from the history. */
+  jobLoading = '';
+  /** Size of a resumed file: its bytes stay on the server, so the stand-in File is empty. */
+  private resumedSize: number | null = null;
+
+  /** Size shown on the file card (the real file, or the resumed one's size from the server). */
+  get fileBytes(): number {
+    return this.resumedSize ?? this.file?.size ?? 0;
+  }
+
+  /** Import rows of the history can be opened (exports have no wizard). */
+  canOpen(h: ImportExportHistoryDto): boolean {
+    return !!h.id && h.type.toLowerCase() === 'import';
+  }
+
+  isFinished(status: string | null | undefined): boolean {
+    return FINISHED_IMPORT_STATUSES.some((s) => s.toLowerCase() === (status ?? '').toLowerCase());
+  }
+
+  /**
+   * History → Resume / View. Unfinished imports are loaded back into the wizard (file rows and the saved mapping, on Map Fields);
+   * finished ones (Completed / Failed) open read-only, since the server no longer lets them change.
+   */
+  openImport(h: ImportExportHistoryDto): void {
+    if (this.jobLoading || !this.canOpen(h)) return;
+    const finished = this.isFinished(h.status);
+    if (!finished && this.importId && this.importId !== h.id && !window.confirm(`Continue ${h.jobNumber || h.fileName}? The file you are importing now will be discarded.`)) return;
+    this.jobLoading = h.id;
+    forkJoin({ job: this.bulkApi.getImport(h.id), mapping: this.bulkApi.mapping(h.id), rows: this.bulkApi.fileRows(h.id, !finished) }).subscribe({
+      next: ({ job, mapping, rows }) => {
+        this.jobLoading = '';
+        const columns = rows.columns.length ? rows.columns : (mapping.columns ?? []).map((c) => c.column);
+        const cells = rows.rows.map((r) => columns.map((c) => r.values?.[c] ?? null));
+        if (this.isFinished(job.status)) {
+          this.jobView = { job, mapping: mapping.columns ?? [], columns, rows: cells.slice(0, 20), total: rows.totalCount };
+          return;
+        }
+        this.resume(job, mapping.columns ?? [], columns, cells);
+      },
+      error: (err) => {
+        this.jobLoading = '';
+        this.showToast(apiErrorMessage(err, 'The import could not be opened.'), true);
+      },
+    });
+  }
+
+  /** Puts an unfinished server import back into the wizard, on Map Fields with its saved mapping. */
+  private resume(job: ImportJobDto, mapping: ImportColumnMappingDto[], columns: string[], cells: (string | null)[][]): void {
+    if (this.importId !== job.id) this.discardImport();
+    this.importId = job.id;
+    this.importType = ((job.importType || 'create').toLowerCase() as ImportType);
+    this.templateName = job.template ?? '';
+    this.file = new File([], job.fileName);
+    this.resumedSize = job.fileSize;
+    this.rows = cells.map((r) => r.map((v) => (v ?? '').trim()));
+    const byColumn = new Map(mapping.map((c) => [c.column, c]));
+    this.columns = columns.map((h, i) => ({
+      header: h,
+      field: byColumn.get(h)?.mappedTo ?? '',
+      sample: byColumn.get(h)?.sampleData ?? this.rows.find((r) => r[i])?.[i] ?? '',
+    }));
+    this.fixed = [];
+    this.fileError = '';
+    this.importResult = '';
+    this.resetValidation();
+    this.historyOpen = false;
+    this.goStep(3);
+    this.notify('info', `${job.jobNumber || job.fileName}: ${this.rows.length} rows and the saved mapping loaded. Check the mapping, then validate.`, 'Import resumed');
+  }
+
+  // ===== Quick import: one step (GET asset-registrations/import/template, POST asset-registrations/import) =====
+
+  quickOpen = false;
+  quickFile: File | null = null;
+  /** Check the file only (validateOnly=true); nothing is saved. */
+  quickCheckOnly = true;
+  quickBusy = false;
+  quickError = '';
+  quickResult: QuickImportResultDto | null = null;
+
+  openQuick(): void {
+    this.quickOpen = true;
+    this.quickError = '';
+  }
+
+  /** Rows the server rejected, with their errors. */
+  get quickFailedRows(): QuickImportResultDto['rows'] {
+    return (this.quickResult?.rows ?? []).filter((r) => r.errors?.length);
+  }
+
+  downloadQuickTemplate(): void {
+    if (this.quickBusy) return;
+    this.quickBusy = true;
+    this.bulkApi.quickTemplate(true).subscribe({
+      next: ({ blob, fileName }) => {
+        this.quickBusy = false;
+        this.saveFile(blob, fileName);
+      },
+      error: (err) => {
+        this.quickBusy = false;
+        this.quickError = apiErrorMessage(err, 'The template could not be downloaded.');
+      },
+    });
+  }
+
+  onQuickFile(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    // The one-step import reads .xlsx only, up to 10 MB (AssetImportEndpoints)
+    if (!/\.xlsx$/i.test(file.name)) return void (this.quickError = 'Choose the filled .xlsx template.');
+    if (file.size > 10 * 1024 * 1024) return void (this.quickError = 'Files can be up to 10 MB.');
+    this.quickError = '';
+    this.quickResult = null;
+    this.quickFile = file;
+  }
+
+  runQuick(): void {
+    if (!this.quickFile || this.quickBusy) return;
+    this.quickBusy = true;
+    this.quickError = '';
+    const checkOnly = this.quickCheckOnly;
+    this.bulkApi.quickImport(this.quickFile, checkOnly).subscribe({
+      next: (res) => {
+        this.quickBusy = false;
+        this.quickResult = res;
+        if (res.validateOnly) {
+          this.notify(res.failedCount ? 'warning' : 'success', `${res.validCount} of ${res.totalRows} rows are valid${res.failedCount ? `, ${res.failedCount} have errors` : ''}. Nothing was saved.`, 'File checked');
+        } else {
+          this.notify(res.failedCount ? 'warning' : 'success', `${res.importedCount} assets imported${res.failedCount ? `, ${res.failedCount} rows skipped` : ''}. See the Asset List.`, 'Quick import finished');
+        }
+      },
+      error: (err) => {
+        this.quickBusy = false;
+        this.quickError = apiErrorMessage(err, checkOnly ? 'The file could not be checked.' : 'The file could not be imported.');
+      },
+    });
+  }
+
+  private saveFile(blob: Blob, fileName: string): void {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = fileName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
   /** Opens the history dialog on page 1. */
   openHistory(): void {
     this.historyOpen = true;
@@ -291,7 +463,8 @@ export class AssetBulk implements OnInit, OnDestroy {
     if (page < 1 || (page > this.historyPages && page !== 1)) return;
     this.historyPage = page;
     this.historyLoading = true;
-    this.bulkApi.history(page, this.historyPageSize).subscribe({
+    // Unfinished imports are listed too, so they can be resumed
+    this.bulkApi.history(page, this.historyPageSize, true).subscribe({
       next: (res) => {
         this.historyLoading = false;
         this.historyPageItems = res.items;
@@ -317,6 +490,7 @@ export class AssetBulk implements OnInit, OnDestroy {
   private alertSeq = 0;
 
   ngOnInit(): void {
+    this.loadOptions();
     this.loadFilterOptions();
     this.loadHistory();
     // Count refreshes 400 ms after the last filter change
@@ -379,20 +553,23 @@ export class AssetBulk implements OnInit, OnDestroy {
     return this.mapField(key)?.local ?? '';
   }
 
-  get template(): TemplateDef {
-    return TEMPLATES.find((t) => t.name === this.templateName) ?? TEMPLATES[0];
-  }
-
   // ===== Step 1: template =====
 
-  /** Downloads the server's template (GET asset-import-export/template?includeSampleData=true) on click only. */
+  private loadOptions(): void {
+    this.bulkApi.options().subscribe({
+      next: (o) => (this.options = o),
+      error: (err) => this.showToast(apiErrorMessage(err, 'The import / export options could not be loaded.'), true),
+    });
+  }
+
+  /** Downloads the chosen template (GET asset-import-export/template?template={key}) on click only. */
   downloadTemplate(): void {
     if (!this.importType) return this.showToast('Choose the import type first.', true);
     if (!this.templateName) return this.showToast('Choose the template first.', true);
     if (this.templateLoading) return;
     this.templateLoading = true;
     this.templateError = '';
-    this.bulkApi.template(true).subscribe({
+    this.bulkApi.template(this.templateName).subscribe({
       next: ({ blob, fileName }) => {
         this.templateLoading = false;
         const link = document.createElement('a');
@@ -431,8 +608,8 @@ export class AssetBulk implements OnInit, OnDestroy {
       this.fileError = 'Choose an Excel (.xlsx) or CSV (.csv) file.';
       return;
     }
-    if (file.size > MAX_FILE_BYTES) {
-      this.fileError = 'Files can be up to 10 MB.';
+    if (this.maxFileBytes && file.size > this.maxFileBytes) {
+      this.fileError = `Files can be up to ${this.formatSize(this.maxFileBytes)}.`;
       return;
     }
     this.fileError = '';
@@ -464,6 +641,7 @@ export class AssetBulk implements OnInit, OnDestroy {
         return;
       }
       this.file = file;
+      this.resumedSize = null;
       this.rows = rows;
       this.columns = head.map((h, i) => ({ header: h || `Column ${i + 1}`, field: '', sample: rows.find((r) => r[i])?.[i] ?? '' }));
       this.fixed = [];
@@ -479,6 +657,7 @@ export class AssetBulk implements OnInit, OnDestroy {
 
   removeFile(): void {
     this.file = null;
+    this.resumedSize = null;
     this.discardImport();
     this.rows = [];
     this.columns = [];
@@ -600,8 +779,26 @@ export class AssetBulk implements OnInit, OnDestroy {
   // ===== Step 3: mapping =====
 
   /** Matches each column heading to a field by its label, key or a known alias. */
+  /** Auto map: the server's mapping once the file is uploaded (POST imports/{id}/mapping/auto); before that a heading match. */
   autoMap(announce = true): void {
     this.mapMenuOpen = false;
+    if (this.importId) {
+      const importId = this.importId;
+      this.bulkApi.autoMap(importId).subscribe({
+        next: (m) => {
+          if (this.importId !== importId) return;
+          const byColumn = new Map((m.columns ?? []).map((c) => [c.column, c.mappedTo ?? '']));
+          for (const col of this.columns) {
+            const key = byColumn.get(col.header) ?? '';
+            col.field = this.mapFields.some((f) => f.key === key) ? key : '';
+          }
+          this.resetValidation();
+          if (announce) this.showToast(`${m.mappedCount} of ${this.columns.length} columns mapped automatically.`);
+        },
+        error: (err) => this.showToast(apiErrorMessage(err, 'The columns could not be mapped automatically.'), true),
+      });
+      return;
+    }
     const taken = new Set<string>();
     for (const col of this.columns) {
       const h = squash(col.header.replace('*', ''));
@@ -668,6 +865,7 @@ export class AssetBulk implements OnInit, OnDestroy {
     this.serverCheck = null;
     this.serverCheckError = '';
     this.serverIssues = null;
+    this.serverRecords = [];
     this.clean = [];
     this.issues = [];
     this.mappingError = '';
@@ -749,6 +947,28 @@ export class AssetBulk implements OnInit, OnDestroy {
     );
   }
 
+  /** Every server row (GET imports/{id}/records) for the Row-level Status table. */
+  serverRecords: ImportRecordDto[] = [];
+  rowFilter: '' | 'Valid' | 'Invalid' | 'Duplicate' = '';
+
+  /** Row-level status: valid / invalid / duplicate per file row, with the first problem's column as the check. */
+  get rowStatuses(): { row: number; tag: string; state: 'Valid' | 'Invalid' | 'Duplicate'; category: string; message: string }[] {
+    return this.serverRecords.map((r) => {
+      const state = r.valid ? ('Valid' as const) : /duplicate/i.test(r.status) ? ('Duplicate' as const) : ('Invalid' as const);
+      const first = r.issues[0] ?? '';
+      const i = first.indexOf(':');
+      return { row: r.row, tag: r.tag || '-', state, category: r.valid ? '–' : i > 0 ? first.slice(0, i) : r.status || '–', message: r.valid ? r.message || 'Ready to import' : r.issues.join('; ') || r.message || r.status };
+    });
+  }
+
+  get filteredRowStatuses() {
+    return this.rowFilter ? this.rowStatuses.filter((r) => r.state === this.rowFilter) : this.rowStatuses;
+  }
+
+  rowStateClass(state: string): string {
+    return state === 'Valid' ? 'map--mapped' : state === 'Duplicate' ? 'map--duplicate' : 'map--failed';
+  }
+
   /** Server row errors (GET imports/{id}/records); they replace the in-page issues in View Details. */
   serverIssues: RowIssue[] | null = null;
   errorsDownloading = false;
@@ -776,6 +996,7 @@ export class AssetBulk implements OnInit, OnDestroy {
       next: (records) => {
         if (importId !== this.importId || !records.length) return;
         const bad = records.filter((r) => !r.valid);
+        this.serverRecords = records;
         this.setServerIssues(bad);
         // Fill in counts the validate response did not send
         const check = this.serverCheck;
@@ -797,7 +1018,12 @@ export class AssetBulk implements OnInit, OnDestroy {
       next: (check) => {
         this.serverChecking = false;
         // Row errors come in the validate response ("problems"); else ask GET imports/{id}/records
-        if (check.problems.length || check.valid !== null) this.setServerIssues(check.problems);
+        if (check.problems.length || check.valid !== null) {
+          this.setServerIssues(check.problems);
+          // Row-level Status lists every row: ask GET imports/{id}/records, the rejected rows until it answers
+          this.serverRecords = check.problems;
+          this.bulkApi.records(importId).subscribe({ next: (r) => { if (importId === this.importId && r.length) this.serverRecords = r; }, error: () => undefined });
+        }
         else this.loadServerIssues(importId);
         const bad = this.invalidTotal;
         if (bad) this.notify('warning', `${this.validCount} valid, ${bad} invalid record${bad > 1 ? 's' : ''}. See View Details.`, 'Validation finished');
@@ -909,6 +1135,7 @@ export class AssetBulk implements OnInit, OnDestroy {
         this.notify(res.failed ? 'warning' : 'success', this.importResult, res.failed ? 'Import finished with errors' : 'Import complete');
         // Start again for the next file
         this.file = null;
+        this.resumedSize = null;
         this.importId = '';
         this.rows = [];
         this.columns = [];
@@ -1080,7 +1307,8 @@ export class AssetBulk implements OnInit, OnDestroy {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.closeMenus();
-    this.historyOpen = this.issuesOpen = false;
+    this.historyOpen = this.issuesOpen = this.quickOpen = false;
+    this.jobView = null;
   }
 
   toggleMapMenu(event: Event): void {

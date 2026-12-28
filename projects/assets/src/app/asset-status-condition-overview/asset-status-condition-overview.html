@@ -10,13 +10,14 @@
     <header class="sco-head">
       <div class="grow">
         <h1>Asset Status &amp; Condition</h1>
-        <p class="muted">Monitor operational availability and asset condition</p>
+        <p class="muted">Monitor operational availability and asset condition. Status and condition are managed separately. Operational Status is one of {{ statuses.join(', ') }}; Retired / Disposed are Lifecycle Stages, never operational statuses.</p>
       </div>
+      <button type="button" class="btn btn-outline" (click)="mastersOpen = true">Status &amp; Condition Masters</button>
       <button type="button" class="btn btn-outline" (click)="refresh()" aria-label="Refresh">
         <lucide-icon [img]="icons.RefreshCw" [size]="16"></lucide-icon>
       </button>
       <button type="button" class="btn btn-primary" (click)="openUpdate()">
-        <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Update
+        <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Update Status / Condition
       </button>
     </header>
 
@@ -35,7 +36,7 @@
     <p *ngIf="summary?.pendingApprovals" class="sco-pending">
       <lucide-icon [img]="icons.ClipboardList" [size]="15"></lucide-icon>
       {{ summary!.pendingApprovals }} change{{ summary!.pendingApprovals === 1 ? '' : 's' }} waiting for approval.
-      <button type="button" class="link-btn link-btn--u" (click)="state = 'Pending Approval'; view = 'history'; reload()">Review</button>
+      <button type="button" class="link-btn link-btn--u" (click)="state = 'Pending Approval'; view = 'status'; reload()">Review</button>
     </p>
 
     <!-- Filters -->
@@ -43,94 +44,196 @@
       <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
       <input type="search" [(ngModel)]="search" (ngModelChange)="onSearch()" placeholder="Search asset ID, name, or site..." aria-label="Search assets" />
     </label>
-    <div class="sco-filters">
-      <select class="control" [(ngModel)]="status" (ngModelChange)="reload()" aria-label="Operational status">
-        <option value="">All Statuses</option>
-        <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
-      </select>
-      <select class="control" [(ngModel)]="condition" (ngModelChange)="reload()" aria-label="Physical condition">
-        <option value="">All Conditions</option>
-        <option *ngFor="let c of conditions" [value]="c">{{ c }}</option>
-        <option [value]="poorOrCritical">Poor or Critical</option>
-      </select>
-      <select *ngIf="view === 'history'" class="control" [(ngModel)]="state" (ngModelChange)="reload()" aria-label="Approval state">
-        <option value="">All States</option>
-        <option value="Draft">Draft</option>
-        <option value="Pending Approval">Pending Approval</option>
-        <option value="Approved">Approved</option>
-        <option value="Rejected">Rejected</option>
-      </select>
+    <div class="sco-filters sco-filters--grid">
+      <label class="sco-f"><span>{{ view === 'assets' ? 'Last Assessment' : 'Changed' }} From</span><input class="control" type="date" [(ngModel)]="from" (ngModelChange)="reload()" /></label>
+      <label class="sco-f"><span>To</span><input class="control" type="date" [(ngModel)]="to" (ngModelChange)="reload()" /></label>
+      <label class="sco-f"><span>Site</span><select class="control" [(ngModel)]="site" (ngModelChange)="reload()"><option value="">All Sites</option><option *ngFor="let s of sites" [value]="s">{{ s }}</option></select></label>
+      <ng-container *ngIf="view === 'assets'">
+        <label class="sco-f"><span>Category</span><select class="control" [(ngModel)]="category" (ngModelChange)="onCategory()"><option value="">All Categories</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
+        <label class="sco-f"><span>Asset Type</span><select class="control" [(ngModel)]="assetType" (ngModelChange)="reload()"><option value="">All Types</option><option *ngFor="let t of typeOptions" [value]="t">{{ t }}</option></select></label>
+      </ng-container>
+      <label class="sco-f"><span>Operational Status</span>
+        <select class="control" [(ngModel)]="status" (ngModelChange)="reload()" aria-label="Operational status">
+          <option value="">All Statuses</option>
+          <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
+        </select></label>
+      <label class="sco-f"><span>Condition</span>
+        <select class="control" [(ngModel)]="condition" (ngModelChange)="reload()" aria-label="Physical condition">
+          <option value="">All Conditions</option>
+          <option *ngFor="let c of conditions" [value]="c">{{ c }}</option>
+          <option [value]="poorOrCritical">Poor or Critical</option>
+        </select></label>
+      <ng-container *ngIf="view === 'assets'">
+        <label class="sco-f"><span>Criticality</span><select class="control" [(ngModel)]="criticality" (ngModelChange)="reload()"><option value="">All</option><option *ngFor="let c of criticalities" [value]="c">{{ c }}</option></select></label>
+        <label class="sco-f"><span>Assessment Source</span><select class="control" [(ngModel)]="source" (ngModelChange)="reload()"><option value="">All Sources</option><option *ngFor="let s of sources" [value]="s">{{ s }}</option></select></label>
+        <label class="sco-f"><span>Assessment Due</span><select class="control" [(ngModel)]="due" (ngModelChange)="reload()"><option value="">Any</option><option>Overdue</option><option>Due Soon</option><option>Not Due</option><option>Not Scheduled</option></select></label>
+      </ng-container>
+      <label *ngIf="view !== 'assets'" class="sco-f"><span>Approval State</span>
+        <select class="control" [(ngModel)]="state" (ngModelChange)="reload()" aria-label="Approval state">
+          <option value="">All States</option>
+          <option value="Draft">Draft</option>
+          <option value="Pending Approval">Pending Approval</option>
+          <option value="Approved">Approved</option>
+          <option value="Rejected">Rejected</option>
+        </select></label>
+      <button *ngIf="filtersActive" type="button" class="link-btn sco-reset" (click)="resetFilters()"><lucide-icon [img]="icons.X" [size]="14"></lucide-icon>Reset filters</button>
     </div>
 
-    <!-- Asset Summary / Change History -->
-    <div class="sco-toggle" role="tablist">
-      <button type="button" role="tab" [attr.aria-selected]="view === 'assets'" [class.is-active]="view === 'assets'" (click)="setView('assets')">Asset Summary</button>
-      <button type="button" role="tab" [attr.aria-selected]="view === 'history'" [class.is-active]="view === 'history'" (click)="setView('history')">Change History</button>
+    <!-- Views -->
+    <div class="sco-toolbar">
+      <div class="sco-toggle" role="tablist">
+        <button type="button" role="tab" [attr.aria-selected]="view === 'assets'" [class.is-active]="view === 'assets'" (click)="setView('assets')">Asset Summary</button>
+        <button type="button" role="tab" [attr.aria-selected]="view === 'status'" [class.is-active]="view === 'status'" (click)="setView('status')">Status Change History</button>
+        <button type="button" role="tab" [attr.aria-selected]="view === 'condition'" [class.is-active]="view === 'condition'" (click)="setView('condition')">Condition Assessment History</button>
+      </div>
+      <span class="grow"></span>
+      <span *ngIf="historyAsset" class="sco-chip">{{ historyAsset.assetTag }} only <button type="button" (click)="historyAsset = null; reload()" aria-label="Show all assets"><lucide-icon [img]="icons.X" [size]="12"></lucide-icon></button></span>
+      <span *ngIf="view === 'assets'" class="sco-cols-wrap">
+        <button type="button" class="btn btn-outline btn-sm" (click)="colsOpen = !colsOpen" [attr.aria-expanded]="colsOpen">Columns</button>
+        <span *ngIf="colsOpen" class="sco-cols">
+          <label *ngFor="let c of columns"><input type="checkbox" [(ngModel)]="c.on" />{{ c.label }}</label>
+        </span>
+      </span>
     </div>
 
     <p *ngIf="loadError" class="form-error" role="alert">
       {{ loadError }} <button type="button" class="link-btn" (click)="refresh()">Retry</button>
     </p>
 
-    <!-- Asset Summary -->
-    <ng-container *ngIf="view === 'assets'">
-      <div class="table-wrap">
+    <div class="sco-layout" [class.has-panel]="view === 'assets' && detail">
+      <!-- Asset Summary -->
+      <div *ngIf="view === 'assets'" class="table-wrap">
         <table class="data-table sco-table">
           <thead>
             <tr>
-              <th>Asset ID</th><th>Asset Name</th><th>Site</th><th>Operational Status</th><th>Condition</th>
-              <th>Health</th><th>Last Assessment</th><th>Next Due</th><th class="col-actions">Actions</th>
+              <th>Asset ID</th><th>Asset Name</th>
+              <th *ngIf="col('category')">Category / Type</th>
+              <th *ngIf="col('site')">Site / Location</th>
+              <th>Operational Status</th><th>Condition</th>
+              <th *ngIf="col('lifecycle')">Lifecycle</th>
+              <th *ngIf="col('criticality')">Criticality</th>
+              <th *ngIf="col('health')">Health Score</th>
+              <th *ngIf="col('assessed')">Last Assessment</th>
+              <th *ngIf="col('source')">Assessment Source</th>
+              <th *ngIf="col('due')">Next Assessment Due</th>
+              <th *ngIf="col('issues')">Open Issues / WOs</th>
+              <th *ngIf="col('updatedBy')">Last Updated By</th>
+              <th class="col-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let a of assets; trackBy: trackAsset">
-              <td class="nowrap"><a class="asset-link" routerLink="/assets/status-condition" [queryParams]="{ tag: a.assetTag }">{{ a.assetTag || a.assetRegistrationId }}</a></td>
+            <tr *ngFor="let a of assets; trackBy: trackAsset" class="sco-row" [class.is-sel]="detail?.assetRegistrationId === a.assetRegistrationId" (click)="showDetail(a)">
+              <td class="nowrap"><strong>{{ a.assetTag || a.assetRegistrationId }}</strong></td>
               <td>{{ a.assetName || '-' }}</td>
-              <td>{{ a.siteName || '-' }}</td>
+              <td *ngIf="col('category')">{{ a.category || '-' }}<span class="muted sco-sub">{{ a.assetType }}</span></td>
+              <td *ngIf="col('site')">{{ a.siteName || '-' }}</td>
               <td>
                 <span class="pill pill--xs" [ngClass]="statusTone(a.status)"><span class="dot"></span>{{ a.status || '-' }}</span>
-                <button *ngIf="a.pendingChangeId" type="button" class="sco-badge" (click)="openPending(a)" [attr.title]="'Change ' + a.pendingChangeNumber + ' waiting for approval'">Pending</button>
+                <button *ngIf="a.pendingChangeId" type="button" class="sco-badge" (click)="openPending(a); $event.stopPropagation()" [attr.title]="'Change ' + a.pendingChangeNumber + ' waiting for approval'">Pending</button>
               </td>
               <td><span *ngIf="a.condition; else noValue" class="pill pill--xs" [ngClass]="conditionTone(a.condition)"><span class="dot"></span>{{ a.condition }}</span></td>
-              <td class="nowrap">{{ a.healthScore != null ? a.healthScore + '%' : '-' }}</td>
-              <td class="nowrap">{{ formatDate(a.lastAssessmentDate) }}<span *ngIf="a.lastAssessmentSource" class="muted sco-sub">{{ a.lastAssessmentSource }}</span></td>
-              <td class="nowrap">{{ formatDate(a.nextAssessmentDue) }}</td>
-              <td class="col-actions">
+              <td *ngIf="col('lifecycle')">{{ a.lifecycleState || '–' }}</td>
+              <td *ngIf="col('criticality')">{{ a.criticality || '-' }}</td>
+              <td *ngIf="col('health')" class="nowrap">{{ a.healthScore != null ? a.healthScore + '%' : 'Not Assessed' }}</td>
+              <td *ngIf="col('assessed')" class="nowrap">{{ formatDate(a.lastAssessmentDate) }}<span *ngIf="a.lastAssessmentSource && !col('source')" class="muted sco-sub">{{ a.lastAssessmentSource }}</span></td>
+              <td *ngIf="col('source')">{{ a.lastAssessmentSource || '-' }}</td>
+              <td *ngIf="col('due')" class="nowrap">{{ formatDate(a.nextAssessmentDue) }}<span *ngIf="dueState(a) === 'Overdue' || dueState(a) === 'Due Soon'" class="pill pill--xs sco-due" [ngClass]="dueClass(a)">{{ dueState(a) }}</span></td>
+              <td *ngIf="col('issues')">–</td>
+              <td *ngIf="col('updatedBy')">{{ a.lastUpdatedBy || '-' }}</td>
+              <td class="col-actions" (click)="$event.stopPropagation()">
                 <button type="button" class="btn btn-outline btn-xs" (click)="openUpdate(a)" [attr.aria-label]="'Update ' + a.assetTag">
                   <lucide-icon [img]="icons.Pencil" [size]="13"></lucide-icon>Update
                 </button>
               </td>
             </tr>
-            <tr *ngIf="loading && !assets.length"><td colspan="9" class="empty-line">Loading assets…</td></tr>
-            <tr *ngIf="!loading && !assets.length && !loadError"><td colspan="9" class="empty-line">No assets match these filters.</td></tr>
+            <tr *ngIf="loading && !assets.length"><td [attr.colspan]="colCount" class="empty-line">Loading assets…</td></tr>
+            <tr *ngIf="!loading && !assets.length && !loadError"><td [attr.colspan]="colCount" class="empty-line">No assets match these filters.</td></tr>
           </tbody>
         </table>
       </div>
-    </ng-container>
 
-    <!-- Change History -->
-    <ng-container *ngIf="view === 'history'">
-      <h3 class="sco-list-title">Latest Status &amp; Condition Events</h3>
-      <ul class="sco-events">
-        <li *ngFor="let c of changes; trackBy: trackChange">
-          <button type="button" class="sco-event" (click)="openChange(c)">
-            <span class="sco-event-top">
-              <strong>{{ c.assetTag || c.assetRegistrationId }}</strong>
-              <span class="muted sco-num">{{ c.changeNumber }}</span>
-              <span class="pill pill--xs" [ngClass]="stateTone(c.state)">{{ c.state }}</span>
-              <span class="grow"></span>
-              <span class="muted nowrap">{{ formatDate(c.conditionAssessmentDate || c.updatedAt || c.createdAt) }}</span>
-            </span>
-            <span>Latest recorded condition: <strong>{{ c.newCondition || '-' }}</strong>
-              <span *ngIf="c.previousCondition && c.previousCondition !== c.newCondition" class="muted"> (was {{ c.previousCondition }})</span>
-            </span>
-            <span class="muted">{{ sourceLine(c) }}<ng-container *ngIf="c.previousStatus && c.previousStatus !== c.newStatus"> (was {{ c.previousStatus }})</ng-container></span>
-          </button>
-        </li>
-        <li *ngIf="loading && !changes.length" class="empty-line">Loading changes…</li>
-        <li *ngIf="!loading && !changes.length && !loadError" class="empty-line">No status or condition changes recorded yet.</li>
-      </ul>
-    </ng-container>
+      <!-- Details panel -->
+      <aside *ngIf="view === 'assets' && detail as d" class="sco-side" aria-label="Asset status and condition details">
+        <div class="sco-side-head">
+          <div class="grow"><h3>{{ d.assetTag || d.assetRegistrationId }}</h3><p class="muted">{{ d.assetName || '–' }} · {{ d.siteName || '–' }}</p></div>
+          <button type="button" class="icon-btn" (click)="detail = null" aria-label="Close details"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
+        </div>
+        <dl class="sco-dl sco-dl--side">
+          <dt>Operational status</dt><dd><span class="pill pill--xs" [ngClass]="statusTone(d.status)">{{ d.status || '–' }}</span></dd>
+          <dt>Condition</dt><dd><span class="pill pill--xs" [ngClass]="conditionTone(d.condition)">{{ d.condition || 'Not Assessed' }}</span></dd>
+          <dt>Lifecycle state</dt><dd>{{ d.lifecycleState || '–' }} <span class="muted">(from Asset Lifecycle)</span></dd>
+          <dt>Criticality</dt><dd>{{ d.criticality || 'Not Assessed' }} <span class="muted">(business impact)</span></dd>
+          <dt>Health score</dt><dd>{{ d.healthScore != null ? d.healthScore + '%' : 'Not Assessed' }} <span class="muted">(calculated)</span></dd>
+          <ng-container *ngIf="dimensionsOf(d) as dim">
+            <dt>Custody status</dt><dd>{{ dim.custodyStatus }} <span class="muted">(Movement &amp; Custody)</span></dd>
+            <dt>Tracking status</dt><dd>{{ dim.trackingStatus }} <span class="muted">(Tracking &amp; IoT)</span></dd>
+            <dt>Verification status</dt><dd>{{ dim.verificationStatus }} <span class="muted">(Audit &amp; Verification)</span></dd>
+          </ng-container>
+          <dt>Last assessment</dt><dd>{{ formatDate(d.lastAssessmentDate) }}</dd>
+          <dt>Assessment source</dt><dd>{{ d.lastAssessmentSource || '-' }} <span class="muted">(Maintenance / Inspection / Manual / IoT)</span></dd>
+          <dt>Next assessment due</dt><dd>{{ formatDate(d.nextAssessmentDue) }} <span class="pill pill--xs" [ngClass]="dueClass(d)">{{ dueState(d) }}</span></dd>
+          <dt>Open issues / WOs</dt><dd>–</dd>
+          <dt>Last updated by</dt><dd>{{ d.lastUpdatedBy || '-' }}</dd>
+        </dl>
+        <h4>Recent changes</h4>
+        <ul class="sco-side-list">
+          <li *ngFor="let c of detailChanges"><button type="button" (click)="openChange(c)"><b>{{ c.changeNumber }}</b> <span class="pill pill--xs" [ngClass]="stateTone(c.state)">{{ c.state }}</span>
+            <small>{{ statusLine(c) }} · condition {{ c.newCondition || 'unchanged' }} · {{ formatDate(c.updatedAt) }}</small></button></li>
+          <li *ngIf="!detailChanges.length" class="muted">No changes recorded.</li>
+        </ul>
+        <div class="sco-side-actions">
+          <button type="button" class="btn btn-primary btn-sm" (click)="openUpdate(d)">Update Status / Condition</button>
+          <a class="btn btn-outline btn-sm" routerLink="/assets/status-condition" [queryParams]="{ tag: d.assetTag || d.assetRegistrationId }">View Details</a>
+          <button type="button" class="btn btn-outline btn-sm" (click)="viewHistory(d, 'status')">Status History</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="viewHistory(d, 'condition')">Condition History</button>
+        </div>
+      </aside>
+
+      <!-- Status Change History -->
+      <div *ngIf="view === 'status'" class="table-wrap">
+        <table class="data-table sco-table">
+          <thead><tr><th>Change</th><th>Asset</th><th>Old Status</th><th>New Status</th><th>Effective From</th><th>Reason</th><th>Source</th><th>By</th><th>State</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let c of changes; trackBy: trackChange" class="sco-row" (click)="openChange(c)">
+              <td class="nowrap"><strong>{{ c.changeNumber }}</strong></td>
+              <td>{{ c.assetTag }}<span class="muted sco-sub">{{ c.assetName }}</span></td>
+              <td><span class="pill pill--xs" [ngClass]="statusTone(c.previousStatus)">{{ c.previousStatus || '-' }}</span></td>
+              <td><span class="pill pill--xs" [ngClass]="statusTone(c.newStatus)">{{ c.newStatus }}</span></td>
+              <td class="nowrap">{{ formatDateTime(c.statusEffectiveFrom) }}</td>
+              <td>{{ c.reasonCode || '-' }}</td>
+              <td>{{ c.assessmentSource || '-' }}</td>
+              <td>{{ c.submittedBy || c.createdBy || '-' }}</td>
+              <td><span class="pill pill--xs" [ngClass]="stateTone(c.state)">{{ c.state }}</span></td>
+            </tr>
+            <tr *ngIf="loading && !changes.length"><td colspan="9" class="empty-line">Loading changes…</td></tr>
+            <tr *ngIf="!loading && !changes.length && !loadError"><td colspan="9" class="empty-line">No status changes recorded for these filters.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Condition Assessment History -->
+      <div *ngIf="view === 'condition'" class="table-wrap">
+        <table class="data-table sco-table">
+          <thead><tr><th>Assessment</th><th>Asset</th><th>Old Condition</th><th>New Condition</th><th>Assessed</th><th>Method</th><th>Source</th><th>Assessed By</th><th>Evidence</th><th>State</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let c of changes; trackBy: trackChange" class="sco-row" (click)="openChange(c)">
+              <td class="nowrap"><strong>{{ c.changeNumber }}</strong></td>
+              <td>{{ c.assetTag }}<span class="muted sco-sub">{{ c.assetName }}</span></td>
+              <td><span class="pill pill--xs" [ngClass]="conditionTone(c.previousCondition)">{{ c.previousCondition || '-' }}</span></td>
+              <td><span class="pill pill--xs" [ngClass]="conditionTone(c.newCondition)">{{ c.newCondition }}</span></td>
+              <td class="nowrap">{{ formatDateTime(c.conditionAssessmentDate) }}</td>
+              <td>{{ c.assessmentMethod || '-' }}</td>
+              <td>{{ c.assessmentSource || '-' }}</td>
+              <td>{{ c.assessedBy || '-' }}</td>
+              <td>{{ c.evidence.length || '-' }}</td>
+              <td><span class="pill pill--xs" [ngClass]="stateTone(c.state)">{{ c.state }}</span></td>
+            </tr>
+            <tr *ngIf="loading && !changes.length"><td colspan="10" class="empty-line">Loading assessments…</td></tr>
+            <tr *ngIf="!loading && !changes.length && !loadError"><td colspan="10" class="empty-line">No condition assessments recorded for these filters.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
 
     <footer *ngIf="total > pageSize" class="sco-pager">
       <span class="muted grow">{{ rangeLabel }}</span>
@@ -138,8 +241,35 @@
       <span class="muted">Page {{ page }} of {{ pageCount }}</span>
       <button type="button" class="btn btn-outline btn-sm" [disabled]="page >= pageCount || loading" (click)="reload(page + 1)">Next</button>
     </footer>
+
+    <!-- 8 state dimensions, Status Transition Rules, rule notes and assessment counts -->
+    <app-status-model-panel [asset]="detail" [counts]="assessmentCounts"></app-status-model-panel>
   </section>
 </section>
+
+<!-- Status & condition masters (configured in Administration › Master Data; shown here for reference) -->
+<div *ngIf="mastersOpen" class="overlay" (click)="mastersOpen = false">
+  <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="sco-masters" (click)="$event.stopPropagation()">
+    <div class="modal-head">
+      <h2 id="sco-masters">Status &amp; Condition Masters</h2>
+      <button type="button" class="icon-btn" (click)="mastersOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+    </div>
+    <div class="modal-body">
+      <p class="muted">Configured in Administration › Master Data Management › Asset Status &amp; Condition.</p>
+      <h3 class="sco-list-title">Operational Status Master</h3>
+      <table class="data-table sco-table">
+        <thead><tr><th>Code</th><th>Status</th><th>Meaning</th><th>Operational</th><th>May change to</th></tr></thead>
+        <tbody><tr *ngFor="let s of statusMaster"><td>{{ s.code }}</td><td><span class="sco-swatch" [style.background]="s.color"></span>{{ s.name }}</td><td>{{ s.meaning }}</td><td>{{ s.operational ? 'Yes' : 'No' }}</td><td>{{ (transitions[s.name] || []).join(', ') }}</td></tr></tbody>
+      </table>
+      <h3 class="sco-list-title">Condition Master</h3>
+      <table class="data-table sco-table">
+        <thead><tr><th>Condition</th><th>Score Range</th><th>Interpretation</th></tr></thead>
+        <tbody><tr *ngFor="let c of conditionMaster"><td><span class="sco-swatch" [style.background]="c.color"></span>{{ c.name }}</td><td>{{ c.min }}–{{ c.max }}</td><td>{{ c.meaning }}</td></tr></tbody>
+      </table>
+      <p class="muted">Score ranges are illustrative and configurable; they are not Health Score ranges. Every status or condition change goes through the approval levels; high-impact changes (a critical / high asset taken out of service, a return to service from Out of Service, or a condition downgraded to Critical) also need a justification.</p>
+    </div>
+  </div>
+</div>
 
 <ng-template #noValue>-</ng-template>
 
@@ -228,4 +358,3 @@
   </div>
 </div>
 
-<div *ngIf="toast" class="toast" role="status">{{ toast }}</div>

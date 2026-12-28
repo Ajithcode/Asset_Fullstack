@@ -37,6 +37,8 @@ import { ConditionAssessment } from '../asset-status-condition/asset-condition.s
 import { CriticalityAssessment } from '../asset-criticality/asset-criticality.service';
 import { AssetHealthScoreService, HealthOverrides, buildHealth, healthStatus } from './asset-health-score.service';
 import { ExportMenu, ExportRequest } from 'shared-ui';
+import { HealthResult, healthConfigVersion, healthOf, healthWeights } from './health-model';
+import { HealthReviewPanel } from './health-review-panel/health-review-panel';
 
 export { healthStatus } from './asset-health-score.service';
 
@@ -82,7 +84,7 @@ function parseDate(iso: string): Date {
 @Component({
   selector: 'app-asset-health-score',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu, HealthReviewPanel],
   templateUrl: './asset-health-score.html',
   // Shares the Status & Condition page's header, tab, table and modal styles
   styleUrls: [
@@ -209,6 +211,17 @@ export class AssetHealthScore implements OnDestroy {
   /** Works the health out again from the loaded assessments. */
   private rebuild(): void {
     this.health = buildHealth(this.assessments, this.criticality, this.maintenancePlan, OVERRIDES.get(this.assetId) ?? {}, this.today);
+  }
+
+  /** Health model (action band, A–E grade, input coverage) of the loaded health; recalculated when the weights change. */
+  private modelCache: { health: HealthData; version: number; value: HealthResult } | null = null;
+  get model(): HealthResult | null {
+    const h = this.health;
+    if (!h) return null;
+    healthWeights();
+    const version = healthConfigVersion();
+    if (this.modelCache?.health !== h || this.modelCache.version !== version) this.modelCache = { health: h, version, value: healthOf(h) };
+    return this.modelCache.value;
   }
 
   /** Latest condition assessment (by date). */

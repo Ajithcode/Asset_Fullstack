@@ -12,6 +12,7 @@
       <h1>Bulk Import / Export</h1>
       <p>Import or export asset data in bulk using Excel/CSV files.</p>
     </div>
+    <button type="button" class="btn btn-outline" (click)="openQuick()" title="Download the one-sheet template, fill it and import it in one step"><lucide-icon [img]="icons.FileUp" [size]="17"></lucide-icon>Quick Import (single step)</button>
     <button type="button" class="btn btn-outline" (click)="openHistory()"><lucide-icon [img]="icons.History" [size]="17"></lucide-icon>View Import/Export History</button>
   </div>
 
@@ -43,14 +44,13 @@
           <div class="form-rows">
             <span class="row-label">Import Type</span>
             <div class="radios" role="radiogroup" aria-label="Import type">
-              <label class="radio"><input type="radio" name="importType" value="create" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />Create New Assets</label>
-              <label class="radio"><input type="radio" name="importType" value="update" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />Update Existing Assets</label>
-              <label class="radio"><input type="radio" name="importType" value="upsert" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />Create or Update (Upsert)</label>
+              <label *ngFor="let o of importTypeOptions" class="radio"><input type="radio" name="importType" [value]="o.value" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />{{ o.label }}</label>
+              <span *ngIf="!options" class="muted">Loading…</span>
             </div>
             <span class="row-label">Select Template</span>
             <select class="control control--md" [(ngModel)]="templateName" name="templateName" aria-label="Template">
               <option value="" disabled>Select Template</option>
-              <option *ngFor="let t of templates" [value]="t.name">{{ t.name }}</option>
+              <option *ngFor="let t of templates" [value]="t.key" [title]="t.description">{{ t.name }}</option>
             </select>
           </div>
           <p *ngIf="templateLoading" class="muted">Downloading template…</p>
@@ -62,7 +62,7 @@
         <div *ngIf="step === 2" class="step-pane" role="tabpanel">
           <div class="form-rows">
             <span class="row-label">File Format</span>
-            <span>Microsoft Excel (.xlsx) or CSV (.csv), up to 10 MB</span>
+            <span>{{ fileFormatsText }}<ng-container *ngIf="maxFileBytes">, up to {{ formatSize(maxFileBytes) }}</ng-container></span>
           </div>
           <div class="upload-row">
             <input #fileInput type="file" hidden accept=".xlsx,.xls,.csv" (change)="onFileInput($event)" />
@@ -74,7 +74,7 @@
             </div>
             <div *ngIf="file; else noFile" class="file-chip">
               <span class="xls-badge">X</span>
-              <span class="grow"><strong [title]="file.name">{{ file.name }}</strong><small>{{ formatSize(file.size) }} · {{ columns.length }} columns</small></span>
+              <span class="grow"><strong [title]="file.name">{{ file.name }}</strong><small>{{ formatSize(fileBytes) }} · {{ columns.length }} columns</small></span>
               <button type="button" class="icon-btn" [disabled]="uploading" (click)="removeFile()" aria-label="Remove file"><lucide-icon [img]="icons.X" [size]="17"></lucide-icon></button>
             </div>
             <ng-template #noFile>
@@ -170,6 +170,7 @@
             <p *ngIf="serverChecking" class="muted">Saving mapping and validating on the server…</p>
             <p *ngIf="serverCheckError" class="form-error" role="alert">{{ serverCheckError }} <button type="button" class="link-btn link-btn--u" (click)="runServerCheck()">Retry</button></p>
             <p *ngIf="serverCheck" class="muted">Server check: {{ serverCheck.valid ?? '-' }} valid, {{ serverCheck.invalid ?? '-' }} invalid{{ serverCheck.message ? ' · ' + serverCheck.message : '' }}</p>
+            <p class="muted">Validation Status · nothing is written until you Import.</p>
             <ul class="results">
               <li><lucide-icon class="c-good" [img]="icons.CircleCheck" [size]="20"></lucide-icon><span class="grow">Valid Records</span><strong class="c-good">{{ validCount }}</strong></li>
               <li><lucide-icon class="c-bad" [img]="icons.CircleX" [size]="20"></lucide-icon><span class="grow">Invalid Records</span><strong class="c-bad">{{ invalidTotal }}</strong></li>
@@ -177,6 +178,28 @@
               <li><lucide-icon class="c-blue" [img]="icons.Info" [size]="20"></lucide-icon><span class="grow">Total Records</span><strong>{{ rows.length }}</strong></li>
             </ul>
             <div *ngIf="issues.length" class="right"><span class="muted grow">{{ serverIssues ? 'The server rejected ' + serverBadRows + ' rows (' + issues.length + ' problems).' : 'In-page checks flagged ' + issues.length + ' rows (the server result above decides the import).' }}</span><button type="button" class="pill-btn" (click)="issuesOpen = true"><lucide-icon [img]="icons.Plus" [size]="12"></lucide-icon>View Details</button></div>
+            <ng-container *ngIf="serverRecords.length">
+              <div class="pane-tools">
+                <h4 class="sub-head grow">Row-level Status</h4>
+                <select class="control control--sm" [(ngModel)]="rowFilter" name="rowFilter" aria-label="Row status filter">
+                  <option value="">All rows ({{ rowStatuses.length }})</option><option value="Valid">Valid</option><option value="Invalid">Invalid</option><option value="Duplicate">Duplicate</option>
+                </select>
+                <button *ngIf="importId" type="button" class="btn btn-outline btn-sm" [disabled]="errorsDownloading" (click)="downloadErrors()"><lucide-icon [img]="icons.Download" [size]="15"></lucide-icon>{{ errorsDownloading ? 'Downloading…' : 'Download Error Report' }}</button>
+              </div>
+              <div class="table-wrap row-status">
+                <table class="grid-table grid-table--sm">
+                  <thead><tr><th class="num">Row</th><th>Asset ID</th><th>Status</th><th>Check</th><th>Message</th></tr></thead>
+                  <tbody>
+                    <tr *ngFor="let r of filteredRowStatuses.slice(0, 50)">
+                      <td class="num">{{ r.row }}</td><td class="nowrap">{{ r.tag }}</td>
+                      <td><span class="map-status" [ngClass]="rowStateClass(r.state)"><span class="dot"></span>{{ r.state }}</span></td>
+                      <td class="nowrap">{{ r.category }}</td><td>{{ r.message }}</td>
+                    </tr>
+                    <tr *ngIf="!filteredRowStatuses.length"><td colspan="5" class="empty-line">No rows.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </ng-container>
           </ng-container>
           <div class="step-foot">
             <button type="button" class="btn btn-outline" (click)="goStep(3)"><lucide-icon [img]="icons.ArrowLeft" [size]="16"></lucide-icon>Back</button>
@@ -227,18 +250,14 @@
         <div class="form-rows form-rows--export">
           <span class="row-label">Export Type</span>
           <div class="radios" role="radiogroup" aria-label="Export type">
-            <label class="radio"><input type="radio" name="exportType" [checked]="exportType === 'master'" (change)="setExportType('master')" />Asset Master Data</label>
-            <label class="radio"><input type="radio" name="exportType" [checked]="exportType === 'related'" (change)="setExportType('related')" />Asset with Related Data</label>
-            <label class="radio"><input type="radio" name="exportType" [checked]="exportType === 'custom'" (change)="setExportType('custom')" />Custom Export</label>
+            <label *ngFor="let o of exportTypeOptions" class="radio"><input type="radio" name="exportType" [checked]="exportType === o.type" (change)="setExportType(o.type)" />{{ o.label }}</label>
           </div>
 
           <span class="row-label">Select Fields</span>
           <div>
             <select class="control control--md" [ngModel]="fieldSet" (ngModelChange)="setFieldSet($event)" name="fieldSet" aria-label="Fields to export">
               <option value="" disabled>Select Fields</option>
-              <option value="standard">Standard Fields (Recommended)</option>
-              <option value="all">All Fields</option>
-              <option value="custom">Choose Fields…</option>
+              <option *ngFor="let o of fieldSetOptions" [value]="o.value">{{ o.label }}</option>
             </select>
             <div *ngIf="fieldSet === 'custom'" class="field-checks">
               <span *ngIf="!exportFieldOptions.length" class="muted">Loading fields…</span>
@@ -294,7 +313,7 @@
   <section class="card panel" aria-labelledby="bulk-hist-title">
     <header class="panel-head">
       <lucide-icon class="head-icon" [img]="icons.History" [size]="20"></lucide-icon>
-      <h3 id="bulk-hist-title" class="grow">Import History</h3>
+      <h3 id="bulk-hist-title" class="grow">Import / Export History</h3>
       <button type="button" class="link-btn link-btn--u" (click)="openHistory()">View All</button>
     </header>
     <div class="table-wrap">
@@ -319,15 +338,21 @@
     <div class="modal-head"><h2 id="bulk-hist-dlg">Import / Export History</h2><button type="button" class="icon-btn" (click)="historyOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <div class="modal-body table-wrap">
       <table class="grid-table">
-        <thead><tr><th>File Name</th><th>Type</th><th class="num">Records</th><th>Status</th><th>Date &amp; Time</th><th>By</th></tr></thead>
+        <thead><tr><th>File Name</th><th>Type</th><th class="num">Records</th><th>Status</th><th>Date &amp; Time</th><th>By</th><th>Action</th></tr></thead>
         <tbody>
           <tr *ngFor="let h of historyPageItems">
             <td>{{ h.fileName }}</td><td>{{ h.type }}</td><td class="num">{{ h.records === null ? '–' : (h.records | number) }}</td>
             <td><span class="map-status" [ngClass]="historyStatusClass(h.status)"><span class="dot"></span>{{ h.status }}</span></td>
             <td class="nowrap">{{ h.at | date: 'dd MMM yyyy HH:mm' }}</td><td>{{ h.by }}</td>
+            <td class="nowrap">
+              <!-- Unfinished imports continue in the wizard; finished ones open read-only -->
+              <button *ngIf="canOpen(h)" type="button" class="link-btn link-btn--u" [disabled]="!!jobLoading" (click)="openImport(h)">
+                {{ jobLoading === h.id ? 'Opening…' : isFinished(h.status) ? 'View' : 'Resume' }}
+              </button>
+            </td>
           </tr>
-          <tr *ngIf="historyLoading"><td colspan="6" class="empty-line">Loading…</td></tr>
-          <tr *ngIf="!historyLoading && !historyPageItems.length"><td colspan="6" class="empty-line">No records found.</td></tr>
+          <tr *ngIf="historyLoading"><td colspan="7" class="empty-line">Loading…</td></tr>
+          <tr *ngIf="!historyLoading && !historyPageItems.length"><td colspan="7" class="empty-line">No records found.</td></tr>
         </tbody>
       </table>
     </div>
@@ -335,6 +360,97 @@
       <span class="muted">Page {{ historyPage }} of {{ historyPages }} · {{ historyTotal | number }} jobs</span>
       <button type="button" class="btn btn-outline" [disabled]="historyLoading || historyPage <= 1" (click)="loadHistoryPage(historyPage - 1)">Previous</button>
       <button type="button" class="btn btn-outline" [disabled]="historyLoading || historyPage >= historyPages" (click)="loadHistoryPage(historyPage + 1)">Next</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Finished import, read-only (GET imports/{id}, /mapping, /rows) ===== -->
+<div *ngIf="jobView as v" class="overlay" (click)="jobView = null">
+  <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="bulk-job-dlg" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2 id="bulk-job-dlg">Import {{ v.job.jobNumber }} · {{ v.job.fileName }}</h2><button type="button" class="icon-btn" (click)="jobView = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+    <div class="modal-body table-wrap">
+      <div class="form-rows">
+        <span class="row-label">Status</span><span><span class="map-status" [ngClass]="historyStatusClass(v.job.status ?? '')"><span class="dot"></span>{{ v.job.status }}</span></span>
+        <span class="row-label">Import Type</span><span>{{ v.job.importType }}<ng-container *ngIf="v.job.template"> · {{ v.job.template }}</ng-container></span>
+        <span class="row-label">File</span><span>{{ formatSize(v.job.fileSize) }} · {{ v.job.totalRecords | number }} rows · {{ v.job.columnCount }} columns</span>
+        <span class="row-label">Uploaded</span><span>{{ v.job.createdAt | date: 'dd MMM yyyy HH:mm' }}<ng-container *ngIf="v.job.createdBy"> by {{ v.job.createdBy }}</ng-container></span>
+        <ng-container *ngIf="v.job.completedAt"><span class="row-label">Finished</span><span>{{ v.job.completedAt | date: 'dd MMM yyyy HH:mm' }}</span></ng-container>
+        <ng-container *ngIf="v.job.summary as s">
+          <span class="row-label">Result</span>
+          <span>{{ s.created }} created · {{ s.updated }} updated · {{ s.failed }} failed <span class="muted">({{ s.valid }} valid, {{ s.invalid }} invalid, {{ s.duplicate }} duplicate of {{ s.total }})</span></span>
+        </ng-container>
+      </div>
+
+      <h3>Field Mapping</h3>
+      <table class="grid-table grid-table--sm">
+        <thead><tr><th>File Column</th><th>Mapped To</th><th>Sample</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let c of v.mapping">
+            <td>{{ c.column }}</td><td>{{ c.mappedToLabel || '–' }}</td><td>{{ c.sampleData || '–' }}</td>
+            <td><span class="map-status" [ngClass]="c.mappedTo ? 'map--mapped' : 'map--not-mapped'"><span class="dot"></span>{{ c.status || (c.mappedTo ? 'Mapped' : 'Not Mapped') }}</span></td>
+          </tr>
+          <tr *ngIf="!v.mapping.length"><td colspan="4" class="empty-line">No mapping was saved.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>File Rows <small class="muted">(first {{ v.rows.length }} of {{ v.total | number }})</small></h3>
+      <table class="grid-table grid-table--sm">
+        <thead><tr><th *ngFor="let c of v.columns">{{ c }}</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let r of v.rows"><td *ngFor="let cell of r" class="nowrap">{{ cell ?? '' }}</td></tr>
+          <tr *ngIf="!v.rows.length"><td [attr.colspan]="v.columns.length || 1" class="empty-line">No rows.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Quick import: one step (GET asset-registrations/import/template, POST asset-registrations/import) ===== -->
+<div *ngIf="quickOpen" class="overlay" (click)="quickOpen = false">
+  <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="bulk-quick-dlg" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2 id="bulk-quick-dlg">Quick Import (single step)</h2><button type="button" class="icon-btn" (click)="quickOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+    <div class="modal-body">
+      <p class="hint">New assets only, in one step: fill the one-sheet template (location by name) and upload it. Rows with errors are skipped and listed below. Use the Import Assets wizard to map your own columns or update existing assets.</p>
+      <div class="form-rows">
+        <span class="row-label">1. Template</span>
+        <span><button type="button" class="btn btn-outline" [disabled]="quickBusy" (click)="downloadQuickTemplate()"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Download Template</button></span>
+        <span class="row-label">2. Filled file</span>
+        <span>
+          <input #quickInput type="file" hidden accept=".xlsx" (change)="onQuickFile($event)" />
+          <button type="button" class="btn btn-outline" [disabled]="quickBusy" (click)="quickInput.click()"><lucide-icon [img]="icons.CloudUpload" [size]="16"></lucide-icon>Choose .xlsx file</button>
+          <span *ngIf="quickFile" class="muted"> {{ quickFile.name }} · {{ formatSize(quickFile.size) }}</span>
+        </span>
+        <span class="row-label">3. Mode</span>
+        <label class="radio"><input type="checkbox" [(ngModel)]="quickCheckOnly" name="quickCheckOnly" /> Check only (nothing is saved)</label>
+      </div>
+      <p *ngIf="quickError" class="form-error" role="alert">{{ quickError }}</p>
+      <div class="right">
+        <button type="button" class="btn btn-primary" [disabled]="!quickFile || quickBusy" (click)="runQuick()">
+          {{ quickBusy ? 'Working…' : quickCheckOnly ? 'Check File' : 'Import Assets' }}
+        </button>
+      </div>
+
+      <ng-container *ngIf="quickResult as q">
+        <h3>{{ q.validateOnly ? 'Check result' : 'Import result' }} · {{ q.fileName }}</h3>
+        <p>
+          <strong>{{ q.totalRows }}</strong> rows ·
+          <ng-container *ngIf="!q.validateOnly"><strong>{{ q.importedCount }}</strong> imported · </ng-container>
+          <ng-container *ngIf="q.validateOnly"><strong>{{ q.validCount }}</strong> valid · </ng-container>
+          <strong>{{ q.failedCount }}</strong> with errors
+        </p>
+        <div *ngIf="quickFailedRows.length" class="table-wrap">
+          <table class="grid-table grid-table--sm">
+            <thead><tr><th class="num">Row</th><th>Asset Tag</th><th>Asset Name</th><th>Column</th><th>Problem</th></tr></thead>
+            <tbody>
+              <ng-container *ngFor="let r of quickFailedRows">
+                <tr *ngFor="let e of r.errors">
+                  <td class="num">{{ r.rowNumber }}</td><td class="nowrap">{{ r.assetTag || '–' }}</td><td>{{ r.assetName || '–' }}</td><td>{{ e.column }}</td><td>{{ e.message }}</td>
+                </tr>
+              </ng-container>
+            </tbody>
+          </table>
+        </div>
+      </ng-container>
     </div>
   </div>
 </div>

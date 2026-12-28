@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, forkJoin, map } from 'rxjs';
 import { AuthService } from 'shared-ui';
@@ -6,6 +6,15 @@ import { ASSET_API, TENANT } from '../services/asset-api';
 import { AssetDocument, DocVersion } from '../asset-details/asset-details';
 import { AssetLookupService, toLocalDateTime } from './asset-lookup.service';
 import { num, splitAssetFiles, str, strList } from './asset-files';
+
+/** GET /api/asset-documents/filters (AssetDocumentFilterOptionsResponse). Statuses are Active, Expired, Inactive. */
+export interface AssetDocumentFilterOptions {
+  documentTypes: string[];
+  lifecycleStages: string[];
+  statuses: string[];
+  tags: string[];
+  uploaders: string[];
+}
 
 /** Raw shape returned by /api/asset-documents (AssetDocumentResponse). */
 export interface AssetDocumentDto {
@@ -284,6 +293,17 @@ export class AssetDocumentsService {
       ...toFileBody(file),
     };
     return this.http.put<AssetDocumentDto>(`${this.apiUrl}/${doc.apiId}`, body).pipe(map((d) => toApiDocument(d, doc.id)));
+  }
+
+  /** GET /api/asset-documents/filters: the types, stages, statuses, tags and uploaders in use (one asset when given). */
+  filters(assetRegistrationId?: string): Observable<AssetDocumentFilterOptions> {
+    const params = assetRegistrationId ? new HttpParams().set('assetRegistrationId', assetRegistrationId) : new HttpParams();
+    return this.http.get<AssetDocumentFilterOptions>(`${this.apiUrl}/filters`, { params });
+  }
+
+  /** GET /api/asset-documents/{id}: the stored document, kept under the local id `id`. */
+  get(apiId: string, id: number): Observable<ApiDocument> {
+    return this.http.get<AssetDocumentDto>(`${this.apiUrl}/${encodeURIComponent(apiId)}`).pipe(map((d) => toApiDocument(d, id)));
   }
 
   /** DELETE /api/asset-documents/{id} */

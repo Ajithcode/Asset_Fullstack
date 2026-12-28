@@ -71,6 +71,11 @@ export interface AssetComponentDto {
   updatedAt: string | null;
   clientId: string | null;
   tenantId: string | null;
+  structure?: boolean;
+  /** Asset, Sub-asset, Installed Component, Spare Part or Consumable. */
+  entity?: string | null;
+  removalDate?: string | null;
+  warrantyExpiry?: string | null;
 }
 
 interface AssetComponentListDto {
@@ -118,6 +123,10 @@ export interface SaveAssetComponentRequest {
   createdBy: string | null;
   clientId: string;
   tenantId: string;
+  /** Null keeps the API default (Installed Component); always send the current value on update. */
+  entity?: string | null;
+  removalDate?: string | null;
+  warrantyExpiry?: string | null;
 }
 
 /** AssetDocumentResponse. */
@@ -197,6 +206,17 @@ export function isoLocalDateTime(value: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** One node of GET .../components/tree: display fields only; full records come from the list. */
+export interface AssetComponentTreeNodeDto {
+  id: string;
+  componentName: string;
+  componentTag: string;
+  status: string | null;
+  lifecyclePercent: number | null;
+  expectedReplacementDate: string | null;
+  children: AssetComponentTreeNodeDto[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class AssetComponentsService {
   private readonly http = inject(HttpClient);
@@ -232,6 +252,19 @@ export class AssetComponentsService {
     return `${this.registrationsUrl}/${encodeURIComponent(assetRegistrationId)}/components`;
   }
 
+  /** GET /api/asset-registrations/{id}/components/{componentId}: one component as saved now (same shape as a list row). */
+  getComponent(assetRegistrationId: string, componentId: string): Observable<AssetComponentDto> {
+    return this.http.get<AssetComponentDto>(`${this.componentsUrl(assetRegistrationId)}/${encodeURIComponent(componentId)}`);
+  }
+
+  /**
+   * GET /api/asset-registrations/{id}/components/tree (AssetComponentNodeResponse): every component nested under its
+   * parent, children by name, cycles cut; a component whose parent is missing is placed at the top.
+   */
+  componentTree(assetRegistrationId: string): Observable<AssetComponentTreeNodeDto[]> {
+    return this.http.get<AssetComponentTreeNodeDto[]>(this.componentsUrl(assetRegistrationId) + '/tree');
+  }
+
   /** Every component of the asset (flat; parents via parentComponentId), all pages. */
   listComponents(assetRegistrationId: string): Observable<AssetComponentDto[]> {
     const page = (p: number) =>
@@ -258,6 +291,11 @@ export class AssetComponentsService {
 
   updateComponent(assetRegistrationId: string, componentId: string, body: SaveAssetComponentRequest): Observable<AssetComponentDto> {
     return this.http.put<AssetComponentDto>(`${this.componentsUrl(assetRegistrationId)}/${encodeURIComponent(componentId)}`, body);
+  }
+
+  /** PUT /api/asset-registrations/{id}/components/status — one status on several components in a single call. */
+  updateComponentStatus(assetRegistrationId: string, componentIds: string[], status: string): Observable<{ updatedCount: number; notFoundIds: string[] }> {
+    return this.http.put<{ updatedCount: number; notFoundIds: string[] }>(this.componentsUrl(assetRegistrationId) + '/status', { componentIds, status });
   }
 
   deleteComponent(assetRegistrationId: string, componentId: string): Observable<void> {

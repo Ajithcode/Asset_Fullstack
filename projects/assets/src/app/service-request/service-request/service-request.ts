@@ -46,11 +46,10 @@ import {
   AssetDocumentItemDto,
   MaintenanceSparePartDto,
   MaintenanceWorkOrderDto,
-  SR_API_PRIORITIES,
-  SR_API_REQUEST_TYPES,
   ServiceRequestApiService,
   ServiceRequestDto,
   ServiceRequestRelatedDto,
+  SrAttachmentDto,
   SrAttachmentRequest,
   SrUpdateDto,
   SrWorkOrderDto,
@@ -85,7 +84,7 @@ interface SrView {
   resolvedAt: string;
   targetDate: string;
   workOrder: string;
-  /** No rating in the API. */
+  /** Requester rating 1 to 5 (0 = not rated), saved with PUT .../rating. */
   rating: number;
   location?: string;
   downtimeHours?: number;
@@ -201,8 +200,9 @@ export class ServiceRequest implements OnDestroy {
   };
   readonly typeIcons = ASSET_TYPE_ICONS;
   readonly tabs = TABS;
-  categories: string[] = SR_API_REQUEST_TYPES;
-  priorities: string[] = SR_API_PRIORITIES;
+  /** Request types and priorities, from GET /api/service-requests/options */
+  categories: string[] = [];
+  priorities: string[] = [];
   readonly technicians = TECHNICIANS;
   readonly pageSizes = [10, 25, 50];
   readonly uploadAccept = UPLOAD_EXTS.map((e) => '.' + e).join(',');
@@ -218,7 +218,32 @@ export class ServiceRequest implements OnDestroy {
   loadError = '';
 
   private dto: ServiceRequestDto | null = null;
+  /** Attachments from GET /api/service-requests/{id}/attachments; null until loaded (the request's own list is shown meanwhile). */
+  private apiAttachments: SrAttachmentDto[] | null = null;
+  private attachmentsFor = '';
   request: SrView | null = null;
+
+  readonly ratingStars = [1, 2, 3, 4, 5];
+  ratingSaving = false;
+
+  /** Saves the requester rating; clicking the current rating again clears it. */
+  rate(stars: number): void {
+    const r = this.request;
+    if (!r || this.ratingSaving) return;
+    const value = r.rating === stars ? 0 : stars;
+    this.ratingSaving = true;
+    this.api.rate(r.apiId, value).subscribe({
+      next: (d) => {
+        this.ratingSaving = false;
+        r.rating = d.rating ?? 0;
+        this.showToast(value ? `Rated ${value} / 5.` : 'Rating cleared.');
+      },
+      error: (err) => {
+        this.ratingSaving = false;
+        this.showToast(apiErrorMessage(err, 'Could not save the rating.'));
+      },
+    });
+  }
   private apiUpdates: SrUpdateDto[] = [];
   private related: ServiceRequestRelatedDto | null = null;
   private assetComponents: ComponentRow[] = [];
@@ -259,10 +284,10 @@ export class ServiceRequest implements OnDestroy {
     const destroyRef = inject(DestroyRef);
     this.api.options().pipe(takeUntilDestroyed(destroyRef)).subscribe({
       next: (o) => {
-        if (o.requestTypes?.length) this.categories = o.requestTypes;
-        if (o.priorities?.length) this.priorities = o.priorities;
+        this.categories = o.requestTypes ?? [];
+        this.priorities = o.priorities ?? [];
       },
-      error: () => undefined, // keep the built-in lists
+      error: (err) => this.showToast(apiErrorMessage(err, 'Service request options could not be loaded.')),
     });
 
     this.load$.pipe(switchMap((k) => this.loadAll(k.tag, k.id)), takeUntilDestroyed(destroyRef)).subscribe();
@@ -415,6 +440,19 @@ export class ServiceRequest implements OnDestroy {
   private setRequest(dto: ServiceRequestDto | null): void {
     this.dto = dto;
     this.request = dto ? this.toView(dto) : null;
+    this.loadAttachments(dto);
+  }
+
+  /** Reloads the Attachments tab from its endpoint whenever the request is (re)loaded or changed. */
+  private loadAttachments(dto: ServiceRequestDto | null): void {
+    this.apiAttachments = null;
+    this.attachmentsFor = dto?.id ?? '';
+    if (!dto) return;
+    const id = dto.id;
+    this.api.attachments(id).subscribe({
+      next: (list) => { if (this.attachmentsFor === id) this.apiAttachments = list; },
+      error: () => undefined, // the request's own attachment list stays on screen
+    });
   }
 
   private toView(d: ServiceRequestDto): SrView {
@@ -434,7 +472,7 @@ export class ServiceRequest implements OnDestroy {
       resolvedAt: localStamp(d.actualEnd),
       targetDate: isoDay(d.targetDate),
       workOrder: d.workOrder?.workOrderId ?? '',
-      rating: 0,
+      rating: d.rating ?? 0,
       location: d.location?.name ?? undefined,
       downtimeHours: d.estimatedDowntimeHours ?? undefined,
       plannedStart: localStamp(d.plannedStart),
@@ -596,7 +634,7 @@ export class ServiceRequest implements OnDestroy {
     const d = this.dto;
     const r = this.request;
     if (!d || !r) return [];
-    return (d.attachments ?? []).map((a) => ({
+    return (this.apiAttachments ?? d.attachments ?? []).map((a) => ({
       key: a.attachmentId,
       name: a.fileName,
       size: fmtFileSize(a.fileSize),

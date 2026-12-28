@@ -1,0 +1,203 @@
+/* Asset Components - 4.6 fields, entity classification, data-source tags, Replace Component workflow */
+
+/* ============ Data-source tags + legend ============ */
+.src-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.03em;
+  vertical-align: middle;
+  color: #4f2bd8;
+  background: #f3f0ff;
+  border: 1px solid #ddd5fb;
+}
+
+.src-tag[data-src='LM'] { color: #0369a1; background: #e0f2fe; border-color: #bae6fd; }
+.src-tag[data-src='BE'] { color: #475569; background: #f1f5f9; border-color: #e2e8f0; }
+.src-tag[data-src='FD'] { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
+.src-tag[data-src='EXT'] { color: #b45309; background: #fffbeb; border-color: #fde68a; }
+
+.src-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cm-border);
+  font-size: 0.75rem;
+  color: var(--cm-text-muted);
+}
+
+.src-legend-title {
+  font-weight: 600;
+  color: var(--cm-text);
+}
+
+.src-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: help;
+}
+
+/* ============ Entity classification ============ */
+.entity-card {
+  margin-top: 0;
+}
+
+.entity-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.719rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #4f2bd8;
+  background: #f3f0ff;
+}
+
+.entity-chip[data-entity='Asset'] { color: #fff; background: #4f2bd8; }
+.entity-chip[data-entity='Sub-asset'] { color: #6d28d9; background: #ede9fe; }
+.entity-chip[data-entity='Spare Part'] { color: #0369a1; background: #e0f2fe; }
+.entity-chip[data-entity='Consumable'] { color: #b45309; background: #fffbeb; }
+.entity-chip[data-entity='Structure'] { color: #4b5563; background: #f1f2f5; }
+
+/* ============ Component history (details panel) ============ */
+.cmp-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.cmp-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cmp-history-list li {
+  padding: 8px 10px;
+  border: 1px solid var(--cm-border);
+  border-left: 3px solid var(--cm-accent);
+  border-radius: 8px;
+  font-size: 0.75rem;
+}
+
+.cmp-history-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.cmp-history-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cmp-history-empty {
+  margin: 0;
+  font-size: 0.75rem;
+}
+
+/* ============ Replace Component modal ============ */
+.modal--replace {
+  width: min(680px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.rp-section {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #f0f1f4;
+}
+
+.rp-section h4 {
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.rp-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--cm-accent-soft);
+  color: var(--cm-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.rp-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px 14px;
+  margin: 0 0 10px;
+  font-size: 0.813rem;
+}
+
+.rp-facts dt {
+  color: var(--cm-text-muted);
+  font-size: 0.75rem;
+}
+
+.rp-facts dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.rp-stock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  font-size: 0.813rem;
+}
+
+.rp-warn {
+  color: #b45309;
+}
+
+.rp-cost {
+  margin: 8px 0 0;
+  font-size: 0.813rem;
+}
+
+.rp-check {
+  align-self: end;
+  gap: 8px;
+  font-size: 0.813rem;
+}
+
+.rp-summary {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--cm-accent-border);
+  border-radius: 8px;
+  background: var(--cm-accent-soft);
+  font-size: 0.813rem;
+}
+
+.rp-summary ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}

@@ -26,8 +26,6 @@ import { SR_SLA, SrPriority } from '../../asset-maintenance/maintenance-sr';
 import { apiErrorMessage } from '../../services/asset-api';
 import {
   MaintenanceWorkOrderDto,
-  SR_API_PRIORITIES,
-  SR_API_REQUEST_TYPES,
   SaveServiceRequestBody,
   ServiceRequestApiService,
   ServiceRequestDto,
@@ -115,8 +113,9 @@ const MAX_DESCRIPTION = 1000;
 export class NewServiceRequest implements OnDestroy {
   readonly icons = { Building2, Clock, File, Folder, MapPin, Save, Send, TriangleAlert, Upload, User, X };
   readonly typeIcons = ASSET_TYPE_ICONS;
-  categories: string[] = SR_API_REQUEST_TYPES;
-  priorities: string[] = SR_API_PRIORITIES;
+  /** Request types and priorities, from GET /api/service-requests/options */
+  categories: string[] = [];
+  priorities: string[] = [];
   readonly technicians = TECHNICIANS;
   readonly maxDescription = MAX_DESCRIPTION;
   readonly uploadAccept = UPLOAD_EXTS.map((e) => '.' + e).join(',');
@@ -153,10 +152,10 @@ export class NewServiceRequest implements OnDestroy {
     const destroyRef = inject(DestroyRef);
     this.api.options().pipe(takeUntilDestroyed(destroyRef)).subscribe({
       next: (o) => {
-        if (o.requestTypes?.length) this.categories = o.requestTypes;
-        if (o.priorities?.length) this.priorities = o.priorities;
+        this.categories = o.requestTypes ?? [];
+        this.priorities = o.priorities ?? [];
       },
-      error: () => undefined, // keep the built-in lists
+      error: (err) => this.showToast(apiErrorMessage(err, 'Service request options could not be loaded.')),
     });
     this.load$.pipe(switchMap((tag) => this.loadAsset(tag)), takeUntilDestroyed(destroyRef)).subscribe();
     inject(ActivatedRoute)

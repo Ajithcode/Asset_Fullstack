@@ -72,42 +72,42 @@
 
         <div class="field">
           <span class="field-label">Category</span>
-          <app-filter-select name="category" [(ngModel)]="draft.category" (ngModelChange)="onCategoryChange()" [options]="categoryOptions" allLabel="Select Category" ariaLabel="Category"></app-filter-select>
+          <app-filter-select name="category" [(ngModel)]="draft.category" (ngModelChange)="onCategoryChange()" [options]="categoryOptions" allLabel="All Categories" ariaLabel="Category"></app-filter-select>
         </div>
 
         <div class="field">
           <span class="field-label">Asset Type</span>
-          <app-filter-select name="type" [(ngModel)]="draft.type" [options]="typeOptions" allLabel="Select Asset Type" ariaLabel="Asset Type"></app-filter-select>
+          <app-filter-select name="type" [(ngModel)]="draft.type" [options]="typeOptions" allLabel="All Types" ariaLabel="Asset Type"></app-filter-select>
         </div>
 
         <div class="field">
-          <span class="field-label">Status</span>
-          <app-filter-select name="status" [(ngModel)]="draft.status" [options]="statusFilterOptions" allLabel="Select Status" ariaLabel="Status"></app-filter-select>
+          <span class="field-label">Operational Status</span>
+          <app-filter-select name="status" [(ngModel)]="draft.status" [options]="statusFilterOptions" allLabel="All Status" ariaLabel="Operational Status"></app-filter-select>
         </div>
 
         <div class="field">
           <span class="field-label">Location</span>
-          <app-filter-select name="location" [(ngModel)]="draft.location" [options]="locationOptions" allLabel="Select Location" ariaLabel="Location"></app-filter-select>
+          <app-filter-select name="location" [(ngModel)]="draft.location" [options]="locationOptions" allLabel="All Locations" ariaLabel="Location"></app-filter-select>
         </div>
 
         <div class="field">
           <span class="field-label">Department</span>
-          <app-filter-select name="department" [(ngModel)]="draft.department" [options]="departmentOptions" allLabel="Select Department" ariaLabel="Department"></app-filter-select>
+          <app-filter-select name="department" [(ngModel)]="draft.department" [options]="departmentOptions" allLabel="All Departments" ariaLabel="Department"></app-filter-select>
         </div>
 
         <div class="field">
           <span class="field-label">Custodian</span>
-          <app-filter-select name="custodian" [(ngModel)]="draft.custodian" [options]="custodianOptions" allLabel="Select Custodian" ariaLabel="Custodian"></app-filter-select>
+          <app-filter-select name="custodian" [(ngModel)]="draft.custodian" [options]="custodianOptions" allLabel="All Custodians" ariaLabel="Custodian"></app-filter-select>
         </div>
 
         <div class="field">
           <span class="field-label">Criticality</span>
-          <app-filter-select name="criticality" [(ngModel)]="draft.criticality" [options]="criticalityOptions" allLabel="Select Criticality" ariaLabel="Criticality"></app-filter-select>
+          <app-filter-select name="criticality" [(ngModel)]="draft.criticality" [options]="criticalityOptions" allLabel="All" ariaLabel="Criticality"></app-filter-select>
         </div>
 
         <div class="field">
           <span class="field-label">Manufacturer</span>
-          <app-filter-select name="manufacturer" [(ngModel)]="draft.manufacturer" [options]="manufacturerOptions" allLabel="Select Manufacturer" ariaLabel="Manufacturer"></app-filter-select>
+          <app-filter-select name="manufacturer" [(ngModel)]="draft.manufacturer" [options]="manufacturerOptions" allLabel="All Manufacturers" ariaLabel="Manufacturer"></app-filter-select>
         </div>
 
         <div class="filter-actions">
@@ -130,7 +130,15 @@
       <div *ngIf="showMoreFilters" class="more-filters">
         <div class="field">
           <span class="field-label">Next Maintenance</span>
-          <app-filter-select name="maintenanceDue" [(ngModel)]="draft.maintenanceDue" [options]="maintenanceOptions" allLabel="Select Next Maintenance" ariaLabel="Next Maintenance"></app-filter-select>
+          <app-filter-select name="maintenanceDue" [(ngModel)]="draft.maintenanceDue" [options]="maintenanceOptions" allLabel="Any time" ariaLabel="Next Maintenance"></app-filter-select>
+        </div>
+        <div class="field">
+          <span class="field-label">Lifecycle Stage</span>
+          <app-filter-select name="lifecycle" [(ngModel)]="draft.lifecycle" [options]="lifecycleOptions" allLabel="All Stages" ariaLabel="Lifecycle Stage"></app-filter-select>
+        </div>
+        <div class="field">
+          <span class="field-label">Condition</span>
+          <app-filter-select name="condition" [(ngModel)]="draft.condition" [options]="conditionOptions" allLabel="All Conditions" ariaLabel="Condition"></app-filter-select>
         </div>
       </div>
     </form>
@@ -140,16 +148,32 @@
   <div class="card list-body" [class.is-loading]="loading" [attr.aria-busy]="loading">
     <div class="summary-row">
       <div class="summary-stats">
+        <div class="total" title="Registered assets matching the search and filters, all statuses (Disposed included). Excludes draft registrations and sub assets / components (counted in Asset Hierarchy).">
+          <span>Total Assets <lucide-icon [img]="icons.Info" [size]="12" class="kpi-info"></lucide-icon></span>
+          <strong>{{ totalAssets | number }}</strong>
+        </div>
         <button
           *ngFor="let card of statusCards"
           type="button"
           class="stat-card"
-          [class.is-active]="applied.status === card.value"
-          (click)="filterByStatusCard(card.value)"
-          [attr.aria-pressed]="applied.status === card.value"
+          [class.is-active]="isCardActive(card)"
+          (click)="filterByStatusCard(card)"
+          [attr.aria-pressed]="isCardActive(card)"
+          [title]="card.hint"
         >
-          <span class="stat-label"><span class="dot" [style.background]="card.dot"></span>{{ card.label }}</span>
+          <span class="stat-label"><span class="dot" [style.background]="card.dot"></span>{{ card.label }} <lucide-icon [img]="icons.Info" [size]="12" class="kpi-info"></lucide-icon></span>
           <strong>{{ card.count | number }}</strong>
+        </button>
+        <button
+          type="button"
+          class="stat-card stat-card--draft"
+          [class.is-active]="draftsOpen"
+          (click)="toggleDrafts()"
+          [attr.aria-expanded]="draftsOpen"
+          title="Registrations saved as draft and not yet submitted. Not counted in Total Assets."
+        >
+          <span class="stat-label"><span class="dot dot--ring"></span>Draft Registrations <lucide-icon [img]="icons.Info" [size]="12" class="kpi-info"></lucide-icon></span>
+          <strong>{{ drafts.length | number }}</strong>
         </button>
       </div>
 
@@ -167,6 +191,51 @@
             <lucide-icon [img]="icons.LayoutGrid" [size]="17"></lucide-icon>
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- Saved views and column chooser -->
+    <div class="list-toolbar no-print">
+      <div class="record-tabs" role="tablist" aria-label="Records">
+        <button type="button" role="tab" class="is-active" aria-selected="true">
+          Register <span class="tab-count">{{ totalAssets }}</span>
+        </button>
+      </div>
+      <div class="toolbar-right">
+        <label class="view-select">
+          <span>View</span>
+          <select class="control" [ngModel]="activeViewId" (ngModelChange)="applyPreset($event)" name="savedView" aria-label="Saved view">
+            <option *ngFor="let p of viewPresets" [value]="p.id">{{ p.label }}</option>
+            <option *ngIf="hasSavedView" value="saved">My saved view</option>
+            <option *ngIf="activeViewId === 'custom'" value="custom" disabled>Custom (unsaved)</option>
+          </select>
+        </label>
+        <div class="menu-wrap">
+          <button type="button" class="btn btn-outline" (click)="toggleColumnsPanel($event)" [attr.aria-expanded]="columnsOpen" aria-controls="column-chooser">
+            <lucide-icon [img]="icons.Columns3" [size]="16"></lucide-icon>
+            Columns <span class="count-badge">{{ shownColumns.length }}</span>
+          </button>
+          <div *ngIf="columnsOpen" id="column-chooser" class="col-panel" (click)="$event.stopPropagation()">
+            <div class="col-panel__head">
+              <strong>Show columns</strong>
+              <small>Image and Asset Name are always shown.</small>
+            </div>
+            <label *ngFor="let c of columns" class="col-option" [title]="c.hint">
+              <input type="checkbox" [checked]="isShown(c.key)" (change)="toggleColumn(c.key)" />
+              <span class="col-option__label">{{ c.label }}</span>
+            </label>
+            <div class="col-panel__foot">
+              <button type="button" class="btn btn-outline btn-sm" (click)="applyPreset('default')">
+                <lucide-icon [img]="icons.RotateCcw" [size]="14"></lucide-icon>Default
+              </button>
+              <button *ngIf="hasSavedView" type="button" class="link-btn" (click)="clearSavedView()">Remove saved view</button>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-outline" (click)="saveView()" title="Save columns, filters, sorting and page size as your default view">
+          <lucide-icon [img]="icons.Save" [size]="16"></lucide-icon>
+          Save View
+        </button>
       </div>
     </div>
 
@@ -193,14 +262,13 @@
             </th>
             <th class="col-num">#</th>
             <th class="col-img">Image</th>
-            <th><button type="button" class="sort-btn" (click)="sortBy('name')">Asset Name <lucide-icon [img]="sortIcon('name')" [size]="13"></lucide-icon></button></th>
-            <th><button type="button" class="sort-btn" (click)="sortBy('tag')">Asset Tag / ID <lucide-icon [img]="sortIcon('tag')" [size]="13"></lucide-icon></button></th>
-            <th><button type="button" class="sort-btn" (click)="sortBy('category')">Category / Type <lucide-icon [img]="sortIcon('category')" [size]="13"></lucide-icon></button></th>
-            <th><button type="button" class="sort-btn" (click)="sortBy('location')">Location <lucide-icon [img]="sortIcon('location')" [size]="13"></lucide-icon></button></th>
-            <th><button type="button" class="sort-btn" (click)="sortBy('custodian')">Custodian <lucide-icon [img]="sortIcon('custodian')" [size]="13"></lucide-icon></button></th>
-            <th><button type="button" class="sort-btn" (click)="sortBy('status')">Status <lucide-icon [img]="sortIcon('status')" [size]="13"></lucide-icon></button></th>
-            <th><button type="button" class="sort-btn" (click)="sortBy('criticality')">Criticality <lucide-icon [img]="sortIcon('criticality')" [size]="13"></lucide-icon></button></th>
-            <th><button type="button" class="sort-btn" (click)="sortBy('nextMaintenance')">Next Maintenance <lucide-icon [img]="sortIcon('nextMaintenance')" [size]="13"></lucide-icon></button></th>
+            <th title="Asset name from Asset Registration. Click a name to open the Asset 360° view.">
+              <button type="button" class="sort-btn" (click)="sortBy('name')">Asset Name<lucide-icon [img]="sortIcon('name')" [size]="13"></lucide-icon></button>
+            </th>
+            <th *ngFor="let c of shownColumns" [title]="c.hint">
+              <button *ngIf="isSortable(c.key); else plainHead" type="button" class="sort-btn" (click)="sortBy(c.key)">{{ c.label }}<lucide-icon [img]="sortIcon(c.key)" [size]="13"></lucide-icon></button>
+              <ng-template #plainHead>{{ c.label }}</ng-template>
+            </th>
             <th class="col-actions no-print">Actions</th>
           </tr>
         </thead>
@@ -213,12 +281,13 @@
             <td class="col-num">{{ rangeStart + i }}</td>
             <td class="col-img">
               <span class="asset-thumb">
-                <img *ngIf="a.imageUrl; else rowIcon" [src]="a.imageUrl" [alt]="a.name" />
-                <ng-template #rowIcon><lucide-icon [img]="assetIcons[a.icon]" [size]="20"></lucide-icon></ng-template>
+                <img *ngIf="a.imageUrl; else thumbIcon" [src]="a.imageUrl" [alt]="a.name" />
+                <ng-template #thumbIcon><lucide-icon [img]="assetIcons[a.icon]" [size]="20"></lucide-icon></ng-template>
               </span>
             </td>
             <td>
-              <button type="button" class="asset-name" (click)="viewAsset(a)">{{ a.name }}</button>
+              <button type="button" class="asset-name" (click)="viewAsset(a)" title="Open Asset 360° view">{{ a.name }}</button>
+              <small *ngIf="!isShown('tag')" class="name-tag mono">{{ a.tag }}</small>
               <button *ngIf="subAssetsOf(a).length as n" type="button" class="sub-toggle no-print" [class.is-open]="expanded.has(a.id)"
                 (click)="toggleSubAssets(a)" [attr.aria-expanded]="expanded.has(a.id)" [attr.aria-controls]="'subs-' + a.id">
                 <lucide-icon [img]="icons.ChevronDown" [size]="14" class="sub-toggle__caret"></lucide-icon>
@@ -230,23 +299,82 @@
                 <ng-container *ngTemplateOutlet="subPanel; context: { $implicit: a }"></ng-container>
               </div>
             </td>
-            <td class="mono">{{ a.tag }}</td>
-            <td class="two-line"><span>{{ a.category }}</span><small>{{ a.type }}</small></td>
-            <td class="two-line"><span>{{ a.site }}</span><small>{{ a.area }}</small></td>
-            <td>
-              <span class="person">
-                <span class="avatar" [style.background]="avatarColor(a.custodian)">{{ initials(a.custodian) }}</span>
-                {{ a.custodian }}
-              </span>
-            </td>
-            <td><span class="pill" [ngClass]="statusClass(a.status)"><span class="dot"></span>{{ a.status }}</span></td>
-            <td><span class="pill" [ngClass]="criticalityClass(a.criticality)"><span class="dot"></span>{{ a.criticality }}</span></td>
-            <td>
-              <span *ngIf="a.nextMaintenance; else noDate" class="due" [class.is-overdue]="isOverdue(a)" [class.is-soon]="isDueSoon(a)">
-                <lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>
-                {{ a.nextMaintenance | date: 'dd MMM yyyy' }}
-              </span>
-              <ng-template #noDate><span class="muted">&ndash;</span></ng-template>
+            <td *ngFor="let c of shownColumns" [ngSwitch]="c.key">
+              <span *ngSwitchCase="'tag'" class="mono">{{ a.tag || '–' }}</span>
+              <ng-container *ngSwitchCase="'category'">
+                <div *ngIf="a.category; else noValue" class="two-line"><span>{{ a.category }}</span><small>{{ a.subcategory }}</small></div>
+              </ng-container>
+              <ng-container *ngSwitchCase="'type'">{{ a.type || '–' }}</ng-container>
+              <ng-container *ngSwitchCase="'manufacturer'">{{ a.manufacturer || '–' }}</ng-container>
+              <span *ngSwitchCase="'model'" class="mono">{{ a.model || '–' }}</span>
+              <ng-container *ngSwitchCase="'location'">
+                <div *ngIf="a.site || a.area; else noValue" class="two-line"><span>{{ a.site }}</span><small>{{ a.area }}</small></div>
+              </ng-container>
+              <ng-container *ngSwitchCase="'custodian'">
+                <span *ngIf="a.custodian; else noValue" class="person">
+                  <span class="avatar" [style.background]="avatarColor(a.custodian)">{{ initials(a.custodian) }}</span>
+                  {{ a.custodian }}
+                </span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'opStatus'">
+                <span *ngIf="a.opStatus; else noValue" class="pill" [ngClass]="statusClass(a.opStatus)"><span class="dot"></span>{{ a.opStatus }}</span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'condition'">
+                <span *ngIf="a.condition; else noValue" class="pill" [ngClass]="conditionClass(a.condition)"><span class="dot"></span>{{ a.condition }}</span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'criticality'">
+                <span *ngIf="a.criticality; else noValue" class="pill" [ngClass]="criticalityClass(a.criticality)"><span class="dot"></span>{{ a.criticality }}</span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'lastKnown'">
+                <div *ngIf="a.lastKnownLocation; else noValue" class="two-line">
+                  <span>{{ a.lastKnownLocation }}</span>
+                  <small *ngIf="a.tracking === 'Online'" class="live">Live</small>
+                  <small *ngIf="a.tracking !== 'Online'" class="last-known">
+                    <lucide-icon [img]="icons.WifiOff" [size]="12"></lucide-icon>Last known
+                  </small>
+                </div>
+              </ng-container>
+              <ng-container *ngSwitchCase="'lastSeen'">
+                <span *ngIf="a.lastSeenMins !== null; else noValue" [title]="seenAt(a.lastSeenMins) | date: 'dd MMM yyyy, HH:mm'"
+                  class="seen" [class.is-stale]="a.tracking !== 'Online'">{{ seenAgo(a.lastSeenMins) }}</span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'health'">
+                <span *ngIf="a.healthScore !== null; else noValue" class="health" [ngClass]="healthClass(a.healthScore)">
+                  <span class="health-bar"><i [style.width.%]="a.healthScore"></i></span>{{ a.healthScore }}
+                </span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'tracking'">
+                <span *ngIf="a.tracking; else noValue" class="pill" [ngClass]="trackingClass(a.tracking)"><span class="dot"></span>{{ a.tracking }}</span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'nextMaintenance'">
+                <span *ngIf="a.nextMaintenance; else noValue" class="due" [class.is-overdue]="isOverdue(a)" [class.is-soon]="isDueSoon(a)">
+                  <lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>
+                  {{ a.nextMaintenance | date: 'dd MMM yyyy' }}
+                </span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'nextInspection'">
+                <span *ngIf="a.nextInspection; else noValue" class="due" [class.is-overdue]="isPast(a.nextInspection)" [class.is-soon]="isWithin(a.nextInspection, 14)">
+                  <lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>
+                  {{ a.nextInspection | date: 'dd MMM yyyy' }}
+                </span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'warranty'">
+                <div *ngIf="a.warrantyExpiry; else noValue" class="two-line warranty" [class.is-expired]="isPast(a.warrantyExpiry)" [class.is-soon]="isWithin(a.warrantyExpiry, 90)">
+                  <span>{{ a.warrantyExpiry | date: 'dd MMM yyyy' }}</span>
+                  <small *ngIf="isPast(a.warrantyExpiry)">Expired</small>
+                  <small *ngIf="isWithin(a.warrantyExpiry, 90)">Expires soon</small>
+                </div>
+              </ng-container>
+              <ng-container *ngSwitchCase="'lifecycle'">
+                <span *ngIf="a.lifecycle; else noValue" class="pill" [ngClass]="lifecycleClass(a.lifecycle)"><span class="dot"></span>{{ a.lifecycle }}</span>
+              </ng-container>
+              <ng-container *ngSwitchCase="'workOrders'">
+                <button *ngIf="a.openWorkOrders; else noValue" type="button" class="wo-count" (click)="openAssetModule('/assets/maintenance', a)"
+                  [title]="'Open work orders in Maintenance for ' + a.tag">{{ a.openWorkOrders }} open</button>
+              </ng-container>
+              <ng-container *ngSwitchCase="'verification'">
+                <span *ngIf="a.verification; else noValue" class="pill" [ngClass]="verificationClass(a.verification)"><span class="dot"></span>{{ a.verification }}</span>
+              </ng-container>
             </td>
             <td class="col-actions no-print">
               <ng-container *ngTemplateOutlet="rowMenu; context: { $implicit: a }"></ng-container>
@@ -255,6 +383,7 @@
           </ng-container>
         </tbody>
       </table>
+      <ng-template #noValue><span class="muted">&ndash;</span></ng-template>
       <ng-container *ngIf="!pageRows.length && !loading" [ngTemplateOutlet]="emptyState"></ng-container>
       <div *ngIf="!pageRows.length && loading" class="empty"><p>Loading assets&hellip;</p></div>
     </div>
@@ -265,7 +394,7 @@
         <article *ngFor="let a of pageRows; trackBy: trackById" class="asset-card" [class.is-selected]="selected.has(a.id)">
           <header>
             <input type="checkbox" class="no-print" [checked]="selected.has(a.id)" (change)="toggleRow(a)" [attr.aria-label]="'Select ' + a.name" />
-            <span class="pill" [ngClass]="statusClass(a.status)"><span class="dot"></span>{{ a.status }}</span>
+            <span *ngIf="a.opStatus" class="pill" [ngClass]="statusClass(a.opStatus)"><span class="dot"></span>{{ a.opStatus }}</span>
             <span class="spacer"></span>
             <ng-container *ngTemplateOutlet="rowMenu; context: { $implicit: a }"></ng-container>
           </header>
@@ -280,16 +409,25 @@
             </div>
           </div>
           <dl>
-            <div><dt>Category</dt><dd>{{ a.category }} &middot; {{ a.type }}</dd></div>
-            <div><dt>Location</dt><dd>{{ a.locationPath || a.site }}</dd></div>
-            <div><dt>Custodian</dt><dd>{{ a.custodian }}</dd></div>
+            <div><dt>Category</dt><dd>{{ a.category || '–' }}<ng-container *ngIf="a.subcategory"> &rsaquo; {{ a.subcategory }}</ng-container><ng-container *ngIf="a.type"> &middot; {{ a.type }}</ng-container></dd></div>
+            <div><dt>Model</dt><dd>{{ (a.manufacturer + ' ' + a.model).trim() || '–' }}</dd></div>
+            <div><dt>Location</dt><dd>{{ a.locationPath || a.site || '–' }}</dd></div>
+            <div><dt>Custodian</dt><dd>{{ a.custodian || '–' }}</dd></div>
+            <div>
+              <dt>Last Known</dt>
+              <dd>{{ a.lastKnownLocation || '–' }}<ng-container *ngIf="a.lastSeenMins !== null"> &middot; {{ a.tracking === 'Online' ? 'Live' : 'Last known ' + seenAgo(a.lastSeenMins) }}</ng-container></dd>
+            </div>
+            <div><dt>Health Score</dt><dd>{{ a.healthScore === null ? '–' : a.healthScore }}</dd></div>
             <div>
               <dt>Next Maintenance</dt>
               <dd [class.is-overdue]="isOverdue(a)">{{ a.nextMaintenance ? (a.nextMaintenance | date: 'dd MMM yyyy') : '–' }}</dd>
             </div>
           </dl>
           <footer>
-            <span class="pill" [ngClass]="criticalityClass(a.criticality)"><span class="dot"></span>{{ a.criticality }}</span>
+            <span *ngIf="a.criticality" class="pill" [ngClass]="criticalityClass(a.criticality)"><span class="dot"></span>{{ a.criticality }}</span>
+            <span *ngIf="a.condition" class="pill" [ngClass]="conditionClass(a.condition)"><span class="dot"></span>{{ a.condition }}</span>
+            <span *ngIf="a.lifecycle" class="pill" [ngClass]="lifecycleClass(a.lifecycle)"><span class="dot"></span>{{ a.lifecycle }}</span>
+            <span *ngIf="a.tracking" class="pill" [ngClass]="trackingClass(a.tracking)"><span class="dot"></span>{{ a.tracking }}</span>
             <button *ngIf="subAssetsOf(a).length as n" type="button" class="sub-toggle no-print" [class.is-open]="expanded.has(a.id)"
               (click)="toggleSubAssets(a)" [attr.aria-expanded]="expanded.has(a.id)">
               <lucide-icon [img]="icons.ChevronDown" [size]="14" class="sub-toggle__caret"></lucide-icon>
@@ -306,14 +444,19 @@
 
     <!-- Pagination -->
     <div class="pager no-print">
-      <select class="control page-size-select" [(ngModel)]="pageSize" (ngModelChange)="onPageSizeChange()" name="pageSize" aria-label="Rows per page">
-        <option *ngFor="let s of pageSizeOptions" [ngValue]="s">{{ s }}</option>
-      </select>
+      <label class="page-size">
+        Show
+        <select class="control" [(ngModel)]="pageSize" (ngModelChange)="onPageSizeChange()" name="pageSize">
+          <option *ngFor="let s of pageSizeOptions" [ngValue]="s">{{ s }}</option>
+        </select>
+        per page
+      </label>
 
       <div class="pager-right">
+        <span class="range">Showing {{ rangeStart }} - {{ rangeEnd }} of {{ totalCount | number }} assets</span>
         <nav class="pages" aria-label="Pagination">
           <button type="button" class="page-btn" [disabled]="page === 1" (click)="goToPage(page - 1)" aria-label="Previous page">
-            <lucide-icon [img]="icons.ChevronLeft" [size]="13"></lucide-icon>
+            <lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon>
           </button>
           <ng-container *ngFor="let p of pageList">
             <button
@@ -327,7 +470,7 @@
             <ng-template #gap><span class="page-gap">&hellip;</span></ng-template>
           </ng-container>
           <button type="button" class="page-btn" [disabled]="page === totalPages" (click)="goToPage(page + 1)" aria-label="Next page">
-            <lucide-icon [img]="icons.ChevronRight" [size]="13"></lucide-icon>
+            <lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon>
           </button>
         </nav>
       </div>
@@ -380,8 +523,8 @@
       <div *ngIf="openMenuId === a.id" class="menu" role="menu" (click)="$event.stopPropagation()">
         <button type="button" role="menuitem" (click)="viewAsset(a)"><lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon>View Details</button>
         <button type="button" role="menuitem" (click)="editAsset(a)"><lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon>Edit Asset</button>
-        <button type="button" role="menuitem" (click)="openAssetModule('/assets/assignment', a)"><lucide-icon [img]="icons.UserRound" [size]="15"></lucide-icon>Assign / Transfer</button>
-        <button type="button" role="menuitem" (click)="openAssetModule('/assets/location-history', a)"><lucide-icon [img]="icons.History" [size]="15"></lucide-icon>Location History</button>
+        <button type="button" role="menuitem" (click)="openAssetModule('/movement-custody/assignment-ownership', a)"><lucide-icon [img]="icons.UserRound" [size]="15"></lucide-icon>Assign / Transfer</button>
+        <button type="button" role="menuitem" (click)="openAssetModule('/movement-custody/location-history', a)"><lucide-icon [img]="icons.History" [size]="15"></lucide-icon>Location History</button>
         <!-- same two actions as Real-Time Location › Locate asset -->
         <button type="button" role="menuitem" [disabled]="checkingRowId === a.id" (click)="locateRow(a, 'signal')"><lucide-icon [img]="icons.Lightbulb" [size]="15"></lucide-icon>Blink LED / Buzzer</button>
         <button type="button" role="menuitem" [disabled]="checkingRowId === a.id" (click)="locateRow(a, 'live')"><lucide-icon [img]="icons.LocateFixed" [size]="15"></lucide-icon>Live Tracking</button>
@@ -402,7 +545,7 @@
     </div>
   </ng-template>
 
-  <!-- Sub asset without a tag: Real-Time Location cannot find it -->
+  <!-- Asset without a tag: Real-Time Location cannot find it -->
   <div *ngIf="noTagFor as s" class="tag-overlay" (click)="noTagFor = null">
     <div class="tag-modal" role="alertdialog" aria-modal="true" aria-labelledby="no-tag-title" aria-describedby="no-tag-text" (click)="$event.stopPropagation()">
       <div class="tag-modal__head">
@@ -418,6 +561,4 @@
       </div>
     </div>
   </div>
-
-  <div *ngIf="toast" class="toast" role="status">{{ toast }}</div>
 </section>

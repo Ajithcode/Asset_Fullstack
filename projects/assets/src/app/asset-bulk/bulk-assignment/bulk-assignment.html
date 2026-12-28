@@ -31,6 +31,13 @@
             <span class="wz-ic"><lucide-icon [img]="icons.FileUp" [size]="22"></lucide-icon></span>
             <div><h2>1. Upload File</h2><p>Upload an Excel or CSV file containing the assets and assignment information.</p></div>
           </div>
+          <!-- Last unfinished batch of this browser (GET asset-assignments/bulk/{id}) -->
+          <div *ngIf="resumable && !file" class="file-chip resume-chip" role="status">
+            <span class="xls-badge" aria-hidden="true">X</span>
+            <span class="grow"><strong>Continue batch {{ resumable.batchNumber }}</strong><small>{{ resumable.fileName }} &bull; {{ resumable.rows }} rows<ng-container *ngIf="resumable.createdAt"> &bull; uploaded {{ resumable.createdAt | date: 'dd MMM yyyy HH:mm' }}</ng-container></small></span>
+            <button type="button" class="btn btn-primary" [disabled]="busy" (click)="resumeBatch(resumable.id)">Continue</button>
+            <button type="button" class="icon-btn" (click)="dismissResume()" aria-label="Dismiss"><lucide-icon [img]="icons.X" [size]="17"></lucide-icon></button>
+          </div>
           <div class="upload-grid">
             <div class="upload-col">
               <input #fileInput type="file" hidden accept=".xlsx,.csv" (change)="onFileInput($event)" />
@@ -430,20 +437,20 @@
         </ul>
       </section>
       <section class="card panel">
-        <div class="panel-head"><lucide-icon class="head-icon t-red" [img]="icons.CircleX" [size]="20"></lucide-icon><h3 class="grow">Errors &amp; Warnings ({{ errorCount + warningRecords.length }})</h3></div>
+        <div class="panel-head"><lucide-icon class="head-icon t-red" [img]="icons.CircleX" [size]="20"></lucide-icon><h3 class="grow">Errors &amp; Warnings ({{ issues.errorCount + issues.warningCount }})</h3></div>
         <div class="sub-tabs sub-tabs--flush" role="tablist">
-          <button type="button" role="tab" [class.is-on]="issueTab === 'all'" (click)="issueTab = 'all'">All ({{ errorCount + warningRecords.length }})</button>
-          <button type="button" role="tab" [class.is-on]="issueTab === 'error'" (click)="issueTab = 'error'">Errors ({{ errorCount }})</button>
-          <button type="button" role="tab" [class.is-on]="issueTab === 'warning'" (click)="issueTab = 'warning'">Warnings ({{ warningRecords.length }})</button>
+          <button type="button" role="tab" [class.is-on]="issueTab === 'all'" (click)="issueTab = 'all'">All ({{ issues.errorCount + issues.warningCount }})</button>
+          <button type="button" role="tab" [class.is-on]="issueTab === 'error'" (click)="issueTab = 'error'">Errors ({{ issues.errorCount }})</button>
+          <button type="button" role="tab" [class.is-on]="issueTab === 'warning'" (click)="issueTab = 'warning'">Warnings ({{ issues.warningCount }})</button>
         </div>
         <div class="issue-list">
           <table class="aa-table side-table">
             <thead><tr><th>Row</th><th>Field</th><th>Issue</th></tr></thead>
             <tbody>
-              <tr *ngFor="let r of issueRows" [title]="r.detail">
-                <td>{{ r.row - 1 }}</td>
-                <td>{{ r.field }}</td>
-                <td><span class="issue" [ngClass]="'issue--' + r.state"><lucide-icon [img]="r.state === 'error' ? icons.CircleX : icons.TriangleAlert" [size]="14"></lucide-icon>{{ r.issue }}</span></td>
+              <tr *ngFor="let r of issueRows" [title]="r.details || r.message">
+                <td>{{ r.rowNumber - 1 }}</td>
+                <td>{{ r.fieldLabel }}</td>
+                <td><span class="issue" [ngClass]="r.severity === 'Error' ? 'issue--error' : 'issue--warning'"><lucide-icon [img]="r.severity === 'Error' ? icons.CircleX : icons.TriangleAlert" [size]="14"></lucide-icon>{{ r.message }}</span></td>
               </tr>
               <tr *ngIf="!issueRows.length"><td colspan="3" class="empty">No issues.</td></tr>
             </tbody>

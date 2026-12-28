@@ -12,7 +12,7 @@
         <input type="search" placeholder="Search field layouts..." [(ngModel)]="search" (ngModelChange)="page = 1" aria-label="Search field layouts" />
       </div>
       <select class="control" [(ngModel)]="typeFilter" (ngModelChange)="page = 1" aria-label="Filter by asset type">
-        <option value="">Select Asset Type</option>
+        <option value="">All Asset Types</option>
         <option *ngFor="let t of assetTypes" [value]="t">{{ t }}</option>
       </select>
     </div>

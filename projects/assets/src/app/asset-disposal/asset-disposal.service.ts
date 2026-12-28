@@ -121,6 +121,8 @@ export interface DisposalRequestDto {
   submittedAt?: string | null;
   completion?: DisposalCompletionDto | null;
   cancelledReason?: string | null;
+  /** Free-text notes added after the request was raised (AssetDisposalNote), plus a "Rejected: …" note per rejection. */
+  notes?: { text: string; by?: string | null; at?: string | null }[] | null;
   createdBy?: string | null;
   createdAt?: string | null;
   updatedBy?: string | null;
@@ -366,6 +368,11 @@ export class AssetDisposalService {
 
   cancel(id: string, reason?: string): Observable<DisposalRequestDto> {
     return this.action(id, 'cancel', { reason: reason || null });
+  }
+
+  /** POST /api/asset-disposals/{id}/notes — adds a note; returns the updated request. */
+  addNote(id: string, text: string): Observable<DisposalRequestDto> {
+    return this.http.post<DisposalRequestDto>(`${this.base}/${encodeURIComponent(id)}/notes`, { text });
   }
 
   delete(id: string): Observable<void> {

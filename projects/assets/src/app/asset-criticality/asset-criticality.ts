@@ -34,13 +34,15 @@ import {
   AssetCriticalityService,
   CriticalityAssessment,
   CriticalityOptions,
-  MITIGATION_STATUSES,
   MitigationAction,
+  MitigationActionDetail,
   MitigationStatus,
   RISK_SCALE,
   RelatedAssetLink,
 } from './asset-criticality.service';
 import { ExportMenu, ExportRequest } from 'shared-ui';
+import { AssessmentVersion, CriticalityApiService } from './criticality-api.service';
+import { CriticalityPanelAsset, CriticalityReviewPanel } from './criticality-review-panel/criticality-review-panel';
 
 type SubTab = 'details' | 'impact' | 'mitigation' | 'history' | 'related';
 type ViewMode = 'list' | 'grid';
@@ -87,16 +89,6 @@ interface MitigationForm {
 const LEVELS: CriticalityLevel[] = ['Critical', 'High', 'Medium', 'Low'];
 /** Matrix axis labels, index 0 = 1 (very low). */
 const SCALE = RISK_SCALE;
-/** Criteria the first assessment of an asset starts with, until GET /api/asset-criticality/options answers. */
-const DEFAULT_CRITERIA = [
-  { name: 'Operational Impact', weight: 25 },
-  { name: 'Safety Impact', weight: 20 },
-  { name: 'Financial Impact', weight: 20 },
-  { name: 'Compliance / Regulatory', weight: 15 },
-  { name: 'Environmental Impact', weight: 10 },
-  { name: 'Reputation Impact', weight: 10 },
-];
-
 /** Radar geometry in SVG user units. */
 const RADAR = { cx: 210, cy: 120, r: 78, labelR: 104 };
 
@@ -120,7 +112,7 @@ function addMonths(iso: string, months: number): string {
 @Component({
   selector: 'app-asset-criticality',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu, CriticalityReviewPanel],
   templateUrl: './asset-criticality.html',
   // Shares the Status & Condition page's header, tab, table and modal styles
   styleUrls: [
@@ -139,15 +131,19 @@ export class AssetCriticality implements OnDestroy {
   readonly scale = SCALE;
   readonly radar = RADAR;
   readonly scoreSteps = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
-  readonly mitigationStatuses: MitigationStatus[] = MITIGATION_STATUSES;
-  readonly assessmentMethods = ['Risk Matrix (Weighted)', 'Risk Matrix (Simple)', 'FMECA', 'Expert Judgement'];
-  readonly reviewFrequencies = ['Every 3 Months', 'Every 6 Months', 'Every 12 Months'];
+  /** Status choices of a mitigation action, from GET /api/asset-risk-mitigation-actions/statuses. */
+  mitigationStatuses: MitigationStatus[] = [];
 
   @ViewChild('subtabsEl') private subtabsEl?: ElementRef<HTMLElement>;
 
   private readonly router = inject(Router);
   private readonly lookup = inject(AssetLookupService);
   private readonly api = inject(AssetCriticalityService);
+  private readonly assessmentApi = inject(CriticalityApiService);
+  /** Reassessment of this asset that is not approved yet (Draft / Submitted / Pending Approval), from GET /assets/{id}/versions. */
+  open: AssessmentVersion | null = null;
+  /** Approved assessments of this asset (versions), or null until loaded. */
+  private approvedCount: number | null = null;
   private readonly auth = inject(AuthService);
   private loadSub?: Subscription;
   private options: CriticalityOptions | null = null;
@@ -198,6 +194,12 @@ export class AssetCriticality implements OnDestroy {
   assessForm: AssessmentForm | null = null;
   infoForm: InfoForm | null = null;
   mitigationForm: MitigationForm | null = null;
+  /** Review History row opened in full (GET /api/asset-criticality/{id}); `historyLoading` while it loads. */
+  historyDetail: CriticalityAssessment | null = null;
+  historyLoading = false;
+  /** Mitigation action opened in full (GET /api/asset-risk-mitigation-actions/{id}). */
+  mitigationDetail: MitigationActionDetail | null = null;
+  mitigationLoading = false;
   formError = '';
   /** Asset whose re-assessment dialog opens once its page has loaded. */
   private assessOnLoad: string | null = null;
@@ -219,6 +221,10 @@ export class AssetCriticality implements OnDestroy {
       });
     this.loadList();
     this.api.getOptions().subscribe({ next: (o) => (this.options = o), error: () => (this.options = null) });
+    this.api.getMitigationStatuses().subscribe({
+      next: (list) => (this.mitigationStatuses = list),
+      error: (err) => this.showToast(apiErrorMessage(err, 'Could not load the mitigation statuses.')),
+    });
   }
 
   ngOnDestroy(): void {
@@ -233,6 +239,8 @@ export class AssetCriticality implements OnDestroy {
     this.notFound = false;
     this.loadError = '';
     this.crit = null;
+    this.open = null;
+    this.approvedCount = null;
     this.related = [];
     this.subTab = 'details';
     this.closeMenus();
@@ -249,14 +257,17 @@ export class AssetCriticality implements OnDestroy {
         this.asset = found.header;
         this.assetId = found.id;
         this.loadSub = forkJoin({
+          current: this.api.getCurrent(found.id),
           history: this.api.getHistory(found.id),
           mitigations: this.api.getMitigations(found.id),
           related: this.api.getRelated(found.id).pipe(catchError(() => of([] as RelatedAssetLink[]))),
+          versions: this.assessmentApi.versions(found.id).pipe(catchError(() => of([] as AssessmentVersion[]))),
           detail: from(loadAssetDetail(found.header.tag)),
         }).subscribe({
-          next: ({ history, mitigations, related, detail }) => {
+          next: ({ current, history, mitigations, related, versions, detail }) => {
             this.loading = false;
-            const current = history.find((h) => h.isCurrent) ?? history[0];
+            this.open = versions.find((v) => !v.isCurrent && ['Draft', 'Submitted', 'PendingApproval'].includes(v.status)) ?? null;
+            this.approvedCount = versions.filter((v) => v.status === 'Approved').length;
             this.crit = current
               ? {
                   ...current,
@@ -434,6 +445,40 @@ export class AssetCriticality implements OnDestroy {
     });
   }
 
+  /** Opens one mitigation action with its completion and audit details, read fresh from the server. */
+  viewMitigation(m: MitigationAction): void {
+    this.closeMenus();
+    this.mitigationDetail = null;
+    this.mitigationLoading = true;
+    this.api.getMitigation(m.id).subscribe({
+      next: (detail) => {
+        this.mitigationLoading = false;
+        this.mitigationDetail = detail;
+      },
+      error: (err) => {
+        this.mitigationLoading = false;
+        this.showToast(apiErrorMessage(err, 'The mitigation action could not be loaded.'));
+      },
+    });
+  }
+
+  /** Opens one Review History assessment in full (criteria, ratings, method, review dates). */
+  viewAssessment(id: string): void {
+    this.closeMenus();
+    this.historyDetail = null;
+    this.historyLoading = true;
+    this.api.getAssessment(id).subscribe({
+      next: (detail) => {
+        this.historyLoading = false;
+        this.historyDetail = detail;
+      },
+      error: (err) => {
+        this.historyLoading = false;
+        this.showToast(apiErrorMessage(err, 'The assessment could not be loaded.'));
+      },
+    });
+  }
+
   openMitigation(): void {
     this.closeMenus();
     this.formError = '';
@@ -481,6 +526,35 @@ export class AssetCriticality implements OnDestroy {
   }
 
   // ===== Assessment =====
+
+  /** "Pending Approval" for PendingApproval, other statuses as they are. */
+  statusText(status: string): string {
+    return status === 'PendingApproval' ? 'Pending Approval' : status;
+  }
+
+  /** The current assessment's fields for the criticality model panel. */
+  get panelAsset(): CriticalityPanelAsset | null {
+    const c = this.crit;
+    if (!c) return null;
+    if (this.panelCache?.crit === c && this.panelCache.open === this.open) return this.panelCache.value;
+    const value: CriticalityPanelAsset = {
+      tag: this.asset.tag,
+      name: this.asset.name || null,
+      level: c.level,
+      score: c.score,
+      assessor: c.assessedBy || null,
+      assessmentDate: c.assessmentDate || null,
+      nextReview: c.nextReview || null,
+      approval: this.open
+        ? `${this.statusText(this.open.status)} (${this.open.assessmentDate.slice(0, 10)} reassessment by ${this.open.assessedBy || '–'})`
+        : c.approvedBy ? `Approved by ${c.approvedBy}` : this.statusText(c.approvalStatus || '') || null,
+      history: this.approvedCount,
+      health: null,
+    };
+    this.panelCache = { crit: c, open: this.open, value };
+    return value;
+  }
+  private panelCache: { crit: CriticalityView; open: AssessmentVersion | null; value: CriticalityPanelAsset } | null = null;
 
   /** Assess / Re-assess opens the assessment form (Draft -> Submit -> Approve); nothing is saved on this page. */
   openAssessment(): void {

@@ -69,9 +69,10 @@
 .page-head h1 { margin: 0 0 2px; font-size: 1.5rem; font-weight: 800; color: #1e1b4b; }
 .page-head p { margin: 0; font-size: 0.906rem; color: #374151; }
 
-.split { display: inline-flex; }
+/* Split button: flex (beats .menu-wrap inline-block) so both halves sit flush, same height, no gap */
+.split.menu-wrap { display: inline-flex; align-items: stretch; vertical-align: middle; }
 .split-main { border-radius: 7px 0 0 7px; }
-.split-caret { width: 36px; padding: 0; border-left: 1px solid rgba(255, 255, 255, 0.35); border-radius: 0 7px 7px 0; }
+.split-caret { width: 38px; padding: 0; border-left-color: rgba(255, 255, 255, 0.35); border-radius: 0 7px 7px 0; }
 
 /* ============ Summary ============ */
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }

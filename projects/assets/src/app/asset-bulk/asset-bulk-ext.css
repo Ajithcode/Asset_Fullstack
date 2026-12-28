@@ -1,0 +1,92 @@
+/* Review 4.18 additions: data-source tags, import types, Bulk Clone, saved mappings, validation checks,
+   row-level status, background progress and rollback. Loaded after asset-bulk-alerts.css. */
+
+/* ============ Data source tags + legend ============ */
+.ds-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 0.594rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  vertical-align: middle;
+}
+.ds-fe { background: #ede9fe; color: #4f2bd8; }
+.ds-lm { background: #e0f2fe; color: #0369a1; }
+.ds-be { background: #f1f5f9; color: #475569; }
+.ds-fd { background: #dcfce7; color: #15803d; }
+.ds-ext { background: #ffedd5; color: #c2410c; }
+
+.ds-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 0.75rem;
+  color: var(--bk-muted);
+}
+.ds-legend-title { font-weight: 700; color: var(--bk-text); }
+.ds-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+
+/* ============ Import type ============ */
+.radio-sub { margin-left: 2px; font-size: 0.719rem; color: var(--bk-muted); }
+.radio-sub::before { content: '· '; }
+
+/* ============ Bulk Clone ============ */
+.clone-box {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--bk-accent-border);
+  border-radius: 10px;
+  background: #fcfbff;
+}
+.clone-box h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 0.875rem; color: var(--bk-accent); }
+.clone-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr); gap: 10px; }
+.clone-box .muted { margin: 8px 0 4px; }
+.clone-preview { margin: 0 0 8px; font-size: 0.781rem; }
+
+/* ============ Saved mapping ============ */
+.save-map { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+
+/* ============ Validation checks + row status ============ */
+.sub-head { margin: 14px 0 6px; font-size: 0.844rem; font-weight: 800; }
+.pane-tools .sub-head { margin: 0; }
+.val-cats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.781rem;
+}
+.val-cats li { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--bk-border); border-radius: 7px; cursor: help; }
+.val-state { font-weight: 700; white-space: nowrap; }
+.row-status { max-height: 260px; overflow: auto; margin-bottom: 10px; }
+
+/* ============ Background processing + dry run ============ */
+.bg-job {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--bk-accent-border);
+  border-radius: 8px;
+  background: var(--bk-accent-soft);
+}
+.bg-bar { height: 8px; border-radius: 4px; background: #fff; overflow: hidden; }
+.bg-bar span { display: block; height: 100%; background: var(--bk-accent); transition: width 0.25s ease; }
+.bg-note { display: inline-flex; align-items: center; gap: 6px; font-size: 0.781rem; color: #3b1fb0; }
+.check-line { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 0.813rem; cursor: pointer; }
+.check-line input { accent-color: var(--bk-accent); }
+
+/* ============ Rollback ============ */
+.rb-list { margin: 8px 0 12px; padding-left: 18px; font-size: 0.813rem; display: grid; gap: 4px; }
+
+@media (max-width: 700px) {
+  .clone-grid { grid-template-columns: minmax(0, 1fr); }
+}

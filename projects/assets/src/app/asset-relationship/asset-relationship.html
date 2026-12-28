@@ -359,38 +359,38 @@
             <option *ngFor="let t of relTypes" [value]="t">{{ t }}</option>
           </select>
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">Direction <em>*</em></span>
           <select class="control" [(ngModel)]="form.direction" name="direction">
             <option value="" disabled>Select Direction</option>
             <option *ngFor="let d of directions" [value]="d">{{ d }}</option>
           </select>
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">Since Date <em>*</em></span>
           <input type="date" class="control" [(ngModel)]="form.since" name="since" />
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">To Date</span>
           <input type="date" class="control" [(ngModel)]="form.to" name="to" />
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">Status</span>
           <select class="control" [(ngModel)]="form.status" name="status">
             <option value="" disabled>Select Status</option>
             <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
           </select>
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">Reference</span>
           <input type="text" class="control" [(ngModel)]="form.reference" name="reference" placeholder="e.g. Installation Drawing" maxlength="100" />
         </label>
       </div>
-      <label *ngIf="!apiMode" class="field">
+      <label class="field">
         <span class="field-label">Description</span>
         <textarea class="control" rows="2" [(ngModel)]="form.description" name="description" maxlength="300"></textarea>
       </label>
-      <label *ngIf="!apiMode" class="field">
+      <label class="field">
         <span class="field-label">Remarks</span>
         <textarea class="control" rows="2" [(ngModel)]="form.remarks" name="remarks" maxlength="300"></textarea>
       </label>

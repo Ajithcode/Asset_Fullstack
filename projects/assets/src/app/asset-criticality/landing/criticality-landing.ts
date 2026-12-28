@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Settings,
   ShieldAlert,
   TriangleAlert,
   X,
@@ -24,7 +25,10 @@ import {
 import { AccessService, ExportColumn, ExportMenu, ExportRequest, ExportService, pushToast } from 'shared-ui';
 import { Subject, Subscription, debounceTime, forkJoin, map } from 'rxjs';
 import { apiErrorMessage } from '../../services/asset-api';
+import { saveBlob } from '../../asset-documents/asset-lookup.service';
 import { FilterSelect, FilterSelectOption } from '../../shared/filter-select/filter-select';
+import { CriticalityPanelAsset, CriticalityReviewPanel } from '../criticality-review-panel/criticality-review-panel';
+import type { AssessmentCount } from '../../asset-status-condition-overview/asset-state';
 import {
   CriticalityApiService,
   CriticalityAssessmentRow,
@@ -76,6 +80,8 @@ const COLUMNS: Column[] = [
 ];
 
 const DEFAULT_HIDDEN = ['condition', 'assessedBy'];
+/** Table columns that hold two export columns (CriticalityExportColumns keys); the others use their own key. */
+const EXCEL_COLUMNS: Record<string, string[]> = { category: ['category', 'assetType'], site: ['site', 'location'], department: ['department', 'owner'] };
 const COLUMNS_STORAGE_KEY = 'a360.assetCriticality.columns';
 const PAGE_SIZE = 20;
 
@@ -100,7 +106,7 @@ const LEVEL_COLORS: Record<string, string> = { critical: '#C62828', high: '#EF6C
 @Component({
   selector: 'app-criticality-landing',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, FilterSelect, ExportMenu],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, FilterSelect, ExportMenu, CriticalityReviewPanel],
   templateUrl: './criticality-landing.html',
   styleUrls: [
     '../../asset-status-condition/asset-status-condition.css',
@@ -111,8 +117,10 @@ const LEVEL_COLORS: Record<string, string> = { critical: '#C62828', high: '#EF6C
 export class CriticalityLanding implements OnInit, OnDestroy {
   readonly icons = {
     ArrowDown, ArrowUp, ChartColumn, ClipboardList, Columns3, Download, Eye, FilterX, History, Layers, Plus, RefreshCw,
-    Search, ShieldAlert, TriangleAlert, X,
+    Search, Settings, ShieldAlert, TriangleAlert, X,
   };
+  /** Criteria, templates, approval matrix and review intervals are managed on the Master Data page. */
+  readonly settingsLink = '/master-data-management/asset/criticality-config';
   readonly columns = COLUMNS;
   readonly pageSize = PAGE_SIZE;
 
@@ -387,8 +395,65 @@ export class CriticalityLanding implements OnInit, OnDestroy {
     this.router.navigate(['/assets/criticality/assessments', a.id]);
   }
 
+  /** Selected asset's criticality fields for the model panel (from the /assets row). */
+  get panelAsset(): CriticalityPanelAsset | null {
+    const r = this.selected;
+    if (!r) return null;
+    if (this.panelCache?.row === r) return this.panelCache.value;
+    const open = r.openAssessmentId ? `${r.approvalStatus === 'PendingApproval' ? 'Pending Approval' : r.approvalStatus} reassessment${r.openAssessedBy ? ' by ' + r.openAssessedBy : ''}` : null;
+    const value: CriticalityPanelAsset = {
+      tag: r.assetTag || r.assetRegistrationId,
+      name: r.assetName,
+      level: r.level,
+      score: r.score,
+      assessor: r.assessedBy,
+      assessmentDate: r.assessmentDate,
+      nextReview: r.nextReviewDate,
+      approval: open ?? (r.currentAssessmentId ? 'Approved' : 'Unassessed'),
+      history: null,
+      health: null,
+    };
+    this.panelCache = { row: r, value };
+    return value;
+  }
+  private panelCache: { row: CriticalityAssetRow; value: CriticalityPanelAsset } | null = null;
+
+  /** Criticality review counts from GET /kpis (assessed = total − unassessed; overdue = reassessment overdue). */
+  get panelCounts(): AssessmentCount[] {
+    const k = this.kpiData;
+    if (!k) return [];
+    if (this.countsCache?.k === k) return this.countsCache.value;
+    const value: AssessmentCount[] = [
+      { kind: 'Criticality', label: 'Criticality reviews', assessed: k.total - k.unassessed, due: null, overdue: k.reassessmentOverdue, definition: 'Approved criticality assessment: next review due date' },
+    ];
+    this.countsCache = { k, value };
+    return value;
+  }
+  private countsCache: { k: CriticalityKpis; value: AssessmentCount[] } | null = null;
+
   select(row: CriticalityAssetRow): void {
     this.selected = this.selected?.assetRegistrationId === row.assetRegistrationId ? null : row;
+  }
+
+  excelBusy = false;
+
+  /** Excel export from the server (GET /api/asset-criticality/export): same filters, sort and visible columns as the table. */
+  exportExcel(): void {
+    if (this.excelBusy || this.view !== 'assets') return;
+    this.excelBusy = true;
+    const columns = this.visibleColumns.flatMap((c) => EXCEL_COLUMNS[c.key] ?? [c.key]);
+    this.api.exportExcel(this.filters, this.sortBy, this.sortDir, columns).subscribe({
+      next: (blob) => {
+        this.excelBusy = false;
+        const d = new Date();
+        const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        saveBlob(blob, `asset-criticality-${day}.xlsx`);
+      },
+      error: (err) => {
+        this.excelBusy = false;
+        this.showToast(apiErrorMessage(err, 'Could not export the Excel file.'));
+      },
+    });
   }
 
   /** The filtered, sorted list (all pages) with the columns currently shown in the table. */

@@ -9,6 +9,13 @@ import {
 
 // ===== Asset API contracts (Contracts/AssetAssignmentContracts.cs, camelCase) =====
 
+/** GET /api/asset-assignments/options (AssetAssignmentOptionsResponse) */
+export interface AssetAssignmentOptionsDto {
+  assignTo: string[];
+  otherEntityTypes: string[];
+  selectionModes: string[];
+}
+
 export interface AssignmentAssetDto {
   assetRegistrationId: string;
   assetName: string | null;
@@ -423,6 +430,7 @@ export function toRows(dto: AssetAssignmentDto): Assignment[] {
     tag: a.assetTag || a.assetRegistrationId,
     serial: a.serialNumber ?? '',
     type,
+    role: dto.assignmentType ?? '',
     assignee,
     assigneeSub,
     department: dto.employee?.departmentName || dto.department?.departmentName || '',
@@ -627,6 +635,16 @@ export class AssetAssignmentService {
 
   delete(id: string): Observable<void> {
     return this.http.delete<void>(`${this.url}/${encodeURIComponent(id)}`);
+  }
+
+  /** GET /api/asset-assignments/options: the wizard's fixed choices (AssetAssignmentOptionsResponse). */
+  /** POST /api/asset-assignments/bulk-delete: deletes the assignments (active ones release their assets); unknown ids are skipped. */
+  bulkDelete(ids: string[]): Observable<{ deletedCount: number }> {
+    return this.http.post<{ deletedCount: number }>(`${this.url}/bulk-delete`, { ids });
+  }
+
+  options(): Observable<AssetAssignmentOptionsDto> {
+    return this.http.get<AssetAssignmentOptionsDto>(`${this.url}/options`);
   }
 
   /** End Assignment for some (or, with none given, all) of its assets; returns the returned assignment. */

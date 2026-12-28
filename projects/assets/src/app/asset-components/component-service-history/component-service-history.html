@@ -17,11 +17,11 @@
         <input type="search" placeholder="Search service records..." [(ngModel)]="search" (ngModelChange)="onFilterChange()" aria-label="Search service records" />
       </div>
       <select class="control" [(ngModel)]="typeFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by service type">
-        <option value="">Select Service Type</option>
+        <option value="">All Service Types</option>
         <option *ngFor="let t of serviceTypes" [value]="t">{{ t }}</option>
       </select>
       <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by status">
-        <option value="">Select Status</option>
+        <option value="">All Status</option>
         <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
       </select>
       <div class="date-range" [class.is-invalid]="dateRangeInvalid" [title]="dateRangeInvalid ? 'From date is after To date' : ''">

@@ -1,0 +1,112 @@
+<section class="rv" aria-label="Health score model">
+  <header class="rv-head">
+    <h2>Health Score Model</h2>
+    <span class="grow"></span>
+    <div class="rv-tabs" role="tablist">
+      <button type="button" role="tab" [class.is-active]="tab === 'inputs'" [attr.aria-selected]="tab === 'inputs'" (click)="tab = 'inputs'">Inputs &amp; Configuration</button>
+      <button type="button" role="tab" [class.is-active]="tab === 'meaning'" [attr.aria-selected]="tab === 'meaning'" (click)="tab = 'meaning'">Health Status vs Grade</button>
+      <button type="button" role="tab" [class.is-active]="tab === 'limits'" [attr.aria-selected]="tab === 'limits'" (click)="tab = 'limits'">Sensor Operating Limits</button>
+    </div>
+  </header>
+
+  <ul class="rv-notes">
+    <li><b>Missing or stale inputs are never treated as healthy.</b> If an input is missing or out of date the asset is <b>Incomplete</b> (score is provisional); below {{ minCoverage }}% input coverage it is <b>Not Assessed</b>.</li>
+    <li><b>Tracker battery health is not asset health.</b> A tracking tag's battery level or signal only changes the asset's Tracking Status; it is never an input to the Health Score.</li>
+    <li>Health is separate from Criticality: health = current physical state; criticality = business impact of failure.</li>
+  </ul>
+
+  <!-- Health fields of the shown asset -->
+  <div *ngIf="result as r" class="rv-card">
+    <h3>{{ tag || 'Selected asset' }}</h3>
+    <dl class="rv-dl">
+      <dt>Health Score</dt><dd>{{ r.score !== null ? r.score + ' / 100' : 'Not Assessed' }}<span *ngIf="r.recalculated !== null" class="muted"> (from fresh inputs only: {{ r.recalculated }})</span></dd>
+      <dt>Health Status</dt><dd><span class="pill pill--xs" [ngClass]="r.statusTone ? 'pill--' + r.statusTone : ''">{{ r.status }}</span> <span class="muted">{{ r.statusAction }}</span></dd>
+      <dt>Grade</dt><dd>{{ r.grade }}</dd>
+      <dt>Calculation Date</dt><dd>{{ r.calculationDate ? (r.calculationDate | date: 'dd MMM yyyy') : '-' }}</dd>
+      <dt>Assessment Date</dt><dd>{{ r.assessmentDate ? (r.assessmentDate | date: 'dd MMM yyyy') : '-' }} <span class="muted">(condition assessment)</span></dd>
+      <dt>Next Assessment</dt><dd>{{ r.nextAssessment ? (r.nextAssessment | date: 'dd MMM yyyy') : 'Not scheduled' }}</dd>
+      <dt>Input Coverage</dt><dd>{{ r.coverage }}%</dd>
+      <dt>Score Confidence</dt><dd>{{ r.confidence }}</dd>
+      <dt>Health Trend</dt><dd>{{ r.trend }} <span class="muted">(last 3 assessments)</span></dd>
+      <dt>Calculation Method</dt><dd>{{ r.method }}</dd>
+    </dl>
+  </div>
+
+  <!-- Inputs & weights / configuration -->
+  <ng-container *ngIf="tab === 'inputs'">
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Input</th><th>Owner module</th><th>Weight %</th><th>{{ tag || 'Asset' }} score</th><th>Input state</th><th>Note</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let d of inputDefs">
+            <td><b>{{ d.name }}</b></td>
+            <td>{{ d.owner }}</td>
+            <td><input class="rv-w" type="number" min="0" max="100" [ngModel]="draft[d.key]" (ngModelChange)="setWeight(d.key, $event)" [attr.aria-label]="d.name + ' weight'" /></td>
+            <ng-container *ngIf="inputOf(d.key) as i; else noInput">
+              <td>{{ i.score !== null ? i.score : '–' }}</td>
+              <td><span class="pill pill--xs" [ngClass]="stateClass(i.state)">{{ i.state }}</span></td>
+              <td class="muted">{{ i.note }}</td>
+            </ng-container>
+            <ng-template #noInput><td>–</td><td>–</td><td class="muted">Open an asset to see its input values</td></ng-template>
+          </tr>
+          <tr>
+            <td><b>Total</b></td><td></td>
+            <td class="rv-total" [class.is-bad]="total !== 100">{{ total }}%</td>
+            <td colspan="3"><span *ngIf="total !== 100" class="rv-err">Weights must total 100%.</span><span *ngIf="total === 100 && preview !== null" class="muted">Score with these weights (fresh inputs): {{ preview }}</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="rv-actions">
+      <button type="button" class="btn btn-primary btn-sm" [disabled]="total !== 100" (click)="save()">Save Health Score Configuration</button>
+      <button type="button" class="btn btn-outline btn-sm" (click)="resetDefaults()">Default weights ({{ defaultWeightsLabel }})</button>
+      <span class="muted">Current configuration v{{ version }}</span>
+      <span *ngIf="saved" class="rv-ok">{{ saved }}</span>
+    </div>
+  </ng-container>
+
+  <!-- Health Status vs Grade -->
+  <ng-container *ngIf="tab === 'meaning'">
+    <div class="rv-grid2">
+      <div class="rv-card">
+        <h3>Health Status = action band</h3>
+        <p class="rv-p">Tells the user <b>what to do now</b>. It also reflects data quality: Incomplete / Not Assessed are statuses, never grades.</p>
+        <table class="data-table">
+          <thead><tr><th>Status</th><th>Score</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let b of bands; let i = index">
+              <td><span class="pill pill--xs" [ngClass]="'pill--' + b.tone">{{ b.status }}</span></td>
+              <td>{{ b.min }}{{ i === 0 ? '–100' : '–' + (bands[i - 1].min - 1) }}</td>
+              <td>{{ b.action }}</td>
+            </tr>
+            <tr><td><span class="pill pill--xs pill--warn">Incomplete</span></td><td>any</td><td>Missing / stale input: score is provisional</td></tr>
+            <tr><td><span class="pill pill--xs">Not Assessed</span></td><td>-</td><td>No score, coverage below {{ minCoverage }}%, or not in service</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="rv-card">
+        <h3>Grade = score band (A–E)</h3>
+        <p class="rv-p">For <b>comparing and reporting</b> across the fleet. It is a pure banding of the score and carries no action or data-quality meaning.</p>
+        <table class="data-table">
+          <thead><tr><th>Grade</th><th>Score band</th></tr></thead>
+          <tbody><tr *ngFor="let g of grades"><td><b>{{ g.grade }}</b></td><td>{{ g.label }}</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- Equipment-specific sensor operating limits: no sensor-limit data in the Asset API -->
+  <ng-container *ngIf="tab === 'limits'">
+    <p class="rv-p">Operating limits are set per equipment model (Model Master / OEM data); readings come from Tracking &amp; IoT.</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Parameter</th><th>Latest reading</th><th>Min</th><th>Max</th><th>Unit</th><th>State</th></tr></thead>
+        <tbody>
+          <tr><td colspan="6" class="muted">– No sensor readings or operating limits are available for this asset.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </ng-container>
+
+  <app-assessment-counts [here]="'Health'" [counts]="counts"></app-assessment-counts>
+</section>

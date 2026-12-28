@@ -156,11 +156,23 @@ export interface AssetCustomField {
   value: string;
 }
 
+/** An extra barcode / QR / RFID / NFC tag linked to the asset (AssetIdentifierDto). */
+export interface AssetIdentifierRef {
+  type: string;
+  value: string;
+  label?: string | null;
+  /** FE = typed on the form, FD = read from a scanner / device. */
+  source?: string | null;
+  status?: string | null;
+}
+
 export interface AssetAdditionalInformation {
   technical: AssetTechnicalDetails;
   operational: AssetOperationalDetails;
   customFields: AssetCustomField[];
   attachments: AssetDocumentRef[];
+  /** Identifiers beyond the primary barcode / QR / RFID / NFC. */
+  identifiers?: AssetIdentifierRef[];
 }
 
 /** Draft step sections, in wizard order; each is the last path segment of its PUT endpoint. */

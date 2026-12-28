@@ -1,6 +1,6 @@
 <section class="aa-page">
   <nav class="breadcrumb" aria-label="Breadcrumb">
-    <a routerLink="/assets/list">Assets</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">Disposal</span>
+    <a routerLink="/assets/list">Assets</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">Asset Disposal</span>
   </nav>
 
   <!-- ===== Page header ===== -->
@@ -13,33 +13,47 @@
     <button type="button" class="btn btn-primary" (click)="openNew()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>New Disposal Request</button>
   </div>
 
-  <!-- ===== Summary (doubles as a status filter) ===== -->
+  <!-- ===== Summary (doubles as a filter). In Progress + Completed + Rejected / Cancelled = Total ===== -->
   <div class="stats">
-    <button type="button" class="card stat" [class.is-on]="!statusFilter" (click)="filterStatus('')">
+    <button type="button" class="card stat" [class.is-on]="!bucket && !statusFilter && !stageFilter" (click)="setBucket('')" title="Every request in the header date range, in any workflow step or outcome.">
       <span class="stat-ic"><lucide-icon [img]="icons.FileText" [size]="26"></lucide-icon></span>
-      <div><span class="stat-label">Total Disposal Requests</span><span class="stat-row"><strong>{{ requests.length | number }}</strong></span><span class="stat-sub">All requests</span></div>
+      <div><span class="stat-label">Total Disposal Requests</span><span class="stat-row"><strong>{{ scopedRequests.length | number }}</strong></span><span class="stat-sub">All workflow steps</span></div>
     </button>
-    <button type="button" class="card stat" [class.is-on]="statusFilter === 'Pending'" (click)="filterStatus('Pending')">
+    <button type="button" class="card stat" [class.is-on]="bucket === 'open'" (click)="setBucket('open')" title="Draft, Pending and Approved requests.">
       <span class="stat-ic stat-ic--amber"><lucide-icon [img]="icons.Clock" [size]="26"></lucide-icon></span>
-      <div><span class="stat-label">Pending Approval</span><span class="stat-row"><strong>{{ countOf('Pending') | number }}</strong></span><span class="stat-sub">Awaiting a decision</span></div>
+      <div><span class="stat-label">In Progress</span><span class="stat-row"><strong>{{ bucketCount('open') | number }}</strong></span><span class="stat-sub">{{ countOf('Pending') | number }} pending approval</span></div>
     </button>
-    <button type="button" class="card stat" [class.is-on]="statusFilter === 'Completed'" (click)="filterStatus('Completed')">
+    <button type="button" class="card stat" [class.is-on]="bucket === 'completed'" (click)="setBucket('completed')" title="Disposal completed: the assets are disposed.">
       <span class="stat-ic stat-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="26"></lucide-icon></span>
-      <div><span class="stat-label">Completed</span><span class="stat-row"><strong>{{ countOf('Completed') | number }}</strong></span><span class="stat-sub">Assets disposed</span></div>
+      <div><span class="stat-label">Completed</span><span class="stat-row"><strong>{{ bucketCount('completed') | number }}</strong></span><span class="stat-sub">Assets disposed (Closure)</span></div>
     </button>
-    <button type="button" class="card stat" [class.is-on]="statusFilter === 'Rejected'" (click)="filterStatus('Rejected')">
+    <button type="button" class="card stat" [class.is-on]="bucket === 'closed'" (click)="setBucket('closed')" title="Closed without disposal: rejected by an approver or cancelled.">
       <span class="stat-ic stat-ic--red"><lucide-icon [img]="icons.CircleX" [size]="26"></lucide-icon></span>
-      <div><span class="stat-label">Rejected</span><span class="stat-row"><strong>{{ countOf('Rejected') | number }}</strong></span><span class="stat-sub">Not approved</span></div>
+      <div><span class="stat-label">Rejected / Cancelled</span><span class="stat-row"><strong>{{ bucketCount('closed') | number }}</strong></span><span class="stat-sub">{{ countOf('Rejected') | number }} rejected · {{ countOf('Cancelled') | number }} cancelled</span></div>
+    </button>
+  </div>
+
+  <!-- ===== Requests per workflow step ===== -->
+  <div class="card dx-stages" aria-label="Requests by workflow step">
+    <button *ngFor="let s of stageCounts; let i = index; trackBy: byIdx" type="button" class="dx-stage" [class.is-on]="stageFilter === s.stage || (s.stage === 'Rejected / Cancelled' && bucket === 'closed')" [class.dx-stage--closed]="s.stage === 'Rejected / Cancelled'" (click)="setStage(s.stage)" [title]="s.owner">
+      <small>{{ s.stage === 'Rejected / Cancelled' ? '–' : i + 1 }}</small><span>{{ s.stage }}</span><strong>{{ s.n | number }}</strong>
+    </button>
+  </div>
+
+  <!-- ===== Views ===== -->
+  <div class="card dp-tabs" role="tablist" aria-label="Disposal views">
+    <button *ngFor="let v of views; trackBy: byIdx" type="button" role="tab" [class.is-on]="view.key === v.key" [attr.aria-selected]="view.key === v.key" (click)="setView(v)">
+      {{ v.title }} <span class="dp-tab-count">{{ viewCount(v) | number }}</span>
     </button>
   </div>
 
   <!-- ===== Filters ===== -->
   <form class="card filters" (ngSubmit)="onFilter()">
-    <label class="search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" name="q" [(ngModel)]="search" (ngModelChange)="onFilter()" placeholder="Search by asset name, tag, disposal ID..." aria-label="Search disposal requests" /></label>
-    <label class="field"><span class="field-label">Status</span><select class="control" name="status" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()"><option value="">Select Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select></label>
-    <label class="field"><span class="field-label">Disposal Method</span><select class="control" name="method" [(ngModel)]="methodFilter" (ngModelChange)="onFilter()"><option value="">Select Disposal Method</option><option *ngFor="let m of methods" [value]="m">{{ m }}</option></select></label>
-    <label class="field"><span class="field-label">Category</span><select class="control" name="cat" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()"><option value="">Select Category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
-    <label class="field"><span class="field-label">Location</span><select class="control" name="loc" [(ngModel)]="locationFilter" (ngModelChange)="onFilter()"><option value="">Select Location</option><option *ngFor="let l of locations" [value]="l">{{ l }}</option></select></label>
+    <label class="search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" name="q" [(ngModel)]="search" (ngModelChange)="onFilter()" placeholder="Search asset, tag or disposal ID..." aria-label="Search disposal requests" /></label>
+    <label class="field"><span class="field-label">Status</span><select class="control" name="status" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()"><option value="">{{ allStatusLabel }}</option><option *ngFor="let s of statuses; trackBy: byIdx" [value]="s">{{ s }}</option></select></label>
+    <label class="field"><span class="field-label">Disposal Method</span><select class="control" name="method" [(ngModel)]="methodFilter" (ngModelChange)="onFilter()"><option value="">All Methods</option><option *ngFor="let m of methods; trackBy: byIdx" [value]="m">{{ m }}</option></select></label>
+    <label class="field"><span class="field-label">Category</span><select class="control" name="cat" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()"><option value="">All Categories</option><option *ngFor="let c of categories; trackBy: byIdx" [value]="c">{{ c }}</option></select></label>
+    <label class="field"><span class="field-label">Location</span><select class="control" name="loc" [(ngModel)]="locationFilter" (ngModelChange)="onFilter()"><option value="">All Locations</option><option *ngFor="let l of locations; trackBy: byIdx" [value]="l">{{ l }}</option></select></label>
     <div class="filter-actions">
       <button type="button" class="btn btn-outline" [class.is-on]="moreFilters" (click)="moreFilters = !moreFilters" [attr.aria-expanded]="moreFilters"><lucide-icon [img]="icons.SlidersHorizontal" [size]="16"></lucide-icon>More Filters</button>
       <button type="button" class="link-btn" (click)="resetFilters()">Reset</button>
@@ -56,7 +70,7 @@
     <section class="card panel" aria-labelledby="dp-list">
       <div class="panel-head">
         <lucide-icon class="head-icon" [img]="icons.Recycle" [size]="20"></lucide-icon>
-        <h3 id="dp-list" class="grow">Disposal Requests</h3>
+        <h3 id="dp-list" class="grow">{{ view.title }}</h3>
         <span *ngIf="checked.size" class="muted dp-selected">{{ checked.size }} selected</span>
         <app-export-menu [source]="exportRequest" [small]="true" />
         <span class="menu-wrap">
@@ -64,6 +78,7 @@
           <span *ngIf="menuOpen === 'table'" class="menu" role="menu" (click)="$event.stopPropagation()">
             <button type="button" role="menuitem" (click)="checked.clear(); menuOpen = ''" [disabled]="!checked.size">Clear selection</button>
             <button type="button" role="menuitem" (click)="resetFilters(); menuOpen = ''">Reset filters</button>
+            <button type="button" role="menuitem" (click)="load(); menuOpen = ''">Refresh</button>
           </span>
         </span>
       </div>
@@ -80,12 +95,13 @@
               <th>Location</th>
               <th>Disposal Method</th>
               <th>Status</th>
+              <th>Workflow Step</th>
               <th>Requested Date</th>
               <th class="center">Actions</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let r of pageRows; let i = index" [class.is-selected]="selected === r" (click)="select(r)" tabindex="0" (keydown.enter)="select(r)">
+            <tr *ngFor="let r of pageRows; let i = index; trackBy: byIdx" [class.is-selected]="selected === r" (click)="select(r)" tabindex="0" (keydown.enter)="select(r)">
               <td class="ck" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked.has(r.id)" (change)="toggleCheck(r.id)" [attr.aria-label]="'Select ' + r.reference" /></td>
               <td>{{ rowNo(i) }}</td>
               <td class="nowrap"><strong class="dp-ref">{{ r.reference }}</strong></td>
@@ -96,17 +112,18 @@
                 </span>
               </td>
               <td class="nowrap">{{ r.tag }}<small *ngIf="r.serial">SN: {{ r.serial }}</small></td>
-              <td class="nowrap">{{ r.location }}</td>
-              <td class="nowrap">{{ r.method }}</td>
+              <td class="nowrap">{{ r.location || '–' }}</td>
+              <td class="nowrap">{{ r.method || '–' }}</td>
               <td><span class="status" [ngClass]="statusClass(r.status)">{{ r.status }}</span></td>
+              <td class="nowrap"><span class="dx-step" [class.is-blocked]="isBlocked(r)">{{ stageNo(r) }}/4 · {{ stageOf(r) }}</span><small *ngIf="r.pendingWith" class="muted">{{ r.pendingWith }}</small><small *ngIf="isBlocked(r)" class="dx-blocked">Blocked checks</small></td>
               <td class="nowrap">{{ r.requested | date: 'dd MMM yyyy' }}</td>
               <td class="center" (click)="$event.stopPropagation()">
                 <button type="button" class="btn btn-outline btn-icon btn-sm" (click)="openRowMenu(r, $event)" aria-haspopup="menu" [attr.aria-expanded]="rowMenu?.row === r" [attr.aria-label]="'Actions for ' + r.reference"><lucide-icon [img]="icons.EllipsisVertical" [size]="16"></lucide-icon></button>
               </td>
             </tr>
-            <tr *ngIf="loading"><td colspan="10" class="empty">Loading disposal requests...</td></tr>
-            <tr *ngIf="!loading && loadError"><td colspan="10" class="empty">{{ loadError }} <button type="button" class="link-btn" (click)="load()">Retry</button></td></tr>
-            <tr *ngIf="!loading && !loadError && !pageRows.length"><td colspan="10" class="empty">No disposal requests match the filters.</td></tr>
+            <tr *ngIf="loading"><td colspan="11" class="empty">Loading disposal requests...</td></tr>
+            <tr *ngIf="!loading && loadError"><td colspan="11" class="empty">{{ loadError }} <button type="button" class="link-btn" (click)="load()">Retry</button></td></tr>
+            <tr *ngIf="!loading && !loadError && !pageRows.length"><td colspan="11" class="empty">No disposal requests match the filters.</td></tr>
           </tbody>
         </table>
       </div>
@@ -117,17 +134,17 @@
         <button type="button" role="menuitem" [disabled]="!canEdit(m.row)" (click)="submitForApproval(m.row)">Submit for approval</button>
         <button type="button" role="menuitem" [disabled]="m.row.status !== 'Pending'" (click)="approve(m.row)">Approve</button>
         <button type="button" role="menuitem" [disabled]="m.row.status !== 'Pending'" (click)="openReject(m.row)">Reject</button>
-        <button type="button" role="menuitem" [disabled]="m.row.status !== 'Approved'" (click)="complete(m.row)">Mark as disposed</button>
+        <button type="button" role="menuitem" [disabled]="m.row.status !== 'Approved'" (click)="openComplete(m.row)">Record execution &amp; close</button>
         <button type="button" role="menuitem" [disabled]="!canCancel(m.row)" (click)="cancelRequest(m.row)">Cancel request</button>
-        <button type="button" role="menuitem" class="danger" [disabled]="m.row.status !== 'Draft'" (click)="openDelete(m.row)">Delete</button>
+        <button type="button" role="menuitem" class="danger" [disabled]="!canDelete(m.row)" [title]="canDelete(m.row) ? 'Delete draft' : 'Submitted requests are kept in history'" (click)="openDelete(m.row)">Delete draft</button>
       </span>
 
       <div class="pager">
-        <label class="pager-size">Show <select class="control" [(ngModel)]="pageSize" (ngModelChange)="onFilter()" aria-label="Rows per page"><option *ngFor="let n of pageSizes" [ngValue]="n">{{ n }}</option></select> per page</label>
+        <label class="pager-size">Show <select class="control" [(ngModel)]="pageSize" (ngModelChange)="onFilter()" aria-label="Rows per page"><option *ngFor="let n of pageSizes; trackBy: byIdx" [ngValue]="n">{{ n }}</option></select> per page</label>
         <span class="grow"></span>
         <span class="showing">{{ showingLabel }}</span>
         <button type="button" class="pg-btn" [disabled]="page === 0" (click)="page = page - 1" aria-label="Previous page"><lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon></button>
-        <button *ngFor="let p of pages" type="button" class="pg-btn" [class.is-on]="p === page" (click)="page = p" [attr.aria-current]="p === page ? 'page' : null">{{ p + 1 }}</button>
+        <button *ngFor="let p of pages; trackBy: byIdx" type="button" class="pg-btn" [class.is-on]="p === page" (click)="page = p" [attr.aria-current]="p === page ? 'page' : null">{{ p + 1 }}</button>
         <button type="button" class="pg-btn" [disabled]="page >= pageCount - 1" (click)="page = page + 1" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
       </div>
     </section>
@@ -150,71 +167,100 @@
           <div class="d-title"><strong>{{ s.reference }}</strong><span class="status" [ngClass]="statusClass(s.status)">{{ s.status }}</span></div>
           <span class="d-type">{{ s.title }}</span>
           <small>Asset Tag: {{ s.tag }}</small>
-          <small>Category: {{ s.category }}</small>
+          <small>Category: {{ s.category || '–' }}</small>
         </div>
       </div>
 
       <div class="tabs" role="tablist">
-        <button type="button" role="tab" [class.is-on]="tab === 'details'" [attr.aria-selected]="tab === 'details'" (click)="tab = 'details'">Details</button>
-        <button type="button" role="tab" [class.is-on]="tab === 'items'" [attr.aria-selected]="tab === 'items'" (click)="tab = 'items'">Items ({{ itemsOf(s).length }})</button>
-        <button type="button" role="tab" [class.is-on]="tab === 'workflow'" [attr.aria-selected]="tab === 'workflow'" (click)="tab = 'workflow'">Workflow</button>
-        <button type="button" role="tab" [class.is-on]="tab === 'files'" [attr.aria-selected]="tab === 'files'" (click)="tab = 'files'">Files ({{ s.attachments.length }})</button>
-        <button type="button" role="tab" [class.is-on]="tab === 'notes'" [attr.aria-selected]="tab === 'notes'" (click)="tab = 'notes'">Notes ({{ s.notes.length }})</button>
+        <button type="button" role="tab" [class.is-on]="tab === 'details'" [attr.aria-selected]="tab === 'details'" (click)="setTab('details')">Details</button>
+        <button type="button" role="tab" [class.is-on]="tab === 'items'" [attr.aria-selected]="tab === 'items'" (click)="setTab('items')">Items ({{ itemsOf(s).length }})</button>
+        <button type="button" role="tab" [class.is-on]="tab === 'workflow'" [attr.aria-selected]="tab === 'workflow'" (click)="setTab('workflow')">Workflow</button>
+        <button type="button" role="tab" [class.is-on]="tab === 'checks'" [attr.aria-selected]="tab === 'checks'" (click)="setTab('checks')">Checks</button>
+        <button type="button" role="tab" [class.is-on]="tab === 'files'" [attr.aria-selected]="tab === 'files'" (click)="setTab('files')">Files ({{ s.attachments.length }})</button>
+        <button type="button" role="tab" [class.is-on]="tab === 'notes'" [attr.aria-selected]="tab === 'notes'" (click)="setTab('notes')">Notes ({{ s.notes.length }})</button>
       </div>
 
-      <dl *ngIf="tab === 'details'" class="kv">
+      <!-- Compact stepper (steps tracked by the Asset Disposal API) -->
+      <ol class="dx-mini" [attr.aria-label]="'Workflow step ' + stageNo(s) + ' of 4: ' + stageOf(s)">
+        <li *ngFor="let w of miniSteps(s); let i = index; trackBy: byIdx" [ngClass]="'dx-mini--' + w.state" [title]="(i + 1) + '. ' + w.title"><span>{{ i + 1 }}</span></li>
+      </ol>
+      <p class="dx-mini-cap">Step {{ stageNo(s) }} of 4 · <b>{{ stageOf(s) }}</b><ng-container *ngIf="isBlocked(s)"> · <span class="dx-blocked">blocked by pre-disposal checks</span></ng-container></p>
+
+      <dl *ngIf="tab === 'details'" class="kv dx-kv">
         <dt>Disposal ID</dt><dd>{{ s.reference }}</dd>
         <dt>Request Title</dt><dd>{{ s.title }}</dd>
-        <dt>Asset</dt><dd>{{ s.assetName }}<ng-container *ngIf="s.assetCount > 1"> (+{{ s.assetCount - 1 }} more)</ng-container></dd>
-        <dt>Asset Tag</dt><dd>{{ s.tag }}</dd>
-        <dt>Serial Number</dt><dd>{{ s.serial || '—' }}</dd>
-        <dt>Model</dt><dd>{{ s.model || '—' }}</dd>
-        <dt>Manufacturer</dt><dd>{{ s.manufacturer || '—' }}</dd>
-        <dt>Location</dt><dd>{{ s.locationDetail || s.location || '—' }}</dd>
-        <dt>Disposal Method</dt><dd>{{ s.method || '—' }}</dd>
-        <dt>Vendor</dt><dd>{{ s.vendor || '—' }}</dd>
-        <dt>Reason</dt><dd>{{ s.reason }}</dd>
-        <dt>Est. Value</dt><dd>AED {{ s.value | number: '1.2-2' }}</dd>
-        <dt>Requested By</dt><dd>{{ s.requestedBy }}</dd>
-        <dt>Requested On</dt><dd>{{ s.requested | date: 'dd MMM yyyy' }}</dd>
-        <dt *ngIf="s.pendingWith">Pending With</dt><dd *ngIf="s.pendingWith">{{ s.pendingWith }}</dd>
-        <dt>Status</dt><dd><span class="status" [ngClass]="statusClass(s.status)">{{ s.status }}</span></dd>
+        <dt>Asset ID &amp; Name</dt><dd>{{ s.tag }} · {{ s.assetName }}<ng-container *ngIf="s.assetCount > 1"> (+{{ s.assetCount - 1 }} more)</ng-container></dd>
+        <dt>Serial Number</dt><dd>{{ s.serial || '–' }}</dd>
+        <dt>Model</dt><dd>{{ s.model || '–' }}</dd>
+        <dt>Manufacturer</dt><dd>{{ s.manufacturer || '–' }}</dd>
+        <dt>Location</dt><dd>{{ s.locationDetail || s.location || '–' }}</dd>
+        <dt>Disposal Method</dt><dd>{{ s.method || '–' }}</dd>
+        <dt>Reason</dt><dd>{{ s.reason || '–' }}</dd>
+        <dt>Disposal Status</dt><dd><span class="status" [ngClass]="statusClass(s.status)">{{ s.status }}</span> <small class="muted">step {{ stageNo(s) }}/4 · {{ stageOf(s) }}</small></dd>
+        <dt>Requested By &amp; Date</dt><dd>{{ s.requestedBy || '–' }} · {{ s.requested | date: 'dd MMM yyyy HH:mm' }}</dd>
+        <dt>Approver</dt><dd>{{ approverOf(s) || '–' }}</dd>
+        <dt>Est. Value</dt><dd>{{ s.currency }} {{ s.value | number: '1.2-2' }}</dd>
+        <dt>Recovered Value</dt><dd>{{ s.recoveredValue != null ? s.currency + ' ' + (s.recoveredValue | number: '1.2-2') : '–' }}</dd>
+        <dt>Disposal Cost</dt><dd>–</dd>
+        <dt>Current Book Value</dt><dd>–</dd>
+        <dt>Gain / (Loss)</dt><dd>–</dd>
+        <dt>Disposal Vendor</dt><dd>{{ s.vendor || '–' }}</dd>
+        <dt>Disposal Date</dt><dd>{{ s.actualDate ? (s.actualDate | date: 'dd MMM yyyy') : s.plannedDate ? (s.plannedDate | date: 'dd MMM yyyy') : '–' }}<small *ngIf="!s.actualDate && s.plannedDate" class="muted"> (planned)</small></dd>
+        <dt>Certificates &amp; Evidence</dt><dd>{{ s.certificateNumber ? 'Certificate ' + s.certificateNumber + ' · ' : '' }}{{ evidenceCount(s) ? evidenceCount(s) + ' file(s)' : 'None yet' }}</dd>
       </dl>
 
       <ul *ngIf="tab === 'items'" class="related">
-        <li *ngFor="let it of itemsOf(s)">
+        <li *ngFor="let it of itemsOf(s); trackBy: byIdx">
           <span class="dp-item">
             <span class="asset-ic"><lucide-icon [img]="icons.Package" [size]="18"></lucide-icon></span>
-            <span class="grow"><strong>{{ it.assetName }}</strong><small>{{ it.tag }}<ng-container *ngIf="it.serial"> · SN: {{ it.serial }}</ng-container></small></span>
-            <small class="nowrap">AED {{ it.value | number: '1.2-2' }}</small>
+            <span class="grow"><strong>{{ it.assetName }}</strong><small>{{ it.tag }}<ng-container *ngIf="it.serial"> · SN: {{ it.serial }}</ng-container><ng-container *ngIf="it.condition"> · {{ it.condition }}</ng-container></small></span>
+            <small class="nowrap">{{ s.currency }} {{ it.value | number: '1.2-2' }}</small>
           </span>
         </li>
       </ul>
 
       <ol *ngIf="tab === 'workflow'" class="flow">
-        <li *ngFor="let w of workflow(s)" [ngClass]="'flow--' + w.state">
+        <li *ngFor="let w of workflow(s); trackBy: byIdx" [ngClass]="'flow--' + (w.state === 'blocked' ? 'rejected' : w.state)">
           <span class="flow-dot">
             <lucide-icon *ngIf="w.state === 'done'" [img]="icons.Check" [size]="13"></lucide-icon>
             <lucide-icon *ngIf="w.state === 'rejected'" [img]="icons.X" [size]="13"></lucide-icon>
+            <lucide-icon *ngIf="w.state === 'blocked'" [img]="icons.Ban" [size]="13"></lucide-icon>
           </span>
           <div>
             <strong>{{ w.title }}</strong>
+            <small class="dx-flow-owner">{{ w.owner }} · {{ w.text }}</small>
             <span *ngIf="w.at; else badge" class="flow-meta">{{ w.at | date: 'dd MMM yyyy h:mm a' }}<br />{{ w.by }}</span>
-            <ng-template #badge><span class="status" [ngClass]="w.state === 'done' ? 'status--approved' : w.state === 'rejected' ? 'status--rejected' : w.state === 'current' ? 'status--pending' : 'status--draft'">{{ w.label }}</span></ng-template>
+            <ng-template #badge><span class="status" [ngClass]="w.state === 'done' ? 'status--approved' : w.state === 'rejected' || w.state === 'blocked' ? 'status--rejected' : w.state === 'current' ? 'status--pending' : 'status--draft'">{{ w.label }}</span></ng-template>
           </div>
         </li>
       </ol>
 
+      <div *ngIf="tab === 'checks'" class="tab-body">
+        <p class="muted dx-small">Pre-disposal checks of every asset in the request: an active compliance hold (Asset Lifecycle) blocks the disposal.</p>
+        <ul *ngIf="requestChecks(s).length; else noChecks" class="dx-checks">
+          <li *ngFor="let c of requestChecks(s); trackBy: byIdx" [ngClass]="'dx-check--' + c.state">
+            <lucide-icon [img]="c.state === 'pass' ? icons.CircleCheck : c.state === 'blocked' ? icons.Ban : icons.Clock" [size]="16"></lucide-icon>
+            <span class="grow"><b>{{ c.label }}</b><small>{{ c.detail }}</small></span>
+            <span class="dx-owner">{{ c.owner }}</span>
+            <span class="dx-state">{{ c.state === 'pass' ? 'Pass' : c.state === 'blocked' ? 'Blocked' : 'Pending' }}</span>
+          </li>
+        </ul>
+        <ng-template #noChecks><p class="muted">{{ s.loaded ? 'No assets on this request.' : 'Loading…' }}</p></ng-template>
+      </div>
+
       <div *ngIf="tab === 'files'" class="tab-body">
+        <h4 class="dx-sub">Certificates &amp; Evidence ({{ evidenceCount(s) }})</h4>
+        <p *ngIf="s.certificateName" class="dx-note dx-note--info"><lucide-icon [img]="icons.ShieldCheck" [size]="14"></lucide-icon>Disposal certificate: {{ s.certificateName }}</p>
         <ul *ngIf="s.attachments.length; else noFiles" class="file-list">
-          <li *ngFor="let a of s.attachments">
+          <li *ngFor="let a of s.attachments; trackBy: byIdx">
             <lucide-icon [img]="icons.Paperclip" [size]="16"></lucide-icon>
-            <span class="grow"><span class="file-name">{{ a.name }}</span><small class="muted">{{ fileSize(a.size) }} · {{ a.added | date: 'dd MMM yyyy' }}</small></span>
-            <button type="button" class="icon-btn" (click)="removeAttachment(a)" [attr.aria-label]="'Remove ' + a.name"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button>
+            <span class="grow"><a *ngIf="a.url; else plainName" class="file-name" [href]="a.url" target="_blank" rel="noopener">{{ a.name }}</a><ng-template #plainName><span class="file-name">{{ a.name }}</span></ng-template><small class="muted">{{ fileSize(a.size) }} · {{ a.added | date: 'dd MMM yyyy' }}</small></span>
+            <button *ngIf="s.status !== 'Completed' && !a.url; else kept" type="button" class="icon-btn" (click)="removeAttachment(a)" [attr.aria-label]="'Remove ' + a.name"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button>
+            <ng-template #kept><span class="dx-kept" title="Stored on the request"><lucide-icon [img]="icons.Lock" [size]="14"></lucide-icon></span></ng-template>
           </li>
         </ul>
         <ng-template #noFiles><p class="muted">No attachments yet.</p></ng-template>
-        <label class="btn btn-outline btn-sm upload"><lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>Add Files<input #files type="file" multiple (change)="addFiles(files)" /></label>
+        <label *ngIf="s.status !== 'Completed'" class="btn btn-outline btn-sm upload"><lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>Add Files<input #files type="file" multiple (change)="addFiles(files)" /></label>
       </div>
 
       <div *ngIf="tab === 'notes'" class="tab-body">
@@ -223,7 +269,7 @@
           <button type="submit" class="btn btn-primary btn-sm" [disabled]="!noteText.trim()">Add</button>
         </form>
         <ol *ngIf="s.notes.length; else noNotes" class="timeline">
-          <li *ngFor="let n of s.notes">
+          <li *ngFor="let n of s.notes; trackBy: byIdx">
             <span class="tl-dot"></span>
             <div><strong>{{ n.text }}</strong><span class="muted">{{ n.at | date: 'dd MMM yyyy HH:mm' }} · {{ n.by }}</span></div>
           </li>
@@ -237,7 +283,7 @@
           <button type="button" class="btn btn-primary btn-sm" (click)="approve(s)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Approve</button>
           <button type="button" class="btn btn-danger btn-sm" (click)="openReject(s)"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon>Reject</button>
         </ng-container>
-        <button *ngIf="s.status === 'Approved'" type="button" class="btn btn-primary btn-sm" (click)="complete(s)"><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon>Mark as Disposed</button>
+        <button *ngIf="s.status === 'Approved'" type="button" class="btn btn-primary btn-sm" (click)="openComplete(s)"><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon>Record Execution &amp; Mark as Disposed</button>
         <button type="button" class="btn btn-outline btn-sm" [disabled]="!canEdit(s)" (click)="openEdit(s)"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
         <button type="button" class="btn btn-danger btn-sm" [disabled]="!canCancel(s)" (click)="cancelRequest(s)"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>Cancel Request</button>
       </div>
@@ -245,6 +291,22 @@
     </aside>
   </div>
 </section>
+
+<!-- ===== Record execution & close ===== -->
+<div *ngIf="completeForm as f" class="overlay" (click)="completeForm = null">
+  <div class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="dp-done-title" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2 id="dp-done-title">Record Execution &amp; Close</h2><button type="button" class="icon-btn" (click)="completeForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+    <form class="modal-body" (ngSubmit)="confirmComplete()">
+      <p>Mark <strong>{{ f.row.reference }} · {{ f.row.assetName }}</strong> as disposed.</p>
+      <label class="field"><span class="field-label">Actual Disposal Date <em>*</em></span><input class="control" type="date" [(ngModel)]="f.actualDisposalDate" name="actualDate" /></label>
+      <label class="field"><span class="field-label">Recovered Value ({{ f.row.currency }})</span><input class="control" type="number" min="0" [(ngModel)]="f.recoveredValue" name="recovered" /></label>
+      <label class="field"><span class="field-label">Certificate Number</span><input class="control" [(ngModel)]="f.certificateNumber" name="certificate" maxlength="100" /></label>
+      <label class="field"><span class="field-label">Remarks</span><textarea class="control remarks" rows="3" [(ngModel)]="f.remarks" name="remarks" maxlength="500"></textarea></label>
+      <p *ngIf="formError" class="form-error" role="alert">{{ formError }}</p>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="completeForm = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="busy">Mark as Disposed</button></div>
+    </form>
+  </div>
+</div>
 
 <!-- ===== Reject ===== -->
 <div *ngIf="rejectTarget as t" class="overlay" (click)="rejectTarget = null">
@@ -264,10 +326,8 @@
   <div class="modal modal--sm" role="alertdialog" aria-modal="true" aria-labelledby="dp-del-title" (click)="$event.stopPropagation()">
     <div class="modal-head"><h2 id="dp-del-title">Delete Request</h2><button type="button" class="icon-btn" (click)="deleteTarget = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <div class="modal-body">
-      <p>Delete <strong>{{ t.reference }} · {{ t.assetName }}</strong>? This action cannot be undone.</p>
+      <p>Delete <strong>{{ t.reference }} · {{ t.assetName }}</strong>? Only draft requests can be deleted; submitted requests are kept in history.</p>
       <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="deleteTarget = null">Cancel</button><button type="button" class="btn btn-danger-solid" [disabled]="busy" (click)="confirmDelete()">Delete</button></div>
     </div>
   </div>
 </div>
-
-<div *ngIf="toast" class="toast" role="status">{{ toast }}</div>

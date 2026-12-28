@@ -81,6 +81,45 @@ export interface LifecycleLoad {
 }
 
 /** Asset Lifecycle: read from the registration and the asset's other records; stage changes and events in /api/asset-lifecycle. */
+/** ComplianceHoldResponse (ComplianceHoldEndpoints.cs). Active is false once released or past Until. */
+export interface ComplianceHoldDto {
+  id: string;
+  holdNumber: string;
+  assetRegistrationId: string;
+  assetTag: string | null;
+  assetName: string | null;
+  holdType: string;
+  reason: string;
+  reference: string | null;
+  /** CheckOut, Reservation, Movement; empty means all of them. */
+  blockedOperations: string[];
+  from: string;
+  until: string | null;
+  active: boolean;
+  createdAt: string | null;
+  createdBy: string | null;
+  releasedAt: string | null;
+  releasedBy: string | null;
+  releaseReason: string | null;
+}
+
+/** GET /api/compliance-holds/options */
+export interface ComplianceHoldOptionsDto {
+  types: string[];
+  operations: string[];
+}
+
+/** PlaceComplianceHoldRequest: AssetId is the registration id or tag; empty BlockedOperations blocks everything. */
+export interface PlaceComplianceHoldRequest {
+  assetId: string;
+  holdType: string;
+  reason: string;
+  reference: string | null;
+  blockedOperations: string[];
+  from: string | null;
+  until: string | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AssetLifecycleService {
   private readonly http = inject(HttpClient);
@@ -140,6 +179,31 @@ export class AssetLifecycleService {
     return this.http.put<LifecycleRecordDto>(`${ASSET_API}asset-lifecycle/${encodeURIComponent(assetRegistrationId)}/stages/${key}`, {
       status: s.status, date: s.date || null, owner: s.owner, notes: s.notes, completePrevious: s.completePrevious ?? null,
     });
+  }
+
+  // ===== Compliance holds (/api/compliance-holds) =====
+
+  private readonly holdsUrl = `${ASSET_API}compliance-holds`;
+
+  /** Holds on the asset (filter is on the registration id), active and released. */
+  holds(assetRegistrationId: string): Observable<ComplianceHoldDto[]> {
+    return this.http.get<ComplianceHoldDto[]>(this.holdsUrl, { params: { assetId: assetRegistrationId } });
+  }
+
+  holdOptions(): Observable<ComplianceHoldOptionsDto> {
+    return this.http.get<ComplianceHoldOptionsDto>(`${this.holdsUrl}/options`);
+  }
+
+  hold(id: string): Observable<ComplianceHoldDto> {
+    return this.http.get<ComplianceHoldDto>(`${this.holdsUrl}/${encodeURIComponent(id)}`);
+  }
+
+  placeHold(body: PlaceComplianceHoldRequest): Observable<ComplianceHoldDto> {
+    return this.http.post<ComplianceHoldDto>(this.holdsUrl, body);
+  }
+
+  releaseHold(id: string, reason: string): Observable<ComplianceHoldDto> {
+    return this.http.post<ComplianceHoldDto>(`${this.holdsUrl}/${encodeURIComponent(id)}/release`, { reason });
   }
 
   addEvent(assetRegistrationId: string, e: { date: string; title: string; by: string; kind: string }): Observable<LifecycleRecordDto> {

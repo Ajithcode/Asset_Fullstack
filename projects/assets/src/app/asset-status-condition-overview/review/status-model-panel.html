@@ -1,0 +1,56 @@
+<section class="rv" aria-label="Asset state model and status transition rules">
+  <header class="rv-head">
+    <h2>Asset State Model</h2>
+    <span class="grow"></span>
+    <div class="rv-tabs" role="tablist">
+      <button type="button" role="tab" [class.is-active]="tab === 'dimensions'" [attr.aria-selected]="tab === 'dimensions'" (click)="tab = 'dimensions'">State Dimensions (8)</button>
+      <button type="button" role="tab" [class.is-active]="tab === 'rules'" [attr.aria-selected]="tab === 'rules'" (click)="tab = 'rules'">Status Transition Rules</button>
+    </div>
+  </header>
+
+  <ng-container *ngIf="tab === 'dimensions'">
+    <p class="rv-p">
+      Each asset carries 8 separate state dimensions, each owned by one module. They are never merged into one "status":
+      <b>Disposed</b> and <b>Retired</b> are Lifecycle Stages, not Operational Statuses.
+      <ng-container *ngIf="asset; else noAsset">Highlighted values are <b>{{ assetLabel }}</b>; dimensions owned by other modules show –.</ng-container>
+      <ng-template #noAsset>Select an asset to highlight its current values.</ng-template>
+    </p>
+    <div class="rv-dims">
+      <div *ngFor="let d of dimensions" class="rv-dim">
+        <h4>{{ d.name }}</h4>
+        <span class="rv-owner">Owner: {{ d.owner }}</span>
+        <div class="rv-chips">
+          <span *ngFor="let v of d.values" class="rv-chip" [class.is-current]="isCurrent(d.name, v)">{{ v === '0–100' && isCurrent(d.name, v) ? valueOf(d.name) : v }}</span>
+        </div>
+        <small>{{ d.note }}</small>
+      </div>
+    </div>
+  </ng-container>
+
+  <ng-container *ngIf="tab === 'rules'">
+    <p class="rv-p">Operational Status changes must follow these rules. Every submitted status or condition change goes through the approval levels before it is applied; a high-impact change also needs a justification.</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>From</th><th>To</th><th>Allowed</th><th>Requires Approval</th><th>Trigger</th></tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let r of rules">
+            <td>{{ r.from }}</td>
+            <td>{{ r.to }}</td>
+            <td><span class="pill pill--xs" [ngClass]="ruleClass(r)">{{ r.allowed ? 'Yes' : 'No' }}</span></td>
+            <td>{{ r.allowed ? (r.requiresApproval ? 'Yes' : 'No') : '-' }}</td>
+            <td>{{ r.trigger }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="rv-notes">
+      <li><b>Tracker offline</b> (or no recent ping) updates <b>Tracking Status</b> only. It never changes Operational Status, Condition or Health.</li>
+      <li><b>Maintenance</b> work orders drive Under Maintenance; <b>Inspection</b> results drive Physical Condition.</li>
+      <li><b>Disposed</b> / <b>Retired</b> are set by Asset Lifecycle / Asset Disposal, never from this screen.</li>
+    </ul>
+  </ng-container>
+
+  <app-assessment-counts [here]="'Condition'" [counts]="counts"></app-assessment-counts>
+</section>

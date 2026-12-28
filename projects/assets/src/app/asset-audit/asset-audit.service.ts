@@ -35,6 +35,56 @@ export interface AuditAssetDto {
   componentIds: string[];
 }
 
+/** GET /api/asset-audits/{id}/assets and POST /scope/preview (AssetAuditAssetsResponse). */
+export interface AuditAssetsPageDto {
+  totalAssets: number;
+  isTruncated: boolean;
+  items: AuditAssetDto[];
+  page: number;
+  pageSize: number;
+}
+
+/** AssetAuditResultResponse (AssetAuditResultEndpoints.cs). */
+export interface AuditResultDto {
+  id: string;
+  assetRegistrationId: string;
+  assetTag: string | null;
+  assetName: string | null;
+  result: string;
+  expectedLocation: string | null;
+  verifiedLocation: string | null;
+  verifiedLocationId: string | null;
+  scannedTag: string | null;
+  verificationMethod: string | null;
+  condition: string | null;
+  remarks: string | null;
+  photoUrl: string | null;
+  verifiedBy: string | null;
+  verifiedAt: string;
+}
+
+/** AssetAuditResultsSummary: counts plus every recorded result. */
+export interface AuditResultsSummaryDto {
+  total: number;
+  found: number;
+  missing: number;
+  misplaced: number;
+  damaged: number;
+  pending: number;
+  results: AuditResultDto[];
+}
+
+/** AssetAuditResultInput: AssetId is the registration id or tag; Misplaced needs VerifiedLocation. */
+export interface AuditResultInput {
+  assetId: string;
+  result: string;
+  verifiedLocation?: string | null;
+  scannedTag?: string | null;
+  verificationMethod?: string | null;
+  condition?: string | null;
+  remarks?: string | null;
+}
+
 export interface AuditCriterionDto {
   criterionId: string | null;
   name: string;
@@ -359,6 +409,54 @@ export class AssetAuditService {
 
   complete(id: string, discrepancyCount: number, remarks: string): Observable<AssetAuditDto> {
     return this.http.post<AssetAuditDto>(`${this.url}/${encodeURIComponent(id)}/complete`, { discrepancyCount, remarks: remarks || null });
+  }
+
+  /** GET /api/asset-audits/export: the list with the same filters as an Excel file. */
+  exportExcel(query: AuditListQuery): Observable<Blob> {
+    return this.http.get(`${this.url}/export`, { params: this.listParams(query), responseType: 'blob' });
+  }
+
+  /** GET /api/asset-audits/{id}/assets: the assets the audit covers (resolved from the scope while it is a draft). */
+  auditAssets(id: string, page = 1, pageSize = 50, search = ''): Observable<AuditAssetsPageDto> {
+    let params = new HttpParams().set('page', page).set('pageSize', pageSize);
+    if (search) params = params.set('search', search);
+    return this.http.get<AuditAssetsPageDto>(`${this.url}/${encodeURIComponent(id)}/assets`, { params });
+  }
+
+  /** Every asset of the audit (pages of 200, the API maximum). */
+  allAuditAssets(id: string): Observable<AuditAssetDto[]> {
+    const size = 200;
+    return this.auditAssets(id, 1, size).pipe(
+      switchMap((first) => {
+        const pages = Math.ceil(first.totalAssets / size);
+        if (pages <= 1) return of(first.items);
+        return forkJoin(Array.from({ length: pages - 1 }, (_, i) => this.auditAssets(id, i + 2, size))).pipe(
+          map((rest) => [...first.items, ...rest.flatMap((r) => r.items)]),
+        );
+      }),
+    );
+  }
+
+  /** POST /api/asset-audits/scope/preview: the assets a scope covers, before the audit is saved. */
+  previewScope(scope: Partial<AuditScopeDto>, page = 1, pageSize = 50): Observable<AuditAssetsPageDto> {
+    return this.http.post<AuditAssetsPageDto>(`${this.url}/scope/preview`, scope, { params: { page, pageSize } });
+  }
+
+  // ----- Results (carrying out the audit) -----
+
+  /** GET /api/asset-audits/result-options: Found, Missing, Misplaced, Damaged. */
+  resultOptions(): Observable<string[]> {
+    return this.http.get<{ results: string[] }>(`${this.url}/result-options`).pipe(map((r) => r.results ?? []));
+  }
+
+  /** GET /api/asset-audits/{id}/results: counts and the recorded results. */
+  results(id: string): Observable<AuditResultsSummaryDto> {
+    return this.http.get<AuditResultsSummaryDto>(`${this.url}/${encodeURIComponent(id)}/results`);
+  }
+
+  /** POST /api/asset-audits/{id}/results: records 1 to 500 results (only while Scheduled or In Progress). */
+  recordResults(id: string, results: AuditResultInput[]): Observable<AuditResultDto[]> {
+    return this.http.post<AuditResultDto[]>(`${this.url}/${encodeURIComponent(id)}/results`, { results });
   }
 
   // ----- Wizard -----

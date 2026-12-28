@@ -1,0 +1,71 @@
+/* Assignment / Ownership: review 4.8 additions (assignment types / roles, acceptance, approval, signature, KPI rules, alerts, HRMS exits).
+   Kept apart from asset-assignment.css, which other pages also load. Used by the list and the Assign Asset wizard. */
+
+/* ============ Data-source tags ============ */
+.ds { display: inline-block; margin-left: 4px; padding: 0 4px; border-radius: 4px; font-size: 9.5px; font-weight: 800; line-height: 15px; letter-spacing: 0.02em; vertical-align: 1px; }
+.ds-fe { background: #e0efff; color: #1d4ed8; }
+.ds-lm { background: #f3f0ff; color: #4f2bd8; }
+.ds-be { background: #eef0f3; color: #374151; }
+.ds-fd { background: #dcf5e4; color: #166534; }
+.ds-ext { background: #fff1d6; color: #92400e; }
+
+/* ============ Assignment vs custody note ============ */
+.aa-custody-note { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px !important; font-size: 0.781rem !important; color: #4b5563 !important; }
+.aa-custody-note lucide-icon { flex: none; margin-top: 2px; color: var(--aa-accent); }
+.aa-custody-note a { font-weight: 600; color: var(--aa-accent); }
+.aa-custody-note--box { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--aa-accent-soft); }
+
+/* ============ KPI counting rules ============ */
+.aa-rules { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; font-size: 0.813rem; color: #374151; }
+.aa-rules-main { display: flex; flex-direction: column; gap: 4px; }
+.aa-rules-main strong { display: inline-flex; align-items: center; gap: 6px; color: #1e1b4b; }
+.aa-rules-main strong lucide-icon { color: var(--aa-accent); }
+.aa-role-chips, .aa-ds { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.aa-ds { font-size: 0.75rem; color: var(--aa-muted); }
+.aa-ds > span { display: inline-flex; align-items: center; gap: 4px; }
+.aa-ds .ds { margin-left: 0; }
+
+/* ============ Roles (assignment types) ============ */
+.role-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 5px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; background: #f3f4f6; color: #374151; }
+.role-chip b { font-weight: 800; }
+.role-ownership { background: #f3f0ff; color: #4f2bd8; }
+.role-custodianship { background: #e0efff; color: #1d4ed8; }
+.role-user { background: #dcf5e4; color: #166534; }
+.role-location { background: #d9f3f4; color: #0b6f78; }
+.role-project { background: #fff1d6; color: #92400e; }
+.role-temporary { background: #ffe6d5; color: #9a3412; }
+.role-customer { background: #fde4f1; color: #9d174d; }
+.multi-roles { display: block; margin-top: 2px; font-size: 0.688rem; font-weight: 600; color: var(--aa-accent); }
+.roles-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.roles-list button { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none; font: inherit; font-size: 0.781rem; color: #374151; text-align: left; cursor: pointer; }
+.roles-list li.is-me button { font-weight: 700; }
+.roles-list button:hover { color: var(--aa-accent); }
+
+/* ============ Acceptance / approval / signature ============ */
+.acc { display: inline-flex; padding: 2px 8px; border-radius: 5px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
+.acc--accepted, .acc--approved { background: #dcf5e4; color: #15803d; }
+.acc--pending { background: #fff1d6; color: #92400e; }
+.acc--declined, .acc--rejected { background: #fde2e2; color: #b91c1c; }
+.acc--not-required { background: #f3f4f6; color: #4b5563; }
+.acc-appr { display: block; margin-top: 2px; font-size: 0.688rem; color: #92400e; }
+.sig { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 0.75rem; color: #15803d; }
+.kv-sub { display: block; margin-top: 2px; font-size: 0.719rem; color: var(--aa-muted); }
+.kv-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.kv-acts .link-btn { padding: 0; color: var(--aa-accent); font-size: 0.781rem; }
+.danger-link { color: var(--aa-red) !important; }
+.c-overdue { color: var(--aa-red); }
+
+/* ============ Needs attention ============ */
+.alert-tabs { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.alert-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--aa-border); border-radius: 8px; background: #fff; font: inherit; font-size: 0.813rem; font-weight: 600; color: #374151; cursor: pointer; }
+.alert-tabs button b { padding: 0 6px; border-radius: 10px; background: #f3f4f6; font-size: 0.75rem; }
+.alert-tabs button.is-on { border-color: var(--aa-accent); background: var(--aa-accent-soft); color: var(--aa-accent); }
+.alert-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.alert-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #f0f1f3; border-radius: 8px; }
+.alert-list li.muted { border: 0; padding: 2px 10px; }
+.al-main { display: flex; flex: 1 1 260px; flex-direction: column; min-width: 0; font-size: 0.813rem; }
+.al-main small { color: var(--aa-muted); font-size: 0.75rem; }
+
+/* ============ Assign Asset wizard ============ */
+.role-hint { display: block; margin-top: 4px; font-size: 0.75rem; color: var(--aa-muted); }
+.accept-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }

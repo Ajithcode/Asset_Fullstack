@@ -4,10 +4,8 @@ import { Observable, catchError, map, of, throwError } from 'rxjs';
 import { AuthService } from 'shared-ui';
 import { ASSET_API, TENANT } from '../services/asset-api';
 
-/** "Connected Asset", "Supporting Asset", "Component" or "Sub Asset" (GET /api/asset-relationships/types). */
-export type ApiRelationshipType = 'Connected Asset' | 'Supporting Asset' | 'Component' | 'Sub Asset';
-
-export const API_RELATIONSHIP_TYPES: ApiRelationshipType[] = ['Connected Asset', 'Supporting Asset', 'Component', 'Sub Asset'];
+/** A relationship type as GET /api/asset-relationships/types lists them, e.g. "Connected Asset" or "Accessory". */
+export type ApiRelationshipType = string;
 
 /** One linked sub asset (AssetRelationshipSubAssetResponse): a registered asset or a component of the main asset. */
 export interface SubAssetDto {
@@ -18,6 +16,14 @@ export interface SubAssetDto {
   relationshipType: string;
   category: string | null;
   location: string | null;
+  /** Link details (AssetRelationshipSubAssetResponse): Parent | Child | Sibling, Active | Inactive, ISO dates. */
+  direction?: string | null;
+  since?: string | null;
+  to?: string | null;
+  status?: string | null;
+  description?: string | null;
+  reference?: string | null;
+  remarks?: string | null;
 }
 
 /** A main asset and its sub assets (AssetRelationshipResponse). */
@@ -65,6 +71,14 @@ export interface SubAssetRef {
   assetRegistrationId?: string | null;
   componentId?: string | null;
   relationshipType?: string | null;
+  /** Optional link details (AssetRelationshipSubAssetRequest); dates as yyyy-mm-dd. */
+  direction?: string | null;
+  since?: string | null;
+  to?: string | null;
+  status?: string | null;
+  description?: string | null;
+  reference?: string | null;
+  remarks?: string | null;
 }
 
 /** One row of GET /api/asset-registrations, reduced to what the relationship screens show. */
@@ -153,11 +167,23 @@ export function subAssetKey(sub: { assetRegistrationId?: string | null; componen
   return sub.componentId ? `component:${sub.componentId}` : `asset:${sub.assetRegistrationId ?? ''}`;
 }
 
-/** A saved sub asset as a request entry, optionally with a new relationship type. */
+/**
+ * A saved sub asset as a request entry, optionally with a new relationship type. Keeps the link's saved details
+ * (direction, dates, status, description, reference, remarks) so a PUT of the full list does not clear them.
+ */
 export function toSubAssetRef(sub: SubAssetDto, relationshipType: string = sub.relationshipType): SubAssetRef {
+  const details: SubAssetRef = {
+    direction: sub.direction ?? null,
+    since: sub.since ?? null,
+    to: sub.to ?? null,
+    status: sub.status ?? null,
+    description: sub.description ?? null,
+    reference: sub.reference ?? null,
+    remarks: sub.remarks ?? null,
+  };
   return sub.componentId
-    ? { componentId: sub.componentId, relationshipType }
-    : { assetRegistrationId: sub.assetRegistrationId, relationshipType };
+    ? { componentId: sub.componentId, relationshipType, ...details }
+    : { assetRegistrationId: sub.assetRegistrationId, relationshipType, ...details };
 }
 
 /** GET /api/asset-relationships/assets/{id} (AssetRelationshipDetailsResponse), the parts the Relationships tab reads. */
@@ -196,6 +222,13 @@ function toSubAsset(r: Record<string, unknown>): SubAssetDto {
     relationshipType: str('relationshipType', 'type') ?? 'Connected Asset',
     category: str('category'),
     location: str('location', 'locationPath'),
+    direction: str('direction'),
+    since: str('since'),
+    to: str('to'),
+    status: str('status'),
+    description: str('description'),
+    reference: str('reference'),
+    remarks: str('remarks'),
   };
 }
 
@@ -276,6 +309,16 @@ export class AssetRelationshipService {
       createdBy: this.auth.getUserEmail(),
       ...TENANT,
     });
+  }
+
+  /** GET /api/asset-relationships/types: the relationship types the API accepts. */
+  types(): Observable<ApiRelationshipType[]> {
+    return this.http.get<ApiRelationshipType[]>(`${this.url}/types`);
+  }
+
+  /** GET /api/asset-relationships/{id}: one main asset's relationship record as saved now. */
+  get(id: string): Observable<AssetRelationshipDto> {
+    return this.http.get<AssetRelationshipDto>(`${this.url}/${encodeURIComponent(id)}`);
   }
 
   /** Replaces the sub assets of one main asset (must keep at least one). */

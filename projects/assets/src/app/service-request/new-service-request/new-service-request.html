@@ -104,10 +104,10 @@
             <input class="control" type="datetime-local" [class.is-invalid]="submitted && errors.plannedEnd" [(ngModel)]="form.plannedEnd" (ngModelChange)="validate()" name="plannedEnd" [min]="form.plannedStart" />
             <small *ngIf="submitted && errors.plannedEnd" class="nsr-err">{{ errors.plannedEnd }}</small></label>
           <label class="field"><span class="field-label">Related Work Order</span>
-            <select class="control" [(ngModel)]="form.workOrder" name="workOrder"><option value="">Select Work Order</option>
+            <select class="control" [(ngModel)]="form.workOrder" name="workOrder"><option value="">Select Work Order (Optional)</option>
               <option *ngFor="let w of workOrders" [value]="w.id">{{ w.id }} · {{ w.description }}</option></select></label>
           <label class="field"><span class="field-label">Related Service Request</span>
-            <select class="control" [(ngModel)]="form.relatedRequest" name="relatedRequest"><option value="">Select SR</option>
+            <select class="control" [(ngModel)]="form.relatedRequest" name="relatedRequest"><option value="">Select SR (Optional)</option>
               <option *ngFor="let r of requestsByDate" [value]="r.id">{{ r.id }} · {{ r.title }}</option></select></label>
         </div>
       </fieldset>

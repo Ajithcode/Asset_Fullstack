@@ -20,7 +20,8 @@ import {
   Upload,
   X,
 } from 'lucide-angular';
-import { AssetAuditService, AuditCounts, AuditListItemDto, AuditLocation, apiDate } from '../asset-audit.service';
+import { AssetAuditService, AuditAssetsPageDto, AuditCounts, AuditListItemDto, AuditLocation, apiDate } from '../asset-audit.service';
+import { saveBlob } from '../../asset-documents/asset-lookup.service';
 import { ExportMenu, ExportRequest, pushToast } from 'shared-ui';
 import { apiErrorMessage } from '../../services/asset-api';
 
@@ -48,7 +49,6 @@ export interface AssetAuditRecord {
   dueDate?: string;
 }
 
-export const AUDIT_TYPES: AuditType[] = ['Periodic', 'Ad-hoc', 'Compliance', 'Annual', 'Spot Check', 'Preventive'];
 const AUDIT_STATUSES: AuditStatus[] = ['Draft', 'Scheduled', 'In Progress', 'Completed', 'Overdue'];
 
 export function isoDate(d: Date): string {
@@ -92,7 +92,8 @@ export class AssetAudit implements OnInit, OnDestroy {
   readonly icons = {
     CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleX, ClipboardList, Clock, EllipsisVertical, Funnel, Plus, Search, Upload, X,
   };
-  readonly types = AUDIT_TYPES;
+  /** Audit types for the filter, from GET /api/asset-audits/options */
+  types: string[] = [];
   readonly statuses = AUDIT_STATUSES;
   /** Location / site filter options (id and name). */
   locations: AuditLocation[] = [];
@@ -126,6 +127,10 @@ export class AssetAudit implements OnInit, OnDestroy {
   completeForm: CompleteForm | null = null;
   detail: AssetAuditRecord | null = null;
   deleteTarget: AssetAuditRecord | null = null;
+  /** Assets of the audit open in the details dialog (GET /api/asset-audits/{id}/assets). */
+  detailAssets: AuditAssetsPageDto | null = null;
+  detailAssetsError = '';
+  exporting = false;
   formError = '';
 
   toast = '';
@@ -143,6 +148,7 @@ export class AssetAudit implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.api.locations().subscribe((list) => (this.locations = list));
+    this.api.options().subscribe({ next: (o) => (this.types = o.auditTypes ?? []), error: () => undefined });
     this.load();
   }
 
@@ -354,6 +360,12 @@ export class AssetAudit implements OnInit, OnDestroy {
   openDetail(a: AssetAuditRecord): void {
     this.closeMenus();
     this.detail = a;
+    this.detailAssets = null;
+    this.detailAssetsError = '';
+    this.api.auditAssets(a.id, 1, 10).subscribe({
+      next: (page) => { if (this.detail === a) this.detailAssets = page; },
+      error: (err) => { if (this.detail === a) this.detailAssetsError = apiErrorMessage(err, 'Assets could not be loaded.'); },
+    });
     // Notes are only on the full audit
     this.api.get(a.id).subscribe({
       next: (dto) => (a.notes = dto.completionRemarks || dto.notes || dto.description || ''),
@@ -386,7 +398,37 @@ export class AssetAudit implements OnInit, OnDestroy {
     });
   }
 
+  // ===== Results =====
+
+  /** Results can be recorded while the audit is scheduled (or overdue) or in progress; completed audits show them read-only. */
+  canRecordResults(a: AssetAuditRecord): boolean {
+    return a.status === 'Scheduled' || a.status === 'Overdue' || a.status === 'In Progress';
+  }
+
+  openResults(a: AssetAuditRecord): void {
+    this.closeMenus();
+    this.detail = null;
+    this.router.navigate(['/assets/audit', a.id, 'results']);
+  }
+
   // ===== Export =====
+
+  /** Excel built by the API (GET /api/asset-audits/export) with the server-side filters on screen. */
+  exportExcel(): void {
+    if (this.exporting) return;
+    this.closeMenus();
+    this.exporting = true;
+    this.api.exportExcel(this.query).subscribe({
+      next: (blob) => {
+        this.exporting = false;
+        saveBlob(blob, `asset-audits-${isoDate(new Date()).replace(/-/g, '')}.xlsx`);
+      },
+      error: (err) => {
+        this.exporting = false;
+        this.showToast(apiErrorMessage(err, 'Audits could not be exported.'));
+      },
+    });
+  }
 
   /** CSV / PDF of the ticked rows, else every audit matching the current filters (the page holds the whole filtered list). */
   exportRequest = (): ExportRequest<AssetAuditRecord> => ({
@@ -436,6 +478,7 @@ export class AssetAudit implements OnInit, OnDestroy {
   onEscape(): void {
     this.closeMenus();
     this.completeForm = this.detail = this.deleteTarget = null;
+    this.detailAssets = null;
   }
 
   private showToast(message: string): void {

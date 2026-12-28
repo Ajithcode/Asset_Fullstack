@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
 import { AuthService } from 'shared-ui';
@@ -6,6 +6,13 @@ import { ASSET_API, TENANT } from '../services/asset-api';
 import { AssetImage, ImageEvent } from '../asset-details/asset-details';
 import { AssetLookupService, EventLogDto, toLocalDateTime } from '../asset-documents/asset-lookup.service';
 import { num, splitAssetFiles, str, strList } from '../asset-documents/asset-files';
+
+/** GET /api/asset-images/filters (AssetImageFilterOptionsResponse): the values in use. */
+export interface AssetImageFilterOptions {
+  imageTypes: string[];
+  tags: string[];
+  uploaders: string[];
+}
 
 /** Raw shape returned by /api/asset-images (AssetImageResponse). */
 interface AssetImageDto {
@@ -32,6 +39,8 @@ interface AssetImageDto {
   updatedAt: string | null;
   clientId: string | null;
   tenantId: string | null;
+  /** The asset's primary image (header and Asset 360 profile). */
+  isPrimary?: boolean | null;
 }
 
 /** One stored image file (AssetImageFileRequest). */
@@ -75,6 +84,8 @@ interface UpdateAssetImageRequest {
 /** An image of the UI backed by an API record. `id` is a local number; `apiId` is the record id. */
 export interface ApiImage extends AssetImage {
   apiId: string;
+  /** Set by POST /api/asset-images/{id}/primary; one per asset. */
+  isPrimary: boolean;
   assetRegistrationId: string;
   assetName: string;
 }
@@ -142,6 +153,7 @@ export function toApiImage(dto: AssetImageDto, id = nextImageId++): ApiImage {
     height: dto.height ?? 0,
     remarks: dto.remarks ?? '',
     src: dto.fileUrl,
+    isPrimary: dto.isPrimary === true,
     history: baseHistory(dto),
   };
 }
@@ -172,6 +184,7 @@ function fromFileRecord(f: Record<string, unknown>, assetRegistrationId: string)
     updatedAt: str(f, 'updatedAt', 'updatedOn'),
     clientId: str(f, 'clientId'),
     tenantId: str(f, 'tenantId'),
+    isPrimary: f['isPrimary'] === true,
   };
 }
 
@@ -300,7 +313,23 @@ export class AssetImagesService {
     );
   }
 
+  /** GET /api/asset-images/filters: image types, tags and uploaders in use (one asset when given). */
+  filters(assetRegistrationId?: string): Observable<AssetImageFilterOptions> {
+    const params = assetRegistrationId ? new HttpParams().set('assetRegistrationId', assetRegistrationId) : new HttpParams();
+    return this.http.get<AssetImageFilterOptions>(`${this.apiUrl}/filters`, { params });
+  }
+
+  /** GET /api/asset-images/{id}: the stored image, kept under the local id `id`. */
+  get(apiId: string, id: number): Observable<ApiImage> {
+    return this.http.get<AssetImageDto>(`${this.apiUrl}/${encodeURIComponent(apiId)}`).pipe(map((d) => toApiImage(d, id)));
+  }
+
   /** DELETE /api/asset-images/{id} */
+  /** POST /api/asset-images/{id}/primary — makes it the asset's primary image; the asset's other images lose the flag. */
+  setPrimary(apiId: string): Observable<ApiImage> {
+    return this.http.post<AssetImageDto>(`${this.apiUrl}/${encodeURIComponent(apiId)}/primary`, {}).pipe(map((d) => toApiImage(d)));
+  }
+
   delete(apiId: string): Observable<void> {
     return this.http.delete<void>(`${this.apiUrl}/${apiId}`);
   }

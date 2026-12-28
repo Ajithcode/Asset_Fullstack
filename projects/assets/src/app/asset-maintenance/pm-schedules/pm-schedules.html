@@ -5,9 +5,9 @@
         <h3 id="pm-title" class="grow">Preventive Maintenance ({{ asset.tag }})</h3>
         <button type="button" class="btn btn-primary btn-sm" (click)="openForm()"><lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>Add PM Schedule</button>
         <button type="button" class="btn btn-outline btn-sm" (click)="openLink()" [disabled]="!schedules.length">Link Template</button>
-        <app-export-menu [source]="exportRequest" [small]="true" />
         <span class="menu-wrap"><button type="button" class="icon-btn" (click)="toggleMenu('pm', $event)" aria-haspopup="menu" aria-label="More PM actions"><lucide-icon [img]="icons.Ellipsis" [size]="18"></lucide-icon></button>
           <span *ngIf="menuOpen === 'pm'" class="menu" role="menu" (click)="$event.stopPropagation()">
+            <button type="button" role="menuitem" (click)="export()">Export to Excel{{ checked.size ? ' · ' + checked.size + ' selected' : '' }}</button>
             <button type="button" role="menuitem" (click)="print()">Print</button>
           </span></span>
       </div>
@@ -36,14 +36,14 @@
 
       <div class="pm-filters">
         <label class="search"><lucide-icon [img]="icons.Search" [size]="15"></lucide-icon><input type="search" [(ngModel)]="search" (ngModelChange)="onFilter()" placeholder="Search by PM name, description..." aria-label="Search PM schedules" /></label>
-        <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()" aria-label="Status"><option value="">Select Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select>
-        <select class="control" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()" aria-label="Category"><option value="">Select Category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select>
-        <select class="control" [(ngModel)]="frequencyFilter" (ngModelChange)="onFilter()" aria-label="Frequency"><option value="">Select Frequency</option><option *ngFor="let f of frequencies" [value]="f">{{ f }}</option></select>
+        <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()" aria-label="Status"><option value="">All Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select>
+        <select class="control" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()" aria-label="Category"><option value="">All Categories</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select>
+        <select class="control" [(ngModel)]="frequencyFilter" (ngModelChange)="onFilter()" aria-label="Frequency"><option value="">All Frequencies</option><option *ngFor="let f of frequencies" [value]="f">{{ f }}</option></select>
         <button type="button" class="btn btn-outline btn-sm pm-adv" [class.is-on]="advOpen || assigneeFilter" (click)="advOpen = !advOpen" [attr.aria-expanded]="advOpen"><lucide-icon [img]="icons.Filter" [size]="15"></lucide-icon>Advanced Filters{{ assigneeFilter ? ' (1)' : '' }}</button>
       </div>
       <div *ngIf="advOpen" class="pm-adv-panel">
         <label class="field"><span class="field-label">Assigned To</span>
-          <select class="control" [(ngModel)]="assigneeFilter" (ngModelChange)="onFilter()"><option value="">Select Assigned To</option><option *ngFor="let a of assignees" [value]="a">{{ a }}</option></select></label>
+          <select class="control" [(ngModel)]="assigneeFilter" (ngModelChange)="onFilter()"><option value="">Anyone</option><option *ngFor="let a of assignees" [value]="a">{{ a }}</option></select></label>
         <button type="button" class="btn btn-outline btn-xs" (click)="assigneeFilter = ''; onFilter()" [disabled]="!assigneeFilter">Clear</button>
       </div>
 
@@ -159,7 +159,7 @@
         <dt>Status</dt><dd><span class="pm-st" [ngClass]="statusClass(status(s))">{{ status(s) }}</span></dd>
         <dt>Assigned To</dt><dd>{{ s.assignedTo }}</dd>
         <dt>Estimated Duration</dt><dd>{{ s.durationHours }} {{ s.durationHours === 1 ? 'Hour' : 'Hours' }}</dd>
-        <dt>Estimated Cost (AED)</dt><dd>{{ s.estCost | number }}</dd>
+        <dt>Estimated Cost (INR)</dt><dd>{{ s.estCost | number }}</dd>
         <dt>Template</dt><dd class="pm-due"><lucide-icon [img]="icons.Link" [size]="14"></lucide-icon>{{ s.template || 'Not linked' }}<small *ngIf="templateName(s.template)" class="muted pm-block">{{ templateName(s.template) }}</small></dd>
       </dl>
 
@@ -207,7 +207,7 @@
         <label class="field"><span class="field-label">Last Performed</span><input class="control" type="date" [(ngModel)]="f.lastPerformed" name="last" (ngModelChange)="onFormDates()" /></label>
         <label class="field"><span class="field-label">Next Due Date <em>*</em></span><input class="control" type="date" [(ngModel)]="f.nextDue" name="next" /></label>
         <label class="field"><span class="field-label">Estimated Duration (hours)</span><input class="control" type="number" min="0" step="0.5" [(ngModel)]="f.durationHours" name="dur" /></label>
-        <label class="field"><span class="field-label">Estimated Cost (AED)</span><input class="control" type="number" min="0" step="10" [(ngModel)]="f.estCost" name="cost" /></label>
+        <label class="field"><span class="field-label">Estimated Cost (INR)</span><input class="control" type="number" min="0" step="10" [(ngModel)]="f.estCost" name="cost" /></label>
       </div>
       <label class="field"><span class="field-label">Template</span><select class="control" [(ngModel)]="f.template" name="template"><option value="">Not linked</option><option *ngFor="let t of templates" [value]="t.code">{{ t.code }} · {{ t.name }}</option></select></label>
       <datalist id="pm-assignees"><option *ngFor="let a of assignees" [value]="a"></option></datalist>
