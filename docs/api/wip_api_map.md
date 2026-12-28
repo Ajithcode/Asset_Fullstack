@@ -124,3 +124,23 @@ After **every** command the job is read again (`GET …/jobs/{id}`), so the serv
 
 ### Sub assets (Asset service, same update)
 `GET /api/asset-hierarchy` items now carry `hierarchyType` (`Physical` / `Functional`; the filter `?hierarchyType=` exists on the backend). The app reads the field tolerantly: **missing = Physical**, and only Physical items take part in the sub-asset index (`SubAssetIndex.build`), so a Functional child is never listed as a sub asset and a Functional parent has none. The current demo server (field absent) behaves exactly as before.
+
+## 4. Material requests (Inventory service, from Material Verification)
+
+Source: `Services/Inventory/.../Endpoints/WoWipIntegrationEndpoints.cs`, `Contracts/WoWipContracts.cs`,
+`Ledger/WoWipIntegration.cs`. Base URL `INVENTORY_BASE_URL` (office port **5550**; cloud = the one gateway, route
+`/api/inventory/{**catch-all}`), same Bearer / `clientId` / `tenantId` as the other calls. Root
+`/api/inventory/integration-wo-wip`. Used only with `WIP_DATA_MODE=api`; demo keeps requests in memory.
+Code: `lib/features/wip/data/wip_materials.dart`, `widgets/wip_material_requests.dart`; tests
+`test/wip_material_request_test.dart`.
+
+| Call | Used for | Sent / read |
+|---|---|---|
+| `GET …/form-options` | item drop-down of the form | `items[{value: item id, label: "CODE – Name"}]`; on failure the form offers the expected part only |
+| `GET …/wip-material-requests?search={jobNo}&pageSize=200` | "Material requests" of the job (pull to refresh) | `items[{requestNumber, referenceNo, itemCode, itemName, uom, quantity, requiredBy, status, transactionId}]`; `search` is a substring match, so rows are filtered to `referenceNo` = job no. |
+| `POST …/wip-material-requests` | "Request material" | `source:"WIP"`, `referenceNo` = job order no., `assetJob` = job's asset name, `stage` = current stage name, `itemId` (when in form-options), `itemCode`, `quantity`, `requiredBy`, `requestedBy` = signed-in user, `remarks`, `externalReference` (reused when the same request is retried) |
+
+Status chip: server `Pending / Approved / Rejected`; **Issued** = Approved with a `transactionId` (stock posted).
+The button shows when the scanned serial does not match / was already used, or the part is short (demo: no unused
+serial; api: `materials` issued ≤ consumed, or `material-requirements` issued < required).
+Errors show the server's message (400 field messages) in a SnackBar and never change the WIP module's state.

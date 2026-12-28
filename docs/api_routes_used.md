@@ -264,3 +264,13 @@ gaps: `docs/api/wip_api_map.md`. A 404 / 403 on any of these = "WIP service not 
 | POST `/api/operator-console/jobs/{id}/issues` · `/resume` | Report issue (blocks → On Hold) · Resume |
 | GET `/api/traceability/jobs/{id}` · `/items/{identifier}`, POST `/api/live-wip/carriers/{carrierId}/blink` | repository only (no UI yet) |
 
+## 12. Inventory service — only when `WIP_DATA_MODE=api`
+
+Base URL `INVENTORY_BASE_URL` (office port 5550), same Bearer token + `clientId` / `tenantId`. Root
+`/api/inventory/integration-wo-wip`; field map: `docs/api/wip_api_map.md` §4.
+
+| Method + path | Screen / action |
+|---|---|
+| GET `…/form-options` | Request material: item drop-down |
+| GET `…/wip-material-requests` (`search`, `pageSize`) | Material Verification: Material requests |
+| POST `…/wip-material-requests` | Request material |

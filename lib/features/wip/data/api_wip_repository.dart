@@ -201,6 +201,7 @@ class ApiWipRepository implements WipRepository {
                 note: _s(r['batch']) ?? _s(r['uom']),
                 expected: _d(r['issued']),
                 consumed: _d(r['consumed']),
+                short: (_d(r['issued']) ?? 0) <= (_d(r['consumed']) ?? 0),
               ),
         ];
       }
@@ -223,11 +224,19 @@ class ApiWipRepository implements WipRepository {
             note: _s(r['uom']),
             expected: _d(r['required']),
             consumed: _d(r['consumed']),
+            short: (_d(r['issued']) ?? 0) < (_d(r['required']) ?? 0),
           ),
     ];
   }
 
-  static WipSubAsset _part({required String code, String? name, String? note, double? expected, double? consumed}) {
+  static WipSubAsset _part({
+    required String code,
+    String? name,
+    String? note,
+    double? expected,
+    double? consumed,
+    bool short = false,
+  }) {
     final done = (consumed ?? 0) > 0 && (consumed ?? 0) >= (expected ?? 0);
     return WipSubAsset(
       name: name ?? code,
@@ -236,6 +245,7 @@ class ApiWipRepository implements WipRepository {
       quantity: (expected ?? 1) < 1 ? 1 : expected!.round(),
       // Already consumed on the server (an earlier visit / another device): shown as installed, serial not known.
       serial: done ? 'Consumed' : null,
+      short: short && !done,
     );
   }
 

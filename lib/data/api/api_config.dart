@@ -50,6 +50,10 @@ const String kTrackingBaseUrl = String.fromEnvironment('TRACKING_BASE_URL', defa
 /// Operations module reads it only when [wipApiMode] is on). Default: [kDemoCloudUrl]; office port 5440.
 const String kWipBaseUrl = String.fromEnvironment('WIP_BASE_URL', defaultValue: kDemoCloudUrl);
 
+/// Inventory service root (WO / WIP material requests from Material Verification). Default: [kDemoCloudUrl]; office
+/// port 5550.
+const String kInventoryBaseUrl = String.fromEnvironment('INVENTORY_BASE_URL', defaultValue: kDemoCloudUrl);
+
 /// Where the WIP / Operations module gets its data: `demo` (in-memory, the default in EVERY env file) or `api`
 /// (the WIP service at [wipBaseUrl]). Never switches by itself: no silent fallback either way.
 const String kWipDataMode = String.fromEnvironment('WIP_DATA_MODE', defaultValue: 'demo');
@@ -185,6 +189,7 @@ String get dashboardBaseUrl => _withServer(kDashboardBaseUrl, '5470');
 String get adminBaseUrl => _withServer(kAdminBaseUrl, '5460');
 String get trackingBaseUrl => _withServer(kTrackingBaseUrl, '5490');
 String get wipBaseUrl => _withServer(kWipBaseUrl, '5440');
+String get inventoryBaseUrl => _withServer(kInventoryBaseUrl, '5550');
 
 /// What is wrong with the service URL [value] of the define [name] (office [port] in the hint), or null.
 /// Only reachable with an empty / bad --dart-define: every URL defaults to [kDemoCloudUrl].

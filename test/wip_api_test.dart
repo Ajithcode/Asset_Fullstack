@@ -7,7 +7,7 @@ import 'package:asset360_mobile/app/router/app_router.dart';
 import 'package:asset360_mobile/app/router/routes.dart';
 import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/core/demo_clock.dart';
-import 'package:asset360_mobile/data/api/api_client.dart' show wipDioProvider;
+import 'package:asset360_mobile/data/api/api_client.dart' show inventoryDioProvider, wipDioProvider;
 import 'package:asset360_mobile/data/api/api_client.dart' show ApiClient;
 import 'package:asset360_mobile/data/api/api_config.dart';
 import 'package:asset360_mobile/data/api/media_api.dart' show MediaApi, mediaApiProvider;
@@ -575,7 +575,11 @@ void main() {
       final fake = _WipFake();
       final dio = Dio(BaseOptions(baseUrl: 'http://wip.test'))..httpClientAdapter = fake;
       final c = ProviderContainer(
-        overrides: [sessionProvider.overrideWith(_SignedIn.new), wipDioProvider.overrideWithValue(dio)],
+        overrides: [
+          sessionProvider.overrideWith(_SignedIn.new),
+          wipDioProvider.overrideWithValue(dio),
+          inventoryDioProvider.overrideWithValue(dio),
+        ],
       );
       await tester.pumpWidget(UncontrolledProviderScope(container: c, child: const Asset360App()));
       await tester.pump(SplashScreen.duration);

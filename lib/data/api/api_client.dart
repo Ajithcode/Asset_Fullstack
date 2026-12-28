@@ -40,6 +40,14 @@ final wipClientProvider = Provider<ApiClient>(
   (ref) => ApiClient(ref.watch(wipDioProvider), checkConfig: false, tenantQuery: () => tenantQuery(ref)),
 );
 
+/// The Dio instance for the Inventory service (INVENTORY_BASE_URL: WO / WIP material requests).
+final inventoryDioProvider = Provider<Dio>((ref) => _serviceDio(ref, () => inventoryBaseUrl));
+
+/// The Inventory service wrapper (every call adds [tenantQuery]).
+final inventoryClientProvider = Provider<ApiClient>(
+  (ref) => ApiClient(ref.watch(inventoryDioProvider), checkConfig: false, tenantQuery: () => tenantQuery(ref)),
+);
+
 /// Every service reads the Bearer token (for CreatedBy) but a missing token never blocks a call.
 /// [baseUrl] is read after watching [serverProvider]: switching servers builds a new Dio.
 Dio _serviceDio(Ref ref, String Function() baseUrl) {

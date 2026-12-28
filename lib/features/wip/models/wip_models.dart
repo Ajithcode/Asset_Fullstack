@@ -93,7 +93,11 @@ class WipSubAsset {
     this.serial,
     this.quantity = 1,
     this.installedAt,
+    this.short = false,
   });
+
+  /// API mode: the server has not issued enough of this part to the job.
+  final bool short;
 
   final String name;
   final String code;
@@ -113,7 +117,49 @@ class WipSubAsset {
     serial: serial,
     quantity: qty,
     installedAt: at,
+    short: short,
   );
+}
+
+/// Status chip of a material request. The server knows Pending / Approved / Rejected; an approved request that has
+/// posted its stock transaction is shown as Issued.
+enum MaterialRequestStatus {
+  pending('Pending', ChipTone.amber),
+  approved('Approved', ChipTone.blue),
+  rejected('Rejected', ChipTone.red),
+  issued('Issued', ChipTone.green);
+
+  const MaterialRequestStatus(this.label, this.tone);
+  final String label;
+  final ChipTone tone;
+
+  static MaterialRequestStatus of(String? status, {String? transactionId}) => switch (status?.trim().toLowerCase()) {
+    'rejected' => rejected,
+    'issued' => issued,
+    'approved' => (transactionId ?? '').isEmpty ? approved : issued,
+    _ => pending,
+  };
+}
+
+/// A WIP material request (Inventory › Integration with WO & WIP).
+class WipMaterialRequest {
+  const WipMaterialRequest({
+    required this.number,
+    required this.itemCode,
+    required this.quantity,
+    this.itemName,
+    this.uom,
+    this.requiredBy,
+    this.status = MaterialRequestStatus.pending,
+  });
+
+  final String number;
+  final String itemCode;
+  final String? itemName;
+  final String? uom;
+  final double quantity;
+  final DateTime? requiredBy;
+  final MaterialRequestStatus status;
 }
 
 /// One line of a quality gate's checklist (API mode: GET /api/quality-gates/gates, `checks[]`). Visual lines are
