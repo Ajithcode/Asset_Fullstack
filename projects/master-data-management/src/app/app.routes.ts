@@ -72,7 +72,8 @@ export const routes: Routes = [
       { path: 'manufacturer', component: ManufacturerPage },
       { path: 'condition', component: ConditionPage },
       { path: 'criticality', component: CriticalityPage },
-      { path: 'criticality-config', component: CriticalityConfigPage }
+      { path: 'criticality-config', component: CriticalityConfigPage },
+      { path: 'lifecycle-configuration', loadComponent: () => import('./asset/lifecycle-config/lifecycle-config').then((m) => m.LifecycleConfigPage) }
     ]
   },
   {

@@ -1,0 +1,152 @@
+<aside class="drawer" role="dialog" aria-labelledby="lc-form-title">
+  <header class="drawer__header">
+    <h2 id="lc-form-title">{{ isEdit ? 'Edit Lifecycle Stage' : 'Add Lifecycle Stage' }}</h2>
+    <button type="button" class="drawer__close" (click)="cancelled.emit()" aria-label="Close">
+      <lucide-icon [img]="icons.X" [size]="18"></lucide-icon>
+    </button>
+  </header>
+
+  <nav class="drawer__tabs" role="tablist">
+    @for (t of tabs; track t.id) {
+      <button type="button" role="tab" [class.active]="tab === t.id" [attr.aria-selected]="tab === t.id" (click)="tab = t.id">{{ t.label }}</button>
+    }
+  </nav>
+
+  <form class="drawer__body" (ngSubmit)="submit()" novalidate>
+    @switch (tab) {
+      @case ('basic') {
+        <div class="grid">
+          <div class="field" [class.invalid]="errors.code">
+            <label for="lc-code"><span class="req">*</span> Lifecycle Stage Code</label>
+            <input id="lc-code" name="code" class="upper" placeholder="e.g. IN_SERVICE" [(ngModel)]="form.code" />
+            @if (errors.code) { <small>{{ errors.code }}</small> }
+          </div>
+          <div class="field" [class.invalid]="errors.name">
+            <label for="lc-name"><span class="req">*</span> Lifecycle Stage Name</label>
+            <input id="lc-name" name="name" placeholder="e.g. In Service" [(ngModel)]="form.name" />
+            @if (errors.name) { <small>{{ errors.name }}</small> }
+          </div>
+          <div class="field" [class.invalid]="errors.sequence">
+            <label for="lc-seq"><span class="req">*</span> Sequence</label>
+            <input id="lc-seq" name="sequence" type="number" min="1" step="1" [(ngModel)]="form.sequence" />
+            @if (errors.sequence) { <small>{{ errors.sequence }}</small> }
+          </div>
+          <div class="field" [class.invalid]="errors.color">
+            <label for="lc-color"><span class="req">*</span> Color</label>
+            <div class="color-field">
+              <input type="color" name="colorPicker" [ngModel]="pickerColor" (ngModelChange)="form.color = $event.toUpperCase()" aria-label="Pick colour" />
+              <input id="lc-color" type="text" name="color" maxlength="7" [(ngModel)]="form.color" />
+            </div>
+            @if (errors.color) { <small>{{ errors.color }}</small> }
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="lc-desc">Description</label>
+          <textarea id="lc-desc" name="description" rows="3" placeholder="What this stage means for an asset" [(ngModel)]="form.description"></textarea>
+        </div>
+
+        <div class="field">
+          <span class="field__label">Status</span>
+          <div class="radios">
+            <label><input type="radio" name="status" value="Active" [(ngModel)]="form.status" /> Active</label>
+            <label><input type="radio" name="status" value="Inactive" [(ngModel)]="form.status" /> Inactive</label>
+          </div>
+        </div>
+
+        <div class="toggles">
+          <label class="toggle">
+            <span><strong>Terminal stage</strong><small>Closes the lifecycle; assets in this stage cannot move to another stage.</small></span>
+            <input type="checkbox" name="terminal" [ngModel]="form.terminal" (ngModelChange)="onTerminalChange($event)" />
+          </label>
+        </div>
+      }
+
+      @case ('transitions') {
+        <div class="rules">
+          <fieldset [class.invalid]="errors.previous">
+            <legend>Allowed previous stages</legend>
+            @for (o of others; track o.code) {
+              <label class="rule" [class.rule--off]="o.terminal">
+                <input type="checkbox" [checked]="has(previous, o.code)" [disabled]="o.terminal && !has(previous, o.code)" (change)="togglePrevious(o.code)" />
+                <i [style.background]="o.color"></i>{{ o.name }}
+              </label>
+            } @empty { <span class="muted">No other stages yet.</span> }
+          </fieldset>
+          <fieldset [class.invalid]="errors.next" [disabled]="form.terminal">
+            <legend>Allowed next stages</legend>
+            @if (form.terminal) {
+              <span class="muted">Terminal stages have no next stages.</span>
+            } @else {
+              @for (o of others; track o.code) {
+                <label class="rule"><input type="checkbox" [checked]="has(form.next, o.code)" (change)="toggle('next', o.code)" />
+                  <i [style.background]="o.color"></i>{{ o.name }}</label>
+              } @empty { <span class="muted">No other stages yet.</span> }
+            }
+          </fieldset>
+        </div>
+        @if (errors.previous) { <small class="form-error">{{ errors.previous }}</small> }
+        @if (errors.next) { <small class="form-error">{{ errors.next }}</small> }
+        <p class="hint">Changing the previous stages updates those stages' allowed next stages when you save.</p>
+
+        <span class="section-title">Applicable Asset Categories</span>
+        <p class="hint">Leave all unselected to apply this stage to every category.</p>
+        <div class="chips" role="group" aria-label="Applicable asset categories">
+          @for (c of categories; track c) {
+            <button type="button" class="chip" [class.on]="has(form.categories, c)" [attr.aria-pressed]="has(form.categories, c)" (click)="toggle('categories', c)">{{ c }}</button>
+          }
+        </div>
+      }
+
+      @case ('rules') {
+        <span class="section-title">Mandatory Fields</span>
+        <div class="chips" role="group" aria-label="Mandatory fields">
+          @for (f of fieldOptions; track f) {
+            <button type="button" class="chip" [class.on]="has(form.mandatoryFields, f)" [attr.aria-pressed]="has(form.mandatoryFields, f)" (click)="toggle('mandatoryFields', f)">{{ f }}</button>
+          }
+        </div>
+
+        <div class="toggles">
+          <label class="toggle">
+            <span><strong>Approval required</strong><small>Moving an asset into this stage needs an approval.</small></span>
+            <input type="checkbox" name="approvalRequired" [(ngModel)]="form.approvalRequired" />
+          </label>
+        </div>
+        @if (form.approvalRequired) {
+          <div class="field" [class.invalid]="errors.approvalWorkflow">
+            <label for="lc-wf"><span class="req">*</span> Approval Workflow</label>
+            <input id="lc-wf" name="approvalWorkflow" list="lc-wf-templates" placeholder="Pick a template or type a name" [(ngModel)]="form.approvalWorkflow" />
+            <datalist id="lc-wf-templates">
+              @for (w of workflowTemplates; track w) { <option [value]="w"></option> }
+            </datalist>
+            @if (errors.approvalWorkflow) { <small>{{ errors.approvalWorkflow }}</small> }
+          </div>
+        }
+
+        <span class="section-title">Required Documents</span>
+        <div class="tags">
+          @for (d of form.requiredDocuments; track d) {
+            <span class="tag">{{ d }}<button type="button" (click)="removeDocument(d)" [attr.aria-label]="'Remove ' + d"><lucide-icon [img]="icons.X" [size]="12"></lucide-icon></button></span>
+          }
+          <input name="docDraft" placeholder="Type a document and press Enter" aria-label="Add required document" [(ngModel)]="docDraft" (keydown.enter)="addDocument($event)" (blur)="addDocument()" />
+        </div>
+
+        <span class="section-title">Automatic Actions</span>
+        <div class="chips" role="group" aria-label="Automatic actions">
+          @for (a of actionOptions; track a) {
+            <button type="button" class="chip" [class.on]="has(form.automaticActions, a)" [attr.aria-pressed]="has(form.automaticActions, a)" (click)="toggle('automaticActions', a)">{{ a }}</button>
+          }
+        </div>
+      }
+    }
+
+    <footer class="drawer__footer">
+      <button type="button" class="btn btn--ghost" (click)="cancelled.emit()">Cancel</button>
+      @if (isLastTab) {
+        <button type="submit" class="btn btn--primary">Save</button>
+      } @else {
+        <button type="button" class="btn btn--primary" (click)="next()">Next</button>
+      }
+    </footer>
+  </form>
+</aside>
