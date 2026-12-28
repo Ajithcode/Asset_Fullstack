@@ -10,6 +10,8 @@ export type ItemState = 'Active' | 'Disposed' | 'Returned';
 
 export interface ExpiryItem {
   id: number;
+  /** Server id (api mode) */
+  dbId?: string;
   code: string;
   name: string;
   spec: string;

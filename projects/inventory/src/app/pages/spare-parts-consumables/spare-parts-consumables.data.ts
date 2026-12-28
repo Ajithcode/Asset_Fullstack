@@ -4,9 +4,11 @@ import { catalogItem } from '../../kit';
 
 export type PartType = 'Spare Part' | 'Consumable';
 
-export interface PartDoc { name: string; type: string; added: string; }
+export interface PartDoc { name: string; type: string; added: string; id?: string; }
 
 export interface Part {
+  /** From the Inventory service (api mode) */
+  id?: string;
   code: string;
   name: string;
   partNo: string;
@@ -28,7 +30,7 @@ export interface Part {
   docs: PartDoc[];
 }
 
-export interface PurchaseRequest { id: string; code: string; name: string; qty: number; uom: string; supplier: string; date: string; status: 'Pending' | 'Approved'; }
+export interface PurchaseRequest { id: string; code: string; name: string; qty: number; uom: string; supplier: string; date: string; status: 'Pending' | 'Approved'; requestId?: string; }
 
 export interface Movement { date: string; type: string; ref: string; qty: number; location: string; }
 
@@ -43,6 +45,8 @@ export const TOTAL_SPARES = SAMPLE_INV_COUNTS.spares;
 export const TOTAL_CONSUMABLES = SAMPLE_INV_COUNTS.consumables;
 
 export const MONTHS = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
+/** Year of each month above */
+export const MONTH_YEARS = MONTHS.map(() => 2026);
 
 export const SPARE_CATEGORIES = ['Mechanical', 'HVAC', 'Electrical'];
 export const CONSUMABLE_CATEGORIES = ['Consumables', 'Safety (PPE)', 'Cleaning', 'Utilities', 'Chemicals'];

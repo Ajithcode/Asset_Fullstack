@@ -5,6 +5,10 @@ import {
   History, Info, List, LucideAngularModule, PencilRuler, Pencil, Plus, Search, Settings, SlidersHorizontal, Tag, Trash2, TriangleAlert, Upload, X
 } from 'lucide-angular';
 import { MkPageHead, MkToast, Toast, inr, dateLabel, downloadCsv, nextId, num } from '../../kit';
+import { InventoryApi, LIVE, detailOf, pickedFile, refusedNote } from '../../api/inventory-api';
+import {
+  LIVE_ITEMS, LIVE_MASTERS, NEXT_ITEM, addMasterEntry, attachItemDoc, itemDetail, loadItemMaster, removeMasterEntry, saveItemMaster
+} from './item-master.api';
 import {
   CATEGORY_ICON, CATEGORY_TONE, FALLBACK_ICON, Item, LedgerRow, LowStockRule, MasterEntry, MasterKey, PAGE_TEXT, SEED_ATTRIBUTES,
   SEED_CATEGORIES, SEED_GROUPS, SEED_UOMS, WAREHOUSES, buildItems, ledgerFor, locationsFor
@@ -30,6 +34,8 @@ interface ItemForm {
 })
 export class ItemMasterPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
+  private readonly prefs = this.api.settings?.itemMaster;
   protected readonly text = PAGE_TEXT;
   protected readonly crumbs = [{ label: 'Inventory', link: '/inventory' }, { label: PAGE_TEXT.crumb }];
   protected readonly icons = {
@@ -41,16 +47,16 @@ export class ItemMasterPage {
   protected readonly warehouses = WAREHOUSES;
 
   // ===== State =====
-  readonly items = signal<Item[]>(buildItems());
+  readonly items = signal<Item[]>(LIVE ? [...LIVE_ITEMS] : buildItems());
   readonly masters = {
-    categories: signal<MasterEntry[]>(SEED_CATEGORIES),
-    uoms: signal<MasterEntry[]>(SEED_UOMS),
-    attributes: signal<MasterEntry[]>(SEED_ATTRIBUTES),
-    groups: signal<MasterEntry[]>(SEED_GROUPS)
+    categories: signal<MasterEntry[]>(LIVE ? [...LIVE_MASTERS.categories] : SEED_CATEGORIES),
+    uoms: signal<MasterEntry[]>(LIVE ? [...LIVE_MASTERS.uoms] : SEED_UOMS),
+    attributes: signal<MasterEntry[]>(LIVE ? [...LIVE_MASTERS.attributes] : SEED_ATTRIBUTES),
+    groups: signal<MasterEntry[]>(LIVE ? [...LIVE_MASTERS.groups] : SEED_GROUPS)
   };
   readonly tab = signal<MainTab>('items');
   readonly detailTab = signal<DetailTab>('details');
-  readonly selectedCode = signal('ITM-100467');
+  readonly selectedCode = signal(LIVE ? LIVE_ITEMS[0]?.code ?? '' : 'ITM-100467');
   readonly checked = signal<Set<string>>(new Set());
 
   // Filters / paging
@@ -60,11 +66,11 @@ export class ItemMasterPage {
   readonly showMoreFilters = signal(false);
   readonly uomFilter = signal('');
   readonly page = signal(1);
-  readonly pageSize = signal(9);
+  readonly pageSize = signal(this.prefs?.rowsPerPage ?? 9);
   readonly pageSizes = [9, 10, 25, 50];
 
   // Settings
-  readonly lowStockRule = signal<LowStockRule>('at-or-below');
+  readonly lowStockRule = signal<LowStockRule>(this.prefs?.lowStockRule === 'below' ? 'below' : 'at-or-below');
   readonly settingsOpen = signal(false);
   settingsDraft = { pageSize: 9, lowStockRule: 'at-or-below' as LowStockRule };
 
@@ -120,8 +126,9 @@ export class ItemMasterPage {
     return `Showing ${num(from)} – ${num(Math.min(total, p * this.pageSize()))} of ${num(total)} records`;
   });
   readonly selected = computed(() => this.items().find((i) => i.code === this.selectedCode()) ?? null);
-  readonly ledger = computed<LedgerRow[]>(() => { const s = this.selected(); return s ? ledgerFor(s) : []; });
-  readonly locations = computed(() => { const s = this.selected(); return s ? locationsFor(s) : []; });
+  private readonly detail = detailOf(this.api, this.selected, (id) => itemDetail(this.api, id), { ledger: [], locations: [] });
+  readonly ledger = computed<LedgerRow[]>(() => { if (LIVE) return this.detail().ledger; const s = this.selected(); return s ? ledgerFor(s) : []; });
+  readonly locations = computed(() => { if (LIVE) return this.detail().locations; const s = this.selected(); return s ? locationsFor(s) : []; });
   readonly allPageChecked = computed(() => this.pageRows().length > 0 && this.pageRows().every((r) => this.checked().has(r.code)));
 
   /** Row counts per master entry, e.g. items per category */
@@ -160,6 +167,14 @@ export class ItemMasterPage {
   iconOf(i: Item) { return i.icon ?? CATEGORY_ICON[i.category] ?? FALLBACK_ICON; }
   isNum(p: number | '…'): p is number { return p !== '…'; }
 
+  /** Reads the items and lists again after a change, keeping (or moving) the selection */
+  private async reload(code = this.selectedCode()): Promise<void> {
+    await loadItemMaster(this.api);
+    this.items.set([...LIVE_ITEMS]);
+    (Object.keys(LIVE_MASTERS) as MasterKey[]).forEach((k) => this.masters[k].set([...LIVE_MASTERS[k]]));
+    this.selectedCode.set(LIVE_ITEMS.some((i) => i.code === code) ? code : this.filtered()[0]?.code ?? '');
+  }
+
   // ===== Table interactions =====
   setFilter(which: 'search' | 'category' | 'status' | 'uom', value: string): void {
     ({ search: this.search, category: this.category, status: this.status, uom: this.uomFilter })[which].set(value);
@@ -181,6 +196,15 @@ export class ItemMasterPage {
   }
   setActiveForChecked(active: boolean): void {
     const codes = this.checked();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.put('item-master/status', { itemIds: this.items().filter((i) => codes.has(i.code)).map((i) => i.id), status: active ? 'Active' : 'Inactive' });
+        await this.reload();
+        this.checked.set(new Set());
+        return `${codes.size} item(s) ${active ? 'activated' : 'deactivated'}`;
+      });
+      return;
+    }
     this.items.update((list) => list.map((i) => (codes.has(i.code) ? { ...i, active } : i)));
     this.toast.show(`${codes.size} item(s) ${active ? 'activated' : 'deactivated'}`);
     this.checked.set(new Set());
@@ -194,6 +218,15 @@ export class ItemMasterPage {
   toggleActive(): void {
     const s = this.selected();
     if (!s) return;
+    if (LIVE) {
+      this.menuOpen.set(false);
+      void this.api.run(async () => {
+        await this.api.put('item-master/status', { itemIds: [s.id], status: s.active ? 'Inactive' : 'Active' });
+        await this.reload();
+        return `${s.code} ${s.active ? 'deactivated' : 'activated'}`;
+      });
+      return;
+    }
     this.patch(s.code, { active: !s.active });
     this.menuOpen.set(false);
     this.toast.show(`${s.code} ${s.active ? 'deactivated' : 'activated'}`);
@@ -201,6 +234,16 @@ export class ItemMasterPage {
   deleteSelected(): void {
     const s = this.selected();
     if (!s) return;
+    if (LIVE) {
+      this.confirmDelete.set(false);
+      this.menuOpen.set(false);
+      void this.api.run(async () => {
+        await this.api.delete(`item-master/${s.id}`);
+        await this.reload();
+        return `${s.code} deleted`;
+      });
+      return;
+    }
     this.items.update((list) => list.filter((i) => i.code !== s.code));
     this.selectedCode.set(this.filtered()[0]?.code ?? '');
     this.confirmDelete.set(false);
@@ -212,6 +255,16 @@ export class ItemMasterPage {
   }
   attachDoc(event: Event): void {
     const s = this.selected();
+    if (LIVE) {
+      const file = pickedFile(event);
+      if (!s || !file) return;
+      void this.api.run(async () => {
+        await attachItemDoc(this.api, s.id!, file);
+        await this.reload();
+        return `${file.name} attached to ${s.code}`;
+      });
+      return;
+    }
     readFileInput(event, (_text, name) => {
       if (!s) return;
       this.patch(s.code, { docs: [...s.docs, { name, type: 'Attachment', added: dateLabel() }] });
@@ -220,6 +273,15 @@ export class ItemMasterPage {
   }
   removeDoc(name: string): void {
     const s = this.selected();
+    if (LIVE) {
+      const doc = s?.docs.find((d) => d.name === name);
+      if (!s || !doc) return;
+      void this.api.run(async () => {
+        await this.api.delete(`item-master/${s.id}/documents/${doc.id}`);
+        await this.reload();
+      });
+      return;
+    }
     if (s) this.patch(s.code, { docs: s.docs.filter((d) => d.name !== name) });
   }
 
@@ -231,7 +293,7 @@ export class ItemMasterPage {
     };
   }
   openAdd(): void {
-    this.form = { ...this.blankForm(), code: nextId(this.items().map((i) => i.code), 'ITM-', 6) };
+    this.form = { ...this.blankForm(), code: LIVE ? NEXT_ITEM.code : nextId(this.items().map((i) => i.code), 'ITM-', 6) };
     this.editingCode.set(null);
     this.submitted.set(false);
     this.drawerOpen.set(true);
@@ -276,6 +338,19 @@ export class ItemMasterPage {
     if (!existing) {
       item.specs = [f.brand && { label: 'Brand', value: f.brand }, f.model && { label: 'Model', value: f.model }]
         .filter((s): s is { label: string; value: string } => !!s);
+    }
+    if (LIVE) {
+      void this.api.run(async () => {
+        const saved = await saveItemMaster(this.api, item, existing);
+        const code = saved.itemCode ?? saved.item?.itemCode ?? item.code;
+        if (!existing) this.clearFilters();
+        await this.reload(code);
+        this.drawerOpen.set(false);
+        return existing ? `${code} updated` : `${code} – ${item.name} added`;
+      });
+      return;
+    }
+    if (!existing) {
       this.items.update((list) => [item, ...list]);
       this.clearFilters();
     } else {
@@ -295,6 +370,13 @@ export class ItemMasterPage {
     this.setPageSize(this.settingsDraft.pageSize);
     this.lowStockRule.set(this.settingsDraft.lowStockRule);
     this.settingsOpen.set(false);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.saveSettings({ itemMaster: { rowsPerPage: this.pageSize(), lowStockRule: this.lowStockRule() } });
+        return 'Item master settings saved';
+      });
+      return;
+    }
     this.toast.show('Item master settings saved');
   }
 
@@ -308,6 +390,17 @@ export class ItemMasterPage {
     const name = this.masterDraft.name.trim();
     if (!name) { this.masterError.set('Name is required'); return; }
     if (this.masters[key]().some((m) => m.name.toLowerCase() === name.toLowerCase())) { this.masterError.set(`"${name}" already exists`); return; }
+    if (LIVE) {
+      const entry: MasterEntry = { name, description: this.masterDraft.description.trim() };
+      void this.api.run(async () => {
+        await addMasterEntry(this.api, key, entry);
+        await this.reload();
+        this.masterDraft = { name: '', description: '' };
+        this.masterError.set('');
+        return `${name} added`;
+      });
+      return;
+    }
     this.masters[key].update((l) => [...l, { name, description: this.masterDraft.description.trim() }]);
     this.masterDraft = { name: '', description: '' };
     this.masterError.set('');
@@ -315,6 +408,15 @@ export class ItemMasterPage {
   }
   removeMaster(key: MasterKey, name: string): void {
     if (this.masterCount(key, name).items) { this.toast.show(`${name} is used by items and cannot be removed`); return; }
+    if (LIVE) {
+      const id = this.masters[key]().find((m) => m.name === name)?.id;
+      if (id) void this.api.run(async () => {
+        await removeMasterEntry(this.api, key, id);
+        await this.reload();
+        return `${name} removed`;
+      });
+      return;
+    }
     this.masters[key].update((l) => l.filter((m) => m.name !== name));
     this.toast.show(`${name} removed`);
   }
@@ -337,13 +439,22 @@ export class ItemMasterPage {
         codes.push(code);
         const reorderLevel = Number(r['reorder level']) || 0;
         added.push({
-          code, name, category: r['category'] || 'Spares', group: r['item group'] || '', uom: r['uom'] || 'Nos',
+          code, name, category: r['category'] || (LIVE ? this.masters.categories()[0]?.name ?? '' : 'Spares'), group: r['item group'] || '', uom: r['uom'] || 'Nos',
           stock: Number(r['current stock']) || 0, reserved: 0, onOrder: 0, reorderLevel, reorderQty: reorderLevel * 2, leadDays: 7,
           unitPrice: Number(r['unit price']) || 0, active: (r['status'] || '').toLowerCase() !== 'inactive', description: '',
           brand: '', model: '', specs: [], attributes: [], remarks: '', docs: []
         });
       }
       if (!added.length) { this.toast.show('No item rows found – expected columns Item Code, Item Name, Category, UoM, Current Stock'); return; }
+      if (LIVE) {
+        void this.api.run(async () => {
+          const r = await this.api.each(added, (i) => saveItemMaster(this.api, i));
+          this.clearFilters();
+          await this.reload();
+          return `Imported ${r.saved} item(s)${refusedNote(r)}`;
+        });
+        return;
+      }
       this.items.update((list) => [...added, ...list]);
       this.clearFilters();
       this.toast.show(`Imported ${added.length} item(s)`);

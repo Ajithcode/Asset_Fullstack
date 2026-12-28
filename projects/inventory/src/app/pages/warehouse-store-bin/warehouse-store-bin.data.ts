@@ -17,6 +17,11 @@ export interface Warehouse {
   /** Item lines flagged by the reorder engine (not derivable from bin totals) */
   belowReorder: number;
   outOfStock: number;
+  /** From the Inventory service (api mode) */
+  id?: string;
+  image?: string;
+  /** Stock in the warehouse outside its bins */
+  unbinned?: number;
 }
 
 export interface Store {
@@ -26,6 +31,7 @@ export interface Store {
   type: string;
   inCharge: string;
   status: LocStatus;
+  id?: string;
 }
 
 export interface Bin {
@@ -38,6 +44,7 @@ export interface Bin {
   /** Occupied volume in m³; drives the warehouse utilization figure */
   volume: number;
   status: LocStatus;
+  id?: string;
 }
 
 export const ROOT_NAME = 'Demo Manufacturing Co. – Main Inventory';

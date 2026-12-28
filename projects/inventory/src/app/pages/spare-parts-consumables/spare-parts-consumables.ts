@@ -6,8 +6,11 @@ import {
 } from 'lucide-angular';
 import { CartesianChart, MkPageHead, MkToast, RA_COLORS, Toast, inr, dateLabel, downloadCsv, nextId, num } from '../../kit';
 import { csvRecords, pageNumbers, readFileInput } from '../item-master/table-utils';
+import { InventoryApi, LIVE, detailOf, pickedFile, refusedNote } from '../../api/inventory-api';
+import { attachItemDoc } from '../item-master/item-master.api';
+import { LIVE_PARTS, LIVE_PRS, NEXT_CODE, loadSpareParts, partDetail, savePart } from './spare-parts-consumables.api';
 import {
-  CONSUMABLE_CATEGORIES, LOCATIONS, MONTHS, PAGE_TEXT, Part, PartType, PurchaseRequest, SEED_PRS, SPARE_CATEGORIES, SUPPLIERS, UOMS,
+  CONSUMABLE_CATEGORIES, LOCATIONS, MONTHS, MONTH_YEARS, PAGE_TEXT, Part, PartType, PurchaseRequest, SEED_PRS, SPARE_CATEGORIES, SUPPLIERS, UOMS,
   buildParts, movementsFor, partIcon
 } from './spare-parts-consumables.data';
 
@@ -29,6 +32,8 @@ interface PartForm {
 })
 export class SparePartsConsumablesPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
+  private readonly prefs = this.api.settings?.spareParts;
   protected readonly text = PAGE_TEXT;
   protected readonly crumbs = [{ label: 'Inventory', link: '/inventory' }, { label: PAGE_TEXT.crumb }];
   protected readonly icons = {
@@ -39,17 +44,18 @@ export class SparePartsConsumablesPage {
   protected readonly inr = inr;
   protected readonly partIcon = partIcon;
   protected readonly months = MONTHS;
+  protected readonly monthYears = MONTH_YEARS;
   protected readonly uoms = UOMS;
   protected readonly suppliers = SUPPLIERS;
   protected readonly locations = LOCATIONS;
   protected readonly chartFormat = (v: number) => num(v);
 
   // ===== State =====
-  readonly parts = signal<Part[]>(buildParts());
-  readonly prs = signal<PurchaseRequest[]>(SEED_PRS);
+  readonly parts = signal<Part[]>(LIVE ? [...LIVE_PARTS] : buildParts());
+  readonly prs = signal<PurchaseRequest[]>(LIVE ? [...LIVE_PRS] : SEED_PRS);
   readonly typeTab = signal<TypeTab>('all');
   readonly detailTab = signal<DetailTab>('details');
-  readonly selectedCode = signal('SP-000184');
+  readonly selectedCode = signal(LIVE ? LIVE_PARTS[0]?.code ?? '' : 'SP-000184');
   readonly checked = signal<Set<string>>(new Set());
   readonly search = signal('');
   readonly typeFilter = signal('');
@@ -57,7 +63,7 @@ export class SparePartsConsumablesPage {
   readonly showMoreFilters = signal(false);
   readonly categoryFilter = signal('');
   readonly page = signal(1);
-  readonly pageSize = signal(8);
+  readonly pageSize = signal(this.prefs?.rowsPerPage ?? 8);
   readonly pageSizes = [8, 10, 25, 50];
 
   readonly menuOpen = signal(false);
@@ -68,7 +74,7 @@ export class SparePartsConsumablesPage {
   form: PartForm = this.blankForm('Spare Part');
 
   readonly settingsOpen = signal(false);
-  readonly prQtyMode = signal<'reorder' | 'gap'>('reorder');
+  readonly prQtyMode = signal<'reorder' | 'gap'>(this.prefs?.prQtyMode === 'gap' ? 'gap' : 'reorder');
   settingsDraft = { pageSize: 8, prQtyMode: 'reorder' as 'reorder' | 'gap' };
 
   readonly detailTabs: { key: DetailTab; label: string; icon: typeof Info }[] = [
@@ -87,7 +93,7 @@ export class SparePartsConsumablesPage {
   });
   readonly categories = computed(() => {
     const t = this.typeTab();
-    return t === 'Spare Part' ? SPARE_CATEGORIES : t === 'Consumable' ? CONSUMABLE_CATEGORIES : [...SPARE_CATEGORIES, ...CONSUMABLE_CATEGORIES];
+    return t === 'Spare Part' ? SPARE_CATEGORIES : t === 'Consumable' ? CONSUMABLE_CATEGORIES : [...new Set([...SPARE_CATEGORIES, ...CONSUMABLE_CATEGORIES])];
   });
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -111,7 +117,12 @@ export class SparePartsConsumablesPage {
     return `Showing ${num(from)} – ${num(Math.min(total, this.currentPage() * this.pageSize()))} of ${num(total)} records`;
   });
   readonly allPageChecked = computed(() => this.pageRows().length > 0 && this.pageRows().every((r) => this.checked().has(r.code)));
-  readonly selected = computed(() => this.parts().find((p) => p.code === this.selectedCode()) ?? null);
+  private readonly selectedRow = computed(() => this.parts().find((p) => p.code === this.selectedCode()) ?? null);
+  private readonly detail = detailOf(this.api, this.selectedRow, (id) => partDetail(this.api, id), { consumption: [0, 0, 0, 0, 0, 0], movements: [] });
+  readonly selected = computed(() => {
+    const row = this.selectedRow();
+    return LIVE && row ? { ...row, consumption: this.detail().consumption } : row;
+  });
   readonly chartSeries = computed(() => {
     const s = this.selected();
     return s ? [{ name: 'Consumption', values: s.consumption, color: RA_COLORS.lavender, type: 'bar' as const }] : [];
@@ -124,7 +135,7 @@ export class SparePartsConsumablesPage {
     const peak = MONTHS[s.consumption.indexOf(Math.max(...s.consumption))];
     return { total, avg, cover: avg ? Math.floor(this.available(s) / (avg / 30)) : 0, peak };
   });
-  readonly movements = computed(() => { const s = this.selected(); return s ? movementsFor(s) : []; });
+  readonly movements = computed(() => { if (LIVE) return this.detail().movements; const s = this.selected(); return s ? movementsFor(s) : []; });
   readonly selectedPrs = computed(() => this.prs().filter((r) => r.code === this.selectedCode()));
 
   // ===== Helpers =====
@@ -146,6 +157,14 @@ export class SparePartsConsumablesPage {
   isNum(p: number | '…'): p is number { return p !== '…'; }
   prQty(p: Part): number {
     return this.prQtyMode() === 'gap' ? Math.max(p.reorderQty, p.reorderLevel * 2 - p.stock - p.onOrder) : p.reorderQty;
+  }
+
+  /** Reads the parts and purchase requests again after a change, keeping (or moving) the selection */
+  private async reload(code = this.selectedCode()): Promise<void> {
+    await loadSpareParts(this.api);
+    this.parts.set([...LIVE_PARTS]);
+    this.prs.set([...LIVE_PRS]);
+    this.selectedCode.set(LIVE_PARTS.some((p) => p.code === code) ? code : this.filtered()[0]?.code ?? '');
   }
 
   // ===== Table =====
@@ -175,6 +194,14 @@ export class SparePartsConsumablesPage {
   /** Raises purchase requests for every checked item that is below its reorder level */
   requestForChecked(): void {
     const targets = this.parts().filter((p) => this.checked().has(p.code) && this.stockStatus(p) !== 'In Stock');
+    if (LIVE && targets.length) {
+      void this.api.run(async () => {
+        await this.requestParts(targets);
+        this.clearChecked();
+        return `${targets.length} purchase request(s) created`;
+      });
+      return;
+    }
     targets.forEach((p) => this.addPr(p));
     this.toast.show(targets.length ? `${targets.length} purchase request(s) created` : 'None of the selected items are below level');
     this.clearChecked();
@@ -187,6 +214,15 @@ export class SparePartsConsumablesPage {
   toggleActive(): void {
     const s = this.selected();
     if (!s) return;
+    if (LIVE) {
+      this.menuOpen.set(false);
+      void this.api.run(async () => {
+        await this.api.put('spare-parts/status', { itemIds: [s.id], status: s.active ? 'Inactive' : 'Active' });
+        await this.reload();
+        return `${s.code} ${s.active ? 'deactivated' : 'activated'}`;
+      });
+      return;
+    }
     this.patch(s.code, { active: !s.active });
     this.menuOpen.set(false);
     this.toast.show(`${s.code} ${s.active ? 'deactivated' : 'activated'}`);
@@ -194,10 +230,32 @@ export class SparePartsConsumablesPage {
   deleteSelected(): void {
     const s = this.selected();
     if (!s) return;
+    if (LIVE) {
+      this.confirmDelete.set(false);
+      void this.api.run(async () => {
+        await this.api.delete(`spare-parts/${s.id}`);
+        await this.reload();
+        return `${s.code} deleted`;
+      });
+      return;
+    }
     this.parts.update((list) => list.filter((p) => p.code !== s.code));
     this.selectedCode.set(this.filtered()[0]?.code ?? '');
     this.confirmDelete.set(false);
     this.toast.show(`${s.code} deleted`);
+  }
+  private async requestParts(parts: Part[]): Promise<{ requestNumber: string; quantity: number }[]> {
+    const made = await this.api.post<{ requestNumber: string; quantity: number }[]>('spare-parts/purchase-requests', { itemIds: parts.map((p) => p.id) });
+    await this.reload();
+    return made;
+  }
+  private setPrStatus(id: string, status: 'Approved' | 'Cancelled'): void {
+    const pr = this.prs().find((r) => r.id === id);
+    void this.api.run(async () => {
+      await this.api.put(`spare-parts/purchase-requests/${pr?.requestId}/status`, { status });
+      await this.reload();
+      return `${id} ${status.toLowerCase()}`;
+    });
   }
   private addPr(p: Part): PurchaseRequest {
     const pr: PurchaseRequest = {
@@ -211,14 +269,23 @@ export class SparePartsConsumablesPage {
   createPr(): void {
     const s = this.selected();
     if (!s) return;
+    if (LIVE) {
+      void this.api.run(async () => {
+        const [pr] = await this.requestParts([s]);
+        return pr ? `${pr.requestNumber} created for ${num(pr.quantity)} ${s.uom} of ${s.name}` : undefined;
+      });
+      return;
+    }
     const pr = this.addPr(s);
     this.toast.show(`${pr.id} created for ${num(pr.qty)} ${pr.uom} of ${s.name}`);
   }
   approvePr(id: string): void {
+    if (LIVE) return this.setPrStatus(id, 'Approved');
     this.prs.update((l) => l.map((r) => (r.id === id ? { ...r, status: 'Approved' } : r)));
     this.toast.show(`${id} approved`);
   }
   cancelPr(id: string): void {
+    if (LIVE) return this.setPrStatus(id, 'Cancelled');
     const pr = this.prs().find((r) => r.id === id);
     const p = pr && this.parts().find((x) => x.code === pr.code);
     if (pr && p) this.patch(p.code, { onOrder: Math.max(0, p.onOrder - pr.qty) });
@@ -227,6 +294,16 @@ export class SparePartsConsumablesPage {
   }
   attachDoc(event: Event): void {
     const s = this.selected();
+    if (LIVE) {
+      const file = pickedFile(event);
+      if (!s || !file) return;
+      void this.api.run(async () => {
+        await attachItemDoc(this.api, s.id!, file);
+        await this.reload();
+        return `${file.name} attached`;
+      });
+      return;
+    }
     readFileInput(event, (_t, name) => {
       if (!s) return;
       this.patch(s.code, { docs: [...s.docs, { name, type: 'Attachment', added: dateLabel() }] });
@@ -235,6 +312,15 @@ export class SparePartsConsumablesPage {
   }
   removeDoc(name: string): void {
     const s = this.selected();
+    if (LIVE) {
+      const doc = s?.docs.find((d) => d.name === name);
+      if (!s || !doc) return;
+      void this.api.run(async () => {
+        await this.api.delete(`spare-parts/${s.id}/documents/${doc.id}`);
+        await this.reload();
+      });
+      return;
+    }
     if (s) this.patch(s.code, { docs: s.docs.filter((d) => d.name !== name) });
   }
 
@@ -242,10 +328,11 @@ export class SparePartsConsumablesPage {
   private blankForm(type: PartType): PartForm {
     return {
       code: '', name: '', partNo: '', type, category: '', uom: 'Nos', stock: 0, reorderLevel: null, reorderQty: null, leadDays: 7,
-      supplier: SUPPLIERS[0], unitCost: null, description: ''
+      supplier: SUPPLIERS[0] ?? '', unitCost: null, description: ''
     };
   }
   private codeFor(type: PartType): string {
+    if (LIVE) return NEXT_CODE[type];
     const prefix = type === 'Spare Part' ? 'SP-' : 'CS-';
     return nextId(this.parts().filter((p) => p.code.startsWith(prefix)).map((p) => p.code), prefix, 6);
   }
@@ -296,6 +383,16 @@ export class SparePartsConsumablesPage {
       reorderLevel: f.reorderLevel ?? 0, reorderQty: f.reorderQty ?? (f.reorderLevel ?? 0) * 2, leadDays: f.leadDays ?? 0,
       supplier: f.supplier, unitCost: f.unitCost ?? 0, description: f.description.trim()
     };
+    if (LIVE) {
+      void this.api.run(async () => {
+        const { itemCode } = await savePart(this.api, data, existing);
+        if (!existing) this.clearFilters();
+        await this.reload(itemCode);
+        this.drawerOpen.set(false);
+        return existing ? `${itemCode} updated` : `${itemCode} – ${data.name} added`;
+      });
+      return;
+    }
     if (existing) this.patch(existing.code, data);
     else { this.parts.update((l) => [data, ...l]); this.clearFilters(); }
     this.selectedCode.set(data.code);
@@ -312,6 +409,13 @@ export class SparePartsConsumablesPage {
     this.setPageSize(this.settingsDraft.pageSize);
     this.prQtyMode.set(this.settingsDraft.prQtyMode);
     this.settingsOpen.set(false);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.saveSettings({ spareParts: { rowsPerPage: this.pageSize(), prQtyMode: this.prQtyMode() } });
+        return 'Settings saved';
+      });
+      return;
+    }
     this.toast.show('Settings saved');
   }
 
@@ -336,11 +440,20 @@ export class SparePartsConsumablesPage {
         added.push({
           code, name, partNo: r['part number'] ?? '', type, category: r['category'] || (type === 'Spare Part' ? SPARE_CATEGORIES[0] : CONSUMABLE_CATEGORIES[0]),
           uom: r['uom'] || 'Nos', stock: Number(r['current stock']) || 0, reserved: 0, onOrder: 0, reorderLevel,
-          reorderQty: Number(r['reorder qty']) || reorderLevel * 2, leadDays: 7, supplier: r['preferred supplier'] || SUPPLIERS[0], unitCost: 0,
+          reorderQty: Number(r['reorder qty']) || reorderLevel * 2, leadDays: 7, supplier: r['preferred supplier'] || SUPPLIERS[0] || '', unitCost: 0,
           active: true, description: '', consumption: [0, 0, 0, 0, 0, 0], docs: []
         });
       }
       if (!added.length) { this.toast.show('No rows found – expected columns Item Code, Item Name, Type, Category, Current Stock, Reorder Level'); return; }
+      if (LIVE) {
+        void this.api.run(async () => {
+          const r = await this.api.each(added, (p) => savePart(this.api, p));
+          this.clearFilters();
+          await this.reload();
+          return `Imported ${r.saved} item(s)${refusedNote(r)}`;
+        });
+        return;
+      }
       this.parts.update((l) => [...added, ...l]);
       this.clearFilters();
       this.toast.show(`Imported ${added.length} item(s)`);

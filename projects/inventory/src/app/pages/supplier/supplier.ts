@@ -9,6 +9,8 @@ import { CartesianChart, ChartSeries, ITEM_CATALOG, Kpi, MkKpis, MkPageHead, MkT
 import {
   CATEGORIES, CATEGORY_ITEMS, CURRENCIES, MONTHS, PAYMENT_TERMS, STATUSES, SUPPLIERS, Supplier, SupplierStatus, TODAY, contacts, performanceTrend, purchaseOrders
 } from './supplier.data';
+import { InventoryApi, LIVE, detailOf, refusedNote } from '../../api/inventory-api';
+import { NO_DETAIL, loadSuppliers, saveSupplier, supplierContacts, supplierDetail } from './supplier.api';
 
 type DetailTab = 'overview' | 'contacts' | 'contracts' | 'items' | 'performance';
 type DrawerKind = 'supplier' | 'settings';
@@ -22,6 +24,12 @@ function parseIso(iso: string): Date | null {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
 
+/** Shown until the first supplier is added */
+const NO_SUPPLIER: Supplier = {
+  code: '', name: 'No supplier yet', category: '', contact: '', phone: '', email: '', address: '', status: 'Active', contractNo: '', contractStart: '', contractEnd: '',
+  paymentTerms: '', currency: '', spendYtd: 0, totalOrders: 0, onTime: 0, quality: 0, price: 0, rating: 0
+};
+
 @Component({
   selector: 'inv-supplier',
   standalone: true,
@@ -31,6 +39,8 @@ function parseIso(iso: string): Date | null {
 })
 export class SupplierPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
+  private readonly prefs = this.api.settings?.supplier;
 
   protected readonly I = { Building2, ChartColumn, CircleCheck, Clock, Coins, Download, EllipsisVertical, Eye, FileInput, FileText, Layers, Package, Pencil, Plus, Search, Settings, ShoppingCart, Truck, UserRound, Users, X };
   protected readonly crumbs = [{ label: 'Inventory', link: '/inventory' }, { label: 'Supplier' }];
@@ -46,7 +56,7 @@ export class SupplierPage {
   protected readonly pctFmt = (v: number) => `${v}%`;
 
   protected readonly suppliers = signal<Supplier[]>(SUPPLIERS.map((s) => ({ ...s })));
-  protected readonly selectedCode = signal('SUP-0001');
+  protected readonly selectedCode = signal(LIVE ? SUPPLIERS[0]?.code ?? '' : 'SUP-0001');
   protected readonly tab = signal<DetailTab>('overview');
   protected readonly checked = signal<Set<string>>(new Set());
   protected readonly rowMenu = signal<string | null>(null);
@@ -54,9 +64,9 @@ export class SupplierPage {
   protected readonly showAllPos = signal(false);
 
   // Settings
-  protected readonly expiryWindow = signal(90);
-  protected readonly defaultTerms = signal('30 Days');
-  protected readonly defaultCurrency = signal('INR');
+  protected readonly expiryWindow = signal(this.prefs?.expiryWindowDays ?? 90);
+  protected readonly defaultTerms = signal(this.prefs?.defaultPaymentTerms ?? '30 Days');
+  protected readonly defaultCurrency = signal(this.prefs?.defaultCurrency ?? 'INR');
 
   // ----- KPIs -----
   protected readonly expiringCount = computed(() => {
@@ -142,10 +152,11 @@ export class SupplierPage {
   }
 
   // ----- Selected supplier -----
-  protected readonly sel = computed(() => this.suppliers().find((s) => s.code === this.selectedCode()) ?? this.suppliers()[0]!);
-  protected readonly pos = computed(() => purchaseOrders(this.sel()));
+  protected readonly sel = computed(() => this.suppliers().find((s) => s.code === this.selectedCode()) ?? this.suppliers()[0] ?? NO_SUPPLIER);
+  private readonly detail = detailOf(this.api, this.sel, (id) => supplierDetail(this.api, id), NO_DETAIL);
+  protected readonly pos = computed(() => (LIVE ? this.detail().orders : purchaseOrders(this.sel())));
   protected readonly visiblePos = computed(() => (this.showAllPos() ? this.pos() : this.pos().slice(0, 3)));
-  protected readonly contactList = computed(() => contacts(this.sel()));
+  protected readonly contactList = computed(() => (LIVE ? supplierContacts(this.sel()) : contacts(this.sel())));
   protected readonly perf = computed(() => {
     const s = this.sel();
     return [
@@ -156,13 +167,14 @@ export class SupplierPage {
     ];
   });
   protected readonly trendSeries = computed<ChartSeries[]>(() => {
-    const t = performanceTrend(this.sel());
+    const t = LIVE ? this.detail().trend : performanceTrend(this.sel());
     return [
       { name: 'On-time Delivery %', values: t.delivery, color: RA_COLORS.purple, type: 'line', area: true },
       { name: 'Quality %', values: t.quality, color: RA_COLORS.green, type: 'line' }
     ];
   });
   protected readonly suppliedItems = computed(() => {
+    if (LIVE) return this.detail().items;
     const s = this.sel();
     const cats = CATEGORY_ITEMS[s.category] ?? [];
     const seed = Number(s.code.replace(/\D/g, ''));
@@ -204,7 +216,26 @@ export class SupplierPage {
   }
 
   // ----- Row / header actions -----
+  /** Reads the suppliers again after a change, keeping (or moving) the selection */
+  private async reload(code = this.selectedCode()): Promise<void> {
+    await loadSuppliers(this.api);
+    this.suppliers.set([...SUPPLIERS]);
+    this.selectedCode.set(SUPPLIERS.some((s) => s.code === code) ? code : SUPPLIERS[0]?.code ?? '');
+    this.goPage(this.page());
+  }
+
   protected setStatus(s: Supplier, status: SupplierStatus): void {
+    if (LIVE) {
+      this.rowMenu.set(null);
+      this.headMenu.set(false);
+      if (!s.id) return;
+      void this.api.run(async () => {
+        await this.api.put(`suppliers/${s.id}/status`, { status });
+        await this.reload();
+        return `${s.name} set to ${status}`;
+      });
+      return;
+    }
     this.suppliers.update((list) => list.map((x) => (x.code === s.code ? { ...x, status } : x)));
     this.rowMenu.set(null);
     this.headMenu.set(false);
@@ -212,6 +243,17 @@ export class SupplierPage {
   }
 
   protected remove(s: Supplier): void {
+    if (LIVE) {
+      this.rowMenu.set(null);
+      this.headMenu.set(false);
+      if (!s.id) return;
+      void this.api.run(async () => {
+        await this.api.delete(`suppliers/${s.id}`);
+        await this.reload();
+        return `${s.name} removed`;
+      });
+      return;
+    }
     this.suppliers.update((list) => list.filter((x) => x.code !== s.code));
     this.rowMenu.set(null);
     this.headMenu.set(false);
@@ -278,6 +320,22 @@ export class SupplierPage {
     if (Object.keys(e).length) return;
 
     const data = { ...f, name: f.name.trim(), contact: f.contact.trim(), email: f.email.trim(), contractNo: f.contractNo.trim() };
+    if (LIVE) {
+      const before = this.suppliers().find((s) => s.code === this.editing);
+      void this.api.run(async () => {
+        const { code } = await saveSupplier(this.api, data, before?.id);
+        if (!before) {
+          this.search.set('');
+          this.category.set('All');
+          this.status.set('All');
+        }
+        await this.reload(code);
+        if (!before) this.page.set(this.pageCount());
+        this.closeDrawer();
+        return before ? `${data.name} updated` : `Supplier ${code} added`;
+      });
+      return;
+    }
     if (this.editing) {
       const code = this.editing;
       this.suppliers.update((list) => list.map((s) => (s.code === code ? { ...s, ...data } : s)));
@@ -304,6 +362,14 @@ export class SupplierPage {
     this.expiryWindow.set(f.expiryWindow);
     this.defaultTerms.set(f.terms);
     this.defaultCurrency.set(f.currency);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.saveSettings({ supplier: { expiryWindowDays: f.expiryWindow, defaultPaymentTerms: f.terms, defaultCurrency: f.currency } });
+        this.closeDrawer();
+        return 'Supplier settings saved';
+      });
+      return;
+    }
     this.toast.show('Supplier settings saved');
     this.closeDrawer();
   }
@@ -334,6 +400,14 @@ export class SupplierPage {
           contractNo: contractNo || '', contractStart: '', contractEnd: '', paymentTerms: this.defaultTerms(), currency: this.defaultCurrency(),
           spendYtd: 0, totalOrders: 0, onTime: 0, quality: 0, price: 0, rating: 0
         });
+      }
+      if (LIVE && added.length) {
+        void this.api.run(async () => {
+          const r = await this.api.each(added, (s) => saveSupplier(this.api, s, undefined, s.code));
+          await this.reload();
+          return `Imported ${r.saved} supplier(s)${refusedNote(r)}`;
+        });
+        return;
       }
       this.suppliers.update((list) => [...list, ...added]);
       this.toast.show(added.length ? `Imported ${added.length} supplier(s)` : 'No valid rows found (needs Supplier Name and Email columns)');

@@ -13,6 +13,9 @@ import {
   DEPARTMENTS, ISSUE_HISTORY, ISSUE_TARGETS, ISSUE_TO_TYPES, ISSUE_TYPES, IssueDoc, IssueLine, IssueRecord, PROJECTS, REFERENCES, RETURNS,
   RETURN_CONDITIONS, ReturnRecord, SEED_DOC, SEED_STOCK, WORKFLOW
 } from './stock-issue.data';
+import { InventoryApi, LIVE } from '../../../api/inventory-api';
+import { placeOf, stockAt } from '../../../api/stock-docs';
+import { deleteIssue, loadIssues, postIssue, returnIssued, saveIssue } from './stock-issue.api';
 
 type Tab = 'issue' | 'history' | 'return';
 type HeaderField = 'date' | 'type' | 'warehouse' | 'store' | 'bin' | 'issueToType' | 'issueTo';
@@ -29,6 +32,7 @@ const stockKey = (bin: string, code: string) => `${bin}|${code}`;
 })
 export class StockIssuePage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
   /** Date range chosen in the header (issue history and returns, by date) */
   private readonly dateScope = inject(DateScopeService);
 
@@ -59,6 +63,7 @@ export class StockIssuePage {
   private readonly stock = signal<Record<string, number>>({ ...SEED_STOCK });
 
   protected available(code: string, bin = this.doc().bin): number {
+    if (LIVE) return stockAt(placeOf(this.doc().warehouse, this.doc().store, bin), code).available;
     return this.stock()[stockKey(bin, code)] ?? hashQty(stockKey(bin, code), 6, 120);
   }
 
@@ -192,6 +197,15 @@ export class StockIssuePage {
   protected saveDraft(): void {
     this.tried.set(true);
     if (Object.keys(this.fieldErrors()).length) return this.toast.show('Fill in the required fields to save the draft');
+    if (LIVE) {
+      void this.api.run(async () => {
+        const no = await this.store();
+        await this.reload();
+        this.historyNo.set(no);
+        return `${no} saved as draft`;
+      });
+      return;
+    }
     this.upsertHistory('Draft');
     this.toast.show(`${this.doc().no} saved as draft`);
   }
@@ -208,6 +222,21 @@ export class StockIssuePage {
     this.tried.set(true);
     if (Object.keys(this.fieldErrors()).length || this.lineErrors().length) return this.toast.show('Fix the highlighted errors before posting');
     const d = this.doc();
+    if (LIVE) {
+      const units = this.totals().qty;
+      void this.api.run(async () => {
+        const no = await this.store();
+        try {
+          await postIssue(this.api, this.doc().id!);
+        } finally {
+          await this.reload();
+        }
+        this.historyNo.set(no);
+        this.startNew();
+        return `${no} posted – ${units} units issued to ${d.issueTo}`;
+      });
+      return;
+    }
     this.stock.update((s) => {
       const next = { ...s };
       for (const l of d.lines) next[stockKey(d.bin, l.code)] = this.available(l.code) - l.qty;
@@ -217,6 +246,27 @@ export class StockIssuePage {
     this.toast.show(`${d.no} posted – ${this.totals().qty} units issued to ${d.issueTo}`);
     const no = nextId([d.no, ...this.history().map((h) => h.no)], 'SI-', 6);
     this.initial = { ...clone(d), no, date: isoDate(), reference: '', issueTo: '', remarks: '', lines: [] };
+    this.doc.set(clone(this.initial));
+    this.tried.set(false);
+    this.selected.set(new Set());
+  }
+
+  /** Saves the form as a draft; its number. The form then holds the saved document, so saving again updates it. */
+  private async store(): Promise<string> {
+    const saved = await saveIssue(this.api, this.doc());
+    this.initial = clone(saved);
+    this.doc.set(clone(saved));
+    return saved.no;
+  }
+
+  private async reload(): Promise<void> {
+    await loadIssues(this.api);
+    this.history.set(ISSUE_HISTORY.map((h) => ({ ...h, lines: [...h.lines] })));
+    this.returns.set([...RETURNS]);
+  }
+
+  private startNew(): void {
+    this.initial = { ...clone(this.doc()), id: undefined, no: SEED_DOC.no, date: isoDate(), reference: '', issueTo: '', remarks: '', lines: [] };
     this.doc.set(clone(this.initial));
     this.tried.set(false);
     this.selected.set(new Set());
@@ -261,6 +311,15 @@ export class StockIssuePage {
   }
 
   protected deleteDraft(r: IssueRecord): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await deleteIssue(this.api, r.id!);
+        await this.reload();
+        if (this.doc().id === r.id) this.startNew();
+        return `Draft ${r.no} deleted`;
+      });
+      return;
+    }
     this.history.update((h) => h.filter((x) => x.no !== r.no));
     this.toast.show(`Draft ${r.no} deleted`);
   }
@@ -316,6 +375,19 @@ export class StockIssuePage {
     if (Object.keys(this.rErrors()).length) return;
     const issue = this.issued().find((h) => h.no === this.rIssue())!;
     const line = issue.lines.find((l) => l.code === this.rCode())!;
+    if (LIVE) {
+      const back = { code: line.code, qty: this.rQty(), condition: this.rCondition(), reason: this.rReason().trim() };
+      void this.api.run(async () => {
+        const no = await returnIssued(this.api, issue.id!, back);
+        await this.reload();
+        this.rCode.set('');
+        this.rQty.set(1);
+        this.rReason.set('');
+        this.rTried.set(false);
+        return `${no}: ${back.qty} ${line.uom} of ${line.name} returned`;
+      });
+      return;
+    }
     const rec: ReturnRecord = {
       no: nextId(this.returns().map((r) => r.no), 'RT-', 6), date: isoDate(), issueNo: issue.no, code: line.code, name: line.name,
       qty: this.rQty(), uom: line.uom, condition: this.rCondition(), reason: this.rReason().trim()

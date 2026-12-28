@@ -13,6 +13,8 @@ export interface TransferLine {
 export type TransferStatus = 'Draft' | 'Pending Approval' | 'Approved';
 
 export interface TransferDoc {
+  /** Server id once saved (api mode) */
+  id?: string;
   no: string;
   date: string;
   from: string;

@@ -16,6 +16,8 @@ export interface ItemInfo {
 
 export interface Batch {
   id: string;
+  /** Server id (api mode); id is the batch / lot number */
+  dbId?: string;
   itemCode: string;
   /** Dates are yyyy-mm-dd */
   mfg: string;
@@ -30,6 +32,8 @@ export interface Batch {
 }
 
 export interface Serial {
+  /** Server id (api mode) */
+  dbId?: string;
   serial: string;
   batchId: string;
   status: SerialStatus;

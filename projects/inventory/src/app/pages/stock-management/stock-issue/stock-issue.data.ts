@@ -11,6 +11,8 @@ export interface IssueLine {
 }
 
 export interface IssueDoc {
+  /** Server id once saved (api mode) */
+  id?: string;
   no: string;
   date: string;
   type: string;
@@ -28,6 +30,7 @@ export interface IssueDoc {
 }
 
 export interface IssueRecord {
+  id?: string;
   no: string;
   date: string;
   type: string;

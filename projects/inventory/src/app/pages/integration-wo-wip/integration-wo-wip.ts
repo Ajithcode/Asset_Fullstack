@@ -9,6 +9,8 @@ import { Crumb, MkPageHead, MkToast, Toast, inr, dateLabel, downloadCsv, num, su
 import {
   DESIGN_KPIS, FLOW, MaterialRequest, REQUESTS, SYNC_POOL, Source, TRANSACTIONS, TXN_STATUSES, TXN_TYPES, Txn, TxnStatus, TxnType
 } from './integration-wo-wip.data';
+import { InventoryApi, LIVE } from '../../api/inventory-api';
+import { completeTxn, decideRequest, loadIntegration, returnToStock } from './integration-wo-wip.api';
 
 type Tab = 'txn' | 'wo' | 'wip' | 'consumption';
 
@@ -47,6 +49,7 @@ function parseIso(iso: string): Date {
 })
 export class IntegrationWoWipPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
   /** Date range chosen in the header (transactions and requests, by date); intersects the page's own From / To */
   private readonly dateScope = inject(DateScopeService);
 
@@ -79,7 +82,7 @@ export class IntegrationWoWipPage {
 
   protected readonly txns = signal<Txn[]>(TRANSACTIONS.map((t) => ({ ...t })));
   protected readonly requests = signal<MaterialRequest[]>(REQUESTS.map((r) => ({ ...r })));
-  protected readonly autoUpdates = signal(true);
+  protected readonly autoUpdates = signal(this.api.settings?.woWip.autoUpdates ?? true);
   protected readonly tab = signal<Tab>('txn');
 
   protected readonly search = signal('');
@@ -218,7 +221,25 @@ export class IntegrationWoWipPage {
   }
 
   // ===== Actions =====
+  private async reload(): Promise<void> {
+    await loadIntegration(this.api);
+    this.txns.set(TRANSACTIONS.map((t) => ({ ...t })));
+    this.requests.set(REQUESTS.map((r) => ({ ...r })));
+    this.menuFor.set(null);
+    this.viewing.set(null);
+    if (this.to() < TODAY_ISO && this.txns().some((t) => t.date > this.to())) this.to.set(TODAY_ISO);
+  }
+
   protected toggleAuto(): void {
+    if (LIVE) {
+      const on = !this.autoUpdates();
+      void this.api.run(async () => {
+        await this.api.saveSettings({ woWip: { autoUpdates: on } });
+        this.autoUpdates.set(on);
+        return on ? 'Auto stock updates enabled — WO/WIP postings update stock immediately.' : 'Auto stock updates disabled — new postings wait as Pending.';
+      });
+      return;
+    }
     this.autoUpdates.update((v) => !v);
     this.toast.show(this.autoUpdates() ? 'Auto stock updates enabled — WO/WIP postings update stock immediately.' : 'Auto stock updates disabled — new postings wait as Pending.');
   }
@@ -234,6 +255,17 @@ export class IntegrationWoWipPage {
 
   /** Pulls the next posting from the WO / WIP systems (synthetic) */
   protected syncNow(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        const txns = new Set(this.txns().map((t) => t.dbId));
+        const requests = new Set(this.requests().map((r) => r.dbId));
+        await this.reload();
+        const t = this.txns().filter((x) => !txns.has(x.dbId)).length;
+        const r = this.requests().filter((x) => !requests.has(x.dbId)).length;
+        return t + r ? `Synced: ${t} new transaction${t === 1 ? '' : 's'}, ${r} new material request${r === 1 ? '' : 's'}.` : 'Up to date with WO / WIP.';
+      });
+      return;
+    }
     const p = SYNC_POOL[this.syncCount % SYNC_POOL.length];
     this.syncCount++;
     const prefix = p.source === 'WO' ? 'WO-' : 'WIP-';
@@ -244,6 +276,14 @@ export class IntegrationWoWipPage {
   }
 
   protected complete(t: Txn): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await completeTxn(this.api, t.dbId!);
+        await this.reload();
+        return `${t.ref} · ${t.type} marked as completed.`;
+      });
+      return;
+    }
     this.txns.update((list) => list.map((x) => (x.id === t.id ? { ...x, status: 'Completed' } : x)));
     this.menuFor.set(null);
     this.viewing.set(null);
@@ -251,6 +291,14 @@ export class IntegrationWoWipPage {
   }
 
   protected returnTxn(t: Txn): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await returnToStock(this.api, t.dbId!);
+        await this.reload();
+        return t.status === 'Pending' ? `${t.ref} · ${t.type} cancelled; no stock had moved.` : `${num(t.qty)} ${t.uom} of ${t.name} returned to stock from ${t.ref}.`;
+      });
+      return;
+    }
     this.txns.update((list) => list.map((x) => (x.id === t.id ? { ...x, status: 'Returned' } : x)));
     this.menuFor.set(null);
     this.viewing.set(null);
@@ -258,6 +306,14 @@ export class IntegrationWoWipPage {
   }
 
   protected approve(r: MaterialRequest): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await decideRequest(this.api, r.dbId!, 'approve');
+        await this.reload();
+        return `${r.id} approved — ${r.action} ${r.ref} created (${!this.autoUpdates() ? 'Pending' : r.action === 'Reservation' ? 'Reserved' : 'Completed'}).`;
+      });
+      return;
+    }
     this.requests.update((list) => list.map((x) => (x.id === r.id ? { ...x, status: 'Approved' } : x)));
     const txn = this.addTxn({
       date: TODAY_ISO, source: r.source, ref: r.ref, type: r.action, code: r.code, name: r.name, qty: r.qty, uom: r.uom, unitCost: r.unitCost, by: r.requestedBy
@@ -266,6 +322,14 @@ export class IntegrationWoWipPage {
   }
 
   protected reject(r: MaterialRequest): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await decideRequest(this.api, r.dbId!, 'reject');
+        await this.reload();
+        return `${r.id} rejected.`;
+      });
+      return;
+    }
     this.requests.update((list) => list.map((x) => (x.id === r.id ? { ...x, status: 'Rejected' } : x)));
     this.toast.show(`${r.id} rejected.`);
   }

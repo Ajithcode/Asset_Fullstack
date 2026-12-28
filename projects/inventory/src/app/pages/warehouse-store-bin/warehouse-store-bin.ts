@@ -7,6 +7,8 @@ import {
 } from 'lucide-angular';
 import { CartesianChart, ChartSeries, GaugeChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, downloadCsv, nextId, num, sumBy } from '../../kit';
 import { BINS, Bin, LocStatus, ROOT_NAME, STORES, STORE_TYPES, Store as StoreRec, WAREHOUSES, WAREHOUSE_TYPES, Warehouse } from './warehouse-store-bin.data';
+import { InventoryApi, LIVE, refusedNote } from '../../api/inventory-api';
+import { NEXT_WAREHOUSE, addBin, addStore, loadWarehouses, saveWarehouse } from './warehouse-store-bin.api';
 
 type TopTab = 'stores' | 'bins' | 'hierarchy' | 'capacity';
 type DetailTab = 'details' | 'stores' | 'bins' | 'stock' | 'util';
@@ -33,6 +35,16 @@ interface StoreSummary {
 
 const ROOT = 'ROOT';
 
+/** Stored warehouse images by code (api mode) */
+function imagesOf(): Record<string, string> {
+  return Object.fromEntries(WAREHOUSES.filter((w) => w.image).map((w) => [w.code, w.image!]));
+}
+
+/** Shown until the first warehouse is added */
+const NO_WAREHOUSE: Warehouse = {
+  code: '', name: 'No warehouse yet', location: '', type: '', inCharge: '', contact: '', capacityVolume: 0, capacityItems: 0, status: 'Active', belowReorder: 0, outOfStock: 0
+};
+
 @Component({
   selector: 'inv-warehouse-store-bin',
   standalone: true,
@@ -42,6 +54,8 @@ const ROOT = 'ROOT';
 })
 export class WarehouseStoreBinPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
+  private readonly prefs = this.api.settings?.warehouse;
 
   protected readonly I = {
     WarehouseIcon, LayoutGrid, Network, ChartColumn, FolderOpen, Folder, Search, Funnel, ChevronDown, ChevronRight, Store, Info, Boxes,
@@ -60,20 +74,20 @@ export class WarehouseStoreBinPage {
 
   protected readonly topTab = signal<TopTab>('stores');
   protected readonly detailTab = signal<DetailTab>('details');
-  protected readonly selectedCode = signal('WH-01');
+  protected readonly selectedCode = signal(LIVE ? WAREHOUSES[0]?.code ?? '' : 'WH-01');
   protected readonly highlightBin = signal<string | null>(null);
   protected readonly checked = signal<Set<string>>(new Set());
-  protected readonly images = signal<Record<string, string>>({});
+  protected readonly images = signal<Record<string, string>>(imagesOf());
 
   // Utilization colour thresholds (Settings)
-  protected readonly nearFull = signal(90);
-  protected readonly healthy = signal(60);
+  protected readonly nearFull = signal(this.prefs?.nearFullPercent ?? 90);
+  protected readonly healthy = signal(this.prefs?.healthyPercent ?? 60);
 
   // ----- Location hierarchy tree -----
   protected readonly treeSearch = signal('');
   protected readonly treeStatus = signal<'All' | LocStatus>('All');
   protected readonly filterOpen = signal(false);
-  protected readonly expanded = signal<Set<string>>(new Set([ROOT, 'WH-01', 'ST-01', 'ST-02']));
+  protected readonly expanded = signal<Set<string>>(new Set(LIVE ? [ROOT, WAREHOUSES[0]?.code ?? ''] : [ROOT, 'WH-01', 'ST-01', 'ST-02']));
 
   protected readonly treeRows = computed<TreeRow[]>(() => {
     const q = this.treeSearch().trim().toLowerCase();
@@ -149,10 +163,10 @@ export class WarehouseStoreBinPage {
   }
 
   // ----- Selected warehouse -----
-  protected readonly wh = computed(() => this.warehouses().find((w) => w.code === this.selectedCode()) ?? this.warehouses()[0]!);
+  protected readonly wh = computed(() => this.warehouses().find((w) => w.code === this.selectedCode()) ?? this.warehouses()[0] ?? NO_WAREHOUSE);
   protected readonly whStores = computed(() => this.stores().filter((s) => s.warehouse === this.wh().code));
   protected readonly whBins = computed(() => this.bins().filter((b) => b.warehouse === this.wh().code));
-  protected readonly inStock = computed(() => sumBy(this.whBins(), (b) => b.itemCount));
+  protected readonly inStock = computed(() => sumBy(this.whBins(), (b) => b.itemCount) + (this.wh().unbinned ?? 0));
   protected readonly volumeUtil = computed(() => Math.round((sumBy(this.whBins(), (b) => b.volume) / (this.wh().capacityVolume || 1)) * 100));
 
   protected readonly kpis = computed<Kpi[]>(() => {
@@ -215,7 +229,28 @@ export class WarehouseStoreBinPage {
   // ----- Header kebab -----
   protected readonly whMenu = signal(false);
 
+  /** Reads the warehouses, stores and bins again after a change */
+  private async reload(): Promise<void> {
+    await loadWarehouses(this.api);
+    this.warehouses.set([...WAREHOUSES]);
+    this.stores.set([...STORES]);
+    this.bins.set([...BINS]);
+    this.images.set(imagesOf());
+  }
+
   protected toggleWarehouseStatus(): void {
+    if (LIVE) {
+      const w = this.wh();
+      if (!w.id) return;
+      const status: LocStatus = w.status === 'Active' ? 'Inactive' : 'Active';
+      this.whMenu.set(false);
+      void this.api.run(async () => {
+        await this.api.put(`warehouses/${w.id}/status`, { status });
+        await this.reload();
+        return `${w.code} marked ${status}`;
+      });
+      return;
+    }
     const code = this.wh().code;
     const next: LocStatus = this.wh().status === 'Active' ? 'Inactive' : 'Active';
     this.warehouses.update((list) => list.map((w) => (w.code === code ? { ...w, status: next } : w)));
@@ -230,6 +265,17 @@ export class WarehouseStoreBinPage {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       this.toast.show('Please choose an image file');
+      return;
+    }
+    if (LIVE) {
+      const w = this.wh();
+      input.value = '';
+      if (!w.id) return;
+      void this.api.run(async () => {
+        await saveWarehouse(this.api, { ...w, image: await this.api.upload(file) });
+        await this.reload();
+        return 'Warehouse image updated';
+      });
       return;
     }
     const code = this.wh().code;
@@ -283,7 +329,7 @@ export class WarehouseStoreBinPage {
       const wb = this.bins().filter((b) => b.warehouse === w.code);
       const items = sumBy(wb, (b) => b.itemCount);
       const volume = sumBy(wb, (b) => b.volume);
-      return { w, bins: wb.length, items, volume, itemUtil: Math.round((items / (w.capacityItems || 1)) * 100), volUtil: Math.round((volume / (w.capacityVolume || 1)) * 100) };
+      return { w, bins: wb.length, items, volume, itemUtil: w.capacityItems ? Math.round((items / w.capacityItems) * 100) : 0, volUtil: w.capacityVolume ? Math.round((volume / w.capacityVolume) * 100) : 0 };
     })
   );
 
@@ -301,8 +347,8 @@ export class WarehouseStoreBinPage {
   protected editingWh: string | null = null;
 
   protected whForm = this.blankWarehouse();
-  protected storeForm = { name: '', warehouse: 'WH-01', type: STORE_TYPES[0]!, inCharge: '' };
-  protected binForm = { code: '', name: '', warehouse: 'WH-01', store: '', itemCount: 0, capacity: null as number | null, volume: 0 };
+  protected storeForm = { name: '', warehouse: LIVE ? '' : 'WH-01', type: STORE_TYPES[0]!, inCharge: '' };
+  protected binForm = { code: '', name: '', warehouse: LIVE ? '' : 'WH-01', store: '', itemCount: 0, capacity: null as number | null, volume: 0 };
   protected settingsForm = { nearFull: 90, healthy: 60 };
 
   protected readonly formStores = signal<StoreRec[]>([]);
@@ -318,7 +364,7 @@ export class WarehouseStoreBinPage {
     const wh = this.wh().code;
     if (kind === 'warehouse') {
       this.editingWh = null;
-      this.whForm = { ...this.blankWarehouse(), code: nextId(this.warehouses().map((w) => w.code), 'WH-', 2) };
+      this.whForm = { ...this.blankWarehouse(), code: LIVE ? NEXT_WAREHOUSE.code : nextId(this.warehouses().map((w) => w.code), 'WH-', 2) };
     } else if (kind === 'store') {
       this.storeForm = { name: '', warehouse: wh, type: STORE_TYPES[0]!, inCharge: '' };
     } else if (kind === 'bin') {
@@ -376,6 +422,17 @@ export class WarehouseStoreBinPage {
     if (Object.keys(e).length) return;
 
     const data = { name: f.name.trim(), location: f.location.trim(), type: f.type, inCharge: f.inCharge.trim(), contact: f.contact.trim(), capacityVolume: f.capacityVolume!, capacityItems: f.capacityItems! };
+    if (LIVE) {
+      const before = this.warehouses().find((w) => w.code === this.editingWh);
+      void this.api.run(async () => {
+        const { code } = await saveWarehouse(this.api, { ...before, code: f.code, ...data });
+        await this.reload();
+        this.selectWarehouse(code);
+        this.closeDrawer();
+        return before ? `${code} updated` : `Warehouse ${code} added`;
+      });
+      return;
+    }
     if (this.editingWh) {
       const code = this.editingWh;
       this.warehouses.update((list) => list.map((w) => (w.code === code ? { ...w, ...data } : w)));
@@ -395,6 +452,18 @@ export class WarehouseStoreBinPage {
     if (!f.warehouse) e['warehouse'] = 'Select a warehouse';
     this.errors.set(e);
     if (Object.keys(e).length) return;
+    if (LIVE) {
+      const warehouse = this.warehouses().find((w) => w.code === f.warehouse);
+      void this.api.run(async () => {
+        const { code } = await addStore(this.api, warehouse?.id ?? '', { name: f.name.trim(), type: f.type, inCharge: f.inCharge.trim() });
+        await this.reload();
+        this.selectWarehouse(f.warehouse);
+        this.expanded.update((s) => new Set(s).add(code));
+        this.closeDrawer();
+        return `Store ${code} added to ${f.warehouse}`;
+      });
+      return;
+    }
     const code = nextId(this.stores().map((s) => s.code), 'ST-', 2);
     this.stores.update((list) => [...list, { code, name: f.name.trim(), warehouse: f.warehouse, type: f.type, inCharge: f.inCharge.trim() || '—', status: 'Active' }]);
     this.selectWarehouse(f.warehouse);
@@ -415,6 +484,22 @@ export class WarehouseStoreBinPage {
     else if ((f.itemCount ?? 0) > f.capacity) e['itemCount'] = 'Item count cannot exceed capacity';
     this.errors.set(e);
     if (Object.keys(e).length) return;
+    if (LIVE) {
+      const store = this.stores().find((s) => s.code === f.store);
+      const warehouse = this.warehouses().find((w) => w.code === f.warehouse);
+      void this.api.run(async () => {
+        await addBin(this.api, warehouse?.id ?? '', store?.id ?? '', {
+          code, name: f.name.trim(), store: f.store, warehouse: f.warehouse, itemCount: f.itemCount || 0, capacity: f.capacity!, volume: f.volume || 0, status: 'Active'
+        });
+        await this.reload();
+        this.selectWarehouse(f.warehouse);
+        this.expanded.update((s) => new Set(s).add(f.store));
+        this.highlightBin.set(code);
+        this.closeDrawer();
+        return `Bin ${code} added`;
+      });
+      return;
+    }
     this.bins.update((list) => [...list, { code, name: f.name.trim(), store: f.store, warehouse: f.warehouse, itemCount: f.itemCount || 0, capacity: f.capacity!, volume: f.volume || 0, status: 'Active' }]);
     this.selectWarehouse(f.warehouse);
     this.expanded.update((s) => new Set(s).add(f.store));
@@ -432,6 +517,14 @@ export class WarehouseStoreBinPage {
     if (Object.keys(e).length) return;
     this.healthy.set(f.healthy);
     this.nearFull.set(f.nearFull);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.saveSettings({ warehouse: { healthyPercent: f.healthy, nearFullPercent: f.nearFull } });
+        this.closeDrawer();
+        return 'Settings saved';
+      });
+      return;
+    }
     this.toast.show('Settings saved');
     this.closeDrawer();
   }
@@ -458,6 +551,17 @@ export class WarehouseStoreBinPage {
         if (!code || !name || !st || known.has(code.toUpperCase())) continue;
         known.add(code.toUpperCase());
         added.push({ code: code.toUpperCase(), name, store: st.code, warehouse: warehouse || st.warehouse, itemCount: Number(items) || 0, capacity: Number(capacity) || 0, volume: 0, status: status === 'Inactive' ? 'Inactive' : 'Active' });
+      }
+      if (LIVE && added.length) {
+        void this.api.run(async () => {
+          const r = await this.api.each(added, (b) => {
+            const store = this.stores().find((s) => s.code === b.store);
+            return addBin(this.api, this.warehouses().find((w) => w.code === store?.warehouse)?.id ?? '', store?.id ?? '', b);
+          });
+          await this.reload();
+          return `Imported ${r.saved} bin(s)${refusedNote(r)}`;
+        });
+        return;
       }
       this.bins.update((list) => [...list, ...added]);
       this.toast.show(added.length ? `Imported ${added.length} bin(s)` : 'No new bins found (columns: Bin Code, Bin Name, Store, Warehouse, Item Count, Capacity)');

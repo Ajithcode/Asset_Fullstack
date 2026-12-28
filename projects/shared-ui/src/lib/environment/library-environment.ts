@@ -58,6 +58,8 @@ export const environment = {
   sharedPlatformApiUrl: svc(5540),
   // Movement & Custody service (5510)
   movementCustodyApiUrl: svc(5510),
+  // Inventory service (5550)
+  inventoryApiUrl: svc(5550),
   // Project / site-hierarchy endpoints: gateway
   projectApiUrl: svc(5296),
 

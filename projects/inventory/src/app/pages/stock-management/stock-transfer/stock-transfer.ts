@@ -9,6 +9,9 @@ import { Attachments, DocFile, ItemPicker, QtyStepper, ScanBar, hashQty, isoDate
 import {
   DEFAULT_SETTINGS, SEED_DOC, SEED_STOCK, TRANSFER_POINTS, TRANSFER_TYPES, TransferDoc, TransferLine, TransferSettings, TransferStatus, USED_NUMBERS, WORKFLOW
 } from './stock-transfer.data';
+import { InventoryApi, LIVE } from '../../../api/inventory-api';
+import { loadStock, pointOf, stockAt } from '../../../api/stock-docs';
+import { actOnTransfer, blankTransfer, deleteTransfer, saveTransfer, saveTransferSettings } from './stock-transfer.api';
 
 type Field = 'date' | 'from' | 'to' | 'type';
 
@@ -24,6 +27,7 @@ const STAGE: Record<TransferStatus, number> = { Draft: 1, 'Pending Approval': 2,
 })
 export class StockTransferPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
 
   protected readonly crumbs: Crumb[] = [
     { label: 'Inventory', link: '/inventory' },
@@ -62,7 +66,29 @@ export class StockTransferPage {
 
   protected availableAt(location: string, code: string): number {
     if (!location) return 0;
+    if (LIVE) return this.liveAvailable(location, code);
     return this.stock[`${location}|${code}`] ?? hashQty(`${location}|${code}`, 10, 150);
+  }
+
+  /** What already lies in a store is not moved again when its own warehouse is the source. */
+  private liveAvailable(location: string, code: string): number {
+    const at = pointOf(location);
+    const to = pointOf(this.doc().to);
+    const there = location === this.doc().from && !at.storeId && to.storeId && to.warehouseId === at.warehouseId ? stockAt(to, code).available : 0;
+    return stockAt(at, code).available - there;
+  }
+
+  private show(d: TransferDoc): void {
+    this.initial = clone(d);
+    this.doc.set(clone(d));
+    this.tried.set(false);
+    this.selected.set(new Set());
+  }
+
+  private async store(): Promise<TransferDoc> {
+    const saved = await saveTransfer(this.api, this.doc(), this.initial.files);
+    this.show(saved);
+    return saved;
   }
 
   protected readonly fieldErrors = computed(() => {
@@ -150,6 +176,13 @@ export class StockTransferPage {
   // ===== Header actions =====
 
   protected newTransfer(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.show(await blankTransfer(this.api));
+        return `New transfer ${this.doc().no} started`;
+      });
+      return;
+    }
     const no = nextId([...this.used(), this.doc().no], 'ST-', 6);
     this.used.update((u) => [...u, no]);
     this.initial = { no, date: isoDate(), from: '', to: '', type: this.settings().defaultType, reference: '', remarks: '', lines: [], files: [], status: 'Draft' };
@@ -202,6 +235,16 @@ export class StockTransferPage {
   }
 
   protected saveSettings(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await saveTransferSettings(this.api, this.draftSettings());
+        this.settings.set({ ...this.draftSettings() });
+        Object.assign(DEFAULT_SETTINGS, this.settings());
+        this.settingsOpen.set(false);
+        return 'Transfer settings saved';
+      });
+      return;
+    }
     this.settings.set({ ...this.draftSettings() });
     this.settingsOpen.set(false);
     this.toast.show('Transfer settings saved');
@@ -212,6 +255,10 @@ export class StockTransferPage {
   protected saveDraft(): void {
     this.tried.set(true);
     if (Object.keys(this.fieldErrors()).length) return this.toast.show('Fill in the required fields to save the draft');
+    if (LIVE) {
+      void this.api.run(async () => `${(await this.store()).no} saved as draft`);
+      return;
+    }
     this.initial = clone(this.doc());
     this.toast.show(`${this.doc().no} saved as draft`);
   }
@@ -219,6 +266,18 @@ export class StockTransferPage {
   protected submit(): void {
     this.tried.set(true);
     if (Object.keys(this.fieldErrors()).length || this.lineErrors().length) return this.toast.show('Fix the highlighted errors before submitting');
+    if (LIVE) {
+      const units = this.totals().qty;
+      this.menuOpen.set(false);
+      void this.api.run(async () => {
+        const { id } = await this.store();
+        const sent = await actOnTransfer(this.api, id!, 'submit');
+        this.show(sent);
+        await loadStock(this.api);
+        return sent.status === 'Approved' ? `${sent.no} approved – ${units} units transferred` : `${sent.no} submitted for approval`;
+      });
+      return;
+    }
     const status: TransferStatus = this.settings().requireApproval ? 'Pending Approval' : 'Approved';
     this.patch('status', status);
     this.menuOpen.set(false);
@@ -226,11 +285,26 @@ export class StockTransferPage {
   }
 
   protected approve(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.show(await actOnTransfer(this.api, this.doc().id!, 'approve'));
+        await loadStock(this.api);
+        return `${this.doc().no} approved by manager`;
+      });
+      return;
+    }
     this.patch('status', 'Approved');
     this.toast.show(`${this.doc().no} approved by manager`);
   }
 
   protected cancel(): void {
+    if (LIVE && this.doc().status === 'Pending Approval') {
+      void this.api.run(async () => {
+        this.show(await actOnTransfer(this.api, this.doc().id!, 'withdraw'));
+        return `${this.doc().no} is a draft again`;
+      });
+      return;
+    }
     this.doc.set(clone(this.initial));
     this.tried.set(false);
     this.selected.set(new Set());
@@ -240,6 +314,16 @@ export class StockTransferPage {
 
   protected duplicate(): void {
     const copy = clone(this.doc());
+    if (LIVE) {
+      this.menuOpen.set(false);
+      void this.api.run(async () => {
+        const blank = await blankTransfer(this.api);
+        // Stored files belong to the original
+        this.show({ ...copy, id: undefined, no: blank.no, date: blank.date, status: 'Draft', files: copy.files.map((f) => ({ ...f, id: undefined })) });
+        return `Duplicated as ${blank.no}`;
+      });
+      return;
+    }
     const no = nextId([...this.used(), copy.no], 'ST-', 6);
     this.used.update((u) => [...u, no]);
     this.initial = { ...copy, no, date: isoDate(), status: 'Draft' };
@@ -252,6 +336,14 @@ export class StockTransferPage {
     const no = this.doc().no;
     this.menuOpen.set(false);
     this.confirmDelete.set(false);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await deleteTransfer(this.api, this.doc());
+        this.show(await blankTransfer(this.api));
+        return `${no} deleted`;
+      });
+      return;
+    }
     this.newTransfer();
     this.toast.show(`${no} deleted`);
   }

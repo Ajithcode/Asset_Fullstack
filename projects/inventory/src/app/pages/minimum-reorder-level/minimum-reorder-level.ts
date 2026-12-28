@@ -8,6 +8,8 @@ import {
   CartesianChart, ChartSeries, Crumb, ITEM_CATALOG, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, catalogItem, downloadCsv, itemIcon, num
 } from '../../kit';
 import { METHODS, ReorderItem, ReorderMethod, ReorderStatus, STATUSES, WAREHOUSES, buildReorderItems, reorderStatus } from './minimum-reorder-level.data';
+import { InventoryApi, LIVE } from '../../api/inventory-api';
+import { LIVE_LEVELS, LIVE_PREFS, importLevels, loadReorderLevels, saveLevel, warehouseIdOf } from './minimum-reorder-level.api';
 
 type DrawerKind = 'add' | 'view' | 'settings';
 
@@ -74,6 +76,7 @@ function levelErrors(f: LevelForm): Record<string, string> {
 })
 export class MinimumReorderLevelPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
   private readonly settingsCard = viewChild<ElementRef<HTMLElement>>('settingsCard');
 
   protected readonly icons = {
@@ -89,17 +92,17 @@ export class MinimumReorderLevelPage {
   protected readonly num = num;
   protected readonly statusOf = reorderStatus;
 
-  protected readonly items = signal<ReorderItem[]>(buildReorderItems());
+  protected readonly items = signal<ReorderItem[]>(LIVE ? [...LIVE_LEVELS] : buildReorderItems());
 
   protected readonly search = signal('');
   protected readonly warehouseFilter = signal('');
   protected readonly categoryFilter = signal('');
   protected readonly statusFilter = signal<'' | ReorderStatus>('');
   protected readonly page = signal(1);
-  protected readonly pageSize = signal(5);
+  protected readonly pageSize = signal(LIVE ? LIVE_PREFS.rowsPerPage : 5);
   protected readonly checked = signal<Set<number>>(new Set());
   protected readonly menuFor = signal<number | null>(null);
-  protected readonly selectedId = signal<number>(1);
+  protected readonly selectedId = signal<number>(LIVE ? LIVE_LEVELS[0]?.id ?? 0 : 1);
   /** Items queued for the next purchase request */
   protected readonly basket = signal<Set<number>>(new Set());
 
@@ -107,7 +110,8 @@ export class MinimumReorderLevelPage {
   protected readonly viewing = signal<ReorderItem | null>(null);
   protected levelForm: LevelForm = this.toLevelForm(this.items()[0]);
   protected addForm: AddForm = this.emptyAddForm();
-  protected prefs = { leadTime: 7, method: 'By Quantity' as ReorderMethod, pageSize: 5 };
+  protected prefs = LIVE ? { leadTime: LIVE_PREFS.defaultLeadTimeDays, method: LIVE_PREFS.defaultReorderMethod, pageSize: LIVE_PREFS.rowsPerPage }
+    : { leadTime: 7, method: 'By Quantity' as ReorderMethod, pageSize: 5 };
   protected prefsForm = { ...this.prefs };
   protected readonly levelErrors = signal<Record<string, string>>({});
   protected readonly addErrors = signal<Record<string, string>>({});
@@ -229,7 +233,16 @@ export class MinimumReorderLevelPage {
   }
 
   // ===== Reorder settings =====
-  private toLevelForm(r: ReorderItem): LevelForm {
+  /** Reads the levels again after a change, keeping (or moving) the selection */
+  private async reload(pick?: (r: ReorderItem) => boolean): Promise<void> {
+    await loadReorderLevels(this.api);
+    this.items.set([...LIVE_LEVELS]);
+    const next = (pick && LIVE_LEVELS.find(pick)) ?? this.selected() ?? LIVE_LEVELS[0];
+    if (next) this.select(next);
+  }
+
+  private toLevelForm(r: ReorderItem | undefined): LevelForm {
+    if (!r) return { min: null, reorder: null, max: null, reorderQty: null, leadTime: null, method: 'By Quantity' };
     return { min: r.min, reorder: r.reorder, max: r.max, reorderQty: r.reorderQty, leadTime: r.leadTime, method: r.method };
   }
 
@@ -246,6 +259,14 @@ export class MinimumReorderLevelPage {
     if (Object.keys(e).length) return;
     const f = this.levelForm;
     const updated: ReorderItem = { ...r, min: f.min!, reorder: f.reorder!, max: f.max, reorderQty: f.reorderQty!, leadTime: f.leadTime, method: f.method };
+    if (LIVE) {
+      void this.api.run(async () => {
+        await saveLevel(this.api, r.itemId!, r.warehouseId!, r.binId || r.bin, updated, r.levelId);
+        await this.reload();
+        return `Reorder settings saved for ${r.code} — status: ${reorderStatus(updated)}.`;
+      });
+      return;
+    }
     this.items.update((list) => list.map((x) => (x.id === r.id ? updated : x)));
     this.toast.show(`Reorder settings saved for ${r.code} — status: ${reorderStatus(updated)}.`);
   }
@@ -275,6 +296,20 @@ export class MinimumReorderLevelPage {
       return;
     }
     const ids = this.basket().size ? this.basket() : new Set(this.suggestions().map((r) => r.id));
+    if (LIVE) {
+      // What is already on an open purchase request is not ordered twice
+      const rows = this.items().filter((r) => ids.has(r.id) && !r.onRequest);
+      if (!rows.length) return this.toast.show('These items are already on an open purchase request.');
+      void this.api.run(async () => {
+        const pr = await this.api.post<{ requestNumber: string; lineCount: number; totalQuantity: number }>('minimum-reorder-level/purchase-requests',
+          { reorderLevelIds: rows.map((r) => r.levelId), quantities: Object.fromEntries(rows.map((r) => [r.levelId, r.reorderQty])) });
+        this.basket.set(new Set());
+        await this.reload();
+        const left = ids.size - rows.length;
+        return `Purchase request ${pr.requestNumber} created for ${pr.lineCount} item${pr.lineCount === 1 ? '' : 's'} (${num(pr.totalQuantity)} units)${left ? `; ${left} already on order` : ''}.`;
+      });
+      return;
+    }
     const qty = this.items().filter((r) => ids.has(r.id)).reduce((t, r) => t + r.reorderQty, 0);
     this.toast.show(`Purchase request created for ${n} item${n === 1 ? '' : 's'} (${num(qty)} units).`);
     this.basket.set(new Set());
@@ -282,6 +317,16 @@ export class MinimumReorderLevelPage {
 
   // ===== Row actions =====
   protected remove(r: ReorderItem): void {
+    if (LIVE) {
+      this.menuFor.set(null);
+      void this.api.run(async () => {
+        await this.api.delete(`minimum-reorder-level/${r.levelId}`);
+        this.basket.update((s) => new Set([...s].filter((id) => id !== r.id)));
+        await this.reload();
+        return `Reorder level removed for ${r.code}.`;
+      });
+      return;
+    }
     this.items.update((list) => list.filter((x) => x.id !== r.id));
     const b = new Set(this.basket());
     b.delete(r.id);
@@ -293,7 +338,7 @@ export class MinimumReorderLevelPage {
 
   // ===== Drawers =====
   private emptyAddForm(): AddForm {
-    return { code: '', warehouse: 'WH-01', bin: '', stock: null, min: null, reorder: null, max: null, reorderQty: null, leadTime: 7, method: 'By Quantity' };
+    return { code: '', warehouse: LIVE ? WAREHOUSES[0] ?? '' : 'WH-01', bin: '', stock: null, min: null, reorder: null, max: null, reorderQty: null, leadTime: 7, method: 'By Quantity' };
   }
 
   protected openAdd(): void {
@@ -329,6 +374,15 @@ export class MinimumReorderLevelPage {
     const cat = catalogItem(f.code)!;
     const levels = { stock: f.stock!, min: f.min!, reorder: f.reorder!, max: f.max, reorderQty: f.reorderQty!, leadTime: f.leadTime, method: f.method };
     const existing = this.items().find((r) => r.code === cat.code && r.warehouse === f.warehouse);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await saveLevel(this.api, cat.id!, warehouseIdOf(f.warehouse), f.bin.trim(), levels, existing?.levelId);
+        await this.reload((r) => r.code === cat.code && r.warehouse === f.warehouse);
+        this.close();
+        return existing ? `Reorder level updated for ${cat.code} in ${f.warehouse}.` : `Reorder level set for ${cat.code} — ${reorderStatus(levels)}.`;
+      });
+      return;
+    }
     if (existing) {
       this.items.update((list) => list.map((r) => (r.id === existing.id ? { ...r, ...levels, bin: f.bin.trim() } : r)));
       this.toast.show(`Reorder level updated for ${cat.code} in ${f.warehouse}.`);
@@ -351,6 +405,16 @@ export class MinimumReorderLevelPage {
     this.prefs = { ...this.prefsForm };
     this.pageSize.set(Number(this.prefs.pageSize));
     this.page.set(1);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.put('minimum-reorder-level/settings', {
+          defaultLeadTimeDays: this.prefs.leadTime, defaultReorderMethod: this.prefs.method, rowsPerPage: Number(this.prefs.pageSize)
+        });
+        this.close();
+        return 'Reorder settings saved.';
+      });
+      return;
+    }
     this.toast.show('Reorder settings saved.');
     this.close();
   }
@@ -383,6 +447,7 @@ export class MinimumReorderLevelPage {
       const list = [...this.items()];
       let updated = 0;
       let added = 0;
+      const read: ReorderItem[] = [];
       for (const line of lines.slice(1)) {
         const c = parseCsvLine(line);
         const get = (name: string) => (col(name) >= 0 ? c[col(name)] ?? '' : '');
@@ -410,8 +475,18 @@ export class MinimumReorderLevelPage {
           leadTime: numOr('Lead Time (Days)', base?.leadTime ?? null),
           method: (METHODS as string[]).includes(get('Reorder Method')) ? (get('Reorder Method') as ReorderMethod) : base?.method ?? 'By Quantity'
         };
+        read.push(row);
         if (idx >= 0) { list[idx] = row; updated++; }
         else { list.unshift(row); added++; }
+      }
+      if (LIVE) {
+        void this.api.run(async () => {
+          const message = await importLevels(this.api, read);
+          await this.reload();
+          this.page.set(1);
+          return message;
+        });
+        return;
       }
       this.items.set(list);
       this.page.set(1);

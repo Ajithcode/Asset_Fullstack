@@ -6,6 +6,8 @@ import {
 } from 'lucide-angular';
 import { ITEM_CATALOG, Kpi, MkKpis, MkPageHead, MkToast, Toast, inr, catalogItem, dateLabel, downloadCsv, itemIcon, num, sumBy } from '../../kit';
 import { CostHistory, CostRow, METHODS, METHOD_SHORT, OTHER_ITEMS, ROWS, ValuationMethod, WAREHOUSES } from './unit-cost.data';
+import { InventoryApi, LIVE, detailOf } from '../../api/inventory-api';
+import { costHistory, loadUnitCosts, openingStock, setCost } from './unit-cost.api';
 
 type DrawerKind = 'add' | 'settings';
 
@@ -35,6 +37,7 @@ interface ViewRow extends CostRow {
 })
 export class UnitCostPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
   private readonly costInput = viewChild<ElementRef<HTMLInputElement>>('costInput');
   private readonly detailsCard = viewChild<ElementRef<HTMLElement>>('detailsCard');
 
@@ -48,10 +51,10 @@ export class UnitCostPage {
   protected readonly itemIcon = itemIcon;
 
   protected readonly rows = signal<CostRow[]>(ROWS.map((r) => ({ ...r, history: [...r.history] })));
-  protected readonly selectedCode = signal('SP-000184');
+  protected readonly selectedCode = signal(LIVE ? ROWS[0]?.code ?? '' : 'SP-000184');
   protected readonly checked = signal<Set<string>>(new Set());
   protected readonly rowMenu = signal<string | null>(null);
-  protected readonly defaultMethod = signal<ValuationMethod>('Weighted Average');
+  protected readonly defaultMethod = signal<ValuationMethod>((this.api.settings?.unitCost.defaultValuationMethod as ValuationMethod) ?? 'Weighted Average');
 
   protected readonly view = computed<ViewRow[]>(() =>
     this.rows().map((r) => {
@@ -126,12 +129,24 @@ export class UnitCostPage {
   }
 
   // ----- Selected item & details form -----
-  protected readonly sel = computed<ViewRow | null>(() => this.view().find((r) => r.code === this.selectedCode()) ?? this.view()[0] ?? null);
+  private readonly selRow = computed<ViewRow | null>(() => this.view().find((r) => r.code === this.selectedCode()) ?? this.view()[0] ?? null);
+  private readonly liveHistory = detailOf<CostHistory[]>(this.api, this.selRow, (id) => costHistory(this.api, id), []);
+  protected readonly sel = computed<ViewRow | null>(() => {
+    const row = this.selRow();
+    return LIVE && row && this.liveHistory().length ? { ...row, history: this.liveHistory() } : row;
+  });
   protected form = { method: 'Weighted Average' as ValuationMethod | '', cost: 0 as number | null, date: '', remarks: '' };
   protected readonly errors = signal<Record<string, string>>({});
 
   constructor() {
     this.resetForm();
+  }
+
+  /** Reads the costs again after a change and shows the given item */
+  private async reload(code = this.selectedCode()): Promise<void> {
+    await loadUnitCosts(this.api);
+    this.rows.set([...ROWS]);
+    this.select(ROWS.some((r) => r.code === code) ? code : ROWS[0]?.code ?? '');
   }
 
   protected previousCost(r: ViewRow): number | null {
@@ -148,7 +163,8 @@ export class UnitCostPage {
   protected resetForm(): void {
     const r = this.sel();
     this.errors.set({});
-    this.form = r
+    if (LIVE) this.form = { method: r?.method ?? '', cost: r?.unitCost ?? null, date: r ? TODAY_ISO : '', remarks: '' };
+    else this.form = r
       ? { method: r.method, cost: r.unitCost, date: r.history[0]?.date ?? TODAY_ISO, remarks: r.history[0]?.source === 'Manual Update' ? 'Price revised as per latest supplier quotation.' : '' }
       : { method: '', cost: null, date: '', remarks: '' };
   }
@@ -179,6 +195,16 @@ export class UnitCostPage {
     const methodChanged = f.method !== r.method;
     if (!costChanged && !methodChanged) {
       this.toast.show('No changes to update');
+      return;
+    }
+    if (LIVE) {
+      void this.api.run(async () => {
+        const inUse = await setCost(this.api, r.id!, f.method, cost, f.date, 'Manual Update', f.remarks);
+        await this.reload();
+        if (!costChanged) return `${r.code} valuation method set to ${f.method}`;
+        return inUse === cost ? `${r.code} unit cost updated to INR ${num(cost, 2)}`
+          : `Cost recorded for ${this.dateOf(f.date)}; the later cost of INR ${num(inUse, 2)} stays in use`;
+      });
       return;
     }
     const entry: CostHistory = { cost, date: f.date, source: 'Manual Update' };
@@ -217,6 +243,15 @@ export class UnitCostPage {
   });
 
   protected removeCost(r: CostRow): void {
+    if (LIVE) {
+      this.rowMenu.set(null);
+      void this.api.run(async () => {
+        await this.api.delete(`unit-cost/${r.id}`);
+        await this.reload();
+        return `Unit cost removed for ${r.code}`;
+      });
+      return;
+    }
     this.rows.update((list) => list.filter((x) => x.code !== r.code));
     this.rowMenu.set(null);
     if (this.selectedCode() === r.code) this.select(this.rows()[0]?.code ?? '');
@@ -231,14 +266,15 @@ export class UnitCostPage {
 
   protected openAdd(): void {
     const first = this.uncosted()[0];
-    this.addForm = { code: first?.code ?? '', method: this.defaultMethod(), cost: first?.unitCost ?? null, stock: 0, warehouse: WAREHOUSES[0]!, date: TODAY_ISO };
+    this.addForm = { code: first?.code ?? '', method: this.defaultMethod(), cost: first?.unitCost || null, stock: first?.onHand ?? 0, warehouse: WAREHOUSES[0]!, date: TODAY_ISO };
     this.errors.set({});
     this.drawer.set('add');
   }
 
   protected onAddItem(code: string): void {
     this.addForm.code = code;
-    this.addForm.cost = catalogItem(code)?.unitCost ?? null;
+    this.addForm.cost = catalogItem(code)?.unitCost || null;
+    if (LIVE) this.addForm.stock = catalogItem(code)?.onHand ?? 0;
   }
 
   protected openSettings(): void {
@@ -258,8 +294,25 @@ export class UnitCostPage {
     if (f.cost === null || !(f.cost > 0)) e['addCost'] = 'Enter a unit cost above 0';
     if (f.stock === null || f.stock < 0) e['stock'] = 'Stock cannot be negative';
     if (!f.date) e['addDate'] = 'Effective date is required';
+    const held = catalogItem(f.code)?.onHand ?? 0;
+    if (LIVE && held > 0 && f.stock !== held) e['stock'] = `${num(held)} in stock; change it in Stock Adjustment`;
     this.errors.set(e);
     if (Object.keys(e).length) return;
+    if (LIVE) {
+      void this.api.run(async () => {
+        const id = catalogItem(f.code)?.id ?? '';
+        await setCost(this.api, id, f.method, f.cost!, f.date, 'Initial Cost');
+        if (f.stock && !held) await openingStock(this.api, id, f.warehouse, f.stock, f.cost!);
+        this.search.set('');
+        this.category.set('All');
+        this.warehouse.set('All');
+        this.page.set(1);
+        this.drawer.set(null);
+        await this.reload(f.code);
+        return `Unit cost added for ${f.code}`;
+      });
+      return;
+    }
     const row: CostRow = { code: f.code, method: f.method, unitCost: f.cost!, stock: f.stock || 0, warehouse: f.warehouse, history: [{ cost: f.cost!, date: f.date, source: 'Initial Cost' }] };
     this.rows.update((list) => [row, ...list]);
     this.search.set('');
@@ -274,6 +327,14 @@ export class UnitCostPage {
   protected saveSettings(): void {
     this.defaultMethod.set(this.settingsForm.method);
     this.drawer.set(null);
+    if (LIVE) {
+      const method = this.settingsForm.method;
+      void this.api.run(async () => {
+        await this.api.saveSettings({ unitCost: { defaultValuationMethod: method } });
+        return `Default valuation method: ${method}`;
+      });
+      return;
+    }
     this.toast.show(`Default valuation method: ${this.settingsForm.method}`);
   }
 
@@ -290,6 +351,15 @@ export class UnitCostPage {
     const file = input.files?.[0];
     if (!file) return;
     file.text().then((text) => {
+      if (LIVE) {
+        void this.api.run(async () => {
+          const r = await this.api.post<{ updated: number; unchanged: number; skipped: { itemCode: string | null; reason: string }[] }>('unit-cost/import', { csv: text });
+          await this.reload();
+          const s = r.skipped[0];
+          return `Import: ${r.updated} updated, ${r.unchanged} unchanged${s ? `, ${r.skipped.length} skipped (${s.itemCode ?? 'row'}: ${s.reason})` : ''}`;
+        });
+        return;
+      }
       let updated = 0;
       let added = 0;
       const list = this.rows().map((r) => ({ ...r }));

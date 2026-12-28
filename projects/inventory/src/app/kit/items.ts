@@ -15,6 +15,12 @@ export interface CatalogItem {
   /** Default unit cost (INR) when a page adds the item */
   unitCost: number;
   icon: LucideIconData;
+  /** From the Inventory service (api mode) */
+  id?: string;
+  onHand?: number;
+  reserved?: number;
+  batchTracked?: boolean;
+  onOrder?: number;
 }
 
 const CATEGORY_ICON: Record<string, LucideIconData> = {
@@ -22,11 +28,16 @@ const CATEGORY_ICON: Record<string, LucideIconData> = {
   Utilities: Funnel,
 };
 
-/** The shared sample item catalog (api mode: empty, items come from the backend). */
+/** Item thumbnail: by a word in the name, else by category. */
+export function catalogIcon(name: string, category: string): LucideIconData {
+  return /cable|wire/i.test(name) ? Cable : /fan/i.test(name) ? Fan : /vest/i.test(name) ? Shirt : /belt|wheel|caster/i.test(name) ? Wrench : CATEGORY_ICON[category] ?? Box;
+}
+
+/** The shared sample item catalog (api mode: filled from the backend, see api/lookups.ts). */
 export const ITEM_CATALOG: CatalogItem[] = mockOnly(
   () => SAMPLE_INV_ITEMS.map((i) => ({
     code: i.code, name: i.name, spec: i.spec, uom: i.uom, category: i.category, type: i.type, unitCost: i.unitCost,
-    icon: /cable|wire/i.test(i.name) ? Cable : /fan/i.test(i.name) ? Fan : /vest/i.test(i.name) ? Shirt : /belt|wheel|caster/i.test(i.name) ? Wrench : CATEGORY_ICON[i.category] ?? Box,
+    icon: catalogIcon(i.name, i.category),
   })),
   [],
 );

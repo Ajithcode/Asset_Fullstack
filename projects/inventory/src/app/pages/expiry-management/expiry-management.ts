@@ -12,6 +12,8 @@ import {
   BUCKET_COLORS, Bucket, CATEGORIES, CATEGORY_COLORS, DEFAULT_THRESHOLDS, ExpiryCategory, ExpiryItem, Thresholds, WAREHOUSES,
   buildExpiryItems, daysLeft, expiryCategoryOf, parseIso
 } from './expiry-management.data';
+import { InventoryApi, LIVE, refusedNote } from '../../api/inventory-api';
+import { LIVE_ITEMS, LIVE_SETTINGS, actOnExpiry, loadExpiryItems, saveExpiry, saveTableSettings, saveThresholds } from './expiry-management.api';
 
 type StatusFilter = '' | 'Expired' | 'Expiring' | 'Valid' | 'Disposed' | 'Returned';
 type DrawerKind = 'record' | 'alerts' | 'settings' | 'view' | 'edit';
@@ -43,6 +45,7 @@ const EMPTY_FORM: ItemForm = { code: '', batch: '', expiry: '', qty: null, wareh
 })
 export class ExpiryManagementPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
   private readonly tableCard = viewChild<ElementRef<HTMLElement>>('tableCard');
 
   protected readonly icons = {
@@ -56,7 +59,7 @@ export class ExpiryManagementPage {
   protected readonly itemIcon = itemIcon;
   protected readonly num = num;
 
-  protected readonly items = signal<ExpiryItem[]>(buildExpiryItems());
+  protected readonly items = signal<ExpiryItem[]>(LIVE ? [...LIVE_ITEMS] : buildExpiryItems());
   protected readonly thresholds = signal<Thresholds>({ ...DEFAULT_THRESHOLDS });
 
   // Filters and paging
@@ -66,7 +69,7 @@ export class ExpiryManagementPage {
   protected readonly periodFilter = signal<'' | Bucket>('');
   protected readonly statusFilter = signal<StatusFilter>('');
   protected readonly page = signal(1);
-  protected readonly pageSize = signal(5);
+  protected readonly pageSize = signal(LIVE_SETTINGS.pageSize);
   protected readonly selected = signal<Set<number>>(new Set());
   protected readonly menuFor = signal<number | null>(null);
 
@@ -74,9 +77,9 @@ export class ExpiryManagementPage {
   protected readonly drawer = signal<DrawerKind | null>(null);
   protected readonly current = signal<ExpiryItem | null>(null);
   protected form: ItemForm = { ...EMPTY_FORM };
-  protected alertForm: Thresholds & { email: boolean } = { ...DEFAULT_THRESHOLDS, email: true };
+  protected alertForm: Thresholds & { email: boolean } = { ...DEFAULT_THRESHOLDS, email: LIVE_SETTINGS.email };
   protected settingsForm = { pageSize: 5, hideClosed: false };
-  protected readonly hideClosed = signal(false);
+  protected readonly hideClosed = signal(LIVE_SETTINGS.hideClosed);
   protected readonly errors = signal<Record<string, string>>({});
 
   protected readonly active = computed(() => this.items().filter((i) => i.state === 'Active'));
@@ -245,12 +248,28 @@ export class ExpiryManagementPage {
     this.tableCard()?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
+  private async reload(): Promise<void> {
+    await loadExpiryItems(this.api);
+    this.items.set([...LIVE_ITEMS]);
+  }
+
   // ===== Row actions =====
   protected setState(rows: ExpiryItem[], state: 'Disposed' | 'Returned'): void {
     const ids = new Set(rows.filter((r) => r.state === 'Active').map((r) => r.id));
     this.menuFor.set(null);
     if (!ids.size) {
       this.toast.show('Only active items can be disposed or returned.');
+      return;
+    }
+    if (LIVE) {
+      const chosen = rows.filter((r) => ids.has(r.id));
+      void this.api.run(async () => {
+        const r = await this.api.each(chosen, (x) => actOnExpiry(this.api, x.dbId!, state === 'Disposed' ? 'Dispose' : 'Return'));
+        await this.reload();
+        this.selected.set(new Set());
+        if (!r.saved) return r.why;
+        return `${chosen.length === 1 ? chosen[0].batch : `${r.saved} items`} ${state === 'Disposed' ? 'marked as disposed' : 'returned to supplier'}${refusedNote(r) || '.'}`;
+      });
       return;
     }
     this.items.update((list) => list.map((r) => (ids.has(r.id) ? { ...r, state } : r)));
@@ -260,6 +279,15 @@ export class ExpiryManagementPage {
   }
 
   protected restore(row: ExpiryItem): void {
+    if (LIVE) {
+      this.menuFor.set(null);
+      void this.api.run(async () => {
+        await actOnExpiry(this.api, row.dbId!, 'Reopen');
+        await this.reload();
+        return `${row.batch} restored to active stock.`;
+      });
+      return;
+    }
     this.items.update((list) => list.map((r) => (r.id === row.id ? { ...r, state: 'Active' } : r)));
     this.menuFor.set(null);
     this.toast.show(`${row.batch} restored to active stock.`);
@@ -272,7 +300,7 @@ export class ExpiryManagementPage {
 
   // ===== Drawers =====
   protected openRecord(): void {
-    this.form = { ...EMPTY_FORM };
+    this.form = { ...EMPTY_FORM, warehouse: LIVE ? WAREHOUSES[0] ?? '' : EMPTY_FORM.warehouse };
     this.errors.set({});
     this.current.set(null);
     this.drawer.set('record');
@@ -334,6 +362,16 @@ export class ExpiryManagementPage {
       qty: f.qty ?? 0, warehouse: f.warehouse, bin: f.bin.trim()
     };
     const editing = this.drawer() === 'edit' ? this.current() : null;
+    if (LIVE) {
+      void this.api.run(async () => {
+        await saveExpiry(this.api, editing?.dbId, base);
+        await this.reload();
+        if (!editing) this.page.set(1);
+        this.close();
+        return editing ? `${base.batch} updated.` : `Expiry recorded for ${item.name} (${base.batch}).`;
+      });
+      return;
+    }
     if (editing) {
       this.items.update((list) => list.map((r) => (r.id === editing.id ? { ...r, ...base } : r)));
       this.toast.show(`${base.batch} updated.`);
@@ -357,12 +395,34 @@ export class ExpiryManagementPage {
     if (!e['warning'] && !e['notice'] && f.warning >= f.notice) e['notice'] = 'Must be greater than the warning threshold.';
     this.errors.set(e);
     if (Object.keys(e).length) return;
+    if (LIVE) {
+      void this.api.run(async () => {
+        await saveThresholds(this.api, f, f.email);
+        this.thresholds.set({ critical: f.critical, warning: f.warning, notice: f.notice });
+        this.close();
+        return `Alert thresholds saved: ${f.critical} / ${f.warning} / ${f.notice} days.`;
+      });
+      return;
+    }
     this.thresholds.set({ critical: f.critical, warning: f.warning, notice: f.notice });
     this.toast.show(`Alert thresholds saved: ${f.critical} / ${f.warning} / ${f.notice} days.`);
     this.close();
   }
 
   protected saveSettings(): void {
+    if (LIVE) {
+      const s = { pageSize: Number(this.settingsForm.pageSize), hideClosed: this.settingsForm.hideClosed };
+      void this.api.run(async () => {
+        await saveTableSettings(this.api, s.pageSize, s.hideClosed);
+        await this.reload();
+        this.pageSize.set(s.pageSize);
+        this.hideClosed.set(s.hideClosed);
+        this.page.set(1);
+        this.close();
+        return 'Expiry settings saved.';
+      });
+      return;
+    }
     this.pageSize.set(Number(this.settingsForm.pageSize));
     this.hideClosed.set(this.settingsForm.hideClosed);
     this.page.set(1);
