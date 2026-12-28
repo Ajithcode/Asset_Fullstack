@@ -1,0 +1,194 @@
+<div class="mdm-page" [class.mdm-page--with-form]="formOpen">
+  <div class="mdm-main">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <a [routerLink]="basePath">Master Data Management</a>
+      <span aria-hidden="true">›</span>
+      <a [routerLink]="basePath + '/asset'">Asset</a>
+      <span aria-hidden="true">›</span>
+      <strong>Asset Lifecycle Configuration</strong>
+    </nav>
+
+    <header class="head">
+      <span class="head__icon"><lucide-icon [img]="icons.GitBranch" [size]="24"></lucide-icon></span>
+      <div class="head__text">
+        <h1>Asset Lifecycle Configuration</h1>
+        <p>Define the lifecycle stages an asset moves through and the rules for each transition. Assets → Asset Lifecycle uses this configuration.</p>
+      </div>
+      <button type="button" class="btn btn--ghost head__reset" (click)="confirmReset = true">
+        <lucide-icon [img]="icons.RotateCcw" [size]="15"></lucide-icon> Reset to defaults
+      </button>
+      <button type="button" class="btn btn--primary head__add" (click)="openAdd()">
+        <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon> Add Stage
+      </button>
+    </header>
+
+    <section class="kpis kpis--4" aria-label="Lifecycle summary">
+      <div class="kpi">
+        <span class="kpi__icon kpi__icon--blue"><lucide-icon [img]="icons.List" [size]="26"></lucide-icon></span>
+        <span><small>Lifecycle Stages</small><strong>{{ stats.total }}</strong></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi__icon kpi__icon--green"><i class="kpi__dot kpi__dot--green"></i></span>
+        <span><small>Active</small><strong>{{ stats.active }}</strong></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi__icon kpi__icon--purple"><lucide-icon [img]="icons.ShieldCheck" [size]="26"></lucide-icon></span>
+        <span><small>Requiring Approval</small><strong>{{ stats.approval }}</strong></span>
+      </div>
+      <div class="kpi">
+        <span class="kpi__icon kpi__icon--grey"><lucide-icon [img]="icons.Flag" [size]="26"></lucide-icon></span>
+        <span><small>Terminal</small><strong>{{ stats.terminal }}</strong></span>
+      </div>
+    </section>
+
+    <section class="panel tmap" aria-label="Transition map">
+      <h2 class="tmap__title">Transition Map</h2>
+      <ol class="tmap__row">
+        @for (s of stages; track s.code) {
+          <li class="tmap__stage" [class.tmap__stage--off]="s.status === 'Inactive'">
+            <button type="button" class="tmap__pill" [style.background]="s.color" (click)="openEdit(s)" [attr.title]="s.description">
+              <span class="tmap__seq">{{ s.sequence }}</span>{{ s.name }}
+            </button>
+            <ul class="tmap__next">
+              @for (n of nextOf(s); track n.code) {
+                <li><span aria-hidden="true">→</span><i [style.background]="n.color"></i>{{ n.name }}</li>
+              } @empty {
+                <li class="tmap__end">{{ s.terminal ? 'End of lifecycle' : 'No next stage' }}</li>
+              }
+            </ul>
+          </li>
+        } @empty {
+          <li class="tmap__end">No stages configured.</li>
+        }
+      </ol>
+    </section>
+
+    <section class="panel">
+      <div class="filters">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+          <input name="search" placeholder="Search stage by code, name or description..." aria-label="Search stages" [(ngModel)]="search" />
+        </label>
+        <label class="filter">
+          <span>Status</span>
+          <select name="status" [(ngModel)]="status">
+            <option value="">All Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+          </select>
+        </label>
+        <button type="button" class="btn btn--link" (click)="clear()">Clear</button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="mdm-table">
+          <thead>
+            <tr>
+              <th class="center">Seq.</th>
+              <th>Stage Code</th>
+              <th>Stage Name</th>
+              <th>Previous Stages</th>
+              <th>Next Stages</th>
+              <th class="center">Approval</th>
+              <th class="center">Mandatory Fields</th>
+              <th>Status</th>
+              <th class="col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of rows; track r.code) {
+              <tr [class.is-selected]="formOpen && formStage?.code === r.code">
+                <td class="center">{{ r.sequence }}</td>
+                <td><code class="code">{{ r.code }}</code></td>
+                <td>
+                  <div class="name-cell">
+                    <span class="swatch-dot name-dot" [style.background]="r.color" aria-hidden="true"></span>
+                    <button type="button" class="name" (click)="openEdit(r)">{{ r.name }}</button>
+                    @if (r.terminal) { <span class="flag">Terminal</span> }
+                  </div>
+                </td>
+                <td>
+                  <div class="stage-list">
+                    @for (p of previousOf(r.code); track p.code) { <span class="mini" [style.border-color]="p.color">{{ p.name }}</span> }
+                    @empty { <span class="muted-dash">—</span> }
+                  </div>
+                </td>
+                <td>
+                  <div class="stage-list">
+                    @for (n of nextOf(r); track n.code) { <span class="mini" [style.border-color]="n.color">{{ n.name }}</span> }
+                    @empty { <span class="muted-dash">—</span> }
+                  </div>
+                </td>
+                <td class="center">
+                  @if (r.approvalRequired) {
+                    <span class="yes" [attr.title]="r.approvalWorkflow">Yes</span>
+                  } @else { <span class="muted-dash">No</span> }
+                </td>
+                <td class="center">{{ r.mandatoryFields.length }}</td>
+                <td><span class="pill" [attr.data-status]="r.status"><i></i>{{ r.status }}</span></td>
+                <td class="col-actions">
+                  <div class="row-actions">
+                    <button type="button" class="icon-btn" (click)="openEdit(r)" [attr.aria-label]="'Edit ' + r.name" title="Edit">
+                      <lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon>
+                    </button>
+                    <button type="button" class="icon-btn icon-btn--danger" (click)="askDelete(r)" [attr.aria-label]="'Delete ' + r.name" title="Delete">
+                      <lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="9" class="empty">No lifecycle stages match these filters.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <footer class="pager">
+        <span>Showing {{ rows.length }} of {{ stages.length }} stages</span>
+      </footer>
+    </section>
+  </div>
+
+  @if (formOpen) {
+    <app-lifecycle-form #formEl class="mdm-form" [stage]="formStage" [stages]="stages" [categories]="categories" (saved)="onSaved($event)" (cancelled)="closeForm()"></app-lifecycle-form>
+  }
+</div>
+
+@if (pendingDelete; as d) {
+  <div class="overlay" (click)="pendingDelete = null">
+    <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="lc-del-title" (click)="$event.stopPropagation()">
+      <h2 id="lc-del-title">Delete {{ d.name }}?</h2>
+      @if (previousOf(d.code).length) {
+        <p>
+          {{ previousOf(d.code).length === 1 ? 'This stage is' : 'These stages are' }} allowed to move to {{ d.name }}:
+          <strong>@for (p of previousOf(d.code); track p.code; let last = $last) { {{ p.name }}@if (!last) {, } }</strong>.
+          The transitions are removed too.
+        </p>
+      } @else {
+        <p>No other stage moves to {{ d.name }}.</p>
+      }
+      <p>Assets → Asset Lifecycle will no longer offer this stage. This can't be undone.</p>
+      <div class="confirm__actions">
+        <button type="button" class="btn btn--ghost" (click)="pendingDelete = null">Cancel</button>
+        <button type="button" class="btn btn--danger" (click)="confirmDelete()">Delete</button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (confirmReset) {
+  <div class="overlay" (click)="confirmReset = false">
+    <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="lc-reset-title" (click)="$event.stopPropagation()">
+      <h2 id="lc-reset-title">Reset to defaults?</h2>
+      <p>All lifecycle stages are replaced with the default configuration. Your changes are lost.</p>
+      <div class="confirm__actions">
+        <button type="button" class="btn btn--ghost" (click)="confirmReset = false">Cancel</button>
+        <button type="button" class="btn btn--danger" (click)="resetDefaults()">Reset</button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (toast) {
+  <div class="toast" role="status">{{ toast }}</div>
+}
