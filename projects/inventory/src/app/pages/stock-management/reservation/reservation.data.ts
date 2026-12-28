@@ -30,6 +30,9 @@ export interface RsvLine {
 export interface Attachment {
   name: string;
   sizeKb: number;
+  /** Stored with the document (api mode) */
+  id?: string;
+  url?: string;
 }
 
 export interface WorkflowStamps {
@@ -51,6 +54,8 @@ export const FREE_STOCK: Record<string, number> = mockOnly(() => Object.fromEntr
 export const ON_ORDER: Record<string, number> = mockOnly(() => Object.fromEntries(SAMPLE_INV_ITEMS.filter((i) => sampleItemStock(i) <= i.reorderLevel).map((i) => [i.code, i.reorderQty])), {});
 
 export const RESERVATION = {
+  /** Server id once saved (api mode) */
+  id: undefined as string | undefined,
   header: {
     no: 'RSV-000428',
     date: rdIso('2026-11-27'),

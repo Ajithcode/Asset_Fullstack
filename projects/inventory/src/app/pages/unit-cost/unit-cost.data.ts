@@ -11,6 +11,8 @@ export interface CostHistory {
 }
 
 export interface CostRow {
+  /** From the Inventory service (api mode) */
+  id?: string;
   code: string;
   method: ValuationMethod;
   unitCost: number;

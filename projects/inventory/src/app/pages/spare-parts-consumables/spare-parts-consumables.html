@@ -223,7 +223,7 @@
                 <tbody>
                   @for (m of months; track m; let i = $index) {
                     <tr>
-                      <td>{{ m }} 2026</td><td class="num">{{ num(s.consumption[i]) }}</td><td class="num">{{ inr(s.consumption[i] * s.unitCost) }}</td>
+                      <td>{{ m }} {{ monthYears[i] }}</td><td class="num">{{ num(s.consumption[i]) }}</td><td class="num">{{ inr(s.consumption[i] * s.unitCost) }}</td>
                       <td class="trend-cell"><div class="bar"><span [style.width.%]="trendPct(s.consumption[i])"></span></div></td>
                     </tr>
                   }

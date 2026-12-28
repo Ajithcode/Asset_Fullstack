@@ -11,9 +11,13 @@ import {
 import {
   GRN_LIST, GrnRecord, PURCHASE_ORDERS, RECEIPT_HISTORY, RECEIPT_TYPES, ReceiptDoc, ReceiptLine, ReceiptRecord, SEED_DOC, SUPPLIERS, WORKFLOW
 } from './stock-receipt.data';
+import { InventoryApi, LIVE } from '../../../api/inventory-api';
+import { advanceGrn, advanceReceipt, deleteReceipt, loadReceipts, postReceipt, saveReceipt } from './stock-receipt.api';
 
 type Tab = 'receipt' | 'history' | 'grn';
 type HeaderField = 'date' | 'type' | 'po' | 'supplier' | 'warehouse' | 'store' | 'bin';
+
+const poOptions = (): LookupOption[] => PURCHASE_ORDERS.map((p) => ({ value: p.no, label: `${p.supplier} · ${p.lines.length} lines` }));
 
 const clone = (d: ReceiptDoc): ReceiptDoc => ({ ...d, lines: d.lines.map((l) => ({ ...l })), files: [...d.files] });
 
@@ -26,6 +30,7 @@ const clone = (d: ReceiptDoc): ReceiptDoc => ({ ...d, lines: d.lines.map((l) => 
 })
 export class StockReceiptPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
   /** Date range chosen in the header (receipt history and GRNs, by date) */
   private readonly dateScope = inject(DateScopeService);
 
@@ -38,7 +43,7 @@ export class StockReceiptPage {
   protected readonly types = RECEIPT_TYPES;
   protected readonly warehouses = WAREHOUSE_NAMES;
   protected readonly suppliers = SUPPLIERS;
-  protected readonly poOptions: LookupOption[] = PURCHASE_ORDERS.map((p) => ({ value: p.no, label: `${p.supplier} · ${p.lines.length} lines` }));
+  protected poOptions: LookupOption[] = poOptions();
   protected readonly icon = itemIcon;
   protected readonly money = money;
   protected readonly inr = inr;
@@ -111,7 +116,7 @@ export class StockReceiptPage {
   }
 
   protected loadPo(o: LookupOption): void {
-    const po = PURCHASE_ORDERS.find((p) => p.no === o.value);
+    const po = PURCHASE_ORDERS.find((p) => p.no === o.value && o.label.startsWith(p.supplier)) ?? PURCHASE_ORDERS.find((p) => p.no === o.value);
     if (!po) return;
     const lines: ReceiptLine[] = po.lines.map((pl) => {
       const c = catalogItem(pl.code);
@@ -189,6 +194,15 @@ export class StockReceiptPage {
   protected saveDraft(): void {
     this.tried.set(true);
     if (Object.keys(this.fieldErrors()).length) return this.toast.show('Fill in the required fields to save the draft');
+    if (LIVE) {
+      void this.api.run(async () => {
+        const no = await this.store();
+        await this.reload();
+        this.selectedNo.set(no);
+        return `${no} saved as draft`;
+      });
+      return;
+    }
     this.upsertHistory('Draft', 0);
     this.toast.show(`${this.doc().no} saved as draft`);
   }
@@ -206,6 +220,20 @@ export class StockReceiptPage {
     if (Object.keys(this.fieldErrors()).length || this.lineErrors().length) return this.toast.show('Fix the highlighted errors before posting');
     const d = this.doc();
     const t = this.totals();
+    if (LIVE) {
+      void this.api.run(async () => {
+        const no = await this.store();
+        try {
+          await postReceipt(this.api, this.doc().id!);
+        } finally {
+          await this.reload();
+        }
+        this.selectedNo.set(no);
+        this.startNew();
+        return `${no} posted (${inr(t.value, 2)}) – sent for verification`;
+      });
+      return;
+    }
     this.upsertHistory('Posted', 1);
     this.grns.update((g) => [
       { no: nextId(g.map((x) => x.no), 'GRN-', 6), date: d.date, receipt: d.no, po: d.po, supplier: d.supplier, warehouse: d.warehouse, items: t.items, value: t.value, status: 'Pending QC' },
@@ -215,9 +243,24 @@ export class StockReceiptPage {
     this.startNew();
   }
 
+  /** Saves the form as a draft; its number. The form then holds the saved document, so saving again updates it. */
+  private async store(): Promise<string> {
+    const saved = await saveReceipt(this.api, this.doc(), this.initial.files);
+    this.initial = clone(saved);
+    this.doc.set(clone(saved));
+    return saved.no;
+  }
+
+  private async reload(): Promise<void> {
+    await loadReceipts(this.api);
+    this.poOptions = poOptions();
+    this.history.set([...RECEIPT_HISTORY]);
+    this.grns.set([...GRN_LIST]);
+  }
+
   private startNew(): void {
     const d = this.doc();
-    const no = nextId([d.no, ...this.history().map((h) => h.no)], 'SR-', 6);
+    const no = LIVE ? SEED_DOC.no : nextId([d.no, ...this.history().map((h) => h.no)], 'SR-', 6);
     this.initial = { no, date: isoDate(), type: 'Purchase Receipt', po: '', supplier: '', warehouse: d.warehouse, store: d.store, bin: d.bin, remarks: '', lines: [], files: [] };
     this.doc.set(clone(this.initial));
     this.tried.set(false);
@@ -239,7 +282,7 @@ export class StockReceiptPage {
   protected readonly history = signal<ReceiptRecord[]>([...RECEIPT_HISTORY]);
   protected readonly hq = signal('');
   protected readonly hStatus = signal('');
-  protected readonly selectedNo = signal(RECEIPT_HISTORY[0].no);
+  protected readonly selectedNo = signal(RECEIPT_HISTORY[0]?.no ?? '');
   protected readonly statuses = ['Draft', 'Posted', 'Approved'];
 
   protected readonly historyRows = computed(() => {
@@ -252,6 +295,14 @@ export class StockReceiptPage {
 
   protected advance(rec: ReceiptRecord): void {
     const stage = Math.min(3, rec.stage + 1);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await advanceReceipt(this.api, rec.id!, rec.stage);
+        await this.reload();
+        return `${rec.no} ${stage === 2 ? 'verified by supervisor' : 'approved by inventory'}`;
+      });
+      return;
+    }
     this.history.update((h) => h.map((x) => (x.no === rec.no ? { ...x, stage, status: stage === 3 ? 'Approved' : x.status } : x)));
     this.toast.show(`${rec.no} ${stage === 2 ? 'verified by supervisor' : 'approved by inventory'}`);
   }
@@ -266,6 +317,15 @@ export class StockReceiptPage {
   }
 
   protected deleteDraft(rec: ReceiptRecord): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await deleteReceipt(this.api, rec.id!);
+        await this.reload();
+        if (this.doc().id === rec.id) this.startNew();
+        return `Draft ${rec.no} deleted`;
+      });
+      return;
+    }
     this.history.update((h) => h.filter((x) => x.no !== rec.no));
     this.toast.show(`Draft ${rec.no} deleted`);
   }
@@ -292,6 +352,14 @@ export class StockReceiptPage {
 
   protected advanceGrn(g: GrnRecord): void {
     const status: GrnRecord['status'] = g.status === 'Pending QC' ? 'Inspected' : 'Completed';
+    if (LIVE) {
+      void this.api.run(async () => {
+        await advanceGrn(this.api, g.id!);
+        await this.reload();
+        return `${g.no} marked ${status}`;
+      });
+      return;
+    }
     this.grns.update((all) => all.map((x) => (x.no === g.no ? { ...x, status } : x)));
     this.toast.show(`${g.no} marked ${status}`);
   }

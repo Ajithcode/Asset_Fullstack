@@ -7,11 +7,15 @@ import {
 } from 'lucide-angular';
 import { Crumb, ITEM_CATALOG, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, Tone, catalogItem, dateTimeLabel, downloadCsv, itemIcon, nextId, num, sumBy } from '../../../kit';
 import { Attachment, DEPARTMENTS, FREE_STOCK, ON_ORDER, PROJECTS, RESERVATION, RSV_TYPES, RsvHeader, RsvLine, RsvStatus, WAREHOUSES, WorkflowStamps } from './reservation.data';
+import { InventoryApi, LIVE } from '../../../api/inventory-api';
+import { loadStock, openStored, placeOf, stockAt } from '../../../api/stock-docs';
+import { DayState, Reservation, actOnReservation, newReservationDoc, reservationCalendar, saveReservation } from './reservation.api';
 
 type HeaderField = 'date' | 'type' | 'from' | 'to' | 'requestedBy' | 'warehouse';
 type Errors = Partial<Record<HeaderField | 'items', string>>;
 
 interface Snapshot {
+  id?: string;
   header: RsvHeader;
   items: RsvLine[];
   attachments: Attachment[];
@@ -81,6 +85,7 @@ function parseCsv(text: string): string[][] {
 })
 export class ReservationPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
 
   protected readonly crumbs: Crumb[] = [
     { label: 'Inventory', link: '/inventory' },
@@ -95,6 +100,8 @@ export class ReservationPage {
   protected readonly itemIcon = itemIcon;
 
   // ---- Reservation state ----
+  /** Server id of the reservation on the form, once saved (api mode) */
+  private docId = RESERVATION.id;
   protected form: RsvHeader = { ...RESERVATION.header };
   protected readonly items = signal<RsvLine[]>(RESERVATION.items.map((l) => ({ ...l })));
   protected readonly attachments = signal<Attachment[]>(RESERVATION.attachments.map((a) => ({ ...a })));
@@ -106,7 +113,7 @@ export class ReservationPage {
   private readonly files = new Map<string, Blob>();
 
   protected readonly errors = signal<Errors>({});
-  protected readonly selectedCode = signal<string>(RESERVATION.items[0].code);
+  protected readonly selectedCode = signal<string>(RESERVATION.items[0]?.code ?? '');
   protected readonly checked = signal<Set<string>>(new Set());
 
   // ---- UI state ----
@@ -117,8 +124,8 @@ export class ReservationPage {
   protected readonly addPicked = signal<Set<string>>(new Set());
   protected readonly scanOpen = signal(false);
   protected scanCode = '';
-  protected readonly requireApproval = signal(true);
-  protected defaultDays = 10;
+  protected readonly requireApproval = signal(this.api.settings?.reservation.requireApproval ?? true);
+  protected defaultDays = this.api.settings?.reservation.defaultDays ?? 10;
   protected readonly calMonth = signal(this.monthOf(RESERVATION.header.from));
 
   protected readonly locked = computed(() => this.status() !== 'Draft');
@@ -180,12 +187,32 @@ export class ReservationPage {
     const today = isoOf(new Date());
     const count = new Date(y, m + 1, 0).getDate();
     const { from, to } = this.form;
+    if (LIVE) this.loadCalendar();
+    const taken = this.calendar();
     return Array.from({ length: count }, (_, i) => {
       const d = new Date(y, m, i + 1);
       const iso = isoOf(d);
       const inRange = !!from && !!to && iso >= from && iso <= to && (this.selected()?.reserveQty ?? 0) > 0;
-      return { iso, day: i + 1, weekday: WEEKDAYS[d.getDay()], state: inRange ? 'reserved' : iso < today ? 'na' : 'available' };
+      return { iso, day: i + 1, weekday: WEEKDAYS[d.getDay()], state: inRange ? 'reserved' : taken[iso] ?? (iso < today ? 'na' : 'available') };
     });
+  }
+
+  /** What other reservations take of the selected item in the month shown (api mode) */
+  private readonly calendar = signal<Record<string, DayState>>({});
+  private calendarOf = '';
+
+  private loadCalendar(): void {
+    const { y, m } = this.calMonth();
+    const code = this.selected()?.code ?? '';
+    const month = `${y}-${String(m + 1).padStart(2, '0')}`;
+    const key = [code, this.form.warehouse, month, this.status()].join('|');
+    if (key === this.calendarOf) return;
+    this.calendarOf = key;
+    const warehouse = this.form.warehouse;
+    queueMicrotask(() => void this.api.read(async () => {
+      const days = code ? await reservationCalendar(this.api, code, warehouse, month) : {};
+      if (key === this.calendarOf) this.calendar.set(days);
+    }));
   }
 
   protected shiftMonth(delta: number): void {
@@ -209,6 +236,7 @@ export class ReservationPage {
 
   protected clearError(key: HeaderField): void {
     if (this.errors()[key]) this.errors.update((e) => ({ ...e, [key]: undefined }));
+    if (LIVE && key === 'warehouse') this.items.update((list) => list.map((l) => ({ ...l, onHand: this.freeStock(l.code) })));
   }
 
   // ---- Lines ----
@@ -260,11 +288,12 @@ export class ReservationPage {
 
   private lineFor(code: string): RsvLine | null {
     const c = catalogItem(code);
-    const free = c ? FREE_STOCK[c.code] ?? 0 : 0;
+    const free = c ? this.freeStock(c.code) : 0;
     return c && free > 0 ? { code: c.code, name: c.name, spec: c.spec, uom: c.uom, onHand: free, reserveQty: 1 } : null;
   }
 
   protected freeStock(code: string): number {
+    if (LIVE) return stockAt(placeOf(this.form.warehouse), code).available;
     return FREE_STOCK[code] ?? 0;
   }
 
@@ -320,6 +349,7 @@ export class ReservationPage {
   }
 
   protected downloadAttachment(a: Attachment): void {
+    if (!this.files.has(a.name) && openStored(a)) return;
     const blob = this.files.get(a.name) ?? new Blob([`${a.name}\nAttached to ${this.form.no}`], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -348,9 +378,34 @@ export class ReservationPage {
     return Object.keys(e).length === 0;
   }
 
+  /** Saves the form as a draft. The form then holds the saved document, so saving again updates it. */
+  private async save(): Promise<Reservation> {
+    const files = this.attachments().map((a) => ({ ...a, file: a.id ? undefined : (this.files.get(a.name) as File | undefined) }));
+    const saved = await saveReservation(this.api, { ...this.snapshot(), id: this.docId }, files, this.initial.attachments);
+    this.show(saved);
+    return saved;
+  }
+
+  private show(r: Reservation): void {
+    this.restore(r);
+    this.initial = this.snapshot();
+    this.files.clear();
+  }
+
+  private async act(action: 'submit' | 'approve' | 'issue', message: (r: Reservation) => string): Promise<string> {
+    const done = await actOnReservation(this.api, this.docId!, action);
+    this.show(done);
+    await loadStock(this.api);
+    return message(done);
+  }
+
   protected saveDraft(): void {
     if (!this.validate(false)) {
       this.toast.show('Please fill in the required fields');
+      return;
+    }
+    if (LIVE) {
+      void this.api.run(async () => `${(await this.save()).header.no} saved as draft`);
       return;
     }
     this.usedNos.add(this.form.no);
@@ -361,6 +416,13 @@ export class ReservationPage {
   protected submit(): void {
     if (!this.validate(true)) {
       this.toast.show('Please complete the reservation before submitting');
+      return;
+    }
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.save();
+        return this.act('submit', (r) => `${r.header.no} ${r.status === 'Approved' ? 'approved – stock reserved' : 'submitted for approval'}`);
+      });
       return;
     }
     const now = dateTimeLabel();
@@ -378,6 +440,10 @@ export class ReservationPage {
   }
 
   protected approve(): void {
+    if (LIVE) {
+      void this.api.run(() => this.act('approve', (r) => `${r.header.no} approved – stock reserved`));
+      return;
+    }
     this.status.set('Approved');
     this.stamps.update((t) => ({ ...t, approvedAt: dateTimeLabel() }));
     this.initial = this.snapshot();
@@ -385,6 +451,10 @@ export class ReservationPage {
   }
 
   protected issueMaterials(): void {
+    if (LIVE) {
+      void this.api.run(() => this.act('issue', (r) => `${this.totalQty()} units issued against ${r.header.no}`));
+      return;
+    }
     this.status.set('Issued');
     this.stamps.update((t) => ({ ...t, issuedAt: dateTimeLabel() }));
     this.initial = this.snapshot();
@@ -397,6 +467,13 @@ export class ReservationPage {
   }
 
   protected newReservation(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.show(await newReservationDoc(this.api, this.defaultDays));
+        return `New reservation ${this.form.no} started`;
+      });
+      return;
+    }
     const no = nextId([...this.usedNos, this.form.no], 'RSV-', 6);
     const today = new Date();
     const end = new Date(today);
@@ -411,6 +488,7 @@ export class ReservationPage {
 
   private snapshot(): Snapshot {
     return {
+      id: this.docId,
       header: { ...this.form },
       items: this.items().map((l) => ({ ...l })),
       attachments: this.attachments().map((a) => ({ ...a })),
@@ -420,6 +498,7 @@ export class ReservationPage {
   }
 
   private restore(s: Snapshot): void {
+    this.docId = s.id;
     this.form = { ...s.header };
     this.items.set(s.items.map((l) => ({ ...l })));
     this.attachments.set(s.attachments.map((a) => ({ ...a })));
@@ -474,6 +553,14 @@ export class ReservationPage {
 
   protected saveSettings(): void {
     this.defaultDays = Math.max(1, Math.round(this.defaultDays || 1));
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.saveSettings({ reservation: { requireApproval: this.requireApproval(), defaultDays: this.defaultDays } });
+        this.settingsOpen.set(false);
+        return 'Reservation settings saved';
+      });
+      return;
+    }
     this.settingsOpen.set(false);
     this.toast.show('Reservation settings saved');
   }

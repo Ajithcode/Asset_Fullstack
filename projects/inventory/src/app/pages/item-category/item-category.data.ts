@@ -2,6 +2,8 @@ import { Box, Cog, Droplet, Fan, FlaskConical, HardHat, Lightbulb, LucideIconDat
 import { SAMPLE_INV_ITEMS, mockOnly, sampleItemStock } from 'shared-ui';
 
 export interface Category {
+  /** From the Inventory service (api mode) */
+  id?: string;
   code: string;
   name: string;
   description: string;

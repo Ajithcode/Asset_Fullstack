@@ -307,7 +307,7 @@ export class ScanBar {
 
 // ===== Attachments card =====
 
-export interface DocFile { name: string; sizeKb: number; file?: File }
+export interface DocFile { name: string; sizeKb: number; file?: File; /** Stored with the document (api mode) */ id?: string; url?: string }
 
 @Component({
   selector: 'sd-attachments',
@@ -381,6 +381,7 @@ export class Attachments {
   }
 
   protected download(f: DocFile): void {
+    if (!f.file && f.url) return void window.open(f.url, '_blank', 'noopener');
     if (!f.file) return this.toast.show(`Downloading ${f.name}…`);
     const url = URL.createObjectURL(f.file);
     const a = document.createElement('a');

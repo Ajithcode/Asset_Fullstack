@@ -6,6 +6,8 @@ export type RequestStatus = 'Pending' | 'Approved' | 'Rejected';
 
 export interface Txn {
   id: number;
+  /** Server id (api mode) */
+  dbId?: string;
   /** ISO date, YYYY-MM-DD */
   date: string;
   source: Source;
@@ -23,6 +25,8 @@ export interface Txn {
 
 export interface MaterialRequest {
   id: string;
+  /** Server id (api mode); id is the request number */
+  dbId?: string;
   source: Source;
   ref: string;
   /** WO: asset / job description; WIP: stage and work cell */

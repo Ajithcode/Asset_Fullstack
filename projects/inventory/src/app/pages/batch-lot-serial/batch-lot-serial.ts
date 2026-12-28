@@ -5,11 +5,13 @@ import {
   Barcode, Bell, Calendar, ChevronRight, CircleAlert, Download, EllipsisVertical, Eye, FileText, Funnel, History, Layers, LucideAngularModule,
   Network, Package, Pencil, Plus, Printer, Search, Settings, ShieldCheck, TriangleAlert, Upload, X, Zap
 } from 'lucide-angular';
-import { Crumb, ITEM_CATALOG, MkPageHead, MkToast, Toast, Tone, catalogItem, dateTimeLabel, downloadCsv, itemIcon, nextId, num, sumBy } from '../../kit';
+import { CatalogItem, Crumb, ITEM_CATALOG, MkPageHead, MkToast, Toast, Tone, catalogItem, dateTimeLabel, downloadCsv, itemIcon, nextId, num, sumBy } from '../../kit';
 import {
   BATCHES, BINS, Batch, BatchStatus, CATEGORIES, HISTORY, HistoryEvent, ITEM_INFO, ItemInfo, SERIAL_LINKS, SERIAL_STATUSES, SUPPLIERS, Serial,
   SerialStatus, TODAY, TRACE_COUNTS, TRACKING_METHODS, UOMS
 } from './batch-lot-serial.data';
+import { InventoryApi, LIVE, refusedNote } from '../../api/inventory-api';
+import { ItemDetails, deleteBatch, itemDetails, loadBatches, saveBatch, saveItemInfo, saveSerial, saveWarranty } from './batch-lot-serial.api';
 
 type Tab = 'batch' | 'serial' | 'history';
 type ExpiryFilter = '' | 'expired' | 'within' | 'beyond';
@@ -32,6 +34,9 @@ interface SerialForm {
   linkedTo: string;
   warranty: string;
 }
+
+/** Shown while there are no items yet (api mode) */
+const NO_ITEM: CatalogItem = { code: '', name: 'No items yet', spec: '', uom: '', category: '', type: 'Spare Part', unitCost: 0, icon: Package };
 
 type FormErrors = Partial<Record<string, string>>;
 
@@ -112,6 +117,7 @@ function generateSerials(b: Batch, prefix: string): Serial[] {
 })
 export class BatchLotSerialPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
   /** Date range chosen in the header (History tab, by event date) */
   private readonly dateScope = inject(DateScopeService);
 
@@ -129,18 +135,20 @@ export class BatchLotSerialPage {
   // ---- Data ----
   protected readonly infos = signal<ItemInfo[]>(ITEM_INFO.map((i) => ({ ...i })));
   protected readonly batches = signal<Batch[]>(BATCHES.map((b) => ({ ...b })));
-  protected readonly serials = signal<Serial[]>(BATCHES.flatMap((b) => generateSerials(b, ITEM_INFO.find((i) => i.code === b.itemCode)?.serialPrefix ?? b.itemCode.replace('-', ''))));
+  protected readonly serials = signal<Serial[]>(LIVE ? [] : BATCHES.flatMap((b) => generateSerials(b, ITEM_INFO.find((i) => i.code === b.itemCode)?.serialPrefix ?? b.itemCode.replace('-', ''))));
   /** Events recorded in this session (batch created, warranty updated...) */
   private readonly log = signal<HistoryEvent[]>([]);
-  protected readonly nearMonths = signal(12);
+  protected readonly nearMonths = signal(this.api.settings?.batchSerial.nearExpiryMonths ?? 12);
+  /** Serials, history and counts of the selected item (api mode) */
+  private readonly details = signal<ItemDetails | null>(null);
 
   // ---- Selection / filters ----
-  protected readonly itemCode = signal('SP-000184');
+  protected readonly itemCode = signal(LIVE ? BATCHES[0]?.itemCode ?? ITEM_CATALOG[0]?.code ?? '' : 'SP-000184');
   protected readonly tab = signal<Tab>('batch');
   protected readonly query = signal('');
   protected readonly expiryFilter = signal<ExpiryFilter>('');
   protected readonly statusFilter = signal<'' | BatchStatus>('');
-  protected readonly selectedBatchId = signal('LOT-2026-001');
+  protected readonly selectedBatchId = signal(LIVE ? BATCHES[0]?.id ?? '' : 'LOT-2026-001');
   protected readonly checkedBatches = signal<Set<string>>(new Set());
   protected readonly checkedSerials = signal<Set<string>>(new Set());
   protected readonly rowMenu = signal<string | null>(null);
@@ -167,13 +175,33 @@ export class BatchLotSerialPage {
   protected settingsMonths = 12;
 
   // ---- Item ----
-  protected readonly item = computed(() => catalogItem(this.itemCode()) ?? ITEM_CATALOG[0]);
+  protected readonly item = computed(() => catalogItem(this.itemCode()) ?? ITEM_CATALOG[0] ?? NO_ITEM);
   protected readonly info = computed<ItemInfo>(() => this.infos().find((i) => i.code === this.itemCode()) ?? this.defaultInfo(this.itemCode()));
+
+  constructor() {
+    if (LIVE) void this.api.read(() => this.loadItem());
+  }
+
+  /** Reads what belongs to the selected item; an answer for an item that is no longer selected is dropped. */
+  private async loadItem(): Promise<void> {
+    const code = this.itemCode();
+    const d = await itemDetails(this.api, code);
+    if (code !== this.itemCode()) return;
+    this.details.set(d);
+    this.serials.set(d?.serials ?? []);
+    if (d) this.infos.update((list) => [...list.filter((i) => i.code !== code), d.info]);
+  }
+
+  private async reload(): Promise<void> {
+    await Promise.all([loadBatches(this.api), this.loadItem()]);
+    this.batches.set(BATCHES.map((b) => ({ ...b })));
+  }
 
   // ---- Batches ----
   private readonly nearLimit = computed(() => addMonths(TODAY, this.nearMonths()));
 
   protected statusOf(b: Batch): BatchStatus {
+    if (!b.exp) return 'Active';
     if (b.exp < TODAY) return 'Expired';
     return b.exp <= this.nearLimit() ? 'Near Expiry' : 'Active';
   }
@@ -192,7 +220,7 @@ export class BatchLotSerialPage {
     return this.itemBatches().filter((b) =>
       (!q || `${b.id} ${b.supplier} ${b.po}`.toLowerCase().includes(q)) &&
       (!st || this.statusOf(b) === st) &&
-      (!ex || (ex === 'expired' ? b.exp < TODAY : ex === 'within' ? b.exp >= TODAY && b.exp <= limit : b.exp > limit)));
+      (!ex || (ex === 'expired' ? !!b.exp && b.exp < TODAY : ex === 'within' ? b.exp >= TODAY && b.exp <= limit : b.exp > limit)));
   });
 
   protected readonly selectedBatch = computed<Batch | null>(() => this.itemBatches().find((b) => b.id === this.selectedBatchId()) ?? this.itemBatches()[0] ?? null);
@@ -232,9 +260,9 @@ export class BatchLotSerialPage {
   });
 
   protected readonly trace = computed(() => {
-    const t = TRACE_COUNTS[this.itemCode()] ?? { issues: 0, workOrders: 0, assetUsage: 0 };
+    const t = (LIVE ? this.details()?.counts : TRACE_COUNTS[this.itemCode()]) ?? { issues: 0, workOrders: 0, assetUsage: 0 };
     return [
-      { label: 'Purchase Receipts (GRN)', value: this.itemBatches().length },
+      { label: 'Purchase Receipts (GRN)', value: LIVE ? this.details()?.counts.receipts ?? 0 : this.itemBatches().length },
       { label: 'Stock Issues', value: t.issues },
       { label: 'Work Orders', value: t.workOrders },
       { label: 'Asset Usage', value: t.assetUsage }
@@ -249,6 +277,7 @@ export class BatchLotSerialPage {
 
   protected readonly events = computed<HistoryEvent[]>(() => {
     const code = this.itemCode();
+    if (LIVE) return (this.details()?.events ?? []).filter((e) => this.dateScope.matches(e.when));
     const receipts = this.itemBatches().map((b) => ({
       itemCode: code, when: this.dateText(b.mfg), event: `Goods received (GRN) from ${b.supplier}`, reference: b.po, batchId: b.id, qty: b.received
     }));
@@ -261,7 +290,7 @@ export class BatchLotSerialPage {
   }
 
   protected serialTone(s: SerialStatus): Tone {
-    return SERIAL_TONE[s];
+    return SERIAL_TONE[s] ?? 'grey';
   }
 
   private defaultInfo(code: string): ItemInfo {
@@ -286,11 +315,27 @@ export class BatchLotSerialPage {
     this.checkedSerials.set(new Set());
     this.serialPage.set(1);
     this.allSerialPage.set(1);
+    if (LIVE) {
+      this.details.set(null);
+      this.serials.set([]);
+      void this.api.read(() => this.loadItem());
+    }
   }
 
   protected setInfo(field: 'category' | 'tracking' | 'uom', value: string): void {
     const current = this.info();
     this.infos.update((list) => [...list.filter((i) => i.code !== current.code), { ...current, [field]: value }]);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await saveItemInfo(this.api, current.code, field, value);
+        await this.reload();
+        return `${current.code}: ${field === 'tracking' ? 'tracking method' : field === 'uom' ? 'UoM' : 'category'} updated`;
+      }).then((saved) => {
+        // Refused: the field shows its old value again
+        if (!saved) this.infos.update((list) => [...list.filter((i) => i.code !== current.code), current]);
+      });
+      return;
+    }
     this.toast.show(`${current.code}: ${field === 'tracking' ? 'tracking method' : field === 'uom' ? 'UoM' : 'category'} updated`);
   }
 
@@ -317,6 +362,16 @@ export class BatchLotSerialPage {
   protected confirmDelete(): void {
     const b = this.pendingDelete();
     if (!b) return;
+    if (LIVE) {
+      this.pendingDelete.set(null);
+      void this.api.run(async () => {
+        await deleteBatch(this.api, b.dbId!);
+        await this.reload();
+        if (this.selectedBatchId() === b.id) this.selectedBatchId.set(this.itemBatches()[0]?.id ?? '');
+        return `${b.id} deleted`;
+      });
+      return;
+    }
     this.batches.update((list) => list.filter((x) => x.id !== b.id));
     this.serials.update((list) => list.filter((s) => s.batchId !== b.id));
     if (this.selectedBatchId() === b.id) this.selectedBatchId.set(this.itemBatches()[0]?.id ?? '');
@@ -364,11 +419,13 @@ export class BatchLotSerialPage {
     const mode = this.batchDrawer();
     if (!mode) return;
     const f = this.batchForm;
-    const original = this.batches().find((b) => b.id === mode.original);
+    // The service keeps batch numbers per item
+    const known = LIVE ? this.itemBatches() : this.batches();
+    const original = known.find((b) => b.id === mode.original);
     const reserved = original?.reserved ?? 0;
     const e: FormErrors = {};
     if (!f.id.trim()) e['id'] = 'Batch / Lot No. is required';
-    else if (this.batches().some((b) => b.id.toLowerCase() === f.id.trim().toLowerCase() && b.id !== mode.original)) e['id'] = 'This Batch / Lot No. already exists';
+    else if (known.some((b) => b.id.toLowerCase() === f.id.trim().toLowerCase() && b.id !== mode.original)) e['id'] = 'This Batch / Lot No. already exists';
     if (!f.mfg) e['mfg'] = 'Manufacturing date is required';
     if (!f.exp) e['exp'] = 'Expiry date is required';
     else if (f.mfg && f.exp <= f.mfg) e['exp'] = 'Expiry date must be after the manufacturing date';
@@ -384,6 +441,17 @@ export class BatchLotSerialPage {
       id: f.id.trim(), itemCode: this.itemCode(), mfg: f.mfg, exp: f.exp, received: Math.round(f.received ?? 0),
       available: Math.round(f.available ?? 0), reserved, supplier: f.supplier, po: f.po.trim()
     };
+    if (LIVE) {
+      void this.api.run(async () => {
+        const serials = await saveBatch(this.api, batch, original?.dbId);
+        await this.reload();
+        // The service writes batch numbers in capitals
+        this.selectedBatchId.set(batch.id.toUpperCase());
+        this.batchDrawer.set(null);
+        return original ? `${batch.id} updated` : `${batch.id} created${serials ? ` with ${serials} serial numbers` : ''}`;
+      });
+      return;
+    }
     const quantitiesChanged = !original || original.received !== batch.received || original.available !== batch.available || original.mfg !== batch.mfg;
     this.batches.update((list) => (original ? list.map((b) => (b.id === original.id ? batch : b)) : [...list, batch]));
     if (quantitiesChanged || original?.id !== batch.id) {
@@ -398,12 +466,12 @@ export class BatchLotSerialPage {
 
   // ---- Register serial ----
   private blankSerial(): SerialForm {
-    return { serial: '', batchId: '', status: 'In Stock', location: BINS[0], linkedTo: '', warranty: '' };
+    return { serial: '', batchId: '', status: 'In Stock', location: BINS[0] ?? '', linkedTo: '', warranty: '' };
   }
 
   protected openRegisterSerial(): void {
     const b = this.selectedBatch();
-    this.serialForm = { ...this.blankSerial(), batchId: b?.id ?? '', warranty: b ? addMonths(b.mfg, 24) : '' };
+    this.serialForm = { ...this.blankSerial(), batchId: b?.id ?? '', warranty: b?.mfg ? addMonths(b.mfg, 24) : '' };
     this.serialErrors.set({});
     this.serialDrawer.set(true);
   }
@@ -420,6 +488,16 @@ export class BatchLotSerialPage {
     if (Object.keys(e).length) return;
 
     const serial: Serial = { ...f, serial: f.serial.trim(), linkedTo: f.linkedTo.trim(), location: f.status === 'Issued' ? '' : f.location };
+    if (LIVE) {
+      void this.api.run(async () => {
+        await saveSerial(this.api, serial, this.itemBatches().find((b) => b.id === serial.batchId)!.dbId!);
+        await this.reload();
+        this.selectedBatchId.set(serial.batchId);
+        this.serialDrawer.set(false);
+        return `Serial ${serial.serial} registered`;
+      });
+      return;
+    }
     this.serials.update((list) => [...list, serial]);
     // A registered unit adds to the batch quantities
     this.batches.update((list) => list.map((b) => (b.id !== f.batchId ? b : {
@@ -503,6 +581,7 @@ export class BatchLotSerialPage {
       const itemBatchIds = new Set(this.itemBatches().map((b) => b.id));
       const fallbackBatch = this.selectedBatch()?.id ?? '';
       const list = [...this.serials()];
+      const changed: Serial[] = [];
       let added = 0;
       let updated = 0;
       for (const r of rows) {
@@ -516,13 +595,24 @@ export class BatchLotSerialPage {
         const rawWarranty = iWarranty >= 0 ? (r[iWarranty] ?? '').trim() : '';
         const at = list.findIndex((s) => s.serial === serial);
         const base = at >= 0 ? list[at] : null;
+        const made = this.itemBatches().find((b) => b.id === batchId)?.mfg;
         const row: Serial = {
-          serial, batchId: base?.batchId ?? batchId, status,
+          dbId: base?.dbId, serial, batchId: base?.batchId ?? batchId, status,
           location: iLoc >= 0 ? (r[iLoc] ?? '').trim() : base?.location ?? BINS[0],
           linkedTo: iLink >= 0 ? (r[iLink] ?? '').trim().replace(/^-+$/, '') : base?.linkedTo ?? '',
-          warranty: /^\d{4}-\d{2}-\d{2}$/.test(rawWarranty) ? rawWarranty : base?.warranty ?? ''
+          warranty: /^\d{4}-\d{2}-\d{2}$/.test(rawWarranty) ? rawWarranty : base?.warranty || (LIVE && made ? addMonths(made, 24) : '')
         };
+        changed.push(row);
         if (base) { list[at] = row; updated++; } else { list.push(row); added++; }
+      }
+      if (LIVE) {
+        const batchOf = new Map(this.itemBatches().map((b) => [b.id, b.dbId!]));
+        void this.api.run(async () => {
+          const r = await this.api.each(changed, (s) => saveSerial(this.api, s, batchOf.get(s.batchId)!));
+          await this.reload();
+          return changed.length ? `${r.saved} of ${changed.length} serial(s) saved${refusedNote(r)}` : 'No serial numbers found in the file';
+        });
+        return;
       }
       this.serials.set(list);
       if (added || updated) this.record('Serial numbers imported', file.name, fallbackBatch, added + updated);
@@ -551,7 +641,7 @@ export class BatchLotSerialPage {
       return;
     }
     this.warrantyScope = this.checkedSerials().size ? 'checked' : 'batch';
-    this.warrantyDate = b ? addMonths(b.mfg, 24) : '';
+    this.warrantyDate = b?.mfg ? addMonths(b.mfg, 24) : '';
     this.warrantyError.set('');
     this.warrantyDrawer.set(true);
   }
@@ -564,6 +654,20 @@ export class BatchLotSerialPage {
     const targets = new Set(
       this.warrantyScope === 'checked' ? this.checkedSerials() : this.batchSerials().map((s) => s.serial)
     );
+    if (LIVE) {
+      const serialIds = this.serials().filter((s) => targets.has(s.serial)).map((s) => s.dbId!);
+      if (!serialIds.length) {
+        this.warrantyError.set('This batch has no serial numbers');
+        return;
+      }
+      void this.api.run(async () => {
+        await saveWarranty(this.api, this.warrantyDate, { serialIds });
+        await this.reload();
+        this.warrantyDrawer.set(false);
+        return `Warranty updated for ${serialIds.length} serial number(s)`;
+      });
+      return;
+    }
     this.serials.update((list) => list.map((s) => (targets.has(s.serial) ? { ...s, warranty: this.warrantyDate } : s)));
     this.record('Warranty updated', this.dateText(this.warrantyDate), this.selectedBatch()?.id ?? '', targets.size);
     this.warrantyDrawer.set(false);
@@ -571,6 +675,16 @@ export class BatchLotSerialPage {
   }
 
   protected saveSettings(): void {
+    if (LIVE) {
+      const months = Math.min(60, Math.max(1, Math.round(this.settingsMonths || 12)));
+      void this.api.run(async () => {
+        await this.api.saveSettings({ batchSerial: { nearExpiryMonths: months } });
+        this.nearMonths.set(months);
+        this.settingsDrawer.set(false);
+        return `Near-expiry window set to ${months} months`;
+      });
+      return;
+    }
     this.nearMonths.set(Math.min(60, Math.max(1, Math.round(this.settingsMonths || 12))));
     this.settingsDrawer.set(false);
     this.toast.show(`Near-expiry window set to ${this.nearMonths()} months`);

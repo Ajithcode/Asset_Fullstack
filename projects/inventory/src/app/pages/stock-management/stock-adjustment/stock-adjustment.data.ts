@@ -31,9 +31,14 @@ export interface AdjLine {
 export interface Attachment {
   name: string;
   sizeKb: number;
+  /** Stored with the document (api mode) */
+  id?: string;
+  url?: string;
 }
 
 export interface Adjustment {
+  /** Server id once saved (api mode) */
+  id?: string;
   header: AdjHeader;
   items: AdjLine[];
   attachments: Attachment[];

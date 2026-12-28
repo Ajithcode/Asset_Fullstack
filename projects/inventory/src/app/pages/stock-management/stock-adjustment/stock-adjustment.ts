@@ -11,6 +11,10 @@ import {
 import {
   ADJ_TYPES, AdjHeader, AdjLine, AdjStatus, Adjustment, Attachment, CURRENT_ADJUSTMENT, PAST_ADJUSTMENTS, REASONS, STORES, SYSTEM_STOCK, WAREHOUSES
 } from './stock-adjustment.data';
+import { InventoryApi, LIVE } from '../../../api/inventory-api';
+import { openStored, placeOf, stockAt } from '../../../api/stock-docs';
+import { storesOf } from '../stock-receipt/stock-doc';
+import { actOnAdjustment, blankAdjustment, loadAdjustments, saveAdjustment } from './stock-adjustment.api';
 
 type HeaderField = 'date' | 'warehouse' | 'store' | 'type' | 'reason';
 
@@ -62,6 +66,7 @@ function parseCsv(text: string): string[][] {
 })
 export class StockAdjustmentPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
   /** Date range chosen in the header (adjustment history, by adjustment date) */
   private readonly dateScope = inject(DateScopeService);
 
@@ -71,11 +76,15 @@ export class StockAdjustmentPage {
     { label: 'Stock Adjustment' }
   ];
   protected readonly warehouses = WAREHOUSES;
-  protected readonly stores = STORES;
+  protected get stores(): string[] {
+    return LIVE ? storesOf(this.form.warehouse) : STORES;
+  }
   protected readonly types = ADJ_TYPES;
   protected readonly reasons = REASONS;
 
   // ---- Current adjustment ----
+  /** Server id of the adjustment on the form, once saved (api mode) */
+  private docId = CURRENT_ADJUSTMENT.id;
   protected form: AdjHeader = { ...CURRENT_ADJUSTMENT.header };
   protected readonly items = signal<AdjLine[]>(CURRENT_ADJUSTMENT.items.map((l) => ({ ...l })));
   protected readonly attachments = signal<Attachment[]>(CURRENT_ADJUSTMENT.attachments.map((f) => ({ ...f })));
@@ -99,8 +108,8 @@ export class StockAdjustmentPage {
   protected readonly addPicked = signal<Set<string>>(new Set());
   protected readonly scanOpen = signal(false);
   protected scanCode = '';
-  protected readonly requireApproval = signal(true);
-  protected readonly requireLineRemarks = signal(false);
+  protected readonly requireApproval = signal(this.api.settings?.stockAdjustment.requireApproval ?? true);
+  protected readonly requireLineRemarks = signal(this.api.settings?.stockAdjustment.requireLineRemarks ?? false);
 
   protected readonly locked = computed(() => this.status() === 'Pending Approval' || this.status() === 'Approved');
   protected readonly statusTone = computed(() => STATUS_TONE[this.status()]);
@@ -150,9 +159,17 @@ export class StockAdjustmentPage {
     return iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '–';
   }
   protected sysQty(code: string): number {
+    if (LIVE) return stockAt(placeOf(this.form.warehouse, this.form.store), code).onHand;
     return SYSTEM_STOCK[code] ?? 0;
   }
   protected toastSaved(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.saveSettings({ stockAdjustment: { requireApproval: this.requireApproval(), requireLineRemarks: this.requireLineRemarks() } });
+        return 'Adjustment settings saved';
+      });
+      return;
+    }
     this.toast.show('Adjustment settings saved');
   }
   protected sizeText(kb: number): string {
@@ -214,7 +231,7 @@ export class StockAdjustmentPage {
   private lineFor(code: string): AdjLine | null {
     const c = catalogItem(code);
     if (!c) return null;
-    return { code: c.code, name: c.name, spec: c.spec, uom: c.uom, systemQty: SYSTEM_STOCK[c.code] ?? 0, adjQty: 0, unitCost: c.unitCost, remarks: '' };
+    return { code: c.code, name: c.name, spec: c.spec, uom: c.uom, systemQty: this.sysQty(c.code), adjQty: 0, unitCost: c.unitCost, remarks: '' };
   }
 
   // ---- Add items / scan ----
@@ -270,6 +287,7 @@ export class StockAdjustmentPage {
   }
 
   protected downloadAttachment(a: Attachment): void {
+    if (!this.files.has(a.name) && openStored(a)) return;
     const blob = this.files.get(a.name) ?? new Blob([`${a.name}\nAttached to ${this.form.no}`], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -299,14 +317,49 @@ export class StockAdjustmentPage {
 
   protected clearError(key: HeaderField): void {
     if (this.errors()[key]) this.errors.update((e) => ({ ...e, [key]: undefined }));
+    if (!LIVE || (key !== 'warehouse' && key !== 'store')) return;
+    // Another place: its own stores, and the stock kept there
+    if (this.form.store && !this.stores.includes(this.form.store)) this.form.store = '';
+    this.items.update((list) => list.map((l) => {
+      const systemQty = this.sysQty(l.code);
+      return { ...l, systemQty, adjQty: Math.max(-systemQty, l.adjQty) };
+    }));
   }
 
   private snapshot(): Adjustment {
     const t = this.stamps();
     return clone({
-      header: this.form, items: this.items(), attachments: this.attachments(), status: this.status(),
+      id: this.docId, header: this.form, items: this.items(), attachments: this.attachments(), status: this.status(),
       createdAt: t.createdAt, submittedAt: t.submittedAt || undefined, approvedAt: t.approvedAt || undefined
     });
+  }
+
+  /** Saves the form as a draft. The form then holds the saved document, so saving again updates it. */
+  private async save(): Promise<Adjustment> {
+    const files = this.attachments().map((a) => ({ ...a, file: a.id ? undefined : (this.files.get(a.name) as File | undefined) }));
+    const saved = await saveAdjustment(this.api, this.snapshot(), files, this.initial.attachments);
+    this.show(saved);
+    return saved;
+  }
+
+  private show(a: Adjustment): void {
+    this.load(a);
+    this.initial = clone(a);
+    this.files.clear();
+  }
+
+  /** A workflow step of the saved adjustment, then the history and stock as they are now. */
+  private act(id: string, action: 'submit' | 'approve' | 'reject', message: (a: Adjustment) => string): Promise<string> {
+    return actOnAdjustment(this.api, id, action).then(async (done) => {
+      this.show(done);
+      await this.reload();
+      return message(done);
+    });
+  }
+
+  private async reload(): Promise<void> {
+    await loadAdjustments(this.api);
+    this.history.set(PAST_ADJUSTMENTS.map(clone));
   }
 
   /** Insert or replace the current adjustment in the history list */
@@ -321,6 +374,14 @@ export class StockAdjustmentPage {
       this.toast.show('Please fill in the required fields');
       return;
     }
+    if (LIVE) {
+      void this.api.run(async () => {
+        const saved = await this.save();
+        await this.reload();
+        return `${saved.header.no} saved as draft`;
+      });
+      return;
+    }
     this.status.set('Draft');
     this.store();
     this.toast.show(`${this.form.no} saved as draft`);
@@ -329,6 +390,13 @@ export class StockAdjustmentPage {
   protected submit(): void {
     if (!this.validate(true)) {
       this.toast.show('Please complete the adjustment before submitting');
+      return;
+    }
+    if (LIVE) {
+      void this.api.run(async () => {
+        const { id } = await this.save();
+        return this.act(id!, 'submit', (a) => `${a.header.no} ${a.status === 'Approved' ? 'approved and posted to stock' : 'submitted for manager approval'}`);
+      });
       return;
     }
     const now = dateTimeLabel();
@@ -346,6 +414,10 @@ export class StockAdjustmentPage {
   }
 
   protected approve(): void {
+    if (LIVE) {
+      void this.api.run(() => this.act(this.docId!, 'approve', (a) => `${a.header.no} approved – stock quantities updated`));
+      return;
+    }
     this.status.set('Approved');
     this.stamps.update((t) => ({ ...t, approvedAt: dateTimeLabel() }));
     this.store();
@@ -353,6 +425,10 @@ export class StockAdjustmentPage {
   }
 
   protected reject(): void {
+    if (LIVE) {
+      void this.api.run(() => this.act(this.docId!, 'reject', (a) => `${a.header.no} rejected and returned for correction`));
+      return;
+    }
     this.status.set('Rejected');
     this.store();
     this.toast.show(`${this.form.no} rejected and returned for correction`);
@@ -364,6 +440,13 @@ export class StockAdjustmentPage {
   }
 
   protected newAdjustment(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.show(await blankAdjustment(this.api));
+        return `New adjustment ${this.form.no} started`;
+      });
+      return;
+    }
     const no = nextId([this.form.no, ...this.history().map((a) => a.header.no)], 'ADJ-', 6);
     const blank: Adjustment = {
       header: { no, date: new Date().toISOString().slice(0, 10), warehouse: WAREHOUSES[0], store: '', type: '', reason: '', refNo: '', remarks: '' },
@@ -383,6 +466,7 @@ export class StockAdjustmentPage {
 
   private load(rec: Adjustment): void {
     const a = clone(rec);
+    this.docId = a.id;
     this.form = a.header;
     this.items.set(a.items);
     this.attachments.set(a.attachments);

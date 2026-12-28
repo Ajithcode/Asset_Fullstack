@@ -14,6 +14,8 @@ export interface ReceiptLine {
 }
 
 export interface ReceiptDoc {
+  /** Server id once saved (api mode) */
+  id?: string;
   no: string;
   date: string;
   type: string;
@@ -30,6 +32,7 @@ export interface ReceiptDoc {
 export type ReceiptStatus = 'Draft' | 'Posted' | 'Approved';
 
 export interface ReceiptRecord {
+  id?: string;
   no: string;
   date: string;
   type: string;
@@ -46,6 +49,8 @@ export interface ReceiptRecord {
 }
 
 export interface GrnRecord {
+  /** The receipt's server id (api mode) */
+  id?: string;
   no: string;
   date: string;
   receipt: string;

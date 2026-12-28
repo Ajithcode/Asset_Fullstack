@@ -5,8 +5,10 @@ import {
   LucideAngularModule, Pencil, Plus, Search, Settings, Tag, Trash2, TriangleAlert, Upload, X
 } from 'lucide-angular';
 import { MkPageHead, MkToast, Toast, downloadCsv, num } from '../../kit';
+import { InventoryApi, LIVE, detailOf, refusedNote } from '../../api/inventory-api';
 import { csvRecords, pageNumbers, readFileInput } from '../item-master/table-utils';
 import { CATEGORY_ICONS, Category, GL_ACCOUNTS, PAGE_TEXT, SEED_CATEGORIES, UOMS, assignedItems } from './item-category.data';
+import { categoryItems, loadCategories, saveCategory } from './item-category.api';
 
 type DetailTab = 'details' | 'items' | 'attributes' | 'settings';
 
@@ -19,6 +21,8 @@ type DetailTab = 'details' | 'items' | 'attributes' | 'settings';
 })
 export class ItemCategoryPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(InventoryApi);
+  private readonly prefs = this.api.settings?.itemCategory;
   protected readonly text = PAGE_TEXT;
   protected readonly crumbs = [{ label: 'Inventory', link: '/inventory' }, { label: PAGE_TEXT.crumb }];
   protected readonly icons = {
@@ -37,8 +41,8 @@ export class ItemCategoryPage {
   ];
 
   // ===== State =====
-  readonly categories = signal<Category[]>(SEED_CATEGORIES);
-  readonly selectedCode = signal<string | null>('CAT-MEC');
+  readonly categories = signal<Category[]>([...SEED_CATEGORIES]);
+  readonly selectedCode = signal<string | null>(LIVE ? SEED_CATEGORIES[0]?.code ?? null : 'CAT-MEC');
   readonly detailTab = signal<DetailTab>('details');
   readonly checked = signal<Set<string>>(new Set());
   readonly search = signal('');
@@ -46,12 +50,12 @@ export class ItemCategoryPage {
   readonly showMoreFilters = signal(false);
   readonly levelFilter = signal<'' | 'top' | 'sub'>('');
   readonly page = signal(1);
-  readonly pageSize = signal(8);
+  readonly pageSize = signal(this.prefs?.rowsPerPage ?? 8);
   readonly pageSizes = [8, 10, 20];
 
   /** Editable copy of the selected (or new) category */
-  draft: Category = this.clone(SEED_CATEGORIES[0]);
-  readonly isNew = signal(false);
+  draft: Category = SEED_CATEGORIES.length ? this.clone(SEED_CATEGORIES[0]) : this.blank();
+  readonly isNew = signal(!SEED_CATEGORIES.length);
   readonly submitted = signal(false);
   readonly iconPickerOpen = signal(false);
   readonly menuOpen = signal(false);
@@ -66,8 +70,8 @@ export class ItemCategoryPage {
 
   // Settings drawer
   readonly settingsOpen = signal(false);
-  readonly codePrefix = signal('CAT-');
-  readonly requireDescription = signal(false);
+  readonly codePrefix = signal(this.prefs?.codePrefix ?? 'CAT-');
+  readonly requireDescription = signal(this.prefs?.requireDescription ?? false);
   settingsDraft = { pageSize: 8, codePrefix: 'CAT-', requireDescription: false };
 
   // ===== Derived =====
@@ -92,7 +96,8 @@ export class ItemCategoryPage {
   });
   readonly allPageChecked = computed(() => this.pageRows().length > 0 && this.pageRows().every((r) => this.checked().has(r.code)));
   readonly saved = computed(() => this.categories().find((c) => c.code === this.selectedCode()) ?? null);
-  readonly assigned = computed(() => { const s = this.saved(); return s ? assignedItems(s) : []; });
+  private readonly liveItems = detailOf(this.api, this.saved, (id) => categoryItems(this.api, id), []);
+  readonly assigned = computed(() => { if (LIVE) return this.liveItems(); const s = this.saved(); return s ? assignedItems(s) : []; });
   readonly assignedFiltered = computed(() => {
     const q = this.itemSearch().trim().toLowerCase();
     return this.assigned().filter((i) => !q || i.code.toLowerCase().includes(q) || i.name.toLowerCase().includes(q));
@@ -110,6 +115,14 @@ export class ItemCategoryPage {
   parentOptions(): Category[] { return this.categories().filter((c) => c.code !== this.selectedCode() && c.parent !== this.selectedCode()); }
   isNum(p: number | '…'): p is number { return p !== '…'; }
   private clone(c: Category): Category { return { ...c, itemGroups: [...c.itemGroups], attributes: [...c.attributes] }; }
+
+  /** Reads the categories again after a change and shows the given one */
+  private async reload(code: string | null = this.selectedCode()): Promise<void> {
+    await loadCategories(this.api);
+    this.categories.set([...SEED_CATEGORIES]);
+    const next = SEED_CATEGORIES.find((c) => c.code === code) ?? SEED_CATEGORIES[0];
+    if (next) this.select(next); else this.addCategory();
+  }
 
   // ===== Table =====
   setFilter(which: 'search' | 'status', value: string): void {
@@ -132,6 +145,16 @@ export class ItemCategoryPage {
   }
   setActiveForChecked(active: boolean): void {
     const codes = this.checked();
+    if (LIVE) {
+      const rows = this.categories().filter((c) => codes.has(c.code) && c.active !== active);
+      void this.api.run(async () => {
+        const r = await this.api.each(rows, (c) => saveCategory(this.api, { ...c, active }));
+        await this.reload();
+        this.checked.set(new Set());
+        return `${r.saved} categor${r.saved === 1 ? 'y' : 'ies'} ${active ? 'activated' : 'deactivated'}${refusedNote(r)}`;
+      });
+      return;
+    }
     this.categories.update((l) => l.map((c) => (codes.has(c.code) ? { ...c, active } : c)));
     if (this.selectedCode() && codes.has(this.selectedCode()!)) this.draft.active = active;
     this.toast.show(`${codes.size} categor${codes.size === 1 ? 'y' : 'ies'} ${active ? 'activated' : 'deactivated'}`);
@@ -157,14 +180,17 @@ export class ItemCategoryPage {
   }
 
   // ===== Form =====
-  addCategory(): void {
-    this.selectedCode.set(null);
-    this.isNew.set(true);
-    this.draft = {
-      code: this.codePrefix(), name: '', description: '', parent: '', active: true, icon: 'generic', items: 0, inactiveItems: 0,
+  private blank(): Category {
+    return {
+      code: this.prefs?.codePrefix ?? 'CAT-', name: '', description: '', parent: '', active: true, icon: 'generic', items: 0, inactiveItems: 0,
       minStockAlerts: 0, reorderItems: 0, itemGroups: [], attributes: [], defaultUom: 'Nos', glAccount: GL_ACCOUNTS[0],
       trackBatch: false, trackSerial: false, lowStockAlerts: true
     };
+  }
+  addCategory(): void {
+    this.selectedCode.set(null);
+    this.isNew.set(true);
+    this.draft = { ...this.blank(), code: this.codePrefix() };
     this.detailTab.set('details');
     this.resetPanel();
   }
@@ -189,6 +215,15 @@ export class ItemCategoryPage {
     }
     const oldCode = this.selectedCode();
     const next: Category = { ...this.clone(this.draft), code: this.draft.code.trim().toUpperCase(), name: this.draft.name.trim(), description: this.draft.description.trim() };
+    if (LIVE) {
+      const isNew = this.isNew();
+      void this.api.run(async () => {
+        await saveCategory(this.api, next);
+        await this.reload(next.code);
+        return `Category ${next.name} ${isNew ? 'created' : 'saved'}`;
+      });
+      return;
+    }
     if (this.isNew()) {
       this.categories.update((l) => [...l, next]);
     } else {
@@ -227,6 +262,15 @@ export class ItemCategoryPage {
   toggleActive(): void {
     const s = this.saved();
     if (!s) return;
+    if (LIVE) {
+      this.menuOpen.set(false);
+      void this.api.run(async () => {
+        await saveCategory(this.api, { ...s, active: !s.active });
+        await this.reload();
+        return `${s.name} ${s.active ? 'deactivated' : 'activated'}`;
+      });
+      return;
+    }
     this.categories.update((l) => l.map((c) => (c.code === s.code ? { ...c, active: !c.active } : c)));
     this.draft.active = !s.active;
     this.menuOpen.set(false);
@@ -235,6 +279,15 @@ export class ItemCategoryPage {
   deleteSelected(): void {
     const s = this.saved();
     if (!s) return;
+    if (LIVE) {
+      this.confirmDelete.set(false);
+      void this.api.run(async () => {
+        await this.api.delete(`item-categories/${s.id}`);
+        await this.reload();
+        return `Category ${s.name} deleted`;
+      });
+      return;
+    }
     this.categories.update((l) => l.filter((c) => c.code !== s.code).map((c) => (c.parent === s.code ? { ...c, parent: '' } : c)));
     this.toast.show(`Category ${s.name} deleted`);
     const first = this.filtered()[0] ?? this.categories()[0];
@@ -251,6 +304,13 @@ export class ItemCategoryPage {
     this.codePrefix.set(this.settingsDraft.codePrefix.trim().toUpperCase() || 'CAT-');
     this.requireDescription.set(this.settingsDraft.requireDescription);
     this.settingsOpen.set(false);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.saveSettings({ itemCategory: { rowsPerPage: this.pageSize(), codePrefix: this.codePrefix(), requireDescription: this.requireDescription() } });
+        return 'Category settings saved';
+      });
+      return;
+    }
     this.toast.show('Category settings saved');
   }
 
@@ -277,6 +337,18 @@ export class ItemCategoryPage {
         });
       }
       if (!added.length) { this.toast.show(skipped ? `No new categories – ${skipped} row(s) skipped (missing or duplicate code)` : 'No rows found – expected Category Code, Category Name columns'); return; }
+      if (LIVE) {
+        void this.api.run(async () => {
+          // One at a time, so a parent listed above its children has its id by then
+          const r = await this.api.each(added, async (c) => {
+            await saveCategory(this.api, { ...c, defaultUom: UOMS.includes('Nos') ? 'Nos' : UOMS[0] ?? '' });
+            await loadCategories(this.api);
+          });
+          await this.reload();
+          return `Imported ${r.saved} categor${r.saved === 1 ? 'y' : 'ies'}${skipped ? `, ${skipped} skipped` : ''}${refusedNote(r)}`;
+        });
+        return;
+      }
       this.categories.update((l) => [...l, ...added]);
       this.toast.show(`Imported ${added.length} categor${added.length === 1 ? 'y' : 'ies'}${skipped ? `, ${skipped} skipped` : ''}`);
     });

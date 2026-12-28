@@ -4,6 +4,8 @@ import { SAMPLE_SUPPLIER_LIST, mockOnly, sampleDay } from 'shared-ui';
 export type SupplierStatus = 'Active' | 'On Hold' | 'Inactive';
 
 export interface Supplier {
+  /** From the Inventory service (api mode) */
+  id?: string;
   code: string;
   name: string;
   category: string;

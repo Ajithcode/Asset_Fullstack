@@ -5,9 +5,11 @@ import { seeded } from './table-utils';
 
 export interface Spec { label: string; value: string; }
 
-export interface ItemDoc { name: string; type: string; added: string; }
+export interface ItemDoc { name: string; type: string; added: string; id?: string; }
 
 export interface Item {
+  /** From the Inventory service (api mode) */
+  id?: string;
   code: string;
   name: string;
   category: string;
@@ -31,7 +33,7 @@ export interface Item {
   icon?: LucideIconData;
 }
 
-export interface MasterEntry { name: string; description: string; }
+export interface MasterEntry { name: string; description: string; id?: string; }
 
 export type MasterKey = 'categories' | 'uoms' | 'attributes' | 'groups';
 

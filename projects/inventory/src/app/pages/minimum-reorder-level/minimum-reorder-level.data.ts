@@ -20,6 +20,13 @@ export interface ReorderItem {
   reorderQty: number;
   leadTime: number | null;
   method: ReorderMethod;
+  /** From the Inventory service (api mode) */
+  levelId?: string;
+  itemId?: string;
+  warehouseId?: string;
+  binId?: string;
+  /** Open purchase request the row is on */
+  onRequest?: string;
 }
 
 export const METHODS: ReorderMethod[] = ['By Quantity', 'By Days of Cover', 'Min / Max'];
