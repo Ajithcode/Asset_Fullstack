@@ -208,6 +208,7 @@
     }
 
     @case ('history') {
+      @if (live) { <sd-doc-kpis path="stock-issues" screen="Stock Issue" valueLabel="Issued Value" [refresh]="kpiTick()" /> }
       <div class="row doc-grid">
         <mk-card title="Issue History" [icon]="icons.History" [note]="'(' + historyRows().length + ')'">
           <div card-actions><button type="button" class="btn btn-outline btn-sm" (click)="exportHistory()"><lucide-icon [img]="icons.Download" [size]="15" />Export</button></div>
@@ -262,6 +263,7 @@
                 <button type="button" class="btn btn-accent-outline btn-sm" style="margin-top:12px" (click)="pickIssue(r.no); tab.set('return')"><lucide-icon [img]="icons.Undo2" [size]="15" />Return Items</button>
               }
             </mk-card>
+            @if (live && r.id) { <sd-doc-panel path="stock-issues" [docId]="r.id" [version]="r" (changed)="afterDocChange()" /> }
           } @else {
             <section class="card empty">Select an issue to see its details.</section>
           }

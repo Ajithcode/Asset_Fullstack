@@ -135,23 +135,47 @@
                     <thead><tr><th>Store Code</th><th>Store Name</th><th>Type</th><th>In-Charge</th><th class="num">Bins</th><th class="num">Items</th><th>Status</th></tr></thead>
                     <tbody>
                       @for (s of storeSummary(); track s.store.code) {
-                        <tr><td class="link">{{ s.store.code }}</td><td>{{ s.store.name }}</td><td>{{ s.store.type }}</td><td>{{ s.store.inCharge }}</td><td class="num">{{ s.bins }}</td><td class="num">{{ num(s.items) }}</td>
+                        <tr class="clickable" [class.selected]="storeInfo()?.id === s.store.id" (click)="openStore(s.store)"><td class="link">{{ s.store.code }}</td><td>{{ s.store.name }}</td><td>{{ s.store.type }}</td><td>{{ s.store.inCharge }}</td><td class="num">{{ s.bins }}</td><td class="num">{{ num(s.items) }}</td>
                           <td><span class="status" [class]="'status status--' + (s.store.status === 'Active' ? 'green' : 'grey')">{{ s.store.status }}</span></td></tr>
                       } @empty { <tr><td colspan="7" class="empty">No stores yet.</td></tr> }
                     </tbody>
                   </table>
                 </div>
+                @if (storeInfo(); as si) {
+                  <dl class="place-info">
+                    <div><dt>Store</dt><dd>{{ si.code }} – {{ si.name }}</dd></div>
+                    <div><dt>Type</dt><dd>{{ si.storeType || '—' }}</dd></div>
+                    <div><dt>In-Charge</dt><dd>{{ si.inCharge || '—' }}</dd></div>
+                    <div><dt>Bins</dt><dd>{{ si.binCount }}</dd></div>
+                    <div><dt>Distinct Items</dt><dd>{{ num(si.stock.distinctItems) }}</dd></div>
+                    <div><dt>Quantity</dt><dd>{{ num(si.stock.totalQuantity) }}</dd></div>
+                    <div><dt>Stock Value</dt><dd>{{ num(si.stock.stockValue) }}</dd></div>
+                    <div><dt>Utilization</dt><dd>{{ pct(si.utilization.itemUtilizationPercent) }}% · {{ si.utilization.status }}</dd></div>
+                  </dl>
+                }
               }
               @case ('bins') {
                 <div class="bin-chips">
-                  @for (b of whBins(); track b.code) {
-                    <button type="button" class="bin-chip" [class.sel]="highlightBin() === b.code" (click)="highlightBin.set(b.code)">
+                  @for (b of detailBins(); track b.code) {
+                    <button type="button" class="bin-chip" [class.sel]="highlightBin() === b.code" (click)="showBin(b)">
                       <strong>{{ b.code }}</strong><span>{{ b.name }}</span>
                       <div class="bar" [class]="'bar ' + utilClass(util(b))"><span [style.width.%]="util(b)"></span></div>
                       <small>{{ num(b.itemCount) }} / {{ num(b.capacity) }} · {{ util(b) }}%</small>
                     </button>
                   } @empty { <p class="empty">No bins yet.</p> }
                 </div>
+                @if (binInfo(); as bi) {
+                  <dl class="place-info">
+                    <div><dt>Bin</dt><dd>{{ bi.code }}{{ bi.name ? ' – ' + bi.name : '' }}</dd></div>
+                    <div><dt>Store</dt><dd>{{ bi.storeCode || '—' }}</dd></div>
+                    <div><dt>Capacity</dt><dd>{{ bi.capacity === null ? '—' : num(bi.capacity) }}</dd></div>
+                    <div><dt>Current Count</dt><dd>{{ num(bi.currentItemCount) }}</dd></div>
+                    <div><dt>Available</dt><dd>{{ bi.availableCapacity === null ? '—' : num(bi.availableCapacity) }}</dd></div>
+                    <div><dt>Occupied Volume</dt><dd>{{ num(bi.occupiedVolume) }} m³</dd></div>
+                    <div><dt>Zone / Aisle / Rack / Shelf</dt><dd>{{ bi.zone || '—' }} / {{ bi.aisle || '—' }} / {{ bi.rack || '—' }} / {{ bi.shelf || '—' }}</dd></div>
+                    <div><dt>Status</dt><dd>{{ bi.status }}</dd></div>
+                  </dl>
+                }
               }
               @case ('stock') {
                 <div class="table-scroll">
@@ -251,7 +275,7 @@
 
     @case ('hierarchy') {
       <section class="card">
-        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.Network" [size]="20" /> {{ rootName }} <small>{{ warehouses().length }} warehouses · {{ stores().length }} stores · {{ bins().length }} bins</small></h2></div>
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.Network" [size]="20" /> {{ rootName }} <small>@if (totals(); as t) { {{ t.total }} warehouses · {{ t.stores }} stores · {{ t.bins }} bins · {{ num(t.totalQuantity) }} in stock · value {{ num(t.stockValue) }} } @else { {{ warehouses().length }} warehouses · {{ stores().length }} stores · {{ bins().length }} bins }</small></h2></div>
         <div class="table-scroll">
           <table class="tbl">
             <thead><tr><th>Location</th><th>Level</th><th>Parent</th><th class="num">Items</th><th class="num">Capacity</th><th>Status</th></tr></thead>
@@ -278,6 +302,9 @@
         </section>
         <section class="card">
           <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.Gauge" [size]="20" /> Warehouse Utilization</h2></div>
+          @if (liveCapacity(); as c) {
+            <p class="muted cap-overall">Overall {{ pct(c.overall.itemUtilizationPercent) }}% of item capacity · {{ c.full }} full · {{ c.nearFull }} near full · {{ c.empty }} empty</p>
+          }
           <div class="table-scroll">
             <table class="tbl">
               <thead><tr><th>Warehouse</th><th class="num">Bins</th><th class="num">Items</th><th style="min-width:130px">Item Capacity</th><th style="min-width:130px">Volume</th></tr></thead>

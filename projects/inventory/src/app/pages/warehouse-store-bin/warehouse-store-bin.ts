@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Boxes, Building2, ChartColumn, ChevronDown, ChevronRight, CircleCheck, CircleX, Download, EllipsisVertical, FileInput, Folder,
@@ -7,8 +7,11 @@ import {
 } from 'lucide-angular';
 import { CartesianChart, ChartSeries, GaugeChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, downloadCsv, nextId, num, sumBy } from '../../kit';
 import { BINS, Bin, LocStatus, ROOT_NAME, STORES, STORE_TYPES, Store as StoreRec, WAREHOUSES, WAREHOUSE_TYPES, Warehouse } from './warehouse-store-bin.data';
-import { InventoryApi, LIVE, refusedNote } from '../../api/inventory-api';
-import { NEXT_WAREHOUSE, addBin, addStore, loadWarehouses, saveWarehouse } from './warehouse-store-bin.api';
+import { InventoryApi, LIVE, detailOf, refusedNote } from '../../api/inventory-api';
+import {
+  BinDto, CapacityReportDto, HierarchyNodeDto, NEXT_WAREHOUSE, StoreDto, WarehouseTotals, addBin, addStore, capacityReport, fetchBin, fetchStore, fetchWarehouse,
+  loadWarehouses, locationHierarchy, saveWarehouse, warehousePlaces, warehouseSummary
+} from './warehouse-store-bin.api';
 
 type TopTab = 'stores' | 'bins' | 'hierarchy' | 'capacity';
 type DetailTab = 'details' | 'stores' | 'bins' | 'stock' | 'util';
@@ -181,14 +184,31 @@ export class WarehouseStoreBinPage {
     ];
   });
 
-  protected readonly storeSummary = computed<StoreSummary[]>(() =>
-    this.whStores().map((s) => {
+  protected readonly storeSummary = computed<StoreSummary[]>(() => {
+    const live = this.livePlaces();
+    if (LIVE && live) {
+      return live.stores.map((s) => ({
+        store: { id: s.id, code: s.code, name: s.name, warehouse: s.warehouseCode ?? this.wh().code, type: s.storeType ?? '', inCharge: s.inCharge ?? '', status: s.status as LocStatus },
+        bins: s.binCount, items: s.stock.totalQuantity, capacity: s.utilization.capacityItems ?? 0, util: this.pct(s.utilization.itemUtilizationPercent)
+      }));
+    }
+    return this.whStores().map((s) => {
       const bins = this.whBins().filter((b) => b.store === s.code);
       const items = sumBy(bins, (b) => b.itemCount);
       const capacity = sumBy(bins, (b) => b.capacity);
       return { store: s, bins: bins.length, items, capacity, util: capacity ? Math.round((items / capacity) * 100) : 0 };
-    })
-  );
+    });
+  });
+
+  /** Bins tab of Warehouse Details: the service's list in api mode */
+  protected readonly detailBins = computed<Bin[]>(() => {
+    const live = this.livePlaces();
+    if (!LIVE || !live) return this.whBins();
+    return live.bins.map((b) => ({
+      id: b.id, code: b.code, name: b.name ?? '', store: b.storeCode ?? '', warehouse: b.warehouseCode ?? this.wh().code, itemCount: b.currentItemCount,
+      capacity: b.capacity ?? 0, volume: b.occupiedVolume, status: b.status as LocStatus
+    }));
+  });
 
   protected readonly binsByUtil = computed(() => [...this.whBins()].sort((a, b) => this.util(b) - this.util(a)));
 
@@ -236,6 +256,64 @@ export class WarehouseStoreBinPage {
     this.stores.set([...STORES]);
     this.bins.set([...BINS]);
     this.images.set(imagesOf());
+    this.placesVersion.update((v) => v + 1);
+    this.storeInfo.set(null);
+    this.binInfo.set(null);
+    void this.loadServerViews();
+  }
+
+  // ----- Service views (api mode): totals, hierarchy, capacity, the open warehouse's stores and bins -----
+  /** Totals over every warehouse (GET warehouses/summary) */
+  protected readonly totals = signal<WarehouseTotals | null>(null);
+  /** Location Hierarchy tab (GET warehouses/hierarchy) */
+  private readonly liveTree = signal<HierarchyNodeDto[] | null>(null);
+  /** Capacity tab (GET warehouses/capacity) */
+  protected readonly liveCapacity = signal<CapacityReportDto | null>(null);
+  private readonly placesVersion = signal(0);
+  /** Stores and bins of the open warehouse (GET warehouses/{id}/stores, /bins), re-read after a change */
+  private readonly livePlaces = detailOf(this.api, () => {
+    const id = this.wh().id;
+    return { id: id ? `${id}#${this.placesVersion()}` : undefined };
+  }, (key) => warehousePlaces(this.api, key.split('#')[0]), null as { stores: StoreDto[]; bins: BinDto[] } | null);
+  /** Store / bin opened from the Warehouse Details tabs (GET stores/{id}, GET bins/{id}) */
+  protected readonly storeInfo = signal<StoreDto | null>(null);
+  protected readonly binInfo = signal<BinDto | null>(null);
+
+  constructor() {
+    if (!LIVE) return;
+    void this.api.read(async () => this.totals.set(await warehouseSummary(this.api)));
+    // Hierarchy and capacity are read when their tab is first opened
+    effect(() => {
+      const tab = this.topTab();
+      untracked(() => {
+        if (tab === 'hierarchy' && !this.liveTree()) void this.api.read(async () => this.liveTree.set(await locationHierarchy(this.api)));
+        if (tab === 'capacity' && !this.liveCapacity()) void this.api.read(async () => this.liveCapacity.set(await capacityReport(this.api)));
+      });
+    });
+  }
+
+  /** Reads the totals again, and the hierarchy / capacity views that were already open */
+  private async loadServerViews(): Promise<void> {
+    await this.api.read(async () => {
+      this.totals.set(await warehouseSummary(this.api));
+      if (this.liveTree()) this.liveTree.set(await locationHierarchy(this.api));
+      if (this.liveCapacity()) this.liveCapacity.set(await capacityReport(this.api));
+    });
+  }
+
+  protected openStore(s: StoreRec): void {
+    if (!LIVE || !s.id) return;
+    void this.api.read(async () => this.storeInfo.set(await fetchStore(this.api, s.id!)));
+  }
+
+  protected showBin(b: Bin): void {
+    this.highlightBin.set(b.code);
+    if (!LIVE || !b.id) return;
+    void this.api.read(async () => this.binInfo.set(await fetchBin(this.api, b.id!)));
+  }
+
+  protected pct(v: number | null | undefined): number {
+    return Math.round(v ?? 0);
   }
 
   protected toggleWarehouseStatus(): void {
@@ -312,6 +390,16 @@ export class WarehouseStoreBinPage {
   // ----- Hierarchy & capacity tabs -----
   protected readonly hierarchy = computed(() => {
     const rows: { level: string; code: string; name: string; parent: string; depth: number; items: number; capacity: number; status: LocStatus; warehouse: string }[] = [];
+    const tree = this.liveTree();
+    if (LIVE && tree) {
+      // The service's tree: bins can hang off a store or straight off the warehouse
+      const walk = (n: HierarchyNodeDto, parent: string, depth: number, warehouse: string) => {
+        rows.push({ level: n.type, code: n.code, name: n.name, parent, depth, items: n.itemsStored, capacity: n.utilization.capacityItems ?? 0, status: n.status as LocStatus, warehouse });
+        n.children.forEach((c) => walk(c, n.code, n.type === 'Warehouse' && c.type === 'Bin' ? 2 : depth + 1, warehouse));
+      };
+      tree.forEach((w) => walk(w, ROOT_NAME, 0, w.code));
+      return rows;
+    }
     for (const w of this.warehouses()) {
       const wb = this.bins().filter((b) => b.warehouse === w.code);
       rows.push({ level: 'Warehouse', code: w.code, name: w.name, parent: ROOT_NAME, depth: 0, items: sumBy(wb, (b) => b.itemCount), capacity: sumBy(wb, (b) => b.capacity), status: w.status, warehouse: w.code });
@@ -324,14 +412,24 @@ export class WarehouseStoreBinPage {
     return rows;
   });
 
-  protected readonly capacityRows = computed(() =>
-    this.warehouses().map((w) => {
+  protected readonly capacityRows = computed(() => {
+    const report = this.liveCapacity();
+    if (LIVE && report) {
+      return report.rows.filter((r) => r.level === 'Warehouse').map((r) => {
+        const w = this.warehouses().find((x) => x.code === r.code) ?? { ...NO_WAREHOUSE, code: r.code, name: r.name, capacityVolume: r.utilization.capacityVolume ?? 0 };
+        return {
+          w, bins: this.bins().filter((b) => b.warehouse === r.code).length, items: r.utilization.itemsStored,
+          volume: r.utilization.occupiedVolume, itemUtil: this.pct(r.utilization.itemUtilizationPercent), volUtil: this.pct(r.utilization.volumeUtilizationPercent)
+        };
+      });
+    }
+    return this.warehouses().map((w) => {
       const wb = this.bins().filter((b) => b.warehouse === w.code);
       const items = sumBy(wb, (b) => b.itemCount);
       const volume = sumBy(wb, (b) => b.volume);
       return { w, bins: wb.length, items, volume, itemUtil: w.capacityItems ? Math.round((items / w.capacityItems) * 100) : 0, volUtil: w.capacityVolume ? Math.round((volume / w.capacityVolume) * 100) : 0 };
-    })
-  );
+    });
+  });
 
   protected readonly capacityLabels = computed(() => this.capacityRows().map((r) => r.w.code));
   protected readonly capacitySeries = computed<ChartSeries[]>(() => [
@@ -376,9 +474,26 @@ export class WarehouseStoreBinPage {
     this.drawer.set(kind);
   }
 
+  /** Edit starts from the warehouse as saved now (GET warehouses/{id}). */
   protected editWarehouse(): void {
-    this.openDrawer('warehouse');
     const w = this.wh();
+    if (LIVE && w.id) {
+      void this.api.read(async () => {
+        const d = await fetchWarehouse(this.api, w.id!);
+        const fresh: Warehouse = {
+          ...w, name: d.name, location: d.location ?? '', type: d.warehouseType ?? '', inCharge: d.inCharge ?? '', contact: d.contact ?? '',
+          capacityVolume: d.capacityVolume ?? 0, capacityItems: d.capacityItems ?? 0, status: d.status as LocStatus
+        };
+        this.warehouses.update((list) => list.map((x) => (x.code === w.code ? fresh : x)));
+        this.fillWarehouseForm(fresh);
+      });
+      return;
+    }
+    this.fillWarehouseForm(w);
+  }
+
+  private fillWarehouseForm(w: Warehouse): void {
+    this.openDrawer('warehouse');
     this.editingWh = w.code;
     this.whForm = { code: w.code, name: w.name, location: w.location, type: w.type, inCharge: w.inCharge, contact: w.contact, capacityVolume: w.capacityVolume, capacityItems: w.capacityItems };
   }

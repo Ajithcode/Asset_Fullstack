@@ -21,6 +21,13 @@ export interface Txn {
   status: TxnStatus;
   /** Who / which cell posted it */
   by: string;
+  /** Api mode: Transaction, Reservation, Held (a Pending posting, which can be discarded) or Request */
+  kind?: string;
+  /** Api mode: ledger / reservation number, where it was taken from, the request behind it, remarks */
+  number?: string;
+  location?: string;
+  requestNumber?: string;
+  remarks?: string;
 }
 
 export interface MaterialRequest {
@@ -41,6 +48,22 @@ export interface MaterialRequest {
   /** Transaction created on approval */
   action: 'Reservation' | 'Issue';
   status: RequestStatus;
+  /** Api mode: what the service allows now (Approve, Reject, Edit, Delete, Complete, Issue) */
+  actions?: string[];
+  /** Api mode: fields for the edit form and the detail panel */
+  itemId?: string;
+  assetJob?: string;
+  stage?: string;
+  workCell?: string;
+  warehouseId?: string;
+  requiredBy?: string;
+  remarks?: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  decisionComment?: string;
+  /** Transaction or reservation number it was posted as */
+  postedAs?: string;
+  postingPending?: boolean;
 }
 
 export const TXN_TYPES: TxnType[] = ['Issue', 'Reservation', 'Consumption', 'Return (Unused)'];

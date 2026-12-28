@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { DateScopeService } from 'shared-ui';
 import {
   Barcode, Bell, Calendar, ChevronRight, CircleAlert, Download, EllipsisVertical, Eye, FileText, Funnel, History, Layers, LucideAngularModule,
-  Network, Package, Pencil, Plus, Printer, Search, Settings, ShieldCheck, TriangleAlert, Upload, X, Zap
+  Network, Package, Pencil, Plus, Printer, Search, Settings, ShieldCheck, Trash2, TriangleAlert, Upload, X, Zap
 } from 'lucide-angular';
 import { CatalogItem, Crumb, ITEM_CATALOG, MkPageHead, MkToast, Toast, Tone, catalogItem, dateTimeLabel, downloadCsv, itemIcon, nextId, num, sumBy } from '../../kit';
 import {
@@ -11,7 +11,10 @@ import {
   SerialStatus, TODAY, TRACE_COUNTS, TRACKING_METHODS, UOMS
 } from './batch-lot-serial.data';
 import { InventoryApi, LIVE, refusedNote } from '../../api/inventory-api';
-import { ItemDetails, deleteBatch, itemDetails, loadBatches, saveBatch, saveItemInfo, saveSerial, saveWarranty } from './batch-lot-serial.api';
+import {
+  BatchSummaryDto, ItemDetails, batchFormOptions, batchSummary, deleteBatch, deleteSerial, getBatch, getSerial, itemDetails, loadBatches, saveBatch, saveItemInfo, saveSerial,
+  saveWarranty
+} from './batch-lot-serial.api';
 
 type Tab = 'batch' | 'serial' | 'history';
 type ExpiryFilter = '' | 'expired' | 'within' | 'beyond';
@@ -141,6 +144,10 @@ export class BatchLotSerialPage {
   protected readonly nearMonths = signal(this.api.settings?.batchSerial.nearExpiryMonths ?? 12);
   /** Serials, history and counts of the selected item (api mode) */
   private readonly details = signal<ItemDetails | null>(null);
+  /** Stock quantities of the selected item from GET batch-lot-serial/summary (api mode) */
+  private readonly apiSummary = signal<BatchSummaryDto | null>(null);
+  /** Serial number waiting for Delete to be confirmed, as read from GET batch-lot-serial/serials/{id} */
+  protected readonly pendingSerialDelete = signal<Serial | null>(null);
 
   // ---- Selection / filters ----
   protected readonly itemCode = signal(LIVE ? BATCHES[0]?.itemCode ?? ITEM_CATALOG[0]?.code ?? '' : 'SP-000184');
@@ -185,9 +192,11 @@ export class BatchLotSerialPage {
   /** Reads what belongs to the selected item; an answer for an item that is no longer selected is dropped. */
   private async loadItem(): Promise<void> {
     const code = this.itemCode();
-    const d = await itemDetails(this.api, code);
+    const itemId = catalogItem(code)?.id;
+    const [d, s] = await Promise.all([itemDetails(this.api, code), itemId ? batchSummary(this.api, itemId) : Promise.resolve(null)]);
     if (code !== this.itemCode()) return;
     this.details.set(d);
+    this.apiSummary.set(s);
     this.serials.set(d?.serials ?? []);
     if (d) this.infos.update((list) => [...list.filter((i) => i.code !== code), d.info]);
   }
@@ -252,6 +261,8 @@ export class BatchLotSerialPage {
 
   // ---- Side panels ----
   protected readonly summary = computed(() => {
+    const s = this.apiSummary();
+    if (LIVE) return { total: s?.receivedQty ?? 0, available: s?.availableQty ?? 0, reserved: s?.reservedQty ?? 0, issued: s?.issuedQty ?? 0 };
     const list = this.itemBatches();
     const total = sumBy(list, (b) => b.received);
     const available = sumBy(list, (b) => b.available);
@@ -402,6 +413,16 @@ export class BatchLotSerialPage {
   }
 
   protected openAddBatch(): void {
+    if (LIVE) {
+      // Next batch no. from GET batch-lot-serial/form-options
+      void this.api.read(async () => {
+        const o = await batchFormOptions(this.api, { itemId: this.item().id });
+        this.batchForm = { ...this.blankBatch(), id: o.nextBatchNo, mfg: TODAY };
+        this.batchErrors.set({});
+        this.batchDrawer.set({ mode: 'add', original: '' });
+      });
+      return;
+    }
     const year = TODAY.slice(0, 4);
     const ids = this.batches().filter((b) => b.id.startsWith(`LOT-${year}-`)).map((b) => b.id);
     this.batchForm = { ...this.blankBatch(), id: nextId(ids, `LOT-${year}-`, 3), mfg: TODAY };
@@ -410,6 +431,17 @@ export class BatchLotSerialPage {
   }
 
   protected openEditBatch(b: Batch): void {
+    if (LIVE && b.dbId) {
+      // Edit starts from the batch as saved now (GET batch-lot-serial/batches/{id})
+      void this.api.read(async () => {
+        const fresh = await getBatch(this.api, b.dbId!);
+        this.batches.update((list) => list.map((x) => (x.dbId === fresh.dbId ? { ...x, ...fresh } : x)));
+        this.batchForm = { id: fresh.id, mfg: fresh.mfg, exp: fresh.exp, received: fresh.received, available: fresh.available, supplier: fresh.supplier, po: fresh.po };
+        this.batchErrors.set({});
+        this.batchDrawer.set({ mode: 'edit', original: b.id });
+      });
+      return;
+    }
     this.batchForm = { id: b.id, mfg: b.mfg, exp: b.exp, received: b.received, available: b.available, supplier: b.supplier, po: b.po };
     this.batchErrors.set({});
     this.batchDrawer.set({ mode: 'edit', original: b.id });
@@ -474,6 +506,32 @@ export class BatchLotSerialPage {
     this.serialForm = { ...this.blankSerial(), batchId: b?.id ?? '', warranty: b?.mfg ? addMonths(b.mfg, 24) : '' };
     this.serialErrors.set({});
     this.serialDrawer.set(true);
+    // Next serial no. of the batch from GET batch-lot-serial/form-options
+    if (LIVE && b?.dbId) {
+      void this.api.read(async () => {
+        const o = await batchFormOptions(this.api, { batchId: b.dbId });
+        if (o.nextSerialNumber && this.serialForm.batchId === b.id && !this.serialForm.serial) this.serialForm = { ...this.serialForm, serial: o.nextSerialNumber };
+      });
+    }
+  }
+
+  // ---- Delete serial (api mode) ----
+  /** Reads the serial as saved now (GET batch-lot-serial/serials/{id}) and asks to confirm. */
+  protected askDeleteSerial(s: Serial): void {
+    if (!s.dbId) return;
+    void this.api.read(async () => this.pendingSerialDelete.set(await getSerial(this.api, s.dbId!)));
+  }
+
+  /** DELETE batch-lot-serial/serials/{id}; the service keeps issued, installed or linked serials. */
+  protected confirmDeleteSerial(): void {
+    const s = this.pendingSerialDelete();
+    if (!s?.dbId) return;
+    this.pendingSerialDelete.set(null);
+    void this.api.run(async () => {
+      await deleteSerial(this.api, s.dbId!);
+      await this.reload();
+      return `Serial ${s.serial} deleted`;
+    });
   }
 
   protected saveSerial(): void {
@@ -715,4 +773,6 @@ export class BatchLotSerialPage {
   protected readonly TriangleAlert = TriangleAlert;
   protected readonly CircleAlert = CircleAlert;
   protected readonly X = X;
+  protected readonly Trash2 = Trash2;
+  protected readonly live = LIVE;
 }

@@ -59,3 +59,7 @@
 @media (max-width: 640px) {
   .details-grid, .util-grid { grid-template-columns: minmax(0, 1fr); }
 }
+.place-info { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 16px; margin: 14px 0 0; padding: 12px 14px; border: 1px solid var(--mp-border); border-radius: 10px; }
+.place-info dt { color: var(--mp-muted); font-size: 12px; }
+.place-info dd { margin: 2px 0 0; font-weight: 600; }
+.cap-overall { margin: 0 0 10px; }

@@ -185,6 +185,7 @@
         <lucide-icon [img]="icons.ShoppingCart" [size]="18" />Create Purchase Request ({{ prCount() }} Items)
       </button>
       @if (basket().size) { <p class="muted basket-note">{{ basket().size }} selected in basket · <button class="link" type="button" (click)="clearBasket()">Clear</button></p> }
+      @if (live) { <p class="muted basket-note"><button class="link" type="button" (click)="openRequests()">View purchase requests</button></p> }
     </section>
 
     <section class="card">
@@ -225,6 +226,64 @@
               <button class="btn btn-primary" type="button" (click)="close(); edit(r)">Edit Levels</button>
             </div>
           }
+        }
+
+        @case ('requests') {
+          <div class="drawer-head">
+            <h2 class="grow">{{ openRequest() ? openRequest()!.requestNumber : 'Purchase Requests' }}</h2>
+            <button class="icon-btn" type="button" aria-label="Close" (click)="close()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+          </div>
+          <div class="drawer-body">
+            @if (openRequest(); as pr) {
+              <button class="link" type="button" style="align-self:flex-start" (click)="openRequest.set(null)">‹ All purchase requests</button>
+              <span [class]="'status status--' + requestTone(pr.status)" style="align-self:flex-start">{{ pr.status }}</span>
+              <dl class="kvs">
+                <dt>Created</dt><dd>{{ pr.createdAt ? (pr.createdAt | date: 'dd MMM yyyy, HH:mm') : '–' }}{{ pr.createdBy ? ' by ' + pr.createdBy : '' }}</dd>
+                <dt>Required By</dt><dd>{{ pr.requiredBy ? (pr.requiredBy | date: 'dd MMM yyyy') : '–' }}</dd>
+                <dt>Total</dt><dd>{{ num(pr.totalQuantity) }} units · ₹{{ num(pr.totalCost) }}</dd>
+                <dt>Remarks</dt><dd>{{ pr.remarks || '–' }}</dd>
+              </dl>
+              <table class="tbl tbl-compact">
+                <thead><tr><th>Item</th><th>Warehouse</th><th class="center">Qty</th><th class="center">Unit Cost</th></tr></thead>
+                <tbody>
+                  @for (l of pr.lines; track $index) {
+                    <tr><td><strong>{{ l.itemCode }}</strong><span class="cell-sub">{{ l.itemName }}</span></td><td>{{ l.warehouseCode || '–' }}</td>
+                      <td class="center">{{ num(l.quantity) }} {{ l.uom }}</td><td class="center">₹{{ num(l.unitCost) }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <table class="tbl tbl-compact">
+                <thead><tr><th>Request</th><th>Status</th><th class="center">Items</th><th class="center">Qty</th><th></th></tr></thead>
+                <tbody>
+                  @for (pr of requests(); track pr.id) {
+                    <tr>
+                      <td><button class="link" type="button" (click)="viewRequest(pr)">{{ pr.requestNumber }}</button><span class="cell-sub">{{ pr.createdAt ? (pr.createdAt | date: 'dd MMM yyyy') : '' }}</span></td>
+                      <td>
+                        @if (pr.status === 'Received' || pr.status === 'Cancelled') {
+                          <span [class]="'status status--' + requestTone(pr.status)">{{ pr.status }}</span>
+                        } @else {
+                          <select class="select-sm" [attr.aria-label]="'Status of ' + pr.requestNumber" [ngModel]="pr.status" (ngModelChange)="setRequestStatus(pr, $event)">
+                            <option [value]="pr.status" disabled>{{ pr.status }}</option>
+                            @for (s of prStatuses; track s) { @if (s !== pr.status && !(s === 'Approved' && pr.status !== 'Requested')) { <option [value]="s">{{ s }}</option> } }
+                          </select>
+                        }
+                      </td>
+                      <td class="center">{{ num(pr.lineCount) }}</td>
+                      <td class="center">{{ num(pr.totalQuantity) }}</td>
+                      <td class="right">
+                        @if (pr.status === 'Requested') {
+                          <button class="icon-btn" type="button" [attr.aria-label]="'Delete ' + pr.requestNumber" title="Delete request" (click)="removeRequest(pr)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5" class="empty">No purchase requests yet.</td></tr>
+                  }
+                </tbody>
+              </table>
+            }
+          </div>
         }
 
         @case ('settings') {

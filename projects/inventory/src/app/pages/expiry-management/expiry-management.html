@@ -154,6 +154,18 @@
           <li class="alert alert--green">No expiry alerts right now.</li>
         }
       </ul>
+      @if (live && lotAlerts().length) {
+        <!-- Lots past one of the alert days (GET expiry-management/alerts) -->
+        <ul class="alerts">
+          @for (a of lotAlerts().slice(0, 5); track a.id) {
+            <li [class]="'alert alert--' + (a.daysToExpiry < 0 ? 'red' : a.severity === 'Critical' || a.severity === 'Expiring Soon' ? 'amber' : 'purple')">
+              <span class="grow">{{ a.message }}</span>
+              <button class="btn btn-sm btn-accent-outline" type="button" (click)="openAlert(a)">View</button>
+            </li>
+          }
+        </ul>
+        @if (lotAlerts().length > 5) { <p class="muted">{{ num(lotAlerts().length - 5) }} more lot alerts.</p> }
+      }
       <p class="muted thresholds">
         Alerts at {{ thresholds().critical }} / {{ thresholds().warning }} / {{ thresholds().notice }} days ·
         <button class="link" type="button" (click)="openAlerts()">Change</button>
@@ -261,7 +273,7 @@
             <div class="form-grid">
               <label class="field span-2">
                 <span class="field-label">Item <span class="req">*</span></span>
-                <select class="control" [class.invalid]="errors()['code']" [(ngModel)]="form.code">
+                <select class="control" [class.invalid]="errors()['code']" [(ngModel)]="form.code" (ngModelChange)="loadFormOptions()">
                   <option value="">Select item</option>
                   @for (c of catalog; track c.code) { <option [value]="c.code">{{ c.code }} · {{ c.name }}</option> }
                 </select>
@@ -269,7 +281,8 @@
               </label>
               <label class="field">
                 <span class="field-label">Batch / Lot No. <span class="req">*</span></span>
-                <input class="control" placeholder="LOT-2026-000" [class.invalid]="errors()['batch']" [(ngModel)]="form.batch" />
+                <input class="control" placeholder="LOT-2026-000" list="exp-batch-options" [class.invalid]="errors()['batch']" [(ngModel)]="form.batch" />
+                <datalist id="exp-batch-options">@for (b of batchOptions(); track b) { <option [value]="b"></option> }</datalist>
                 @if (errors()['batch']; as m) { <span class="field-error">{{ m }}</span> }
               </label>
               <label class="field">
@@ -284,14 +297,15 @@
               </label>
               <label class="field">
                 <span class="field-label">Warehouse <span class="req">*</span></span>
-                <select class="control" [class.invalid]="errors()['warehouse']" [(ngModel)]="form.warehouse">
+                <select class="control" [class.invalid]="errors()['warehouse']" [(ngModel)]="form.warehouse" (ngModelChange)="loadFormOptions()">
                   @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
                 </select>
                 @if (errors()['warehouse']; as m) { <span class="field-error">{{ m }}</span> }
               </label>
               <label class="field">
                 <span class="field-label">Bin <span class="req">*</span></span>
-                <input class="control" placeholder="A-01-01" [class.invalid]="errors()['bin']" [(ngModel)]="form.bin" />
+                <input class="control" placeholder="A-01-01" list="exp-bin-options" [class.invalid]="errors()['bin']" [(ngModel)]="form.bin" />
+                <datalist id="exp-bin-options">@for (b of binOptions(); track b) { <option [value]="b"></option> }</datalist>
                 @if (errors()['bin']; as m) { <span class="field-error">{{ m }}</span> }
               </label>
             </div>

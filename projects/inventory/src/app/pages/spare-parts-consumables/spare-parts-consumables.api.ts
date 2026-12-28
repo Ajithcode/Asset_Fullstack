@@ -68,3 +68,9 @@ export async function partDetail(api: InventoryApi, id: string): Promise<PartDet
     })),
   };
 }
+
+/** Uploads a file and attaches it to the spare part: POST spare-parts/{id}/documents (ItemDocumentRequest). */
+export async function attachSparePartDoc(api: InventoryApi, id: string, file: File): Promise<void> {
+  const url = await api.upload(file);
+  await api.post(`spare-parts/${id}/documents`, { name: file.name, type: 'Attachment', url, sizeBytes: file.size });
+}

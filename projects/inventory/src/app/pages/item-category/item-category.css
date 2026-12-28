@@ -46,3 +46,7 @@
 @media (max-width: 640px) {
   .form-top { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* List header counts (GET item-categories/summary) and attribute definitions table */
+.cat-list-summary { margin: -6px 0 10px; font-size: 13px; }
+.attr-defs-title { margin-top: 18px; }

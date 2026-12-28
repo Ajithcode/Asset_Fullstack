@@ -8,6 +8,8 @@
     <button type="button" class="btn btn-accent-outline" (click)="settingsOpen.set(true)"><lucide-icon [img]="Settings" [size]="18" />Settings</button>
   </mk-page-head>
 
+  @if (live) { <sd-doc-kpis path="stock-adjustments" screen="Stock Adjustment" valueLabel="Adjusted Value" [refresh]="kpiTick()" /> }
+
   <!-- Adjustment details -->
   <section class="card">
     <div class="card-head">
@@ -203,6 +205,10 @@
     <button type="button" class="btn btn-primary btn-lg" [disabled]="locked()" (click)="submit()"><lucide-icon [img]="Send" [size]="20" />Submit for Approval</button>
     <button type="button" class="btn btn-accent-outline btn-lg" (click)="cancel()"><lucide-icon [img]="X" [size]="20" />Cancel</button>
   </div>
+
+  @if (live && panelId()) {
+    <sd-doc-panel path="stock-adjustments" [docId]="panelId()" [version]="status()" [skip]="['submit', 'approve', 'reject']" (changed)="afterDocChange($event)" />
+  }
 </div>
 
 <!-- Add items drawer -->

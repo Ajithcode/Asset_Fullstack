@@ -116,10 +116,15 @@
         <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.Clock" [size]="22" /> Unit Cost History</h2></div>
         <div class="table-scroll">
           <table class="tbl tbl-compact">
-            <thead><tr><th>#</th><th class="num">Unit Cost (INR)</th><th>Effective Date</th><th>Source</th></tr></thead>
+            <thead><tr><th>#</th><th class="num">Unit Cost (INR)</th><th>Effective Date</th><th>Source</th>@if (r.id) { <th>Status</th><th></th> }</tr></thead>
             <tbody>
               @for (h of r.history; track $index; let i = $index) {
-                <tr [class.selected]="i === 0"><td>{{ i + 1 }}</td><td class="num">{{ num(h.cost, 2) }}</td><td>{{ dateOf(h.date) }}</td><td>{{ h.source }}</td></tr>
+                <tr [class.selected]="i === 0"><td>{{ i + 1 }}</td><td class="num">{{ num(h.cost, 2) }}</td><td>{{ dateOf(h.date) }}</td><td>{{ h.source }}</td>
+                  @if (r.id) {
+                    <td>{{ h.status || '—' }}</td>
+                    <td>@if (h.canDelete && h.id) { <button type="button" class="btn btn-sm btn-accent-outline" (click)="deleteEntry(r, h)">Remove</button> }</td>
+                  }
+                </tr>
               }
             </tbody>
           </table>
@@ -138,6 +143,14 @@
           <span class="thumb thumb--md"><lucide-icon [img]="itemIcon(r.code)" [size]="40" /></span>
         </div>
         <div class="val-total"><span>Inventory Value</span><span>:</span><strong>{{ inr(r.value, 2) }}</strong></div>
+        @if (liveDetail(); as d) {
+          <dl class="kvs colon uc-methods">
+            @for (m of d.methods; track m.method) {
+              <dt [class.strong]="m.selected">{{ m.method }}</dt>
+              <dd>{{ m.unitCost === null ? '—' : num(m.unitCost, 2) }} · {{ m.inventoryValue === null ? '—' : inr(m.inventoryValue, 2) }}</dd>
+            }
+          </dl>
+        }
         <div class="by-method">
           <span class="field-label">Listed value by method</span>
           @for (m of valueByMethod(); track m.method) {

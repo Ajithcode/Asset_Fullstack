@@ -7,6 +7,10 @@
     <button type="button" class="btn btn-accent-outline" (click)="settingsOpen.set(true)"><lucide-icon [img]="Settings" [size]="18" />Settings</button>
   </mk-page-head>
 
+  @if (live) {
+    <sd-doc-kpis path="reservations" screen="Reservation" valueLabel="Posted Value" [refresh]="kpiTick()" />
+  }
+
   <div class="row" style="grid-template-columns: minmax(0, 2.9fr) minmax(280px, 1fr)">
     <div class="stack">
       <!-- Reservation details -->
@@ -202,6 +206,10 @@
           <button type="button" class="btn btn-primary btn-lg" (click)="submit()"><lucide-icon [img]="Send" [size]="20" />Submit Reservation</button>
           <button type="button" class="btn btn-accent-outline btn-lg" (click)="cancel()"><lucide-icon [img]="X" [size]="20" />Cancel</button>
         </div>
+      }
+
+      @if (live && panelId()) {
+        <sd-doc-panel path="reservations" [docId]="panelId()" [version]="status()" [skip]="['submit', 'approve', 'issue']" (changed)="afterDocChange($event)" />
       }
     </div>
 

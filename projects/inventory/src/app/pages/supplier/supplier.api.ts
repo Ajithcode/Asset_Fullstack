@@ -22,12 +22,32 @@ export async function loadSuppliers(api: InventoryApi): Promise<void> {
   fill(MONTHS, Array.from({ length: 12 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - 11 + i, 1).toLocaleDateString('en-GB', { month: 'short' }).slice(0, 3)));
   CONTACTS.clear();
   rows.forEach((s) => CONTACTS.set(s.id, s.contacts));
-  fill(SUPPLIERS, rows.map((s): Supplier => ({
+  fill(SUPPLIERS, rows.map(supplierOf));
+}
+
+function supplierOf(s: SupplierDto): Supplier {
+  return {
     id: s.id, code: s.code, name: s.supplierName, category: s.category ?? '', contact: s.contactPerson ?? '', phone: s.phone ?? '', email: s.email ?? '',
     address: s.address ?? '', status: s.status as SupplierStatus, contractNo: s.contractNo ?? '', contractStart: dayOf(s.contractStart), contractEnd: dayOf(s.contractEnd),
     paymentTerms: s.paymentTerms ?? '', currency: s.currency ?? '', spendYtd: s.spendYtd ?? 0, totalOrders: s.totalOrders ?? 0, onTime: s.onTimeDelivery ?? 0,
     quality: s.quality ?? 0, price: s.price ?? 0, rating: s.rating ?? 0,
-  })));
+  };
+}
+
+/** GET suppliers/{id} (SupplierDetail): the supplier as saved now, e.g. before editing it. */
+export async function fetchSupplier(api: InventoryApi, id: string): Promise<Supplier> {
+  const d = await api.get<{ supplier: SupplierDto }>(`suppliers/${id}`);
+  CONTACTS.set(d.supplier.id, d.supplier.contacts);
+  return supplierOf(d.supplier);
+}
+
+/** GET suppliers/summary (SupplierSummary): the KPI figures, counted by the service. */
+export interface SupplierSummary {
+  totalSuppliers: number; activeSuppliers: number; withContract: number; contractsExpiring: number; contractsExpired: number; onHold: number; inactive: number;
+  blacklisted: number; totalSpendYtd: number;
+}
+export function supplierSummary(api: InventoryApi): Promise<SupplierSummary> {
+  return api.get<SupplierSummary>('suppliers/summary');
 }
 
 export type SupplierFormData = Pick<Supplier, 'name' | 'category' | 'contact' | 'phone' | 'email' | 'address' | 'status' | 'contractNo' | 'contractStart' | 'contractEnd'

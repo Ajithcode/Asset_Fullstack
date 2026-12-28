@@ -167,6 +167,7 @@
     }
 
     @case ('history') {
+      @if (live) { <sd-doc-kpis path="stock-receipts" screen="Stock Receipt" [refresh]="kpiTick()" /> }
       <div class="row doc-grid">
         <mk-card title="Receipt History" [icon]="icons.History" [note]="'(' + historyRows().length + ')'">
           <div card-actions><button type="button" class="btn btn-outline btn-sm" (click)="exportHistory()"><lucide-icon [img]="icons.Download" [size]="15" />Export</button></div>
@@ -229,6 +230,7 @@
                 }
               </div>
             </mk-card>
+            @if (live && r.id) { <sd-doc-panel path="stock-receipts" [docId]="r.id" [version]="r" (changed)="afterDocChange()" /> }
           } @else {
             <section class="card empty">Select a receipt to see its details.</section>
           }

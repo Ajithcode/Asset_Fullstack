@@ -83,3 +83,8 @@
 .tt--cons { background: #dcf5e4; color: #15803d; }
 .tt--ret { background: #fdf0bf; color: #92400e; }
 .st-pill { min-width: 90px; font-size: 12.5px; }
+
+/* Last-30-days strip (GET summary) and the request tab head (New WO / WIP Request) */
+.last30 { margin: -4px 0 14px; }
+.req-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.req-head .req-sub { margin: 0; }

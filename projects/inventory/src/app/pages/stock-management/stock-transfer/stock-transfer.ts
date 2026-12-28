@@ -10,8 +10,10 @@ import {
   DEFAULT_SETTINGS, SEED_DOC, SEED_STOCK, TRANSFER_POINTS, TRANSFER_TYPES, TransferDoc, TransferLine, TransferSettings, TransferStatus, USED_NUMBERS, WORKFLOW
 } from './stock-transfer.data';
 import { InventoryApi, LIVE } from '../../../api/inventory-api';
+import { DocDto } from '../../../api/stock-docs';
+import { DocKpis, DocPanel } from '../doc-panel';
 import { loadStock, pointOf, stockAt } from '../../../api/stock-docs';
-import { actOnTransfer, blankTransfer, deleteTransfer, saveTransfer, saveTransferSettings } from './stock-transfer.api';
+import { actOnTransfer, blankTransfer, deleteTransfer, saveTransfer, saveTransferSettings, transferOf } from './stock-transfer.api';
 
 type Field = 'date' | 'from' | 'to' | 'type';
 
@@ -21,7 +23,7 @@ const STAGE: Record<TransferStatus, number> = { Draft: 1, 'Pending Approval': 2,
 @Component({
   selector: 'inv-stock-transfer',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkTimeline, MkToast, QtyStepper, ItemPicker, ScanBar, Attachments],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkTimeline, MkToast, QtyStepper, ItemPicker, ScanBar, Attachments, DocPanel, DocKpis],
   templateUrl: './stock-transfer.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../stock-receipt/stock-doc.css', './stock-transfer.css']
 })
@@ -44,6 +46,23 @@ export class StockTransferPage {
 
   private initial = clone(SEED_DOC);
   protected readonly doc = signal<TransferDoc>(clone(SEED_DOC));
+  /** api mode: the document panel and key figures read the Inventory service */
+  protected readonly live = LIVE;
+  /** Bumped after a change so the key figures are read again */
+  protected readonly kpiTick = signal(0);
+
+  /**
+   * After a step in the document panel (reject, cancel, reverse, attach …): the form shows the transfer as stored now;
+   * a cancelled or reversed one leaves the screen for a new transfer.
+   */
+  protected afterDocChange(d: DocDto | null): void {
+    this.kpiTick.update((n) => n + 1);
+    void this.api.read(async () => {
+      await loadStock(this.api);
+      if (d && d.status !== 'Cancelled' && d.status !== 'Reversed') this.show(transferOf(d));
+      else this.show(await blankTransfer(this.api));
+    });
+  }
   private readonly used = signal<string[]>([...USED_NUMBERS]);
   protected readonly tried = signal(false);
   protected readonly selected = signal(new Set<string>());

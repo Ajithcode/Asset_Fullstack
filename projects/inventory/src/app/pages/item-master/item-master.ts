@@ -1,11 +1,12 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
-  Boxes, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CircleAlert, Copy, Database, Download, EllipsisVertical, FileText, Funnel,
-  History, Info, List, LucideAngularModule, PencilRuler, Pencil, Plus, Search, Settings, SlidersHorizontal, Tag, Trash2, TriangleAlert, Upload, X
+  ArrowLeftRight, Boxes, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CircleAlert, Copy, Database, Download, EllipsisVertical, FileText, Funnel,
+  History, IndianRupee, Info, List, LucideAngularModule, PackageX, PencilRuler, Pencil, Plus, Search, Settings, SlidersHorizontal, Tag, Trash2, TriangleAlert,
+  Undo2, Upload, Warehouse, X
 } from 'lucide-angular';
-import { MkPageHead, MkToast, Toast, inr, dateLabel, downloadCsv, nextId, num } from '../../kit';
-import { InventoryApi, LIVE, detailOf, pickedFile, refusedNote } from '../../api/inventory-api';
+import { Kpi, MkKpis, MkPageHead, MkToast, Toast, inr, dateLabel, downloadCsv, nextId, num } from '../../kit';
+import { InventoryApi, LIVE, detailOf, pickedFile, refusedNote, whenLabelOf } from '../../api/inventory-api';
 import {
   LIVE_ITEMS, LIVE_MASTERS, NEXT_ITEM, addMasterEntry, attachItemDoc, itemDetail, loadItemMaster, removeMasterEntry, saveItemMaster
 } from './item-master.api';
@@ -14,9 +15,14 @@ import {
   SEED_CATEGORIES, SEED_GROUPS, SEED_UOMS, WAREHOUSES, buildItems, ledgerFor, locationsFor
 } from './item-master.data';
 import { csvRecords, pageNumbers, readFileInput } from './table-utils';
+import {
+  CategoriesSummary, CategoryAttr, CategoryItem, CategoryOptions, DashboardDto, EntryForm, ListOptions, TxDto, TxOptions, TxPage, TxSummary, categoriesSummary,
+  categoryAttributes, categoryItems, categoryOptions, dashboard, itemByCode, listOptions, readEntry, saveEntry, setCategoryAttributes, txGet, txList, txOptions,
+  txReverse, txSummary
+} from './item-master-extras.api';
 
 type MainTab = 'items' | MasterKey;
-type DetailTab = 'details' | 'stock' | 'pricing' | 'history' | 'documents';
+type DetailTab = 'details' | 'stock' | 'pricing' | 'history' | 'movements' | 'documents';
 type ItemStatus = 'Active' | 'Low Stock' | 'Inactive';
 
 interface ItemForm {
@@ -28,7 +34,7 @@ interface ItemForm {
 @Component({
   selector: 'inv-item-master',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast],
+  imports: [FormsModule, LucideAngularModule, MkKpis, MkPageHead, MkToast],
   templateUrl: './item-master.html',
   styleUrls: ['../../shared/mnt-base.css', '../../kit/kit.css', './item-master.css']
 })
@@ -39,9 +45,11 @@ export class ItemMasterPage {
   protected readonly text = PAGE_TEXT;
   protected readonly crumbs = [{ label: 'Inventory', link: '/inventory' }, { label: PAGE_TEXT.crumb }];
   protected readonly icons = {
-    Boxes, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CircleAlert, Copy, Database, Download, EllipsisVertical, FileText, Funnel,
-    History, Info, List, PencilRuler, Pencil, Plus, Search, Settings, SlidersHorizontal, Tag, Trash2, TriangleAlert, Upload, X
+    ArrowLeftRight, Boxes, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CircleAlert, Copy, Database, Download, EllipsisVertical, FileText, Funnel,
+    History, Info, List, PencilRuler, Pencil, Plus, Search, Settings, SlidersHorizontal, Tag, Trash2, TriangleAlert, Undo2, Upload, X
   };
+  protected readonly live = LIVE;
+  protected readonly whenLabelOf = whenLabelOf;
   protected readonly num = num;
   protected readonly inr = inr;
   protected readonly warehouses = WAREHOUSES;
@@ -98,6 +106,8 @@ export class ItemMasterPage {
     { key: 'stock', label: 'Stock & Location', icon: Database },
     { key: 'pricing', label: 'Pricing', icon: Tag },
     { key: 'history', label: 'History', icon: History },
+    // Every posted movement of the item (GET /transactions?itemId=…), with reversal
+    ...(LIVE ? [{ key: 'movements' as DetailTab, label: 'Stock Movements', icon: ArrowLeftRight }] : []),
     { key: 'documents', label: 'Documents', icon: FileText }
   ];
 
@@ -173,6 +183,11 @@ export class ItemMasterPage {
     this.items.set([...LIVE_ITEMS]);
     (Object.keys(LIVE_MASTERS) as MasterKey[]).forEach((k) => this.masters[k].set([...LIVE_MASTERS[k]]));
     this.selectedCode.set(LIVE_ITEMS.some((i) => i.code === code) ? code : this.filtered()[0]?.code ?? '');
+    void this.loadOverview();
+  }
+
+  constructor() {
+    if (LIVE) void this.loadOverview();
   }
 
   // ===== Table interactions =====
@@ -182,7 +197,7 @@ export class ItemMasterPage {
   }
   goTo(p: number): void { this.page.set(Math.min(Math.max(1, p), this.pageCount())); }
   setPageSize(size: number): void { this.pageSize.set(Number(size)); this.page.set(1); }
-  select(i: Item): void { this.selectedCode.set(i.code); this.menuOpen.set(false); this.confirmDelete.set(false); }
+  select(i: Item): void { this.selectedCode.set(i.code); this.menuOpen.set(false); this.confirmDelete.set(false); this.txPageNo.set(1); }
   toggleCheck(code: string): void {
     const s = new Set(this.checked());
     if (s.has(code)) s.delete(code); else s.add(code);
@@ -421,6 +436,178 @@ export class ItemMasterPage {
     this.toast.show(`${name} removed`);
   }
   showCategory(name: string): void { this.switchTab('items'); this.setFilter('category', name); }
+
+  // ===== Inventory figures (GET /dashboard) and the Categories tab summary (GET /item-master/categories/summary) =====
+  readonly dash = signal<DashboardDto | null>(null);
+  readonly catSummary = signal<CategoriesSummary | null>(null);
+  readonly kpis = computed<Kpi[]>(() => {
+    const d = this.dash();
+    if (!d) return [];
+    return [
+      { label: 'Total Items', value: num(d.totalItems), icon: Boxes, tone: 'purple' },
+      { label: 'Stock Value', value: inr(d.totalStockValue), icon: IndianRupee, tone: 'green' },
+      { label: 'Low Stock', value: num(d.lowStockItems), icon: TriangleAlert, tone: 'amber' },
+      { label: 'Out of Stock', value: num(d.outOfStockItems), icon: PackageX, tone: 'red' },
+      { label: 'Open Reservations', value: num(d.openReservations), icon: Tag, tone: 'blue' },
+      { label: 'Movements Today', value: num(d.transactionsToday), icon: ArrowLeftRight, tone: 'white' },
+      { label: 'Warehouses', value: num(d.warehouses), icon: Warehouse, tone: 'purple' }
+    ];
+  });
+  private loadOverview(): Promise<void> {
+    return this.api.read(async () => {
+      const [d, c] = await Promise.all([dashboard(this.api), categoriesSummary(this.api)]);
+      this.dash.set(d);
+      this.catSummary.set(c);
+    });
+  }
+
+  /** Enter in the search box: opens the item with exactly that code (GET /item-master/by-code/{code}). */
+  findByCode(): void {
+    const code = this.search().trim();
+    if (!LIVE || !code) return;
+    void this.api.run(async () => {
+      const found = (await itemByCode(this.api, code)).item;
+      if (!this.items().some((i) => i.id === found.id)) await this.reload(found.itemCode);
+      this.clearFilters();
+      this.selectedCode.set(found.itemCode);
+      const at = this.filtered().findIndex((i) => i.code === found.itemCode);
+      if (at >= 0) this.page.set(Math.floor(at / this.pageSize()) + 1);
+      return `${found.itemCode} opened`;
+    });
+  }
+
+  // ===== Stock Movements tab (GET /transactions?itemId=…, /transactions/{id}, POST /transactions/{id}/reverse) =====
+  readonly txOpts = signal<TxOptions | null>(null);
+  readonly txSum = signal<TxSummary | null>(null);
+  readonly txPage = signal<TxPage | null>(null);
+  readonly txType = signal('');
+  readonly txStatus = signal('');
+  readonly txPageNo = signal(1);
+  readonly txPageSize = 15;
+  readonly txSel = signal<TxDto | null>(null);
+  txReason = '';
+  readonly txPageCount = computed(() => Math.max(1, Math.ceil((this.txPage()?.total ?? 0) / this.txPageSize)));
+  private txTurn = 0;
+  // Read again when the item, the tab, a filter or the page changes
+  private readonly txLoader = effect(() => {
+    const s = this.selected();
+    const open = this.detailTab() === 'movements';
+    const type = this.txType();
+    const status = this.txStatus();
+    const page = this.txPageNo();
+    if (!LIVE || !open || !s?.id) return;
+    untracked(() => void this.loadMovements(s.id!, type, status, page));
+  });
+  private async loadMovements(itemId: string, type: string, status: string, page: number): Promise<void> {
+    const turn = ++this.txTurn;
+    await this.api.read(async () => {
+      const [opts, sum, rows] = await Promise.all([
+        this.txOpts() ?? txOptions(this.api),
+        this.txSum() ?? txSummary(this.api),
+        txList(this.api, { itemId, transactionType: type || undefined, status: status || undefined, page, pageSize: this.txPageSize })
+      ]);
+      if (turn !== this.txTurn) return;
+      this.txOpts.set(opts);
+      this.txSum.set(sum);
+      this.txPage.set(rows);
+    });
+  }
+  setTxFilter(which: 'type' | 'status', value: string): void {
+    (which === 'type' ? this.txType : this.txStatus).set(value);
+    this.txPageNo.set(1);
+  }
+  txGoTo(p: number): void { this.txPageNo.set(Math.min(Math.max(1, p), this.txPageCount())); }
+  txPlace(t: TxDto): string {
+    const from = [t.warehouseCode, t.binCode].filter(Boolean).join(' / ');
+    const to = [t.toWarehouseCode, t.toBinCode].filter(Boolean).join(' / ');
+    return to ? `${from} → ${to}` : from || '–';
+  }
+  canReverse(t: TxDto): boolean { return t.status !== 'Reversed' && t.transactionType !== 'Reversal'; }
+  openTx(t: TxDto): void {
+    this.txReason = '';
+    void this.api.read(async () => this.txSel.set(await txGet(this.api, t.id)));
+  }
+  reverseTx(): void {
+    const t = this.txSel();
+    const reason = this.txReason.trim();
+    if (!t) return;
+    if (!reason) { this.toast.show('Enter a reason to reverse this movement'); return; }
+    void this.api.run(async () => {
+      const r = await txReverse(this.api, t.id, reason);
+      this.txSel.set(null);
+      this.txSum.set(null);
+      await this.reload();
+      const s = this.selected();
+      if (s?.id) await this.loadMovements(s.id, this.txType(), this.txStatus(), this.txPageNo());
+      return `${t.transactionNumber} reversed by ${r.transactionNumber}`;
+    });
+  }
+
+  // ===== Edit a Categories / Units / Attributes / Item Groups entry (GET + PUT <tab>/{id}) =====
+  readonly entryOpen = signal<{ key: MasterKey; id: string; title: string } | null>(null);
+  entryForm: EntryForm | null = null;
+  readonly entrySubmitted = signal(false);
+  readonly entryOpts = signal<ListOptions | null>(null);
+  readonly catOpts = signal<CategoryOptions | null>(null);
+  readonly catAttrs = signal<CategoryAttr[]>([]);
+  readonly catItems = signal<{ items: CategoryItem[]; total: number } | null>(null);
+  catAttrChecked = new Set<string>();
+  private catAttrStart = '';
+
+  openEntry(key: MasterKey, e: MasterEntry): void {
+    if (!LIVE || !e.id) return;
+    const id = e.id;
+    const singular = this.masterTabs.find((t) => t.key === key)?.singular ?? '';
+    void this.api.read(async () => {
+      const [form, opts] = await Promise.all([readEntry(this.api, key, id), this.entryOpts() ?? listOptions(this.api)]);
+      this.entryOpts.set(opts);
+      if (key === 'categories') {
+        const [co, attrs, items] = await Promise.all([categoryOptions(this.api, id), categoryAttributes(this.api, id), categoryItems(this.api, id)]);
+        this.catOpts.set(co);
+        this.catAttrs.set(attrs);
+        this.catItems.set(items);
+        this.catAttrChecked = new Set(attrs.filter((a) => !a.allCategories).map((a) => a.id));
+        this.catAttrStart = [...this.catAttrChecked].sort().join(',');
+      }
+      this.entryForm = form;
+      this.entrySubmitted.set(false);
+      this.entryOpen.set({ key, id, title: `Edit ${singular} – ${form.name}` });
+    });
+  }
+  entryError(): string {
+    const f = this.entryForm;
+    const key = this.entryOpen()?.key;
+    if (!f) return '';
+    if (!f.name.trim()) return 'Name is required';
+    if (key === 'uoms' && !f.code.trim()) return 'Code is required (the short unit shown on items, e.g. Nos)';
+    if (key === 'uoms' && f.decimalPlaces !== null && (f.decimalPlaces < 0 || f.decimalPlaces > 6)) return 'Decimal places must be between 0 and 6';
+    if (key === 'attributes' && f.dataType === 'Dropdown' && !f.options.trim()) return 'A Dropdown attribute needs at least one option';
+    return '';
+  }
+  saveEntryForm(): void {
+    const o = this.entryOpen();
+    const f = this.entryForm;
+    this.entrySubmitted.set(true);
+    if (!o || !f || this.entryError()) return;
+    void this.api.run(async () => {
+      await saveEntry(this.api, o.key, o.id, f);
+      const linked = [...this.catAttrChecked];
+      if (o.key === 'categories' && linked.sort().join(',') !== this.catAttrStart) await setCategoryAttributes(this.api, o.id, linked);
+      this.entryOpen.set(null);
+      await this.reload();
+      return `${f.name.trim()} saved`;
+    });
+  }
+  toggleCatAttr(id: string): void {
+    const s = new Set(this.catAttrChecked);
+    if (s.has(id)) s.delete(id); else s.add(id);
+    this.catAttrChecked = s;
+  }
+  appliesToAll(id: string): boolean { return this.catAttrs().some((a) => a.id === id && a.allCategories); }
+  toggleEntryCategory(name: string): void {
+    const f = this.entryForm;
+    if (f) f.categories = f.categories.includes(name) ? f.categories.filter((c) => c !== name) : [...f.categories, name];
+  }
 
   // ===== Import / export =====
   exportCsv(): void {

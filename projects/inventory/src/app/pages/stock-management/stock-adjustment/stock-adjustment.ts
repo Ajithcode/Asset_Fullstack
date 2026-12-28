@@ -12,9 +12,11 @@ import {
   ADJ_TYPES, AdjHeader, AdjLine, AdjStatus, Adjustment, Attachment, CURRENT_ADJUSTMENT, PAST_ADJUSTMENTS, REASONS, STORES, SYSTEM_STOCK, WAREHOUSES
 } from './stock-adjustment.data';
 import { InventoryApi, LIVE } from '../../../api/inventory-api';
+import { DocDto } from '../../../api/stock-docs';
+import { DocKpis, DocPanel } from '../doc-panel';
 import { openStored, placeOf, stockAt } from '../../../api/stock-docs';
 import { storesOf } from '../stock-receipt/stock-doc';
-import { actOnAdjustment, blankAdjustment, loadAdjustments, saveAdjustment } from './stock-adjustment.api';
+import { actOnAdjustment, adjustmentOf, blankAdjustment, loadAdjustments, saveAdjustment } from './stock-adjustment.api';
 
 type HeaderField = 'date' | 'warehouse' | 'store' | 'type' | 'reason';
 
@@ -59,7 +61,7 @@ function parseCsv(text: string): string[][] {
 @Component({
   selector: 'inv-stock-adjustment',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkTimeline, MkToast],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkTimeline, MkToast, DocPanel, DocKpis],
   templateUrl: './stock-adjustment.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', './stock-adjustment.css'],
   host: { '(document:click)': 'menuOpen.set(false)' }
@@ -85,6 +87,24 @@ export class StockAdjustmentPage {
   // ---- Current adjustment ----
   /** Server id of the adjustment on the form, once saved (api mode) */
   private docId = CURRENT_ADJUSTMENT.id;
+  /** api mode: the stored adjustment shown in the document panel, and the key figures */
+  protected readonly live = LIVE;
+  protected readonly panelId = signal<string | undefined>(CURRENT_ADJUSTMENT.id);
+  /** Bumped after a change so the key figures are read again */
+  protected readonly kpiTick = signal(0);
+
+  /**
+   * After a step in the document panel (withdraw, cancel, reverse, delete, attach …): the form shows the adjustment as
+   * stored now; a cancelled, reversed or deleted one leaves the screen for a new adjustment.
+   */
+  protected afterDocChange(d: DocDto | null): void {
+    this.kpiTick.update((n) => n + 1);
+    void this.api.read(async () => {
+      if (d && d.status !== 'Cancelled' && d.status !== 'Reversed') this.show(adjustmentOf(d));
+      else this.show(await blankAdjustment(this.api));
+      await this.reload();
+    });
+  }
   protected form: AdjHeader = { ...CURRENT_ADJUSTMENT.header };
   protected readonly items = signal<AdjLine[]>(CURRENT_ADJUSTMENT.items.map((l) => ({ ...l })));
   protected readonly attachments = signal<Attachment[]>(CURRENT_ADJUSTMENT.attachments.map((f) => ({ ...f })));
@@ -467,6 +487,7 @@ export class StockAdjustmentPage {
   private load(rec: Adjustment): void {
     const a = clone(rec);
     this.docId = a.id;
+    this.panelId.set(a.id);
     this.form = a.header;
     this.items.set(a.items);
     this.attachments.set(a.attachments);

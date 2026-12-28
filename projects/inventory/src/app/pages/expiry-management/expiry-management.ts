@@ -1,3 +1,4 @@
+import { HttpClient } from '@angular/common/http';
 import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -13,7 +14,10 @@ import {
   buildExpiryItems, daysLeft, expiryCategoryOf, parseIso
 } from './expiry-management.data';
 import { InventoryApi, LIVE, refusedNote } from '../../api/inventory-api';
-import { LIVE_ITEMS, LIVE_SETTINGS, actOnExpiry, loadExpiryItems, saveExpiry, saveTableSettings, saveThresholds } from './expiry-management.api';
+import {
+  ExpiryAlertDto, ExpirySummaryDto, LIVE_ITEMS, LIVE_SETTINGS, actOnExpiry, downloadExpiryExport, expiryAlerts, expiryFormOptions, expirySummary, getExpiry,
+  loadExpiryItems, saveExpiry, saveTableSettings, saveThresholds
+} from './expiry-management.api';
 
 type StatusFilter = '' | 'Expired' | 'Expiring' | 'Valid' | 'Disposed' | 'Returned';
 type DrawerKind = 'record' | 'alerts' | 'settings' | 'view' | 'edit';
@@ -47,6 +51,45 @@ export class ExpiryManagementPage {
   private readonly toast = inject(Toast);
   private readonly api = inject(InventoryApi);
   private readonly tableCard = viewChild<ElementRef<HTMLElement>>('tableCard');
+  private readonly http = inject(HttpClient);
+  protected readonly live = LIVE;
+
+  /** GET expiry-management/summary and /alerts (api mode) */
+  private readonly apiSummary = signal<ExpirySummaryDto | null>(null);
+  protected readonly lotAlerts = signal<ExpiryAlertDto[]>([]);
+  /** Suggestions on the Record / Edit form from GET expiry-management/form-options */
+  protected readonly batchOptions = signal<string[]>([]);
+  protected readonly binOptions = signal<string[]>([]);
+
+  constructor() {
+    if (LIVE) void this.api.read(() => this.loadFigures());
+  }
+
+  /** KPI counts and lot alerts as the service works them out. */
+  private async loadFigures(): Promise<void> {
+    const [summary, alerts] = await Promise.all([expirySummary(this.api), expiryAlerts(this.api)]);
+    this.apiSummary.set(summary);
+    this.lotAlerts.set(alerts);
+  }
+
+  /** Batches of the picked item and bins of the picked warehouse (api mode). */
+  protected loadFormOptions(): void {
+    if (!LIVE) return;
+    const { code, warehouse } = this.form;
+    void this.api.read(async () => {
+      const o = await expiryFormOptions(this.api, code, warehouse);
+      if (code !== this.form.code || warehouse !== this.form.warehouse) return;
+      // Batch labels read "LOT-2026-001 (expires 01 Jan 2027)": the number is what the form takes
+      this.batchOptions.set(o.batches.map((b) => b.label.split(' (')[0]));
+      this.binOptions.set(o.bins.map((b) => b.label));
+    });
+  }
+
+  /** Opens a lot from the alert list. */
+  protected openAlert(a: ExpiryAlertDto): void {
+    const row = this.items().find((r) => r.dbId === a.id);
+    if (row) this.openView(row);
+  }
 
   protected readonly icons = {
     CalendarDays, Plus, Bell, Download, Settings, Layers, Search, Eye, Pencil, EllipsisVertical, ChartColumn, X, Trash2, Undo2,
@@ -96,10 +139,12 @@ export class ExpiryManagementPage {
   });
 
   protected readonly kpis = computed<Kpi[]>(() => {
-    const c = this.counts();
+    const s = this.apiSummary();
+    // api mode: the service's counts (Expiring Soon covers 0 – warning days, Upcoming up to the notice days)
+    const c = LIVE && s ? { expired: s.expired, soon: s.expiringSoon, mid: s.upcoming, valid: s.valid } : this.counts();
     const t = this.thresholds();
     return [
-      { label: 'Total Expiry Items', value: num(this.active().length), icon: CalendarDays, tone: 'green' },
+      { label: 'Total Expiry Items', value: num(LIVE && s ? s.expired + s.expiringSoon + s.upcoming + s.valid : this.active().length), icon: CalendarDays, tone: 'green' },
       { label: 'Expired Items', value: num(c.expired), icon: TriangleAlert, tone: 'red' },
       { label: `Expiring in ${t.warning} Days`, value: num(c.soon), icon: Clock, tone: 'amber' },
       { label: `Expiring in ${t.warning + 1} – ${t.notice} Days`, value: num(c.mid), icon: CalendarClock, tone: 'purple' },
@@ -249,7 +294,7 @@ export class ExpiryManagementPage {
   }
 
   private async reload(): Promise<void> {
-    await loadExpiryItems(this.api);
+    await Promise.all([loadExpiryItems(this.api), this.loadFigures()]);
     this.items.set([...LIVE_ITEMS]);
   }
 
@@ -304,20 +349,44 @@ export class ExpiryManagementPage {
     this.errors.set({});
     this.current.set(null);
     this.drawer.set('record');
+    this.loadFormOptions();
   }
 
   protected openView(row: ExpiryItem): void {
     this.current.set(row);
     this.menuFor.set(null);
     this.drawer.set('view');
+    // The lot as saved now (GET expiry-management/{id})
+    if (LIVE && row.dbId) void this.api.read(async () => this.useFresh(await getExpiry(this.api, row)));
+  }
+
+  /** Puts a freshly read lot in the table and the open drawer. */
+  private useFresh(fresh: ExpiryItem): void {
+    this.items.update((list) => list.map((r) => (r.dbId === fresh.dbId ? fresh : r)));
+    if (this.current()?.dbId === fresh.dbId) this.current.set(fresh);
   }
 
   protected openEdit(row: ExpiryItem): void {
+    if (LIVE && row.dbId && this.drawer() !== 'edit') {
+      // Edit starts from the lot as saved now (GET expiry-management/{id})
+      this.menuFor.set(null);
+      void this.api.read(async () => {
+        const fresh = await getExpiry(this.api, row);
+        this.useFresh(fresh);
+        this.fillEdit(fresh);
+      });
+      return;
+    }
+    this.fillEdit(row);
+  }
+
+  private fillEdit(row: ExpiryItem): void {
     this.current.set(row);
     this.form = { code: row.code, batch: row.batch, expiry: row.expiry, qty: row.qty, warehouse: row.warehouse, bin: row.bin };
     this.errors.set({});
     this.menuFor.set(null);
     this.drawer.set('edit');
+    this.loadFormOptions();
   }
 
   protected openAlerts(): void {
@@ -431,6 +500,17 @@ export class ExpiryManagementPage {
   }
 
   protected exportCsv(): void {
+    // api mode: the service's CSV, unless a filter it cannot apply is set (category, closed status, the ≤ warning-days bucket)
+    const states: Partial<Record<Bucket, string>> = { expired: 'Expired', mid: 'Upcoming', valid: 'Valid' };
+    const period = this.periodFilter();
+    const serverCanFilter = !this.categoryFilter() && !this.statusFilter() && (!period || !!states[period]);
+    if (LIVE && serverCanFilter) {
+      void this.api.run(async () => {
+        await downloadExpiryExport(this.http, { search: this.search().trim(), warehouseCode: this.warehouseFilter(), state: period ? states[period] : undefined });
+        return 'Expiry items exported.';
+      });
+      return;
+    }
     downloadCsv(
       'expiry-items',
       ['Item Code', 'Item Name', 'Specification', 'Category', 'Batch / Lot No.', 'Expiry Date', 'Days Left', 'Available Qty', 'Warehouse / Bin', 'Status'],

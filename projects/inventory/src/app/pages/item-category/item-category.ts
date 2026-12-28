@@ -8,7 +8,7 @@ import { MkPageHead, MkToast, Toast, downloadCsv, num } from '../../kit';
 import { InventoryApi, LIVE, detailOf, refusedNote } from '../../api/inventory-api';
 import { csvRecords, pageNumbers, readFileInput } from '../item-master/table-utils';
 import { CATEGORY_ICONS, Category, GL_ACCOUNTS, PAGE_TEXT, SEED_CATEGORIES, UOMS, assignedItems } from './item-category.data';
-import { categoryItems, loadCategories, saveCategory } from './item-category.api';
+import { CategoryAttribute, CategoryListSummary, categoryAttributes, categoryFigures, categoryItems, categorySummary, loadCategories, saveCategory, setCategoryAttributes } from './item-category.api';
 
 type DetailTab = 'details' | 'items' | 'attributes' | 'settings';
 
@@ -97,6 +97,18 @@ export class ItemCategoryPage {
   readonly allPageChecked = computed(() => this.pageRows().length > 0 && this.pageRows().every((r) => this.checked().has(r.code)));
   readonly saved = computed(() => this.categories().find((c) => c.code === this.selectedCode()) ?? null);
   private readonly liveItems = detailOf(this.api, this.saved, (id) => categoryItems(this.api, id), []);
+  /** Live figures of the open category (GET item-categories/{id}); null until loaded */
+  readonly figures = detailOf(this.api, this.saved, (id) => categoryFigures(this.api, id), null);
+  /** Counts for the list header (GET item-categories/summary) */
+  readonly listSummary = signal<CategoryListSummary | null>(null);
+  /** Attribute definitions linked to the open category (GET item-categories/{id}/attributes); re-read after a change */
+  private readonly attrVersion = signal(0);
+  readonly linkedAttributes = detailOf(this.api, () => {
+    const id = this.saved()?.id;
+    return { id: id ? `${id}#${this.attrVersion()}` : undefined };
+  }, (key) => categoryAttributes(this.api, key.split('#')[0]), [] as CategoryAttribute[]);
+  readonly attrSaving = signal(false);
+
   readonly assigned = computed(() => { if (LIVE) return this.liveItems(); const s = this.saved(); return s ? assignedItems(s) : []; });
   readonly assignedFiltered = computed(() => {
     const q = this.itemSearch().trim().toLowerCase();
@@ -126,9 +138,36 @@ export class ItemCategoryPage {
   /** Reads the categories again after a change and shows the given one */
   private async reload(code: string | null = this.selectedCode()): Promise<void> {
     await loadCategories(this.api);
+    void this.loadListSummary();
     this.categories.set([...SEED_CATEGORIES]);
     const next = SEED_CATEGORIES.find((c) => c.code === code) ?? SEED_CATEGORIES[0];
     if (next) this.select(next); else this.addCategory();
+  }
+
+  constructor() {
+    if (LIVE) void this.loadListSummary();
+  }
+
+  private async loadListSummary(): Promise<void> {
+    await this.api.read(async () => this.listSummary.set(await categorySummary(this.api)));
+  }
+
+  /** Unlinks one attribute: PUT item-categories/{id}/attributes with the other linked ids (all-category attributes are not linked). */
+  unlinkAttribute(a: CategoryAttribute): void {
+    const s = this.saved();
+    if (!s?.id || this.attrSaving()) return;
+    const keep = this.linkedAttributes().filter((x) => !x.allCategories && x.id !== a.id).map((x) => x.id);
+    this.attrSaving.set(true);
+    void this.api.run(async () => {
+      try {
+        await setCategoryAttributes(this.api, s.id!, keep);
+      } finally {
+        this.attrSaving.set(false);
+      }
+      this.attrVersion.update((v) => v + 1);
+      await this.reload(s.code);
+      return `${a.name} unlinked from ${s.name}`;
+    });
   }
 
   // ===== Table =====

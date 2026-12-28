@@ -20,7 +20,7 @@ export interface BalanceDto { warehouseCode: string | null; binCode: string | nu
 
 /** Path of each list under the service's root */
 const LIST_PATH: Record<MasterKey, string> = {
-  categories: 'item-categories', uoms: 'item-master/units', attributes: 'item-master/attributes', groups: 'item-master/item-groups',
+  categories: 'item-master/categories', uoms: 'item-master/units', attributes: 'item-master/attributes', groups: 'item-master/item-groups',
 };
 
 /** What the page starts from (api mode) */
