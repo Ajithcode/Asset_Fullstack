@@ -3,7 +3,7 @@ using A360.Inspection.Domain.Entities;
 
 namespace A360.Inspection.Api.Validation;
 
-/// <summary>Create Inspection Plan: Plan Name, Inspection Type, Frequency, Start Date and Applicable Assets are required; End Date is optional.</summary>
+/// <summary>Create Inspection Plan: Plan Name, Inspection Type and Frequency are required. Start Date (else the next due date), Applicable Assets and End Date are optional.</summary>
 public static class InspectionPlanValidationExtensions
 {
     public static Dictionary<string, string[]> Validate(this CreateInspectionPlanRequest request)
@@ -12,8 +12,6 @@ public static class InspectionPlanValidationExtensions
         if (string.IsNullOrWhiteSpace(request.InspectionTypeName) && string.IsNullOrWhiteSpace(request.InspectionTypeCode))
             errors["InspectionTypeName"] = ["Inspection type is required"];
         if (string.IsNullOrWhiteSpace(request.Frequency)) errors["Frequency"] = ["Frequency is required"];
-        if (string.IsNullOrWhiteSpace(request.StartDate)) errors["StartDate"] = ["Start date is required"];
-        if (string.IsNullOrWhiteSpace(request.ScopeType)) errors["ScopeType"] = ["Choose the applicable assets"];
         return errors;
     }
 
@@ -31,6 +29,7 @@ public static class InspectionPlanValidationExtensions
             errors["Frequency"] = [$"Frequency is one of {string.Join(", ", InspectionScreenValues.Frequencies)}"];
         var start = PlanSchedule.Date(request.StartDate);
         var end = PlanSchedule.Date(request.EndDate);
+        if (!string.IsNullOrWhiteSpace(request.NextDueDate) && PlanSchedule.Date(request.NextDueDate) is null) errors["NextDueDate"] = ["Next due date is a date (yyyy-MM-dd)"];
         if (!string.IsNullOrWhiteSpace(request.StartDate) && start is null) errors["StartDate"] = ["Start date is a date (yyyy-MM-dd)"];
         if (!string.IsNullOrWhiteSpace(request.EndDate) && end is null) errors["EndDate"] = ["End date is a date (yyyy-MM-dd)"];
         else if (start is not null && end is not null && end < start) errors["EndDate"] = ["End date is on or after the start date"];

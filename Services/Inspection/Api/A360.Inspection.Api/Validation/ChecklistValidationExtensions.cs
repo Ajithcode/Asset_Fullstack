@@ -10,6 +10,7 @@ public static class ChecklistValidationExtensions
     {
         var errors = Common(request);
         if (request.Modules is null || request.Modules.All(string.IsNullOrWhiteSpace)) errors["Modules"] = ["Choose at least one module"];
+        if (string.IsNullOrWhiteSpace(request.Scoring)) errors["Scoring"] = ["Scoring method is required"];
         return errors;
     }
 

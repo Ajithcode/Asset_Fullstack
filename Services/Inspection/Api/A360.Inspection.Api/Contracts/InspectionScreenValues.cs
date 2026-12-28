@@ -35,6 +35,12 @@ public static class InspectionScreenValues
     public static string? Frequency(string? value) => Frequencies.FirstOrDefault(f => f.Equals(value?.Trim(), StringComparison.OrdinalIgnoreCase))
                                                        ?? (value?.Trim().ToLowerInvariant() switch { "yearly" or "annual" => "Annually", "semi-annually" or "half yearly" => "Half-Yearly", "biweekly" => "Fortnightly", _ => null });
 
+    /// <summary>A type's default frequency as the Inspection Type form offers it: "Semi-annually" for Half-Yearly, and "On demand" (no fixed schedule).</summary>
+    public static string? TypeFrequency(string? value) =>
+        (value?.Trim().ToLowerInvariant()) is "on demand" or "on-demand" ? "On demand"
+        : Frequency(value) is not { } known ? null
+        : known == "Half-Yearly" ? "Semi-annually" : known;
+
     /// <summary>"All" / "All Assets" → All; "Selected" / "Selected Asset Types / Categories" → Selected.</summary>
     public static string? Applicability(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null

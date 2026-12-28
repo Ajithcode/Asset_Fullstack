@@ -116,8 +116,12 @@ public static class InspectionEndpoints
             return Results.NotFound();
         }
 
+        var before = (inspection.InspectionTypeCode, inspection.PlanCode, inspection.ChecklistCode);
         request.ApplyTo(inspection);
         var linkErrors = await InspectionLinks.ResolveAsync(database, inspection, cancellationToken);
+        InspectionLinks.KeepUnchanged(linkErrors, "InspectionTypeCode", before.InspectionTypeCode, inspection.InspectionTypeCode);
+        InspectionLinks.KeepUnchanged(linkErrors, "PlanCode", before.PlanCode, inspection.PlanCode);
+        InspectionLinks.KeepUnchanged(linkErrors, "ChecklistCode", before.ChecklistCode, inspection.ChecklistCode);
         if (linkErrors.Count > 0)
         {
             return Results.ValidationProblem(linkErrors);

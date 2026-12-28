@@ -110,8 +110,11 @@ public static class InspectionPlanEndpoints
             return Results.NotFound();
         }
 
+        var before = (plan.InspectionTypeCode, plan.ChecklistCode);
         request.ApplyTo(plan);
         var linkErrors = await InspectionLinks.ResolveAsync(database, plan, cancellationToken);
+        InspectionLinks.KeepUnchanged(linkErrors, "InspectionTypeCode", before.InspectionTypeCode, plan.InspectionTypeCode);
+        InspectionLinks.KeepUnchanged(linkErrors, "ChecklistCode", before.ChecklistCode, plan.ChecklistCode);
         if (linkErrors.Count > 0)
         {
             return Results.ValidationProblem(linkErrors);

@@ -67,7 +67,7 @@ public abstract record InspectionTypeFields
         inspectionType.DefaultChecklistCode = DefaultChecklistCode ?? inspectionType.DefaultChecklistCode;
         inspectionType.DefaultChecklistName = DefaultChecklistName ?? inspectionType.DefaultChecklistName;
         inspectionType.DefaultPriority = DefaultPriority ?? inspectionType.DefaultPriority;
-        inspectionType.DefaultFrequency = InspectionScreenValues.Frequency(DefaultFrequency) ?? DefaultFrequency ?? inspectionType.DefaultFrequency;
+        inspectionType.DefaultFrequency = InspectionScreenValues.TypeFrequency(DefaultFrequency) ?? DefaultFrequency ?? inspectionType.DefaultFrequency;
         inspectionType.ApplicableAssets = ApplicableAssets ?? inspectionType.ApplicableAssets;
         inspectionType.ResponsibleRole = ResponsibleRole ?? inspectionType.ResponsibleRole;
         inspectionType.PhotoEvidenceOnFailure = PhotoEvidenceOnFailure ?? inspectionType.PhotoEvidenceOnFailure;
@@ -206,7 +206,7 @@ public sealed record InspectionTypeResponse : AuditResponse
             DefaultChecklistCode = inspectionType.DefaultChecklistCode,
             DefaultChecklistName = inspectionType.DefaultChecklistName,
             DefaultPriority = inspectionType.DefaultPriority,
-            DefaultFrequency = inspectionType.DefaultFrequency,
+            DefaultFrequency = InspectionScreenValues.TypeFrequency(inspectionType.DefaultFrequency) ?? inspectionType.DefaultFrequency,
             ApplicableAssets = inspectionType.ApplicableAssets,
             ResponsibleRole = inspectionType.ResponsibleRole,
             PhotoEvidenceOnFailure = inspectionType.PhotoEvidenceOnFailure,

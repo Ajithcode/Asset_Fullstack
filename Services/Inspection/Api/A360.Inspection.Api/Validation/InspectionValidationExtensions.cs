@@ -4,7 +4,7 @@ namespace A360.Inspection.Api.Validation;
 
 /// <summary>
 /// New Inspection: Inspection Title, Inspection Type, Priority, Site, Trigger, Description (at most 1000 characters),
-/// Inspection Scope and Inspection Category are required; the reference is generated.
+/// Inspection Scope and Inspection Category are required; the reference is generated. A draft needs only a title.
 /// </summary>
 public static class InspectionValidationExtensions
 {
@@ -13,6 +13,8 @@ public static class InspectionValidationExtensions
     public static Dictionary<string, string[]> Validate(this CreateInspectionRequest request)
     {
         var errors = Common(request);
+        if (string.Equals(request.Status?.Trim(), "Draft", StringComparison.OrdinalIgnoreCase)) return errors;
+
         void Require(string field, string? value, string label)
         {
             if (string.IsNullOrWhiteSpace(value)) errors[field] = [$"{label} is required"];

@@ -78,6 +78,7 @@ public static class InspectionFindingEndpoints
 
         var entity = request.ToEntity(string.Empty);
         entity.CreatedBy ??= currentUser.GetCurrentUser()?.UserName;
+        if (string.IsNullOrWhiteSpace(entity.Owner)) entity.Owner = entity.CreatedBy ?? string.Empty;
         foreach (var activity in entity.Activity.Where(a => string.IsNullOrWhiteSpace(a.By)))
         {
             activity.By = entity.CreatedBy ?? string.Empty;
@@ -121,8 +122,10 @@ public static class InspectionFindingEndpoints
             return Results.NotFound();
         }
 
+        var inspectionCode = finding.InspectionCode;
         request.ApplyTo(finding);
         var linkErrors = await InspectionLinks.ResolveAsync(database, finding, cancellationToken);
+        InspectionLinks.KeepUnchanged(linkErrors, "InspectionCode", inspectionCode, finding.InspectionCode);
         if (linkErrors.Count > 0)
         {
             return Results.ValidationProblem(linkErrors);
