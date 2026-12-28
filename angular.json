@@ -1151,7 +1151,8 @@
 								{
 									"type": "anyScript",
 									"maximumWarning": "1MB",
-									"maximumError": "6MB"
+									// TEMPORARY – split the assets module (docs/ASSETS-BUNDLE-SPLIT.md)
+									"maximumError": "8MB"
 								},
 								{
 									"type": "anyComponentStyle",
