@@ -95,7 +95,7 @@
 
     <div class="form-tabs">
       <nav class="tabs" role="tablist" aria-label="Progress log sections">
-        <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+        <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="selectTab(j, x.key)">{{ x.label }}</button>
       </nav>
     </div>
 
@@ -107,7 +107,7 @@
           <dt>Job Order No.</dt><dd><span class="field-ro">{{ j.code }}</span></dd>
           <dt>Job Title</dt><dd><span class="field-ro">{{ j.title }}</span></dd>
           <dt>Process</dt><dd><span class="field-ro"><lucide-icon [img]="processIcon(j.process)" [size]="16"></lucide-icon>{{ j.process }}</span></dd>
-          <dt>Asset</dt><dd><span class="field-ro"><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>{{ j.asset || '–' }}</span></dd>
+          <dt>Asset</dt><dd><span class="field-ro"><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>{{ j.asset || '–' }}</span><button *ngIf="j.assetId" type="button" class="link-btn" (click)="tab = 'entries'; showAssetUpdates(j)" title="All progress updates logged against this asset">Asset updates</button></dd>
           <dt>Location</dt><dd><span class="field-ro"><lucide-icon [img]="icons.MapPin" [size]="16"></lucide-icon>{{ j.location || '–' }}</span></dd>
           <dt>Planned Start</dt><dd><span class="field-ro"><lucide-icon [img]="icons.Calendar" [size]="16"></lucide-icon>{{ fmtDate(j.plannedStart) }}</span></dd>
           <dt>Planned End</dt><dd><span class="field-ro"><lucide-icon [img]="icons.Calendar" [size]="16"></lucide-icon>{{ fmtDate(j.plannedEnd) }}</span></dd>
@@ -198,14 +198,36 @@
     <div *ngIf="tab === 'entries'" class="panel">
       <h3>Progress Entries</h3>
       <table class="mini-table mini-table--lg">
-        <thead><tr><th>Date &amp; Time</th><th>Stage</th><th>Task</th><th>Progress</th><th>Remarks</th><th>By</th></tr></thead>
+        <thead><tr><th>Date &amp; Time</th><th>Stage</th><th>Task</th><th>Progress</th><th>Remarks</th><th>By</th><th class="actions-h">Actions</th></tr></thead>
         <tbody>
           <tr *ngFor="let e of j.entries">
             <td>{{ fmt(e.at) }}</td><td>{{ e.stage }}</td><td>{{ e.task || '–' }}</td>
             <td><span class="pc" [ngClass]="pctClass(e.progress)">{{ e.progress }}%</span></td><td>{{ e.remarks }}</td><td><span class="by">{{ e.by }}</span></td>
+            <td class="actions">
+              <ng-container *ngIf="!isEngineEntry(e); else engineRow">
+                <button type="button" class="icon-btn" [disabled]="busy" (click)="editEntry(j, e)" aria-label="Edit update" title="Edit update"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn" [disabled]="busy" (click)="deleteEntry(j, e)" aria-label="Delete update" title="Delete update"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
+              </ng-container>
+              <ng-template #engineRow><span class="muted" title="Written by the execution engine; read-only">{{ e.source }}</span></ng-template>
+            </td>
           </tr>
         </tbody>
       </table>
+
+      <ng-container *ngIf="assetEntries || extraError">
+        <h3>Updates on Asset {{ j.asset }}</h3>
+        <p *ngIf="extraError" class="empty">{{ extraError }}</p>
+        <table *ngIf="assetEntries" class="mini-table mini-table--lg">
+          <thead><tr><th>Date &amp; Time</th><th>Job Order</th><th>Stage</th><th>Task</th><th>Progress</th><th>Remarks</th><th>By</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let e of assetEntries">
+              <td>{{ fmt(e.at) }}</td><td>{{ e.jobOrderNo || '–' }}</td><td>{{ e.stage || '–' }}</td><td>{{ e.task || '–' }}</td>
+              <td><span class="pc" [ngClass]="pctClass(e.progress)">{{ e.progress }}%</span></td><td>{{ e.remarks }}</td><td><span class="by">{{ e.by }}</span></td>
+            </tr>
+            <tr *ngIf="!assetEntries.length"><td colspan="7" class="empty">No updates logged against this asset.</td></tr>
+          </tbody>
+        </table>
+      </ng-container>
     </div>
 
     <!-- Stage & milestone -->
@@ -248,6 +270,23 @@
       <ul class="hist">
         <li *ngFor="let e of j.entries"><strong>{{ fmt(e.at) }}</strong> — {{ e.by }} logged {{ e.progress }}% on {{ e.stage }}. {{ e.remarks }}</li>
       </ul>
+
+      <h3>Execution Events</h3>
+      <p *ngIf="extraError" class="empty">{{ extraError }}</p>
+      <p *ngIf="!feed && !extraError" class="empty">Loading execution events…</p>
+      <table *ngIf="feed" class="mini-table mini-table--lg">
+        <thead><tr><th>Date &amp; Time</th><th>Event</th><th>Stage</th><th>State</th><th>Progress</th><th>Qty</th><th>Source</th><th>By</th><th>Reason / Remarks</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let ev of feed">
+            <td>{{ feedStamp(ev.eventTime) }}</td><td>{{ ev.eventType || '–' }}</td><td>{{ ev.stageName || (ev.stageNo ?? '–') }}</td>
+            <td>{{ ev.fromState || ev.toState ? (ev.fromState || '–') + ' → ' + (ev.toState || '–') : '–' }}</td>
+            <td>{{ ev.newProgress === null ? '–' : (ev.previousProgress ?? 0) + '% → ' + ev.newProgress + '%' }}</td>
+            <td>{{ ev.quantity ?? '–' }}</td><td>{{ ev.source || '–' }}{{ ev.deviceId ? ' · ' + ev.deviceId : '' }}</td><td>{{ ev.performedBy || '–' }}</td>
+            <td>{{ ev.reason || ev.remarks || '–' }}</td>
+          </tr>
+          <tr *ngIf="!feed.length"><td colspan="9" class="empty">No execution events for this job yet.</td></tr>
+        </tbody>
+      </table>
     </div>
 
     <div *ngIf="tab === 'resources' || tab === 'issues'" class="tab-soon"><p>The <strong>{{ tab === 'resources' ? 'Resources & Material' : 'Issues & Delays' }}</strong> section for {{ j.code }} will appear here once it is wired up.</p></div>
@@ -256,8 +295,8 @@
   <!-- Add / update progress dialog -->
   <div *ngIf="dialogOpen" class="overlay" (click)="dialogOpen = false">
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="pl-new" (click)="$event.stopPropagation()">
-      <div class="form-head"><h2 id="pl-new" class="grow">Add Progress Update</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
-      <label class="row"><span class="lbl"><em>*</em> Job Order</span><select class="control" [(ngModel)]="draft.code" (ngModelChange)="onDraftJob()" name="dJob" [class.is-invalid]="showErrors && !draftJob"><option value="" disabled>Select Job Order</option><option *ngFor="let j of jobs" [value]="j.code">{{ j.code }} – {{ j.title }}</option></select></label>
+      <div class="form-head"><h2 id="pl-new" class="grow">{{ editingId ? 'Edit Progress Update' : 'Add Progress Update' }}</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl"><em>*</em> Job Order</span><select class="control" [(ngModel)]="draft.code" (ngModelChange)="onDraftJob()" name="dJob" [disabled]="!!editingId" [class.is-invalid]="showErrors && !draftJob"><option value="" disabled>Select Job Order</option><option *ngFor="let j of jobs" [value]="j.code">{{ j.code }} – {{ j.title }}</option></select></label>
       <label class="row"><span class="lbl">Stage</span><select class="control" [(ngModel)]="draft.stage" name="dStage"><option *ngFor="let s of stages" [value]="s">{{ s }}</option></select></label>
       <label class="row"><span class="lbl">Task</span><input class="control" [(ngModel)]="draft.task" name="dTask" placeholder="e.g. Conveyor Fitment" /></label>
       <label class="row"><span class="lbl"><em>*</em> Progress %</span><input type="number" min="0" max="100" class="control" [(ngModel)]="draft.progress" name="dPct" [class.is-invalid]="showErrors && (draft.progress < 0 || draft.progress > 100)" /></label>

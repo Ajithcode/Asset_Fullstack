@@ -32,8 +32,9 @@ import {
   X,
 } from 'lucide-angular';
 import { AuthService, DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
-import { LogStatus, ProgressJob, StageState } from './progress-log.model';
-import { ProgressLogApiService, ProgressSummary } from './progress-log-api.service';
+import { LogStatus, ProgressEntry, ProgressJob, StageState } from './progress-log.model';
+import { AssetProgressEntry, ProgressFeedEvent, ProgressLogApiService, ProgressSummary } from './progress-log-api.service';
+import { localIso } from '../shared/wip-api.service';
 
 type DetailTab = 'overview' | 'entries' | 'stages' | 'tasks' | 'resources' | 'issues' | 'attachments' | 'history';
 
@@ -229,13 +230,61 @@ export class ProgressLog implements OnDestroy {
   }
 
   view_(j: ProgressJob): void {
+    if (this.openCode !== j.code) { this.feed = null; this.assetEntries = null; this.extraError = ''; }
     this.openCode = j.code;
     this.tab = 'overview';
     this.loadDetail(j.code);
     setTimeout(() => document.getElementById('pl-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  closeDetail(): void { this.openCode = null; }
+  closeDetail(): void { this.openCode = null; this.feed = null; this.assetEntries = null; this.extraError = ''; }
+
+  // ===== Execution feed, asset updates, entry edit / delete =====
+  /** GET /api/wip-progress for the open job (History tab). */
+  feed: ProgressFeedEvent[] | null = null;
+  /** GET /api/progress-logs/asset/{assetId} for the open job's asset. */
+  assetEntries: AssetProgressEntry[] | null = null;
+  extraError = '';
+  /** Server id of the update the dialog edits ('' = add a new update). */
+  editingId = '';
+
+  selectTab(j: ProgressJob, key: DetailTab): void {
+    this.tab = key;
+    if (key === 'history' && !this.feed) {
+      this.extraError = '';
+      this.api.feed(j.uid).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (f) => { if (this.openCode === j.code) this.feed = f; },
+        error: (err) => (this.extraError = this.auth.errorMessage(err, `Could not load the execution history of ${j.code}.`)),
+      });
+    }
+  }
+
+  showAssetUpdates(j: ProgressJob): void {
+    if (!j.assetId) return;
+    this.extraError = '';
+    this.api.byAsset(j.assetId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (list) => { if (this.openCode === j.code) this.assetEntries = list; },
+      error: (err) => (this.extraError = this.auth.errorMessage(err, 'Could not load updates for this asset.')),
+    });
+  }
+
+  /** System / Device rows were written by the execution engine and are read-only. */
+  isEngineEntry(e: ProgressEntry): boolean { return e.source === 'System' || e.source === 'Device'; }
+
+  editEntry(j: ProgressJob, e: ProgressEntry): void {
+    if (!e.id || this.isEngineEntry(e)) return;
+    this.draft = { code: j.code, stage: e.stage, task: e.task, progress: e.progress, status: this.reportable((e.status as LogStatus) ?? j.status), remarks: e.remarks };
+    this.editingId = e.id;
+    this.showErrors = false;
+    this.dialogOpen = true;
+  }
+
+  deleteEntry(j: ProgressJob, e: ProgressEntry): void {
+    if (!e.id || this.isEngineEntry(e) || !window.confirm(`Delete the ${e.progress}% update of ${this.fmt(e.at)}?`)) return;
+    this.run(this.api.removeEntry(e.id), `Update deleted from ${j.code}.`);
+  }
+
+  feedStamp(iso: string | null): string { return this.fmt(localIso(iso)); }
 
   /** PATCH /jobs/{jobId}/status */
   setStatus(j: ProgressJob, status: LogStatus): void {
@@ -271,6 +320,7 @@ export class ProgressLog implements OnDestroy {
     this.draft = j
       ? { code: j.code, stage: j.stageName, task: '', progress: j.progress, status: this.reportable(j.status), remarks: '' }
       : this.blankDraft();
+    this.editingId = '';
     this.showErrors = false;
     this.menuFor = '';
     this.dialogOpen = true;
@@ -300,6 +350,15 @@ export class ProgressLog implements OnDestroy {
     const d = this.draft;
     const progress = clamp(Number(d.progress));
     const status: LogStatus = progress === 100 ? 'Completed' : d.status === 'Completed' ? 'In Progress' : d.status;
+    if (this.editingId) {
+      const edit = { stage: d.stage || '', task: d.task.trim(), progressPercentage: progress, status, remarks: d.remarks.trim() };
+      this.run(this.api.updateEntry(this.editingId, edit), `Update for ${j.code} saved (${progress}%).`, () => {
+        this.dialogOpen = false;
+        this.editingId = '';
+        this.feed = null;
+      });
+      return;
+    }
     const body = { jobOrderId: j.uid, stage: d.stage || undefined, task: d.task.trim() || undefined, progressPercentage: progress, status, remarks: d.remarks.trim() };
     this.run(this.api.addUpdate(body), `Progress logged for ${j.code} (${progress}%).`, () => {
       this.dialogOpen = false;
@@ -343,18 +402,27 @@ export class ProgressLog implements OnDestroy {
   }
   shortDay(s: string): string { return this.fmtDate(s).slice(0, 6); }
 
+  /** Server CSV (GET /export) with the filters on screen. */
   exportCsv(): void {
-    const rows = this.selected.size ? this.siteJobs.filter((j) => this.selected.has(j.code)) : this.filtered;
-    const head = ['Job Order No.', 'Job Title', 'Process', 'Stage', 'Planned Start', 'Planned End', 'Progress %', 'Status', 'Last Update'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const csv = [head, ...rows.map((j) => [j.code, j.title, j.process, j.stageName, j.plannedStart, j.plannedEnd, j.progress, j.status, j.lastUpdate])]
-      .map((r) => r.map(q).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'progress-log.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    if (this.busy) return;
+    this.busy = true;
+    const filter = { search: this.search.trim(), jobOrderId: this.fJob, process: this.fProcess, stage: this.fStage, status: this.fStatus };
+    this.api.exportCsv(filter).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        this.busy = false;
+        const d = new Date();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `progress-log-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not export progress logs.'), true);
+      },
+    });
   }
 
   toggleMenu(key: string, e: Event): void { e.stopPropagation(); this.menuFor = this.menuFor === key ? '' : key; }

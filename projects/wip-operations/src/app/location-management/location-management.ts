@@ -35,8 +35,8 @@ import {
 } from 'lucide-angular';
 import { ALL_SITES, AuthService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { forkJoin } from 'rxjs';
-import { LocationManagementApiService, LocationSummary } from './location-management-api.service';
-import { Criticality, LocationLevel, LocationRecord } from './location.model';
+import { LocationManagementApiService, LocationParent, LocationSummary } from './location-management-api.service';
+import { Criticality, LocationLevel, LocationRecord, LocationStatus } from './location.model';
 
 type DetailTab = 'details' | 'hierarchy' | 'geofence' | 'assets' | 'sla' | 'capacity' | 'documents' | 'activity';
 
@@ -163,12 +163,36 @@ export class LocationManagement implements OnDestroy {
   // ===== Filtering =====
   get filtered(): LocationRecord[] {
     const q = this.search.trim().toLowerCase();
+    const hits = this.assetHits;
     const rows = this.siteLocations.filter((l) =>
-      (!q || `${l.code} ${l.name} ${l.site} ${l.type}`.toLowerCase().includes(q)) && (!this.fLevel || l.level === this.fLevel) && (!this.fSite || l.site === this.fSite) && (!this.fStatus || l.status === this.fStatus));
+      (!q || `${l.code} ${l.name} ${l.site} ${l.type}`.toLowerCase().includes(q)) && (!this.fLevel || l.level === this.fLevel) && (!this.fSite || l.site === this.fSite) && (!this.fStatus || l.status === this.fStatus) &&
+      (!hits || hits.includes(l.code)));
     return [...rows].sort((a, b) => (this.sortAsc ? 1 : -1) * a.code.localeCompare(b.code));
   }
 
-  resetFilters(): void { this.search = this.fLevel = this.fSite = this.fStatus = ''; }
+  resetFilters(): void { this.search = this.fLevel = this.fSite = this.fStatus = this.assetQuery = ''; this.assetHits = null; }
+
+  // ===== Find asset (GET /api/location-masters/asset/{assetId}) =====
+  assetQuery = '';
+  /** Codes of the locations holding the searched asset (null = no asset filter) */
+  assetHits: string[] | null = null;
+
+  onAssetQuery(value: string): void { if (!value?.trim()) this.assetHits = null; }
+
+  findAsset(): void {
+    const id = this.assetQuery.trim();
+    if (!id) { this.assetHits = null; return; }
+    if (this.busy) return;
+    this.busy = true;
+    this.api.byAsset(id).subscribe({
+      next: (list) => {
+        this.busy = false;
+        this.assetHits = list.map((l) => l.code);
+        this.showToast(list.length ? `${id} is placed at ${list.map((l) => `${l.code} – ${l.name}`).join(', ')}.` : `${id} is not placed at any location.`, !list.length);
+      },
+      error: (err) => this.fail(err, `Could not look up asset ${id}.`),
+    });
+  }
   levelClass(l: LocationLevel): string { return 'lvl--' + l.toLowerCase(); }
   levelIcon(l: LocationLevel) { return { Site: this.icons.Factory, Building: this.icons.Building2, Floor: this.icons.Layers, Zone: this.icons.Settings }[l]; }
 
@@ -206,6 +230,21 @@ export class LocationManagement implements OnDestroy {
         this.load(saved.code);
       },
       error: (err) => this.fail(err, `Could not save ${d.name}.`),
+    });
+  }
+
+  /** PATCH /api/location-masters/{id}/status */
+  toggleStatus(o: LocationRecord): void {
+    if (!o.id || this.busy) return;
+    const next: LocationStatus = o.status === 'Active' ? 'Inactive' : 'Active';
+    this.busy = true;
+    this.api.setStatus(o, next).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.showToast(`${saved.name} is now ${saved.status}.`);
+        this.load(saved.code);
+      },
+      error: (err) => this.fail(err, `Could not change the status of ${o.name}.`),
     });
   }
 
@@ -255,13 +294,30 @@ export class LocationManagement implements OnDestroy {
   createOpen = false;
   addDraft: LocationRecord = blankDraft();
   showErrors = false;
+  /** Parent dropdown of the Add dialog, from GET /api/location-masters/parents?level= */
+  addParents: LocationParent[] = [];
+  parentsLoading = false;
 
   openAdd(level: LocationLevel): void {
     this.addMenu = false;
     this.addDraft = { ...blankDraft(), level, type: level === 'Site' ? 'Plant / Facility' : level === 'Building' ? 'Production' : level === 'Floor' ? 'Production Floor' : 'Work Zone' };
-    this.addDraft.parent = this.parentOptions(level)[0]?.code ?? '';
+    this.addDraft.parent = '';
+    this.addParents = [];
     this.showErrors = false;
     this.createOpen = true;
+    if (!PARENT_LEVEL[level]) return;
+    this.parentsLoading = true;
+    this.api.parents(level).subscribe({
+      next: (list) => {
+        this.parentsLoading = false;
+        this.addParents = list;
+        if (this.addDraft.level === level) this.addDraft.parent = list[0]?.code ?? '';
+      },
+      error: (err) => {
+        this.parentsLoading = false;
+        this.showToast(this.auth.errorMessage(err, `Could not load the parents a ${level} can sit under.`), true);
+      },
+    });
   }
 
   createLocation(): void {
@@ -269,7 +325,8 @@ export class LocationManagement implements OnDestroy {
     this.showErrors = true;
     if (this.busy || !d.name.trim() || (PARENT_LEVEL[d.level] && !d.parent)) return;
     this.busy = true;
-    this.api.create(d, this.parentId(d.parent)).subscribe({
+    const parentId = this.addParents.find((p) => p.code === d.parent)?.id ?? this.parentId(d.parent);
+    this.api.create(d, parentId).subscribe({
       next: (created) => {
         this.busy = false;
         this.createOpen = false;
@@ -281,16 +338,23 @@ export class LocationManagement implements OnDestroy {
   }
 
   // ===== Export =====
+  /** Server CSV (GET /api/location-masters/export) with the search, level, site and status filters. */
   exportCsv(): void {
-    const head = ['Code', 'Name', 'Level', 'Parent', 'Site', 'Type', 'Total Assets', 'Open Jobs', 'Status'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = this.filtered.map((l) => [l.code, l.name, l.level, this.parentName(l), l.site, l.type, l.totalAssets, l.openJobs, l.status].map(q).join(','));
-    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'locations.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    if (this.busy) return;
+    this.busy = true;
+    this.api.exportCsv({ search: this.search.trim(), level: this.fLevel, site: this.fSite, status: this.fStatus }).subscribe({
+      next: (blob) => {
+        this.busy = false;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const d = new Date();
+        a.href = url;
+        a.download = `locations-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => this.fail(err, 'Could not export the locations.'),
+    });
   }
 
   // ===== Map =====

@@ -23,7 +23,7 @@
     <span class="grow"></span>
     <button type="button" class="icon-btn" [class.is-on]="view === 'list'" (click)="view = 'list'" aria-label="List view"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon></button>
     <button type="button" class="icon-btn" [class.is-on]="view === 'grid'" (click)="view = 'grid'" aria-label="Grid view"><lucide-icon [img]="icons.LayoutGrid" [size]="18"></lucide-icon></button>
-    <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" [disabled]="busy" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
   </div>
 
   <div *ngIf="view === 'list'" class="card table-card">
@@ -126,11 +126,17 @@
             <h3><lucide-icon [img]="icons.Settings" [size]="18"></lucide-icon>Process Workflow (Stages &amp; Routing)</h3>
             <div class="flow">
               <ng-container *ngFor="let s of stagesOf(o.code); let last = last; let i = index">
-                <span class="flow-node" [class.flow-node--blue]="i > 0 && !last"><lucide-icon [img]="stageIcon(s.type)" [size]="22"></lucide-icon>{{ s.name }}</span>
+                <span class="flow-node" [class.flow-node--blue]="i > 0 && !last"><lucide-icon [img]="stageIcon(s.stageType)" [size]="22"></lucide-icon>{{ s.stageName }}</span>
                 <span *ngIf="!last" class="flow-arrow">→</span>
               </ng-container>
-              <span *ngIf="!stageCount(o.code)" class="muted">No stages defined.</span>
+              <span *ngIf="routingLoading" class="muted">Checking routing…</span>
+              <span *ngIf="!routingLoading && routingError" class="muted">{{ routingError }}</span>
+              <span *ngIf="!routingLoading && !routingError && !stagesOf(o.code).length" class="muted">No active stages defined.</span>
             </div>
+            <p *ngIf="routing && routing.processCode === o.code" class="pm-route" [class.pm-route--bad]="!routing.valid">
+              <lucide-icon [img]="routing.valid ? icons.CircleCheck : icons.CircleX" [size]="16"></lucide-icon>
+              {{ routing.valid ? 'Routing is valid' : 'Routing has errors' }} · est. {{ routing.estimatedDurationMinutes }} min<ng-container *ngIf="routingErrors.length"> – {{ routingErrors.join(' ') }}</ng-container>
+            </p>
             <button type="button" class="link-a" (click)="openRouting(o.code)">Manage stages &amp; routing</button>
           </div>
           <div class="pm-pair">
@@ -148,10 +154,20 @@
 
       <div *ngIf="tab === 'stages'" class="tab-pad">
         <table class="jm-table">
-          <thead><tr><th>Stage No.</th><th>Stage Name</th><th>Stage Type</th><th class="num">Sequence</th><th class="num">Planned Duration</th><th>Next Stage</th></tr></thead>
-          <tbody><tr *ngFor="let s of stagesOf(o.code)"><td class="code">{{ s.no }}</td><td>{{ s.name }}</td><td>{{ s.type }}</td><td class="num">{{ s.sequence }}</td><td class="num">{{ s.duration }} h</td><td>{{ s.nextStage || '–' }}</td></tr></tbody>
+          <thead><tr><th>Stage No.</th><th>Stage Name</th><th>Stage Type</th><th class="num">Tasks</th><th>Next Stage (Pass)</th><th>On Fail</th><th>Depends On</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let s of stagesOf(o.code)"><td class="code">{{ s.stageNo }}</td><td>{{ s.stageName }}</td><td>{{ s.stageType }}</td><td class="num">{{ s.tasks }}</td><td>{{ stageLabel(s.nextStageOnPass) }}</td><td>{{ s.failAction ? s.failAction + (s.nextStageOnFail !== null ? ' → ' + stageLabel(s.nextStageOnFail) : '') : '–' }}</td><td>{{ s.dependsOn.length ? s.dependsOn.join(', ') : '–' }}</td></tr>
+            <tr *ngIf="!stagesOf(o.code).length"><td colspan="7" class="empty">{{ routingLoading ? 'Checking routing…' : routingError || 'No active stages defined.' }}</td></tr>
+          </tbody>
         </table>
-        <p><button type="button" class="btn btn-outline btn-sm" (click)="openRouting(o.code)"><lucide-icon [img]="icons.Waypoints" [size]="16"></lucide-icon>Open Process Stage / Routing</button></p>
+        <p *ngIf="routing && routing.processCode === o.code" class="pm-route" [class.pm-route--bad]="!routing.valid">
+          <lucide-icon [img]="routing.valid ? icons.CircleCheck : icons.CircleX" [size]="16"></lucide-icon>
+          {{ routing.valid ? 'Routing is valid' : 'Routing has errors' }} · est. {{ routing.estimatedDurationMinutes }} min<ng-container *ngIf="routingErrors.length"> – {{ routingErrors.join(' ') }}</ng-container>
+        </p>
+        <p>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="routingLoading" (click)="checkRouting(o)"><lucide-icon [img]="icons.ShieldCheck" [size]="16"></lucide-icon>Check Routing</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="openRouting(o.code)"><lucide-icon [img]="icons.Waypoints" [size]="16"></lucide-icon>Open Process Stage / Routing</button>
+        </p>
       </div>
 
       <div *ngIf="tab !== 'details' && tab !== 'stages'" class="tab-soon"><p>The <strong>{{ tab }}</strong> section for {{ o.code }} will appear here once it is wired up.</p></div>

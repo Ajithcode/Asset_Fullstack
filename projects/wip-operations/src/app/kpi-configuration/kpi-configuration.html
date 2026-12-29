@@ -16,7 +16,7 @@
 
 
   <nav class="tabs kc-tabs" role="tablist" aria-label="KPI sections">
-    <button type="button" role="tab" *ngFor="let x of tabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+    <button type="button" role="tab" *ngFor="let x of tabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="setTab(x.key)">{{ x.label }}</button>
   </nav>
 
   <!-- Dashboard charts -->
@@ -83,7 +83,8 @@
       <span class="grow"></span>
       <button type="button" class="btn btn-primary" (click)="openAdd()" [disabled]="busy"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add KPI</button>
       <label class="btn btn-outline"><lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Import<input type="file" hidden accept=".csv" [disabled]="busy" (change)="importFile($event)" /></label>
-      <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
+      <button type="button" class="btn btn-outline" [disabled]="busy" (click)="downloadTemplate()" title="CSV columns for Import"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Template</button>
+      <button type="button" class="btn btn-outline" [disabled]="busy" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
     </div>
 
     <div class="table-card">
@@ -116,6 +117,8 @@
                 <button type="button" class="icon-btn" (click)="toggleMenu(k.code, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
                 <div *ngIf="menuFor === k.code" class="menu" role="menu" (click)="$event.stopPropagation()">
                   <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="busy || k.status === s" (click)="setStatus(k, s)">Mark as {{ s }}</button>
+                  <button type="button" role="menuitem" [disabled]="busy || k.status !== 'Active'" (click)="openReading(k)">Record Value</button>
+                  <button type="button" role="menuitem" [disabled]="busy" (click)="openLink(k)">Link WIP Metric</button>
                   <button type="button" role="menuitem" [disabled]="busy" (click)="remove(k)">Delete</button>
                 </div>
               </span>
@@ -139,7 +142,57 @@
     </div>
   </div>
 
-  <div *ngIf="tab !== 'dashboard' && tab !== 'library'" class="tab-soon"><p>The <strong>{{ tab === 'configuration' ? 'KPI Configuration' : tab === 'targets' ? 'Targets & Thresholds' : tab === 'assignments' ? 'Assignments' : tab === 'calculations' ? 'Calculations' : tab === 'alerts' ? 'Alerts' : 'Reports' }}</strong> section will appear here once it is wired up.</p></div>
+  <!-- Calculations: WIP KPI engine -->
+  <div *ngIf="tab === 'calculations'" class="card kc-list">
+    <div class="kc-list-head">
+      <h2><lucide-icon [img]="icons.TrendingUp" [size]="22"></lucide-icon>Calculated KPIs</h2>
+      <label class="filter"><span>From</span><input type="date" class="control" [(ngModel)]="calcFrom" name="calcFrom" /></label>
+      <label class="filter"><span>To</span><input type="date" class="control" [(ngModel)]="calcTo" name="calcTo" /></label>
+      <button type="button" class="btn btn-outline" (click)="loadCalculations()">Apply</button>
+      <span class="grow"></span>
+      <span *ngIf="score" class="kc-score">Composite score <strong>{{ score.overallScore ?? '—' }}</strong></span>
+      <button type="button" class="btn btn-primary" [disabled]="busy || !score?.kpisScored" (click)="postScore()"><lucide-icon [img]="icons.Target" [size]="17"></lucide-icon>Record Values</button>
+    </div>
+    <div class="table-card">
+      <table class="jm-table">
+        <thead><tr><th>KPI Code</th><th>KPI Name</th><th>WIP Metric</th><th>Value</th><th>Target</th><th>Weight</th><th>Score</th><th>Performance</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let k of score?.kpis ?? []">
+            <td class="code">{{ k.kpiId }}</td><td>{{ k.kpiName }}</td><td>{{ metricName(k.metricKey) }}</td><td>{{ k.value ?? '—' }}</td><td>{{ k.target ?? '—' }}</td><td>{{ k.weight }}</td><td>{{ k.score ?? '—' }}</td><td>{{ k.performance }}</td><td>{{ k.status }}</td>
+          </tr>
+          <tr *ngIf="score && !score.kpis.length"><td colspan="9" class="empty">No active KPI is linked to a WIP metric. Use Link WIP Metric on a KPI.</td></tr>
+          <tr *ngIf="!score"><td colspan="9" class="empty">Calculating…</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p *ngIf="score" class="muted kc-note">{{ score.method }}<ng-container *ngIf="score.kpisWithoutMetricKey"> · {{ score.kpisWithoutMetricKey }} KPI(s) without a WIP metric</ng-container></p>
+    <div class="table-card">
+      <table class="jm-table">
+        <thead><tr><th>WIP Metric</th><th>Formula</th><th>Source</th><th>Value</th><th>Samples</th><th>Better</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let m of library ?? []">
+            <td>{{ m.name }}</td><td class="wrap">{{ m.formula }}</td><td>{{ m.dataSource }}</td>
+            <td>{{ valueOf(m.key)?.value ?? '—' }} {{ valueOf(m.key)?.value != null ? m.unit : '' }}</td><td>{{ valueOf(m.key)?.sampleSize ?? 0 }}</td><td>{{ m.higherIsBetter ? 'Higher' : 'Lower' }}</td>
+          </tr>
+          <tr *ngIf="library === null || values === null"><td colspan="6" class="empty">Loading the WIP KPI library…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Reports: readings export -->
+  <div *ngIf="tab === 'reports'" class="card kc-list">
+    <div class="kc-list-head">
+      <h2><lucide-icon [img]="icons.ChartColumn" [size]="22"></lucide-icon>KPI Readings</h2>
+      <label class="filter"><span>From</span><input type="date" class="control" [(ngModel)]="repFrom" name="repFrom" /></label>
+      <label class="filter"><span>To</span><input type="date" class="control" [(ngModel)]="repTo" name="repTo" /></label>
+      <label class="filter"><span>Performance</span><select [(ngModel)]="repPerformance" name="repPerf"><option value="">All</option><option value="Green">Green</option><option value="Amber">Amber</option><option value="Red">Red</option></select></label>
+      <span class="grow"></span>
+      <button type="button" class="btn btn-outline" [disabled]="busy" (click)="exportReadings()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export Readings</button>
+    </div>
+  </div>
+
+  <div *ngIf="tab !== 'dashboard' && tab !== 'library' && tab !== 'calculations' && tab !== 'reports'" class="tab-soon"><p>The <strong>{{ tab === 'configuration' ? 'KPI Configuration' : tab === 'targets' ? 'Targets & Thresholds' : tab === 'assignments' ? 'Assignments' : tab === 'alerts' ? 'Alerts' : '' }}</strong> section will appear here once it is wired up.</p></div>
 
   <!-- Add / edit dialog -->
   <div *ngIf="dialogOpen" class="overlay" (click)="dialogOpen = false">
@@ -155,6 +208,29 @@
       <label class="row"><span class="lbl">Description</span><textarea class="control" rows="2" [(ngModel)]="form.description" name="fDesc"></textarea></label>
       <p *ngIf="showErrors && form.amberFrom >= form.target" class="req-note">Amber lower bound must be below the target.</p>
       <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="save()" [disabled]="busy">{{ editingCode ? 'Save KPI' : 'Add KPI' }}</button></div>
+    </div>
+  </div>
+
+  <!-- Record value dialog -->
+  <div *ngIf="readingFor as k" class="overlay" (click)="readingFor = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="kc-read" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="kc-read" class="grow">Record Value – {{ k.code }}</h2><button type="button" class="icon-btn" (click)="readingFor = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <p class="muted">{{ k.name }} · Target {{ k.target }}{{ k.unit || '%' }}</p>
+      <label class="row"><span class="lbl"><em>*</em> Value</span><input type="number" class="control" [(ngModel)]="reading.value" name="rValue" [class.is-invalid]="showErrors && reading.value === null" /></label>
+      <label class="row"><span class="lbl">Measured At</span><input type="datetime-local" class="control" [(ngModel)]="reading.measuredAt" name="rAt" /></label>
+      <label class="row"><span class="lbl">Remarks</span><textarea class="control" rows="2" [(ngModel)]="reading.remarks" name="rRem"></textarea></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="readingFor = null">Cancel</button><button type="button" class="btn btn-primary" (click)="saveReading()" [disabled]="busy">Record</button></div>
+    </div>
+  </div>
+
+  <!-- Link WIP metric dialog -->
+  <div *ngIf="linkFor as k" class="overlay" (click)="linkFor = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="kc-link" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="kc-link" class="grow">Link WIP Metric – {{ k.code }}</h2><button type="button" class="icon-btn" (click)="linkFor = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl">WIP Metric</span><select class="control" [(ngModel)]="link.metricKey" name="lKey"><option value="">None (manual values)</option><option *ngFor="let m of library ?? []" [value]="m.key">{{ m.name }} ({{ m.unit }})</option></select></label>
+      <label class="row"><span class="lbl">Weight</span><input type="number" min="0" class="control" [(ngModel)]="link.weight" name="lWeight" placeholder="1" /></label>
+      <label *ngIf="!link.metricKey" class="row"><span class="lbl">Data Source</span><select class="control" [(ngModel)]="link.dataSource" name="lSrc"><option *ngFor="let x of dataSources" [value]="x">{{ x }}</option></select></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="linkFor = null">Cancel</button><button type="button" class="btn btn-primary" (click)="saveLink()" [disabled]="busy">Save</button></div>
     </div>
   </div>
 

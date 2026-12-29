@@ -33,10 +33,11 @@ import {
 } from 'lucide-angular';
 import { Production, ProductionStatus } from './production.model';
 import { wipJobSite } from '../shared/wip-site';
-import { ProductOutputApiService, ProductionRow } from './product-output-api.service';
+import { OutputMetrics, OutputPosting, ProductOutputApiService, ProductionOutputsApiService, ProductionRow, RecordOutputInput } from './product-output-api.service';
+import { localIso } from '../shared/wip-api.service';
 
 type Tab = 'overview' | 'output' | 'material' | 'resource' | 'quality' | 'waste' | 'cost' | 'attachments' | 'history';
-type Dialog = 'record' | 'reject' | 'adjust' | 'add' | null;
+type Dialog = 'record' | 'reject' | 'adjust' | 'add' | 'post' | null;
 
 /** Defaults until GET /api/production-records/filter-options answers */
 const PROCESSES = ['Fabrication', 'Assembly', 'Machining', 'Casting'];
@@ -56,6 +57,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 export class ProductOutput implements OnDestroy {
   private readonly siteScope = inject(SiteScopeService);
   private readonly api = inject(ProductOutputApiService);
+  private readonly outputsApi = inject(ProductionOutputsApiService);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   readonly icons = {
@@ -257,6 +259,7 @@ export class ProductOutput implements OnDestroy {
     this.tab = tab;
     this.menuFor = '';
     this.loadDetail(r.id);
+    this.loadJobOutputs(r);
     setTimeout(() => document.getElementById('po-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
@@ -264,6 +267,82 @@ export class ProductOutput implements OnDestroy {
 
   private uidOf(r: Production): string {
     return this.records.find((x) => x.id === r.id)?.uid ?? '';
+  }
+
+  jobIdOf(r: Production): string {
+    return this.records.find((x) => x.id === r.id)?.jobId ?? '';
+  }
+
+  // ===== Job output postings and metrics (/api/production-outputs) =====
+  readonly postingStatuses = ['Pending', 'Posted', 'Rejected'];
+  outputs: OutputPosting[] | null = null;
+  metrics: OutputMetrics | null = null;
+  outputsError = '';
+  postForm = this.blankPost();
+
+  private blankPost() {
+    return { good: 0, reject: 0, rework: 0, scrap: 0, firstPass: null as number | null, reasons: '', shift: '', machine: '', runTime: null as number | null, downtime: null as number | null, remarks: '', allowOverPlan: false, overPlanReason: '' };
+  }
+
+  /** Output postings and metrics of the run's job order. */
+  private loadJobOutputs(r: Production): void {
+    const jobId = this.jobIdOf(r);
+    this.outputs = null;
+    this.metrics = null;
+    this.outputsError = '';
+    if (!jobId) return;
+    forkJoin({ list: this.outputsApi.list(jobId), metrics: this.outputsApi.metrics(jobId) })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ list, metrics }) => {
+          if (this.openId !== r.id) return;
+          this.outputs = list;
+          this.metrics = metrics;
+        },
+        error: (err) => (this.outputsError = this.auth.errorMessage(err, `Could not load output postings for ${r.job}.`)),
+      });
+  }
+
+  /** POST /api/production-outputs/jobs/{id} */
+  savePostOutput(): void {
+    const r = this.open;
+    const f = this.postForm;
+    this.showErrors = true;
+    const nums = [f.good, f.reject, f.rework, f.scrap].map(Number);
+    if (!r || nums.some((v) => !(v >= 0)) || nums.reduce((a, b) => a + b, 0) <= 0 || (f.allowOverPlan && !f.overPlanReason.trim())) return;
+    const opt = (v: number | null) => (v === null || String(v) === '' ? null : Number(v));
+    const cmd: RecordOutputInput = {
+      stageNo: null, totalQuantity: null, goodQuantity: nums[0], rejectQuantity: nums[1], reworkQuantity: nums[2], scrapQuantity: nums[3], firstPassQuantity: opt(f.firstPass),
+      rejectReasons: f.reasons.split(',').map((x) => x.trim()).filter(Boolean), machineId: f.machine.trim() || null, shift: f.shift.trim() || null, idealCycleTimeSeconds: null,
+      plannedProductionMinutes: null, runTimeMinutes: opt(f.runTime), downtimeMinutes: opt(f.downtime), startTime: null, endTime: null, completedItemIds: null, scrappedItemIds: null,
+      remarks: f.remarks.trim() || null, allowOverPlan: f.allowOverPlan || null, overPlanReason: f.allowOverPlan ? f.overPlanReason.trim() : null,
+    };
+    this.run(this.outputsApi.record(this.jobIdOf(r), cmd), `Output posted against ${r.job}.`, () => {
+      this.dialog = null;
+      this.loadJobOutputs(r);
+    });
+  }
+
+  /** PATCH /api/production-outputs/{outputId}/posting */
+  setOutputPosting(o: OutputPosting, status: string): void {
+    const r = this.open;
+    if (!r || this.busy || o.postingStatus === status) return;
+    const message = window.prompt(`Note for marking ${o.productionNo} ${status} (optional):`);
+    if (message === null) { this.loadJobOutputs(r); return; }
+    this.run(this.outputsApi.setPosting(o.id, status, message.trim() || null), `${o.productionNo} marked ${status}.`, () => this.loadJobOutputs(r));
+  }
+
+  stamp(iso: string | null): string { return this.fmt(localIso(iso)); }
+  pct(v: number | null): string { return v === null || v === undefined ? '–' : `${Math.round(v * 10) / 10}%`; }
+
+  /** DELETE /{id}: Planned or Cancelled runs only. */
+  remove(r: Production): void {
+    this.menuFor = '';
+    if (!window.confirm(`Delete ${r.id}?`)) return;
+    this.run(this.api.remove(this.uidOf(r)), `${r.id} deleted.`, () => {
+      this.selected.delete(r.id);
+      if (this.openId === r.id) this.closeDetail();
+    });
   }
 
   /** PATCH /{id}/status */
@@ -276,9 +355,20 @@ export class ProductOutput implements OnDestroy {
     const r = this.open;
     this.qty = { good: 0, reject: 0, reason: '', planned: r?.planned ?? 0 };
     this.addForm = this.blankAdd();
+    this.postForm = this.blankPost();
     this.showErrors = false;
     this.dialog = d;
+    if (d === 'add') {
+      this.nextNo = '';
+      this.api.nextNo().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (no) => (this.nextNo = no),
+        error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the next production number.'), true),
+      });
+    }
   }
+
+  /** Number the new run will get (GET /next-no). */
+  nextNo = '';
 
   saveRecordOutput(): void {
     const r = this.open;
@@ -329,15 +419,26 @@ export class ProductOutput implements OnDestroy {
 
   toggleMenu(id: string, e: Event): void { e.stopPropagation(); this.menuFor = this.menuFor === id ? '' : id; }
 
+  /** Server CSV (GET /export) with the filters on screen. */
   exportCsv(): void {
-    const head = ['Production No', 'Job Order', 'Product', 'Process', 'Line', 'Planned', 'Actual', 'Yield %', 'Rejects', 'Status', 'Start', 'End'];
-    const rows = this.filtered.map((r) => [r.id, r.job, r.product, r.process, r.line, r.planned, r.actual, this.yieldPct(r), r.rejects, r.status, r.start, r.end]);
-    const csv = [head, ...rows].map((x) => x.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = 'production-output.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
+    if (this.busy) return;
+    this.busy = true;
+    const filter = { search: this.search.trim(), process: this.fProcess, product: this.fProduct, line: this.fLine, status: this.fStatus };
+    this.api.exportCsv(filter).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        this.busy = false;
+        const d = new Date();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `production-output-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.csv`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not export production records.'), true);
+      },
+    });
   }
 
   @HostListener('document:click')

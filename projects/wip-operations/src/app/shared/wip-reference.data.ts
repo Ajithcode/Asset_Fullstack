@@ -56,6 +56,8 @@ export const WIP_JOBS: WipJobRef[] = [];
 /* ===== Work centers / stations (WIP owns these; physical location comes from Administration) ===== */
 
 export interface WorkCenterRef {
+  /** API record id (needed by PUT / DELETE /api/work-centers/{id}) */
+  id?: string;
   code: string;
   name: string;
   line: string;
@@ -123,6 +125,11 @@ export interface WipItemRef {
   priority: 'High' | 'Medium' | 'Low';
   expectedCompletion: string;
   mesRef: string;
+  /** Sent back unchanged by PUT /api/wip-items/{id} (from the API row) */
+  jobOrderId?: string;
+  externalSystem?: string;
+  /** Expected completion as the API sent it (UTC ISO) */
+  expectedCompletionAt?: string | null;
 }
 
 export const WIP_ITEMS: WipItemRef[] = [];

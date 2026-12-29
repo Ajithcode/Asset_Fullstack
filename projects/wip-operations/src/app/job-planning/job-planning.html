@@ -13,6 +13,10 @@
       <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Factory" [size]="22"></lucide-icon></span><div><strong>{{ kpi().overDays }}</strong><span>Overloaded WC-Days</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="22"></lucide-icon></span><div><strong>{{ kpi().conflicts }}</strong><span>Open Conflicts</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Forklift" [size]="22"></lucide-icon></span><div><strong>{{ kpi().reserved }}</strong><span>Resources Reserved</span></div></div>
+      @if (summary(); as s) {
+        <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.ListTodo" [size]="22"></lucide-icon></span><div><strong>{{ s.unscheduledJobs }}</strong><span>Unscheduled Jobs <span class="src src--be">BE</span></span></div></div>
+        <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Gauge" [size]="22"></lucide-icon></span><div><strong>{{ s.utilizationPercent }}%</strong><span>Week Load {{ s.loadHours }} h / {{ s.capacityHours }} h · {{ s.inProgress }} in progress · {{ s.completed }} done</span></div></div>
+      }
     </div>
   </div>
 
@@ -146,6 +150,9 @@
           <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, 1)" [disabled]="busy">+1 h</button>
           <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, 24)" [disabled]="busy">+1 day</button>
         }
+        @if (b.status !== 'Completed' && b.status !== 'Cancelled') {
+          <button type="button" class="btn btn-outline btn-sm" (click)="editBar(b)" [disabled]="busy"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
+        }
         @if (b.status === 'Scheduled' && b.source === 'FE') {
           <button type="button" class="btn btn-outline btn-sm btn-danger" (click)="unschedule(b)" [disabled]="busy"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>Unschedule</button>
         }
@@ -199,6 +206,66 @@
     </section>
   }
 
+  <div class="jp-two">
+    <!-- Unscheduled jobs (GET /api/job-planning/unscheduled) -->
+    <div class="card jp-card">
+      <div class="jp-card-head">
+        <h3><lucide-icon [img]="icons.ListTodo" [size]="18"></lucide-icon>Unscheduled Jobs</h3>
+        <span class="src src--be" title="Open job orders without a schedule bar">BE</span>
+        <span class="grow"></span>
+        <span class="pill-count" [class.is-zero]="!shownUnscheduled().length">{{ shownUnscheduled().length }}</span>
+      </div>
+      <div class="table-card">
+        <table class="jm-table">
+          <thead><tr><th>Job</th><th>Work Center</th><th>Priority</th><th>Planned Start</th><th>Due</th><th class="num">Est. h</th><th></th></tr></thead>
+          <tbody>
+            @for (j of shownUnscheduled(); track j.id) {
+              <tr>
+                <td><strong>{{ j.jobOrderNo }}</strong>@if (j.source === 'EXT') { <span class="src src--ext" [title]="j.externalRef || ''">EXT</span>}<small class="block muted-inline">{{ j.jobName }}</small></td>
+                <td>{{ j.workCenterId || '–' }}</td>
+                <td>{{ j.priority || '–' }}</td>
+                <td>{{ j.plannedStart ? fmt(localIso(j.plannedStart)) : '–' }}</td>
+                <td>{{ j.dueDate ? fmt(localIso(j.dueDate)) : '–' }}</td>
+                <td class="num">{{ j.estimatedHours ?? '–' }}</td>
+                <td><button type="button" class="link-btn" (click)="scheduleJob(j)" [disabled]="busy"><lucide-icon [img]="icons.CalendarPlus" [size]="14"></lucide-icon>Schedule</button></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="7" class="empty">Every open job order is scheduled.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Resource availability blocks (POST / PUT / DELETE /api/job-planning/resource-blocks) -->
+    <div class="card jp-card">
+      <div class="jp-card-head">
+        <h3><lucide-icon [img]="icons.UserX" [size]="18"></lucide-icon>Leave &amp; Maintenance Blocks</h3>
+        <span class="grow"></span>
+        <span class="src src--cm" title="People360 / HRMS / Maintenance">CM</span>
+        <button type="button" class="link-btn" (click)="addBlock()" [disabled]="busy || !resources.length"><lucide-icon [img]="icons.CalendarPlus" [size]="14"></lucide-icon>Add Block</button>
+      </div>
+      <div class="table-card">
+        <table class="jm-table">
+          <thead><tr><th>Resource</th><th>Reason</th><th>Window</th><th>Reference</th><th></th></tr></thead>
+          <tbody>
+            @for (x of blockRows(); track x.key) {
+              <tr>
+                <td><strong>{{ x.res.name }}</strong><small class="block muted-inline">{{ x.res.kind === 'Asset' ? 'Asset ID' : 'Employee ID' }}: {{ x.res.ref }}</small></td>
+                <td><span class="rs" [ngClass]="x.block.reason === 'Leave' ? 'rs--on-leave' : 'rs--in-maintenance'">{{ x.block.reason }}</span></td>
+                <td>{{ fmt(x.block.from) }} → {{ fmt(x.block.to) }}</td>
+                <td>{{ x.block.ref || '–' }}</td>
+                <td><button type="button" class="icon-btn" (click)="editBlock(x.res, x.block)" [disabled]="busy || !x.block.id" aria-label="Edit block" title="Edit block"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button><button type="button" class="icon-btn icon-btn--danger" (click)="deleteBlock(x.res, x.block)" [disabled]="busy || !x.block.id" aria-label="Delete block" title="Delete block"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty">No leave or maintenance blocks.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <!-- Capacity vs load -->
   <div class="card jp-card">
     <div class="jp-card-head">
@@ -216,7 +283,7 @@
           @for (r of loadGrid(); track r.wc) {
             <tr>
               <td><strong>{{ r.wc }}</strong><small class="block muted-inline">{{ r.name }}</small></td>
-              <td class="num">{{ r.cap }} h</td>
+              <td class="num">{{ r.cap }} h <button type="button" class="icon-btn" (click)="editCapacity(r.wc)" [disabled]="busy" [attr.aria-label]="'Set capacity of ' + r.wc" title="Set hours / day"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon></button></td>
               @for (c of r.cells; track c.day) {
                 <td class="cap-cell" [class.is-over]="c.over" [class.is-day]="view() === 'day' && day() === c.day" [title]="c.load + ' h of ' + c.cap + ' h'">
                   <span class="cap-val">{{ c.load ? c.load + ' h' : '–' }}</span>
@@ -296,9 +363,9 @@
   @if (dialogOpen) {
     <div class="overlay" (click)="dialogOpen = false">
       <div class="dialog card jp-dialog" role="dialog" aria-modal="true" aria-labelledby="jp-dlg-title" (click)="$event.stopPropagation()">
-        <div class="form-head"><h2 id="jp-dlg-title" class="grow">Schedule Job</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        <div class="form-head"><h2 id="jp-dlg-title" class="grow">{{ editBarId ? 'Edit Schedule · ' + form.job : 'Schedule Job' }}</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
         <label class="row"><span class="lbl"><em>*</em> Job Order</span>
-          <select class="control" [ngModel]="form.job" (ngModelChange)="onJobPicked($event)" name="dJob" [class.is-invalid]="showErrors && !form.job">
+          <select class="control" [ngModel]="form.job" (ngModelChange)="onJobPicked($event)" name="dJob" [disabled]="!!editBarId" [class.is-invalid]="showErrors && !form.job">
             <option value="">Select job…</option>
             @for (j of jobs; track j.code) {<option [value]="j.code">{{ j.code }} – {{ j.name }}{{ j.source === 'EXT' ? ' (EXT ' + j.extRef + ')' : '' }}</option>}
           </select>
@@ -332,7 +399,38 @@
             }
           }
         }
-        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveSchedule()" [disabled]="busy"><lucide-icon [img]="icons.CalendarPlus" [size]="16"></lucide-icon>Schedule</button></div>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveSchedule()" [disabled]="busy"><lucide-icon [img]="icons.CalendarPlus" [size]="16"></lucide-icon>{{ editBarId ? 'Save' : 'Schedule' }}</button></div>
+      </div>
+    </div>
+  }
+
+  <!-- Work-center capacity dialog -->
+  @if (capDialog; as c) {
+    <div class="overlay" (click)="capDialog = null">
+      <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jp-cap-title" (click)="$event.stopPropagation()">
+        <div class="form-head"><h2 id="jp-cap-title" class="grow">Capacity · {{ c.code }}</h2><button type="button" class="icon-btn" (click)="capDialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        <p class="muted">{{ c.name }}</p>
+        <label class="row"><span class="lbl"><em>*</em> Hours / day</span><input type="number" min="0.5" max="24" step="0.5" class="control" [(ngModel)]="c.hours" name="cHours" [class.is-invalid]="showErrors && !capValid()" /></label>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="capDialog = null">Cancel</button><button type="button" class="btn btn-primary" (click)="saveCapacity()" [disabled]="busy">Save</button></div>
+      </div>
+    </div>
+  }
+
+  <!-- Resource block dialog -->
+  @if (blockDialog; as k) {
+    <div class="overlay" (click)="blockDialog = null">
+      <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jp-blk-title" (click)="$event.stopPropagation()">
+        <div class="form-head"><h2 id="jp-blk-title" class="grow">{{ k.id ? 'Edit ' + k.reason + ' Block' : 'Add Resource Block' }}</h2><button type="button" class="icon-btn" (click)="blockDialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        <label class="row"><span class="lbl"><em>*</em> Resource</span>
+          <select class="control" [(ngModel)]="k.resourceId" name="kRes" [class.is-invalid]="showErrors && !k.resourceId">
+            @for (r of resources; track r.id) {<option [value]="r.id">{{ r.name }} – {{ r.ref }}</option>}
+          </select>
+        </label>
+        <label class="row"><span class="lbl"><em>*</em> Reason</span><select class="control" [(ngModel)]="k.reason" name="kReason"><option value="Leave">Leave</option><option value="Maintenance">Maintenance</option></select></label>
+        <label class="row"><span class="lbl"><em>*</em> From</span><input type="datetime-local" class="control" [(ngModel)]="k.from" name="kFrom" [class.is-invalid]="showErrors && !k.from" /></label>
+        <label class="row"><span class="lbl"><em>*</em> To</span><input type="datetime-local" class="control" [(ngModel)]="k.to" name="kTo" [min]="k.from" [class.is-invalid]="showErrors && !blockValid()" /></label>
+        <label class="row"><span class="lbl">Reference</span><input class="control" [(ngModel)]="k.ref" name="kRef" /></label>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="blockDialog = null">Cancel</button><button type="button" class="btn btn-primary" (click)="saveBlock()" [disabled]="busy">Save</button></div>
       </div>
     </div>
   }

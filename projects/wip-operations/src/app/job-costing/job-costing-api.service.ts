@@ -36,6 +36,7 @@ interface JobCostRowDto {
   status: string;
   lastCalculatedAt: string | null;
   erpDocument: string | null;
+  currency: string | null;
 }
 
 export interface JobCostKpis {
@@ -51,11 +52,75 @@ export interface JobCostKpis {
   costOfPoorQuality: number;
   rework: number;
   scrap: number;
+  committed: number;
+  open: number;
+  locked: number;
+  posted: number;
   lastCalculatedAt: string | null;
+}
+
+/** GET /api/job-costing/summary */
+export interface JobCostSummary {
+  kpis: JobCostKpis;
+  byElement: { element: string; estimate: number; actual: number; eac: number }[];
+  byBand: Record<string, number>;
+}
+
+/** Body of PUT /api/job-costing/{jobId} (SaveJobCostRequest) – null fields are kept. */
+export interface SaveJobCostRequest {
+  period: string | null;
+  percentComplete: number | null;
+  completedQuantity: number | null;
+  qualityAllowance: number | null;
+  committed: number | null;
+  overheadBasis: string | null;
+  overheadStandardRate: number | null;
+  overheadActualRate: number | null;
+  overheadPool: string | null;
+  currency: string | null;
+}
+
+/** Body of PUT /api/job-costing/{jobId}/lines/{lineId} (SaveCostLineRequest). */
+export interface SaveCostLineRequest {
+  element: string;
+  reference: string;
+  description: string | null;
+  uomOrRole: string | null;
+  stage: string | null;
+  perUnit: number | null;
+  standardPrice: number | null;
+  actualQuantity: number | null;
+  actualPrice: number | null;
+}
+
+/** Body of POST / PUT /api/job-costing/{jobId}/losses (SaveCostLossRequest). */
+export interface SaveCostLossRequest {
+  kind: string;
+  reference: string | null;
+  stage: string | null;
+  quantity: number | null;
+  cost: number | null;
+  reason: string | null;
+}
+
+/** Editable values of a cost sheet as the API stores them (kept beside the screen model). */
+export interface CostSheetEdit {
+  currency: string;
+  lines: (SaveCostLineRequest & { lineId: string; source: string | null })[];
+  losses: (SaveCostLossRequest & { lossId: string; source: string | null })[];
+}
+
+/** Filters GET /api/job-costing/export understands. */
+export interface JobCostExportFilter {
+  band?: string;
+  workCenter?: string;
+  search?: string;
 }
 
 interface LineDto {
   lineId: string;
+  element: string;
+  source: string | null;
   reference: string | null;
   description: string | null;
   uomOrRole: string | null;
@@ -80,7 +145,7 @@ interface DetailDto {
   materials: LineDto[];
   labour: LineDto[];
   machines: LineDto[];
-  losses: { lossId: string; kind: string; reference: string | null; stage: string | null; quantity: number; cost: number; reason: string | null }[];
+  losses: { lossId: string; kind: string; reference: string | null; stage: string | null; quantity: number; cost: number; reason: string | null; source: string | null }[];
   qualityAllowance: number;
   trend: { date: string; actual: number; budget: number }[];
 }
@@ -91,7 +156,7 @@ export interface JobCostOptions {
 }
 
 /** Job cost row as the screen shows it, plus the job order id the API addresses it by. */
-export type ApiJobCalc = JobCalc & { jobOrderId: string };
+export type ApiJobCalc = JobCalc & { jobOrderId: string; edit?: CostSheetEdit };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -124,6 +189,40 @@ export class JobCostingApiService {
     return this.http
       .get<{ kpis: JobCostKpis; page: { items: JobCostRowDto[] } }>(this.url, { params })
       .pipe(map((r) => ({ kpis: r.kpis, rows: (r.page?.items ?? []).map((x) => this.fromRow(x)) })));
+  }
+
+  summary(workCenter?: string): Observable<JobCostSummary> {
+    let params = new HttpParams();
+    if (workCenter) params = params.set('workCenter', workCenter);
+    return this.http.get<JobCostSummary>(`${this.url}/summary`, { params });
+  }
+
+  /** CSV file built by the API (GET /export). */
+  exportCsv(filter: JobCostExportFilter): Observable<Blob> {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(filter)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.url}/export`, { params, responseType: 'blob' });
+  }
+
+  update(jobId: string, body: SaveJobCostRequest): Observable<ApiJobCalc> {
+    return this.http.put<DetailDto>(`${this.url}/${encodeURIComponent(jobId)}`, body).pipe(map((d) => this.fromDetail(d)));
+  }
+
+  /** Line / loss edits answer with the detail without its trend, so callers re-read the detail. */
+  updateLine(jobId: string, lineId: string, body: SaveCostLineRequest): Observable<unknown> {
+    return this.http.put(`${this.url}/${encodeURIComponent(jobId)}/lines/${encodeURIComponent(lineId)}`, body);
+  }
+
+  addLoss(jobId: string, body: SaveCostLossRequest): Observable<unknown> {
+    return this.http.post(`${this.url}/${encodeURIComponent(jobId)}/losses`, body);
+  }
+
+  updateLoss(jobId: string, lossId: string, body: SaveCostLossRequest): Observable<unknown> {
+    return this.http.put(`${this.url}/${encodeURIComponent(jobId)}/losses/${encodeURIComponent(lossId)}`, body);
+  }
+
+  deleteLoss(jobId: string, lossId: string): Observable<unknown> {
+    return this.http.delete(`${this.url}/${encodeURIComponent(jobId)}/losses/${encodeURIComponent(lossId)}`);
   }
 
   options(): Observable<JobCostOptions> {
@@ -252,6 +351,16 @@ export class JobCostingApiService {
     const full = trend.findIndex((p) => p.budget >= row.budget - 0.005);
     const plannedDays = Math.max(1, full >= 0 ? full + 1 : trend.length);
 
+    const editLine = (l: LineDto) => ({
+      lineId: l.lineId, element: l.element, reference: l.reference ?? '', description: l.description, uomOrRole: l.uomOrRole, stage: l.stage,
+      perUnit: l.perUnit, standardPrice: l.standardPrice, actualQuantity: l.actualQuantity, actualPrice: l.actualPrice, source: l.source
+    });
+    const edit: CostSheetEdit = {
+      currency: d.job?.currency ?? '',
+      lines: [...(d.materials ?? []), ...(d.labour ?? []), ...(d.machines ?? [])].map(editLine),
+      losses: (d.losses ?? []).map((x) => ({ lossId: x.lossId, kind: x.kind, reference: x.reference, stage: x.stage, quantity: x.quantity, cost: x.cost, reason: x.reason, source: x.source }))
+    };
+
     const oh = d.overhead;
     row.c = {
       ...row.c,
@@ -264,6 +373,7 @@ export class JobCostingApiService {
     };
     return {
       ...row,
+      edit,
       elems,
       stages: (d.stages ?? []).map((s) => ({ stage: s.stage, std: s.standard, actual: s.actual })),
       mats,

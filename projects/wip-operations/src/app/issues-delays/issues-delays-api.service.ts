@@ -86,6 +86,29 @@ export interface IssueDetailsBody {
   slaTargetHours?: number;
 }
 
+/** Raw issue record of /api/issue-masters (IssueMasterResponse) */
+export interface IssueRecord {
+  id: string;
+  issueId: string;
+  assetId: string | null;
+  assetName: string | null;
+  jobId: string | null;
+  taskId: string | null;
+  issueType: string | null;
+  description: string | null;
+  reportedBy: string | null;
+  reportedDate: string | null;
+  severity: string | null;
+  resolutionRemarks: string | null;
+  closedDate: string | null;
+  clientId: string | null;
+  status: string | null;
+  isDeleted: boolean;
+}
+
+/** Filters of GET /api/wip-issues/export */
+export interface IssueExportFilter { search?: string; type?: string; priority?: string; jobOrder?: string; location?: string; status?: string }
+
 /** Local yyyy-MM-ddTHH:mm to an ISO instant, or null. */
 const toUtc = (s: string): string | null => (s ? new Date(s).toISOString() : null);
 
@@ -206,6 +229,46 @@ export class IssuesDelaysApiService {
   /** PUT /{id}/actions/{itemNo} */
   updateAction(uid: string, itemNo: number, a: { item: string; owner: string; target: string; status: ActionStatus }): Observable<unknown> {
     return this.http.put(`${this.base}/${encodeURIComponent(uid)}/actions/${itemNo}`, { item: a.item, owner: a.owner || null, target: toUtc(a.target), status: a.status });
+  }
+
+  /** GET /export: the issues matching the filters as CSV. */
+  exportCsv(f: IssueExportFilter): Observable<Blob> {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(f)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.base}/export`, { params, responseType: 'blob' });
+  }
+
+  // ===== Issue records (/api/issue-masters) =====
+
+  private readonly masters = `${environment.wipApiUrl}api/issue-masters`;
+
+  /** GET /api/issue-masters/{id} */
+  record(uid: string): Observable<IssueRecord> {
+    return this.http.get<IssueRecord>(`${this.masters}/${encodeURIComponent(uid)}`);
+  }
+
+  /** PUT /api/issue-masters/{id}: every field is replaced, so the record is sent back whole with the changes. */
+  updateRecord(r: IssueRecord, changes: { severity: string | null; resolutionRemarks: string | null; closedDate: string | null }, userName: string | null): Observable<IssueRecord> {
+    return this.http.put<IssueRecord>(`${this.masters}/${encodeURIComponent(r.id)}`, {
+      assetId: r.assetId, assetName: r.assetName, jobId: r.jobId, taskId: r.taskId, issueType: r.issueType, description: r.description,
+      reportedBy: r.reportedBy, reportedDate: r.reportedDate, severity: changes.severity, resolutionRemarks: changes.resolutionRemarks,
+      closedDate: changes.closedDate ? toUtc(changes.closedDate) : null, updatedBy: userName, status: null,
+    });
+  }
+
+  /** GET /api/issue-masters/asset/{assetId} */
+  recordsOfAsset(assetId: string): Observable<IssueRecord[]> {
+    return this.http.get<IssueRecord[]>(`${this.masters}/asset/${encodeURIComponent(assetId)}`);
+  }
+
+  /** GET /api/issue-masters/job/{jobId} */
+  recordsOfJob(jobId: string): Observable<IssueRecord[]> {
+    return this.http.get<IssueRecord[]>(`${this.masters}/job/${encodeURIComponent(jobId)}`);
+  }
+
+  /** DELETE /api/issue-masters/{id} */
+  removeRecord(uid: string): Observable<unknown> {
+    return this.http.delete(`${this.masters}/${encodeURIComponent(uid)}`);
   }
 
   /** POST /{id}/attachments (file name; the file itself goes to the Media service). */

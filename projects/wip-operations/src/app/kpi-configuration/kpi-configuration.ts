@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-angular';
 import { KpiCategory, KpiHealth, KpiStatus } from './kpi.model';
-import { ApiKpi, KpiConfigurationApiService, KpiForm, KpiSummary } from './kpi-configuration-api.service';
+import { ApiKpi, KpiConfigurationApiService, KpiForm, KpiSummary, WipKpiMetric, WipKpiScore, WipKpiValue } from './kpi-configuration-api.service';
 
 type Tab = 'dashboard' | 'library' | 'configuration' | 'targets' | 'assignments' | 'calculations' | 'alerts' | 'reports';
 
@@ -337,22 +337,190 @@ export class KpiConfiguration implements OnDestroy {
     });
   }
 
+  /** Server CSV (GET /api/kpi-masters/export) with the current filters. */
   exportCsv(): void {
-    const head = ['KPI Code', 'KPI Name', 'Category', 'Metric & Calculation', 'Target %', 'Amber From %', 'Assigned To', 'Status'];
-    const rows = this.filtered.map((k) => [k.code, k.name, k.category, k.metric, k.target, k.amberFrom, k.assignedTo, k.status]);
-    const csv = [head, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = 'kpis.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
+    this.download(this.api.exportCsv({ search: this.search.trim(), category: this.fCategory, status: this.fStatus, assignedTo: this.fAssigned }), `kpis-${stamp()}.csv`, 'Could not export KPIs.');
+  }
+
+  /** Import columns (GET /api/kpi-masters/import-template). */
+  downloadTemplate(): void {
+    this.download(this.api.importTemplate(), 'kpi-import-template.csv', 'Could not download the import template.');
+  }
+
+  private download(call: Observable<Blob>, name: string, fail: string): void {
+    if (this.busy) return;
+    this.busy = true;
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        this.busy = false;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, fail), true);
+      },
+    });
+  }
+
+  // ===== Record a value (POST /api/kpi-masters/{id}/readings) =====
+  readingFor: ApiKpi | null = null;
+  reading = { value: null as number | null, measuredAt: '', remarks: '' };
+
+  openReading(k: ApiKpi): void {
+    this.menuFor = '';
+    this.readingFor = k;
+    this.reading = { value: null, measuredAt: '', remarks: '' };
+    this.showErrors = false;
+  }
+
+  saveReading(): void {
+    const k = this.readingFor;
+    const f = this.reading;
+    this.showErrors = true;
+    if (!k?.uid || f.value === null || f.value === undefined || Number.isNaN(Number(f.value)) || this.busy) return;
+    this.busy = true;
+    this.api
+      .recordReading(k.uid, { value: Number(f.value), measuredAt: f.measuredAt ? new Date(f.measuredAt).toISOString() : null, remarks: f.remarks.trim() || null })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.busy = false;
+          this.readingFor = null;
+          this.showErrors = false;
+          this.showToast(`Value recorded for ${k.code}.`);
+          this.load();
+        },
+        error: (err) => {
+          this.busy = false;
+          this.showToast(this.auth.errorMessage(err, 'Could not record the value.'), true);
+        },
+      });
+  }
+
+  // ===== WIP KPI engine (/api/wip-kpis): library, calculated values, composite score, metric link =====
+  library: WipKpiMetric[] | null = null;
+  values: WipKpiValue[] | null = null;
+  score: WipKpiScore | null = null;
+  calcFrom = day(-30);
+  calcTo = day(0);
+  readonly dataSources = ['Manual', 'System'];
+
+  setTab(t: Tab): void {
+    this.tab = t;
+    if (t === 'calculations' && this.values === null) this.loadCalculations();
+  }
+
+  private loadLibrary(): void {
+    if (this.library !== null) return;
+    this.api.library().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (l) => (this.library = l ?? []),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the WIP KPI library.'), true),
+    });
+  }
+
+  private range(): { from: string; to: string } {
+    const [fy, fm, fd] = this.calcFrom.split('-').map(Number);
+    const [ty, tm, td] = this.calcTo.split('-').map(Number);
+    return { from: new Date(fy, fm - 1, fd).toISOString(), to: new Date(ty, tm - 1, td + 1).toISOString() };
+  }
+
+  /** Calculated values and the composite score (not posted) for the period. */
+  loadCalculations(): void {
+    if (!this.calcFrom || !this.calcTo) return;
+    this.loadLibrary();
+    const { from, to } = this.range();
+    this.api.values(from, to).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => (this.values = r.values ?? []),
+      error: (err) => {
+        this.values = [];
+        this.showToast(this.auth.errorMessage(err, 'Could not calculate KPI values.'), true);
+      },
+    });
+    this.api.score(from, to, false).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (s) => (this.score = s),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not calculate the KPI score.'), true),
+    });
+  }
+
+  /** Calculates and records each linked KPI's value as a System reading (score with post=true). */
+  postScore(): void {
+    if (this.busy || !confirm('Record the calculated values as System readings for every linked KPI?')) return;
+    const { from, to } = this.range();
+    this.busy = true;
+    this.api.score(from, to, true).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (s) => {
+        this.busy = false;
+        this.score = s;
+        this.showToast(`${s.kpis.filter((k) => k.status === 'Calculated').length} KPI value(s) recorded.`);
+        this.load();
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not record the calculated values.'), true);
+      },
+    });
+  }
+
+  linkFor: ApiKpi | null = null;
+  link = { metricKey: '', weight: null as number | null, dataSource: 'Manual' };
+
+  openLink(k: ApiKpi): void {
+    this.menuFor = '';
+    this.loadLibrary();
+    this.linkFor = k;
+    const scored = this.score?.kpis.find((x) => x.id === k.uid);
+    this.link = { metricKey: scored?.metricKey ?? '', weight: scored?.weight ?? null, dataSource: k.dataSource || 'Manual' };
+  }
+
+  saveLink(): void {
+    const k = this.linkFor;
+    const f = this.link;
+    if (!k?.uid || this.busy) return;
+    this.busy = true;
+    this.api
+      .setDefinition(k.uid, { metricKey: f.metricKey, weight: f.weight === null || (f.weight as unknown) === '' ? null : Number(f.weight), dataSource: f.metricKey ? null : f.dataSource })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => {
+          this.busy = false;
+          this.linkFor = null;
+          this.showToast(d.metricKey ? `${d.kpiId} is calculated from ${d.metricKey}.` : `${d.kpiId} is no longer linked to a WIP metric.`);
+          this.load();
+          if (this.values !== null) this.loadCalculations();
+        },
+        error: (err) => {
+          this.busy = false;
+          this.showToast(this.auth.errorMessage(err, 'Could not link the KPI.'), true);
+        },
+      });
+  }
+
+  valueOf(key: string): WipKpiValue | undefined { return this.values?.find((v) => v.key === key); }
+
+  metricName(key: string): string { return this.library?.find((m) => m.key === key)?.name ?? key; }
+
+  // ===== Reports: readings export (GET /api/kpi-masters/readings/export) =====
+  repFrom = day(-30);
+  repTo = day(0);
+  repPerformance = '';
+
+  exportReadings(): void {
+    const [fy, fm, fd] = this.repFrom.split('-').map(Number);
+    const [ty, tm, td] = this.repTo.split('-').map(Number);
+    const from = this.repFrom ? new Date(fy, fm - 1, fd).toISOString() : '';
+    const to = this.repTo ? new Date(ty, tm - 1, td + 1).toISOString() : '';
+    this.download(this.api.exportReadings({ performance: this.repPerformance, from, to }), `kpi-readings-${stamp()}.csv`, 'Could not export KPI readings.');
   }
 
   @HostListener('document:click')
   onDocClick(): void { this.menuFor = ''; }
 
   @HostListener('document:keydown.escape')
-  onEscape(): void { this.dialogOpen = false; this.menuFor = ''; }
+  onEscape(): void { this.dialogOpen = false; this.readingFor = null; this.linkFor = null; this.menuFor = ''; }
 
   private showToast(message: string, error = false): void {
     this.toast = message;
@@ -361,6 +529,16 @@ export class KpiConfiguration implements OnDestroy {
     this.toastTimer = setTimeout(() => (this.toast = ''), 4000);
   }
 }
+
+/** Local date `offset` days from today as 'YYYY-MM-DD'. */
+function day(offset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Today as 'YYYYMMDD' for file names. */
+function stamp(): string { return day(0).replace(/-/g, ''); }
 
 function merge(base: string[], extra: string[]): string[] {
   return [...base, ...extra.filter((x) => !!x && !base.some((b) => b.toLowerCase() === x.toLowerCase()))];

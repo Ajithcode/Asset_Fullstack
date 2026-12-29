@@ -13,6 +13,10 @@
       <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Lock" [size]="22"></lucide-icon></span><div><strong>{{ kpi().reservedPct }}%</strong><span>Reserved (incl. issued)</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.PackageCheck" [size]="22"></lucide-icon></span><div><strong>{{ kpi().issuedPct }}%</strong><span>Issued</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Truck" [size]="22"></lucide-icon></span><div><strong>{{ kpi().awaiting }}</strong><span>Items Awaiting Issue</span></div></div>
+      @if (summary(); as s) {
+        <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Send" [size]="22"></lucide-icon></span><div><strong>{{ s.openIssueRequests }}</strong><span>Open Issue Requests</span></div></div>
+        <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.ShoppingCart" [size]="22"></lucide-icon></span><div><strong>{{ s.openPurchaseRequisitions }}</strong><span>Open Purchase Req.</span></div></div>
+      }
     </div>
   </div>
 
@@ -65,8 +69,9 @@
           <h3><lucide-icon [img]="icons.ListTree" [size]="18"></lucide-icon>BOM – {{ j.code }}</h3>
           <span class="src src--ext" title="BOM from ERP">EXT</span>
           <span class="grow"></span>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="busy()" (click)="syncBom()" title="Add lines for Job Master BOM materials this job does not have yet"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Sync BOM</button>
           <button type="button" class="btn btn-outline btn-sm" [disabled]="busy()" (click)="reserveAll()"><lucide-icon [img]="icons.Lock" [size]="16"></lucide-icon>Reserve Stock</button>
-          <button type="button" class="btn btn-primary btn-sm" (click)="openMir()"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon>Create Issue Request</button>
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="busy()" (click)="openMir()"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon>Create Issue Request</button>
           <a class="btn btn-outline btn-sm" [routerLink]="consumptionLink"><lucide-icon [img]="icons.ExternalLink" [size]="16"></lucide-icon>View Consumption</a>
         </div>
         <dl class="job-kv">
@@ -135,8 +140,9 @@
                     @if (r.l.pr) {<small class="block ref">{{ r.l.pr }} <span class="src src--fe">FE</span></small>}
                   </td>
                   <td class="actions">
+                    <!-- Edit BOM line hidden: PUT /api/material-requirements/lines/{id} replaces the whole line and no read API returns MaterialId / AlternateWarehouse / AlternateBin, so saving would clear them. Re-enable (openEdit) once the backend returns those fields. -->
                     <button type="button" class="icon-btn" (click)="reserve(r)" [disabled]="busy() || !canReserve(r)" aria-label="Reserve stock" title="Reserve available stock"><lucide-icon [img]="icons.Lock" [size]="16"></lucide-icon></button>
-                    <button type="button" class="icon-btn" (click)="openMir(r)" [disabled]="r.status === 'Issued'" aria-label="Issue request" title="Create material issue request"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon></button>
+                    <button type="button" class="icon-btn" (click)="openMir(r)" [disabled]="busy() || r.status === 'Issued'" aria-label="Issue request" title="Create material issue request"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon></button>
                     @if (r.l.alternate && !r.l.substitutedFrom) {<button type="button" class="icon-btn icon-btn--amber" [disabled]="busy()" (click)="substitute(r)" aria-label="Substitute" [title]="'Substitute with ' + r.l.alternate"><lucide-icon [img]="icons.ArrowLeftRight" [size]="16"></lucide-icon></button>}
                     @if (r.shortage > 0) {<button type="button" class="icon-btn icon-btn--danger" (click)="raisePr(r)" [disabled]="busy() || !!r.l.pr" aria-label="Raise purchase requisition" title="Raise purchase requisition"><lucide-icon [img]="icons.ShoppingCart" [size]="16"></lucide-icon></button>}
                   </td>
@@ -219,6 +225,43 @@
     </div>
   </div>
 
+  @if (job(); as j) {
+    <!-- Material issue requests of the open job -->
+    <div class="card mr-card">
+      <div class="mr-head">
+        <h3><lucide-icon [img]="icons.Send" [size]="18"></lucide-icon>Material Issue Requests – {{ j.code }}</h3>
+        <span class="grow"></span>
+        <span class="muted-inline">{{ jobRequests().length }} request(s)</span>
+      </div>
+      <div class="table-card">
+        <table class="jm-table">
+          <thead><tr><th>Request No.</th><th>Stage</th><th>Deliver To</th><th>Needed By</th><th>Priority</th><th>Materials</th><th>Status</th><th class="actions-h">Actions</th></tr></thead>
+          <tbody>
+            @for (m of jobRequests(); track m.id) {
+              <tr>
+                <td><strong>{{ m.requestNo }}</strong></td>
+                <td>{{ m.stage || '–' }}</td>
+                <td>{{ m.deliverTo }}</td>
+                <td>{{ dt(m.neededBy) }}</td>
+                <td>{{ m.priority }}</td>
+                <td>@for (x of m.lines; track $index) {<small class="block">{{ x.code }} · {{ num(x.quantity) }} {{ x.uom }}@if (x.batchNo) { · {{ x.batchNo }}}</small>}</td>
+                <td>{{ m.status }}</td>
+                <td class="actions">
+                  @if (m.status === 'Sent') {
+                    <button type="button" class="icon-btn" [disabled]="busy()" (click)="issueMir(m)" aria-label="Issue" title="Issue from the warehouse"><lucide-icon [img]="icons.PackageCheck" [size]="16"></lucide-icon></button>
+                    <button type="button" class="icon-btn icon-btn--danger" [disabled]="busy()" (click)="cancelMir(m)" aria-label="Cancel request" title="Cancel request"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
+                  } @else {<span class="muted-inline">–</span>}
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="8" class="empty">{{ requestsError() || 'No issue requests for this job yet.' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+
   <p class="mr-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>
     BOM quantities, on-hand stock, bins and purchase orders come from ERP / WMS <span class="src src--ext">EXT</span>; scrap allowance and stages from Job Master / Process Routing <span class="src src--cm">CM</span>; consumption from scans and scales <span class="src src--fd">FD</span>; requests, reservations and substitutions are entered here <span class="src src--fe">FE</span>; required qty, shortage and readiness are calculated <span class="src src--be">BE</span>.
   </p>
@@ -258,6 +301,40 @@
           <span class="grow"></span>
           <button type="button" class="btn btn-outline" (click)="mirOpen.set(false)">Cancel</button>
           <button type="button" class="btn btn-primary" (click)="submitMir()" [disabled]="busy() || !mir.lines.length"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon>Send Request</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (editRow; as er) {
+    <div class="overlay" (click)="editRow = null">
+      <div class="dialog card mir-dialog" role="dialog" aria-modal="true" aria-labelledby="bom-edit-title" (click)="$event.stopPropagation()">
+        <div class="form-head"><lucide-icon [img]="icons.Pencil" [size]="20"></lucide-icon><h2 id="bom-edit-title" class="grow">Edit BOM Line – {{ er.l.code }}</h2><button type="button" class="icon-btn" (click)="editRow = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        <div class="pair">
+          <label class="field"><span class="lbl"><em>*</em> Material Code</span><input class="control" [(ngModel)]="edit.code" name="eCode" [class.is-invalid]="editErrors && !edit.code.trim()" /></label>
+          <label class="field"><span class="lbl">Description</span><input class="control" [(ngModel)]="edit.description" name="eDesc" /></label>
+        </div>
+        <div class="pair">
+          <label class="field"><span class="lbl">UoM</span><input class="control" [(ngModel)]="edit.uom" name="eUom" /></label>
+          <label class="field"><span class="lbl">Category</span><select class="control" [(ngModel)]="edit.category" name="eCat"><option value="">–</option>@for (c of categories; track c) {<option [value]="c">{{ c }}</option>}</select></label>
+        </div>
+        <div class="pair">
+          <label class="field"><span class="lbl"><em>*</em> Qty / Unit</span><input class="control" type="number" min="0" step="any" [(ngModel)]="edit.qtyPerUnit" name="eQty" [class.is-invalid]="editErrors && !(edit.qtyPerUnit > 0)" /></label>
+          <label class="field"><span class="lbl">Scrap %</span><input class="control" type="number" min="0" max="100" step="any" [(ngModel)]="edit.scrapPct" name="eScrap" [class.is-invalid]="editErrors && (edit.scrapPct < 0 || edit.scrapPct > 100)" /></label>
+        </div>
+        <div class="pair">
+          <label class="field"><span class="lbl">Warehouse</span><input class="control" [(ngModel)]="edit.warehouse" name="eWh" /></label>
+          <label class="field"><span class="lbl">Bin</span><input class="control" [(ngModel)]="edit.bin" name="eBin" /></label>
+        </div>
+        <div class="pair">
+          <label class="field"><span class="lbl">Stage</span><select class="control" [(ngModel)]="edit.stage" name="eStage"><option value="">–</option>@for (s of stageNeeds(); track s.stage) {<option [value]="s.stage">{{ s.stage }}</option>}@if (edit.stage && !stageKnown(edit.stage)) {<option [value]="edit.stage">{{ edit.stage }}</option>}</select></label>
+          <label class="field"><span class="lbl">Alternate Material</span><input class="control" [(ngModel)]="edit.alternate" name="eAlt" /></label>
+        </div>
+        @if (editErrors) {<p class="mir-err">Material code and a qty per unit above zero are required; scrap must be between 0 and 100 %.</p>}
+        <div class="form-foot">
+          <span class="grow"></span>
+          <button type="button" class="btn btn-outline" (click)="editRow = null">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveEdit()" [disabled]="busy()">Save</button>
         </div>
       </div>
     </div>

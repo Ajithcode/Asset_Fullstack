@@ -23,7 +23,30 @@ export interface TraceEvent {
 }
 
 export interface TraceDoc {
+  /** Document id from the API (used to remove it) */
+  id?: string;
   name: string;
+  url?: string | null;
+}
+
+/** A logged exception of the trace (open until resolved). */
+export interface TraceExceptionItem {
+  sequence: number;
+  description: string;
+  raisedBy: string;
+  raisedAt: string;
+  resolvedBy: string;
+  resolvedAt: string;
+  resolution: string;
+}
+
+/** A dispatch of (part of) the batch to a customer / site. */
+export interface TraceDispatchItem {
+  ref: string;
+  name: string;
+  qty: number;
+  at: string;
+  by: string;
 }
 
 export interface TraceLink {
@@ -69,4 +92,6 @@ export interface Trace {
   backward: TraceLink[];
   quality: QualityCheck[];
   coverage: Coverage;
+  exceptions?: TraceExceptionItem[];
+  dispatches?: TraceDispatchItem[];
 }

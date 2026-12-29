@@ -43,6 +43,7 @@ interface WipItemDto {
   priority: string | null;
   expectedCompletion: string | null;
   externalRef: string | null;
+  externalSystem?: string | null;
 }
 
 interface PagedDto<T> {
@@ -139,6 +140,142 @@ interface WorkCenterDto {
   stations: { stationCode: string; maxWip: number | null; capacity: number | null }[] | null;
 }
 
+/** Station of a work center as the API stores it (WorkStation) */
+export interface WorkStationRecord {
+  stationCode: string;
+  stationName: string;
+  stationType: string | null;
+  locationId: string | null;
+  zoneId: string | null;
+  capacity: number | null;
+  maxWip: number | null;
+  maxDwellMinutes: number | null;
+  equipmentAssetIds: string[] | null;
+  isActive: boolean;
+}
+
+/** GET /api/work-centers/{id}: the full work center (WorkCenter entity) */
+export interface WorkCenterRecord {
+  id: string;
+  workCenterCode: string;
+  workCenterName: string;
+  plant: string | null;
+  productionLine: string | null;
+  locationId: string | null;
+  siteId: string | null;
+  capacity: number | null;
+  maxWip: number | null;
+  equipmentAssetIds: string[] | null;
+  targetCycleMinutes: number | null;
+  capacityHoursPerDay: number | null;
+  calendarId: string | null;
+  status: string | null;
+  stations: WorkStationRecord[] | null;
+}
+
+/** GET /api/live-wip/queue-slas */
+export interface QueueSlaRef {
+  code: string;
+  name: string;
+  rule: string;
+  limitMinutes: number;
+}
+
+/** POST /api/live-wip/monitor/run (MonitorRunResult) */
+export interface MonitorRun {
+  stagesChecked: number;
+  itemsChecked: number;
+  issuesRaised: number;
+  slaInstancesUpdated: number;
+  permitAlerts: number;
+  findings: string[];
+}
+
+/** Body of PUT /api/live-wip/carriers/{carrierId} (SaveCarrierRequest) */
+export interface SaveCarrier {
+  carrierType: string;
+  trackerId: string | null;
+  trackerTech: string | null;
+  batteryPercent: number | null;
+  stationId: string | null;
+  locationName: string | null;
+}
+
+/** GET /api/live-wip/carriers with the carrier type / tracker technology lists the API accepts */
+export interface CarrierList {
+  carriers: LiveCarrier[];
+  carrierTypes: string[];
+  trackerTechs: string[];
+}
+
+/** Row of GET /api/wip-device-events (WipDeviceEvent) */
+export interface DeviceEventRow {
+  id: string;
+  sourceSystem: string;
+  sourceEventId: string;
+  eventType: string;
+  technology: string | null;
+  deviceId: string | null;
+  assetId: string | null;
+  identifier: string | null;
+  jobOrderNo: string | null;
+  stationId: string | null;
+  zoneId: string | null;
+  result: string | null;
+  eventTime: string;
+  receivedTime: string;
+  processingStatus: string;
+  processingNotes: string[] | null;
+}
+
+/** Body of POST /api/wip-device-events (DeviceEventRequest; fields left out are null) */
+export interface DeviceEventInput {
+  sourceSystem: string;
+  sourceEventId: string;
+  eventType: string;
+  technology?: string | null;
+  deviceId?: string | null;
+  assetId?: string | null;
+  identifier?: string | null;
+  jobOrderNo?: string | null;
+  stationId?: string | null;
+  zoneId?: string | null;
+  locationId?: string | null;
+  value?: number | null;
+  unit?: string | null;
+  result?: string | null;
+  eventTime?: string | null;
+}
+
+/** Editable fields of PUT /api/wip-items/{id}; the rest are sent back as the API returned them. */
+export interface WipItemEdit {
+  productCode: string;
+  description: string;
+  serial: string;
+  batch: string;
+  qty: number;
+  uom: string;
+  barcode: string;
+  rfidEpc: string;
+  priority: string;
+  mesRef: string;
+}
+
+/** Row of GET /api/wip-items/{id}/history (TraceabilityEvent) */
+export interface WipItemEvent {
+  id: string;
+  dimension: string;
+  eventType: string;
+  stageName: string | null;
+  stationId: string | null;
+  carrierId: string | null;
+  operator: string | null;
+  result: string | null;
+  remarks: string | null;
+  source: string | null;
+  eventTime: string;
+}
+
 interface StationDto {
   stationCode: string;
   stationName: string | null;
@@ -217,6 +354,9 @@ function toItem(d: WipItemDto): WipItemRef {
     priority: (d.priority ?? '') as WipItemRef['priority'],
     expectedCompletion: localIso(d.expectedCompletion),
     mesRef: d.externalRef ?? '',
+    jobOrderId: d.jobOrderId ?? '',
+    externalSystem: d.externalSystem ?? '',
+    expectedCompletionAt: d.expectedCompletion,
   };
 }
 
@@ -270,12 +410,53 @@ export class WipApiService {
     return this.http.post(`${this.base}/wip-links/unlink`, { item: item.uid ?? item.id, locationId: null, remarks: remarks ?? null });
   }
 
+  /** Move an item to another carrier (closes the current link, opens the new one). */
+  transfer(item: WipItemRef, toCarrierId: string, linkMethod: string | null, remarks?: string): Observable<unknown> {
+    return this.http.post(`${this.base}/wip-links/transfer`, { item: item.uid ?? item.id, toCarrierId, linkMethod, remarks: remarks || null });
+  }
+
+  /** PUT /api/wip-items/{id}: the API replaces the identification fields, so the unchanged ones are sent back as loaded. */
+  updateItem(item: WipItemRef, e: WipItemEdit): Observable<WipItemRef> {
+    const body = {
+      wipItemNo: item.id,
+      itemCode: e.productCode,
+      itemDescription: e.description,
+      serialNo: e.serial,
+      batchNo: e.batch,
+      quantity: Number(e.qty) || null,
+      uom: e.uom,
+      barcode: e.barcode,
+      rfidEpc: e.rfidEpc,
+      jobOrderId: item.jobOrderId || null,
+      priority: e.priority,
+      expectedCompletion: item.expectedCompletionAt ?? null,
+      externalRef: e.mesRef,
+      externalSystem: item.externalSystem || null,
+      carrierId: null,
+      linkMethod: null,
+    };
+    return this.http.put<WipItemDto>(`${this.base}/wip-items/${encodeURIComponent(item.uid ?? item.id)}`, body).pipe(map(toItem));
+  }
+
+  /** PATCH /api/wip-items/{id}/status: On Hold, Scrapped, Quarantine and Failed need a reason. */
+  setItemStatus(item: WipItemRef, wipStatus: string | null, qualityStatus: string | null, reason: string | null): Observable<WipItemRef> {
+    return this.http
+      .patch<WipItemDto>(`${this.base}/wip-items/${encodeURIComponent(item.uid ?? item.id)}/status`, { wipStatus, qualityStatus, reason })
+      .pipe(map(toItem));
+  }
+
+  /** Trace events of the item, oldest first. */
+  itemHistory(item: WipItemRef): Observable<WipItemEvent[]> {
+    return this.http.get<WipItemEvent[]>(`${this.base}/wip-items/${encodeURIComponent(item.uid ?? item.id)}/history`).pipe(map((r) => r ?? []));
+  }
+
   /* ---------- Live WIP Tracking ---------- */
 
   workCenters(): Observable<WorkCenterRef[]> {
     return this.http.get<WorkCenterDto[]>(`${this.base}/work-centers`).pipe(
       map((list) =>
         (list ?? []).map((w) => ({
+          id: w.id,
           code: w.workCenterCode,
           name: w.workCenterName ?? w.workCenterCode,
           line: w.productionLine ?? '',
@@ -363,6 +544,91 @@ export class WipApiService {
 
   command(id: string): Observable<DeviceCommand> {
     return this.http.get<CommandDto>(`${this.base}/live-wip/commands/${encodeURIComponent(id)}`).pipe(map((r) => toCommand(r, 'Sent')));
+  }
+
+  /** Carriers plus the carrier types and tracker technologies PUT /carriers/{id} accepts. */
+  carrierList(workCenter?: string): Observable<CarrierList> {
+    return this.http
+      .get<{ items: CarrierDto[]; carrierTypes?: string[]; trackerTechs?: string[] }>(`${this.base}/live-wip/carriers`, { params: this.wc(workCenter) })
+      .pipe(map((r) => ({ carriers: (r.items ?? []).map(toCarrier), carrierTypes: r.carrierTypes ?? [], trackerTechs: r.trackerTechs ?? [] })));
+  }
+
+  /** Register a carrier (201) or update it (200). */
+  saveCarrier(carrierId: string, body: SaveCarrier): Observable<unknown> {
+    return this.http.put(`${this.base}/live-wip/carriers/${encodeURIComponent(carrierId)}`, body);
+  }
+
+  /** Queue SLA rules (start-of-stage and buffer limits). */
+  queueSlas(): Observable<QueueSlaRef[]> {
+    return this.http.get<QueueSlaRef[]>(`${this.base}/live-wip/queue-slas`).pipe(map((r) => r ?? []));
+  }
+
+  /** Runs the WIP checks now (queue / dwell, SLA clocks, permits); breaches raise issues. */
+  runMonitor(): Observable<MonitorRun> {
+    return this.http.post<MonitorRun>(`${this.base}/live-wip/monitor/run`, {});
+  }
+
+  /* ---------- Work centers ---------- */
+
+  workCenter(id: string): Observable<WorkCenterRecord> {
+    return this.http.get<WorkCenterRecord>(`${this.base}/work-centers/${encodeURIComponent(id)}`);
+  }
+
+  /** PUT replaces the work center, so stations and the other fields are sent back as loaded. */
+  updateWorkCenter(w: WorkCenterRecord): Observable<WorkCenterRecord> {
+    const body = {
+      workCenterCode: w.workCenterCode,
+      workCenterName: w.workCenterName,
+      plant: w.plant,
+      productionLine: w.productionLine,
+      locationId: w.locationId,
+      siteId: w.siteId,
+      capacity: w.capacity,
+      maxWip: w.maxWip,
+      equipmentAssetIds: w.equipmentAssetIds ?? [],
+      calendarId: w.calendarId,
+      stations: (w.stations ?? []).map((s) => ({
+        stationCode: s.stationCode,
+        stationName: s.stationName,
+        stationType: s.stationType,
+        locationId: s.locationId,
+        zoneId: s.zoneId,
+        capacity: s.capacity,
+        maxWip: s.maxWip,
+        maxDwellMinutes: s.maxDwellMinutes,
+        equipmentAssetIds: s.equipmentAssetIds ?? [],
+        isActive: s.isActive,
+      })),
+      status: w.status,
+      targetCycleMinutes: w.targetCycleMinutes,
+      capacityHoursPerDay: w.capacityHoursPerDay,
+    };
+    return this.http.put<WorkCenterRecord>(`${this.base}/work-centers/${encodeURIComponent(w.id)}`, body);
+  }
+
+  /** Refused (409) while open job stages still use the work center's stations. */
+  deleteWorkCenter(id: string): Observable<unknown> {
+    return this.http.delete(`${this.base}/work-centers/${encodeURIComponent(id)}`);
+  }
+
+  /* ---------- Device events (/api/wip-device-events) ---------- */
+
+  deviceEvents(filter: { eventType?: string; status?: string; pageSize?: number }): Observable<{ items: DeviceEventRow[]; totalCount: number }> {
+    let params = new HttpParams().set('page', 1).set('pageSize', filter.pageSize ?? 50);
+    if (filter.eventType) params = params.set('eventType', filter.eventType);
+    if (filter.status) params = params.set('status', filter.status);
+    return this.http
+      .get<{ items: DeviceEventRow[]; totalCount: number }>(`${this.base}/wip-device-events`, { params })
+      .pipe(map((r) => ({ items: r.items ?? [], totalCount: r.totalCount ?? 0 })));
+  }
+
+  deviceEventTypes(): Observable<string[]> {
+    return this.http.get<string[]>(`${this.base}/wip-device-events/types`).pipe(map((r) => r ?? []));
+  }
+
+  /** Ingest one event (idempotent on sourceSystem + sourceEventId; a repeat returns { duplicate: true }). */
+  ingestDeviceEvent(e: DeviceEventInput): Observable<{ duplicate?: boolean; processingStatus?: string; processingNotes?: string[] }> {
+    return this.http.post<{ duplicate?: boolean; processingStatus?: string; processingNotes?: string[] }>(`${this.base}/wip-device-events`, e);
   }
 
   private wc(workCenter?: string): HttpParams {

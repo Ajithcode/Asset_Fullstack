@@ -37,8 +37,7 @@ import {
   Waypoints,
 } from 'lucide-angular';
 import { ProcessRecord, ProcessStatus, StageType } from './process.model';
-import { STAGES } from './process-data';
-import { APPLICABILITY_KEYS, ProcessMasterApiService, ProcessSummary } from './process-master-api.service';
+import { APPLICABILITY_KEYS, ProcessMasterApiService, ProcessSummary, RoutingCheck } from './process-master-api.service';
 
 type DetailTab = 'details' | 'stages' | 'tasks' | 'slas' | 'resources' | 'materials' | 'approvals' | 'versions';
 
@@ -151,14 +150,21 @@ export class ProcessMaster implements OnDestroy {
     return this.processes.filter((p) => p.status === s).length;
   }
   get open(): ProcessRecord | undefined { return this.processes.find((p) => p.code === this.openCode); }
-  stagesOf(code: string) { return STAGES.filter((s) => s.processCode === code).sort((a, b) => a.sequence - b.sequence); }
+  /** Active stages of the open process in run order, from GET /api/process-masters/{id}/routing-check */
+  stagesOf(code: string): RoutingCheck['stages'] { return this.routing?.processCode === code ? this.routing.stages : []; }
   stageCount(code: string): number { return this.processes.find((p) => p.code === code)?.stageCount ?? this.stagesOf(code).length; }
+  stageLabel(no: number | null): string {
+    if (no === null || no === undefined) return '–';
+    const s = this.routing?.stages.find((x) => x.stageNo === no);
+    return s ? `${no} – ${s.stageName}` : String(no);
+  }
+  get routingErrors(): string[] { return Object.values(this.routing?.errors ?? {}).flat(); }
   statusClass(s: ProcessStatus): string { return 'st--' + s.toLowerCase(); }
   hrs(n: number): string { return `${n} h`; }
   hhmm(n: number): string { const h = Math.floor(n); return `${String(h).padStart(2, '0')}:${String(Math.round((n - h) * 60)).padStart(2, '0')}`; }
   categoryIcon(c: string) { return ({ Infrastructure: this.icons.Settings, Maintenance: this.icons.Wrench, Production: this.icons.Box, Quality: this.icons.ShieldCheck, Lifecycle: this.icons.Recycle } as Record<string, typeof Box>)[c] ?? this.icons.Box; }
   opIcon(o: string) { return ({ Setup: this.icons.Play, Maintenance: this.icons.ClipboardList, Operation: this.icons.Factory, Inspection: this.icons.Search, Disposal: this.icons.Trash } as Record<string, typeof Box>)[o] ?? this.icons.Box; }
-  stageIcon(t: StageType) { return ({ Activity: this.icons.Settings, Operation: this.icons.Play, Inspection: this.icons.Search, Recording: this.icons.Box, Closure: this.icons.CircleCheck } as Record<StageType, typeof Box>)[t]; }
+  stageIcon(t: StageType | string) { return ({ Activity: this.icons.Settings, Operation: this.icons.Play, Inspection: this.icons.Search, Recording: this.icons.Box, Closure: this.icons.CircleCheck } as Record<string, typeof Box>)[t] ?? this.icons.Settings; }
 
   // ===== Filtering =====
   get filtered(): ProcessRecord[] {
@@ -190,9 +196,32 @@ export class ProcessMaster implements OnDestroy {
         error: () => undefined,
       });
     }
+    this.checkRouting(p);
   }
 
-  closeDetail(): void { this.openCode = null; this.draft = null; }
+  closeDetail(): void { this.openCode = null; this.draft = null; this.routing = null; this.routingError = ''; }
+
+  // ===== Routing check (GET /api/process-masters/{id}/routing-check) =====
+  routing: RoutingCheck | null = null;
+  routingError = '';
+  routingLoading = false;
+
+  checkRouting(p: ProcessRecord): void {
+    this.routing = null;
+    this.routingError = '';
+    if (!p.id) return;
+    this.routingLoading = true;
+    this.api.routingCheck(p.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.routingLoading = false;
+        if (this.openCode === p.code) this.routing = r;
+      },
+      error: (err) => {
+        this.routingLoading = false;
+        this.routingError = this.auth.errorMessage(err, `Could not check the routing of ${p.code}.`);
+      },
+    });
+  }
 
   get descLength(): number { return this.draft?.description.length ?? 0; }
 
@@ -293,16 +322,19 @@ export class ProcessMaster implements OnDestroy {
   }
 
   // ===== Export =====
+  /** Server CSV (GET /api/process-masters/export) with the search, category, operation type, asset type and status filters. */
   exportCsv(): void {
-    const head = ['Code', 'Name', 'Category', 'Operation Type', 'Est. Duration (h)', 'No. of Stages', 'SLA Target (h)', 'Version', 'Status'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = this.filtered.map((p) => [p.code, p.name, p.category, p.operationType, p.estHours, this.stageCount(p.code), p.slaHours, p.version, p.status].map(q).join(','));
-    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'processes.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    if (this.busy) return;
+    const filter = { search: this.search.trim(), category: this.fCategory, operationType: this.fOp, assetType: this.fAsset, status: this.fStatus };
+    this.run(this.api.exportCsv(filter), (blob) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const d = new Date();
+      a.href = url;
+      a.download = `processes-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }, 'Could not export the processes.');
   }
 
   @HostListener('document:keydown.escape')

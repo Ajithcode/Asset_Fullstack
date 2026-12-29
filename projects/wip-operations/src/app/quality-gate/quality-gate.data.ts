@@ -20,6 +20,8 @@ export const QG_NOW = `${NOW.getFullYear()}-${pad(NOW.getMonth() + 1)}-${pad(NOW
 
 /** Quality gate (inspection checkpoint) on a process stage */
 export interface GateDef {
+  /** Server id */
+  uid?: string;
   code: string;
   name: string;
   stage: string;
@@ -27,6 +29,20 @@ export interface GateDef {
   workCenter: string;
   /** Rework route used when a failed item is dispositioned to Rework */
   reworkRoute: string[];
+  /** Checklist as stored on the gate (GateCheck); sent back in full on edit */
+  checklist?: GateCheckInput[];
+}
+
+/** GateCheckInput of POST / PUT /api/quality-gates/gates */
+export interface GateCheckInput {
+  parameter: string;
+  spec: string;
+  kind: 'Numeric' | 'Visual';
+  min: number | null;
+  max: number | null;
+  unit: string;
+  source: string;
+  defectCode: string;
 }
 
 export const GATES: GateDef[] = [];
@@ -53,8 +69,11 @@ export interface Check extends CheckDef {
 export const GATE_CHECKS: Record<string, CheckDef[]> = {};
 
 export interface DefectCode {
+  /** Server id */
+  uid?: string;
   code: string;
   name: string;
+  category?: string;
   /** NCRs in the last 30 days (history from the QMS) */
   history: number;
 }
@@ -87,6 +106,8 @@ export interface GateInspection {
 export const INSPECTIONS: GateInspection[] = [];
 
 export interface Ncr {
+  /** Server id */
+  uid?: string;
   id: string;
   inspection: string;
   itemId: string;

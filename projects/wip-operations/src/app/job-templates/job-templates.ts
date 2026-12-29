@@ -28,7 +28,12 @@ import {
   X,
 } from 'lucide-angular';
 import { JobTemplate, JobType, Priority, Recurrence, TemplateStatus } from './job-template.model';
-import { ApiJobTemplate, JobMasterSummary, JobTemplatesApiService } from './job-templates-api.service';
+import { ApiJobTemplate, JobMasterExecutionSetup, JobMasterSummary, JobTemplatesApiService } from './job-templates-api.service';
+import { JobOrdersApiService } from '../job-orders/job-orders-api.service';
+import { ProcessMasterApiService } from '../process-master/process-master-api.service';
+
+/** Creation triggers PATCH /execution-setup accepts (WIP JobCreationTriggers). */
+const CREATION_TRIGGERS = ['Manual', 'Scheduled', 'ERP/MES', 'DeviceEvent'];
 
 type FormTab = 'general' | 'tasks' | 'resources' | 'materials' | 'sla' | 'permits' | 'instructions' | 'approvals';
 
@@ -42,10 +47,25 @@ function toIsoDate(d: Date): string {
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './job-templates.html',
   styleUrls: ['./job-master.css', '../shared/wip-purple-theme.css'],
+  // Execution Setup dialog (same overlay / dialog look as the other WIP pages)
+  styles: [
+    '.overlay { position: fixed; inset: 0; z-index: 10001; display: grid; place-items: center; background: rgb(17 24 39 / 45%); padding: 16px; }',
+    '.dialog { width: min(520px, 100%); max-height: 90vh; overflow: auto; padding: 16px 18px; }',
+  ],
 })
 export class JobTemplates implements OnDestroy {
   private readonly api = inject(JobTemplatesApiService);
+  private readonly ordersApi = inject(JobOrdersApiService);
+  private readonly processesApi = inject(ProcessMasterApiService);
   private readonly auth = inject(AuthService);
+
+  /** Execution Setup dialog (PATCH /api/job-masters/{id}/execution-setup) */
+  setupForm: (JobMasterExecutionSetup & { id: string; code: string; saved: boolean }) | null = null;
+  /** Values saved in this session, by template id (the template API does not return them). */
+  private readonly setupSaved = new Map<string, JobMasterExecutionSetup>();
+  readonly creationTriggers = CREATION_TRIGGERS;
+  progressMethods: string[] = [];
+  processOptions: { id: string; label: string }[] = [];
   private readonly destroyRef = inject(DestroyRef);
 
   readonly icons = {
@@ -390,19 +410,79 @@ export class JobTemplates implements OnDestroy {
     this.menuFor = this.menuFor === code ? '' : code;
   }
 
+  /** GET /api/job-masters/export for the selected rows, or the rows the filters show (passed as ids). */
   exportCsv(): void {
     const rows = this.selected.size ? this.templates.filter((t) => this.selected.has(t.code)) : this.filtered;
-    const head = ['Code', 'Name', 'Category', 'Operation Type', 'Linked Asset Type', 'Est. Duration (h)', 'SLA (h)', 'Version', 'Status'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const csv = [head, ...rows.map((t) => [t.code, t.name, t.category, t.operationType, t.linkedAssetType, t.estHours, t.slaHours, t.version, t.status])]
-      .map((r) => r.map(q).join(','))
-      .join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'job-templates.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    if (!rows.length) {
+      this.showToast('No templates to export.', true);
+      return;
+    }
+    if (this.busy) return;
+    this.busy = true;
+    this.api.exportCsv(rows.map((t) => t.id)).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        this.busy = false;
+        const name = `job-templates-${toIsoDate(new Date()).replace(/-/g, '')}.csv`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(url);
+        this.showToast(`Exported ${rows.length} template(s) to ${name}.`);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not export the templates.'), true);
+      },
+    });
+  }
+
+  // ===== Execution Setup (PATCH /api/job-masters/{id}/execution-setup) =====
+
+  openSetup(t: ApiJobTemplate): void {
+    this.menuFor = '';
+    const saved = this.setupSaved.get(t.id);
+    const blank: JobMasterExecutionSetup = { processMasterId: '', siteId: '', departmentId: '', progressMethod: '', creationTrigger: '', externalTemplateRef: '' };
+    this.setupForm = { id: t.id, code: t.code, saved: !!saved, ...(saved ?? blank) };
+    if (!this.processOptions.length) {
+      this.processesApi.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (rows) => (this.processOptions = rows.filter((p) => !!p.id && p.status !== 'Inactive').map((p) => ({ id: p.id!, label: `${p.code} – ${p.name}` }))),
+        error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the process masters.'), true),
+      });
+    }
+    if (!this.progressMethods.length) {
+      this.ordersApi.lifecycleOptions().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (o) => (this.progressMethods = o.progressMethods ?? []),
+        error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the progress methods.'), true),
+      });
+    }
+  }
+
+  saveSetup(): void {
+    const f = this.setupForm;
+    if (!f || this.busy) return;
+    const { id, code, saved, ...body } = f;
+    this.busy = true;
+    this.api.executionSetup(id, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.busy = false;
+        this.setupSaved.set(id, {
+          processMasterId: r.processMasterId ?? '',
+          siteId: r.siteId ?? '',
+          departmentId: r.departmentId ?? '',
+          progressMethod: r.progressMethod ?? '',
+          creationTrigger: r.creationTrigger ?? '',
+          externalTemplateRef: r.externalTemplateRef ?? '',
+        });
+        this.setupForm = null;
+        this.showToast(`${code} execution setup saved${r.processCode ? ' – process ' + r.processCode : ''} · ${r.progressMethod} · ${r.creationTrigger}.`);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, `Could not save the execution setup of ${code}.`), true);
+      },
+    });
   }
 
   @HostListener('document:click')
@@ -413,7 +493,8 @@ export class JobTemplates implements OnDestroy {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.menuFor = '';
-    this.formOpen = false;
+    if (this.setupForm) this.setupForm = null;
+    else this.formOpen = false;
   }
 
   private showToast(message: string, error = false): void {

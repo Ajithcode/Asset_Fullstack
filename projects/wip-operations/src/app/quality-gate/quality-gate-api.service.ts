@@ -4,7 +4,7 @@ import { Observable, map } from 'rxjs';
 import { environment } from 'shared-ui';
 import { DataSource, QualityStatus } from '../shared/wip-reference.data';
 import { localIso } from '../shared/wip-api.service';
-import { Check, DefectCode, GateDef, GateInspection, GateResult, Ncr, ReworkOrder } from './quality-gate.data';
+import { Check, DefectCode, GateCheckInput, GateDef, GateInspection, GateResult, Ncr, ReworkOrder } from './quality-gate.data';
 
 /**
  * Quality Gate & Rework API (WIP service, /api/quality-gates): gates and their checklists, the gate queue
@@ -27,6 +27,7 @@ interface GateDto {
   station: string | null;
   workCenterCode: string | null;
   reworkRoute: string[] | null;
+  checks: { parameter: string; spec: string | null; kind: string; min: number | null; max: number | null; unit: string | null; source: string | null; defectCode: string | null }[] | null;
 }
 
 interface InspectionRowDto {
@@ -164,6 +165,17 @@ export interface DecisionBody {
 /** Rework order with its API id */
 export type ReworkRow = ReworkOrder & { uid: string };
 
+/** Add / Edit Gate form values. reworkRoute is comma separated. */
+export interface GateForm {
+  code: string;
+  name: string;
+  stage: string;
+  station: string;
+  workCenter: string;
+  reworkRoute: string;
+  checks: GateCheckInput[];
+}
+
 const SOURCES: DataSource[] = ['FE', 'BE', 'FD', 'CM', 'EXT'];
 
 function toCheck(c: CheckDto): Check {
@@ -214,6 +226,7 @@ function toRow(d: InspectionRowDto): InspectionRow {
 
 function toNcr(n: NcrDto): Ncr {
   return {
+    uid: n.id,
     id: n.ncrNo,
     inspection: n.inspectionNo ?? '',
     itemId: n.wipItemNo ?? '',
@@ -270,12 +283,16 @@ export class QualityGateApiService {
     return this.http.get<GateDto[]>(`${this.base}/gates`).pipe(
       map((list) =>
         (list ?? []).map((g) => ({
+          uid: g.id,
           code: g.gateCode,
           name: g.gateName,
           stage: g.stage ?? '',
           station: g.station ?? '',
           workCenter: g.workCenterCode ?? '',
           reworkRoute: g.reworkRoute ?? [],
+          checklist: (g.checks ?? []).map((c) => ({
+            parameter: c.parameter, spec: c.spec ?? '', kind: c.kind === 'Visual' ? 'Visual' : 'Numeric', min: c.min, max: c.max, unit: c.unit ?? '', source: c.source ?? '', defectCode: c.defectCode ?? '',
+          }) as GateCheckInput),
         })),
       ),
     );
@@ -336,5 +353,56 @@ export class QualityGateApiService {
 
   reinspect(uid: string, pass: boolean, inspector: string): Observable<{ message?: string }> {
     return this.http.post<{ message?: string }>(`${this.base}/rework-orders/${encodeURIComponent(uid)}/reinspect`, { pass, inspector: inspector || null, remarks: null });
+  }
+
+  /** POST /gates (uid empty) or PUT /gates/{id}: SaveQualityGateRequest. The checklist is replaced by what is sent. */
+  saveGate(uid: string, g: GateForm): Observable<unknown> {
+    const body = {
+      gateCode: g.code.trim(),
+      gateName: g.name.trim(),
+      stage: g.stage.trim() || null,
+      station: g.station.trim() || null,
+      workCenterCode: g.workCenter || null,
+      reworkRoute: g.reworkRoute.split(',').map((s) => s.trim()).filter(Boolean),
+      checks: g.checks.map((c) => ({
+        parameter: c.parameter.trim(), spec: c.spec.trim() || null, kind: c.kind,
+        min: c.kind === 'Numeric' && c.min !== null && String(c.min) !== '' ? Number(c.min) : null,
+        max: c.kind === 'Numeric' && c.max !== null && String(c.max) !== '' ? Number(c.max) : null,
+        unit: c.unit.trim() || null, source: c.source.trim() || null, defectCode: c.defectCode || null,
+      })),
+    };
+    return uid ? this.http.put(`${this.base}/gates/${encodeURIComponent(uid)}`, body) : this.http.post(`${this.base}/gates`, body);
+  }
+
+  /** DELETE /gates/{id}: refused (409) while items wait at the gate. */
+  deleteGate(uid: string): Observable<unknown> {
+    return this.http.delete(`${this.base}/gates/${encodeURIComponent(uid)}`);
+  }
+
+  /** GET /defect-codes: the defect code master, by code. */
+  defectCodes(): Observable<DefectCode[]> {
+    return this.http
+      .get<{ id: string; code: string; name: string; category: string | null }[]>(`${this.base}/defect-codes`)
+      .pipe(map((list) => (list ?? []).map((d) => ({ uid: d.id, code: d.code, name: d.name, category: d.category ?? '', history: 0 }))));
+  }
+
+  /** POST /defect-codes */
+  createDefect(body: { code: string; name: string; category: string }): Observable<unknown> {
+    return this.http.post(`${this.base}/defect-codes`, { code: body.code.trim(), name: body.name.trim(), category: body.category.trim() || null });
+  }
+
+  /** PUT /defect-codes/{id} */
+  updateDefect(uid: string, body: { code: string; name: string; category: string }): Observable<unknown> {
+    return this.http.put(`${this.base}/defect-codes/${encodeURIComponent(uid)}`, { code: body.code.trim(), name: body.name.trim(), category: body.category.trim() || null });
+  }
+
+  /** DELETE /defect-codes/{id} */
+  deleteDefect(uid: string): Observable<unknown> {
+    return this.http.delete(`${this.base}/defect-codes/${encodeURIComponent(uid)}`);
+  }
+
+  /** POST /ncrs/{id}/close: refused (409) while its rework order is open. */
+  closeNcr(uid: string, remarks: string): Observable<unknown> {
+    return this.http.post(`${this.base}/ncrs/${encodeURIComponent(uid)}/close`, { remarks: remarks.trim() || null });
   }
 }

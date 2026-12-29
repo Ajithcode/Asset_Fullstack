@@ -35,9 +35,30 @@ import {
 } from 'lucide-angular';
 import { AuthService } from 'shared-ui';
 import { RoutingMode, StageRecord, StageType } from '../process-master/process.model';
-import { ProcessStageRoutingApiService, StageProcess, StageRow, StageSummary } from './process-stage-routing-api.service';
+import {
+  ProcessStageRoutingApiService,
+  StageExecution,
+  StageHistoryEntry,
+  StageProcess,
+  StageRow,
+  StageSummary,
+} from './process-stage-routing-api.service';
 
 type DetailTab = 'details' | 'routing' | 'approvals' | 'tasks' | 'criteria' | 'notifications' | 'sla' | 'history';
+
+/** Shop-floor execution form (all text; blank = keep the saved value) */
+type ExecForm = Record<
+  | 'weight' | 'failAction' | 'reworkStageNo' | 'reworkLimit' | 'dependsOn' | 'workCenterId' | 'stationId' | 'expectedEntryZoneId' | 'expectedExitZoneId'
+  | 'requiredSkills' | 'requiredPermitTypes' | 'capacity' | 'minDwellMinutes' | 'maxDwellMinutes' | 'maxQueueMinutes' | 'requiresEvidence'
+  | 'overrideRequiresApproval' | 'startOnEvents' | 'completeOnEvents',
+  string
+>;
+
+const blankExec = (): ExecForm => ({
+  weight: '', failAction: '', reworkStageNo: '', reworkLimit: '', dependsOn: '', workCenterId: '', stationId: '', expectedEntryZoneId: '', expectedExitZoneId: '',
+  requiredSkills: '', requiredPermitTypes: '', capacity: '', minDwellMinutes: '', maxDwellMinutes: '', maxQueueMinutes: '', requiresEvidence: '',
+  overrideRequiresApproval: '', startOnEvents: '', completeOnEvents: '',
+});
 
 @Component({
   selector: 'app-process-stage-routing',
@@ -195,6 +216,13 @@ export class ProcessStageRouting implements OnDestroy {
 
   // ===== Detail =====
   view_(s: StageRecord, scroll = true, _unused = true): void {
+    if (this.openNo !== s.no) {
+      this.exec = blankExec();
+      this.execSaved = false;
+      this.history = [];
+      this.historyError = '';
+      this.historyFor = '';
+    }
     this.openNo = s.no;
     this.tab = 'details';
     this.draft = { ...s, tags: [...s.tags], entryCriteria: [...s.entryCriteria], exitCriteria: [...s.exitCriteria] };
@@ -202,6 +230,90 @@ export class ProcessStageRouting implements OnDestroy {
   }
 
   closeDetail(): void { this.openNo = null; this.draft = null; }
+
+  /** Tab click: History loads GET /api/process-stages/{id}/history. */
+  selectTab(t: DetailTab): void {
+    this.tab = t;
+    if (t === 'history') this.loadHistory();
+  }
+
+  // ===== History (GET /api/process-stages/{id}/history) =====
+  history: StageHistoryEntry[] = [];
+  historyError = '';
+  historyLoading = false;
+  private historyFor = '';
+
+  loadHistory(): void {
+    const o = this.open;
+    if (!o) return;
+    this.historyLoading = true;
+    this.historyError = '';
+    this.api.history(o.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (list) => {
+        this.historyLoading = false;
+        this.history = list;
+        this.historyFor = o.id;
+      },
+      error: (err) => {
+        this.historyLoading = false;
+        this.history = [];
+        this.historyError = this.auth.errorMessage(err, `Could not load the history of ${o.no}.`);
+      },
+    });
+  }
+
+  when(iso: string): string {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  // ===== Shop-floor execution (PATCH /api/process-stages/{id}/execution) =====
+  readonly failActions = ['RouteToStage', 'Hold', 'Scrap'];
+  exec: ExecForm = blankExec();
+  /** True once the form shows the values the API saved */
+  execSaved = false;
+
+  saveExecution(): void {
+    const o = this.open;
+    if (!o || this.busy) return;
+    const f = this.exec;
+    // Number inputs hand back numbers (or null), so read every field as text first.
+    const str = (v: unknown) => (v === null || v === undefined ? '' : String(v)).trim();
+    const num = (v: unknown) => (str(v) === '' ? null : Number(str(v)));
+    const txt = (v: unknown) => str(v) || null;
+    const list = (v: unknown) => (str(v) === '' ? null : str(v).split(',').map((x) => x.trim()).filter(Boolean));
+    const flag = (v: string) => (v === 'true' ? true : v === 'false' ? false : null);
+    const body: StageExecution = {
+      weight: num(f.weight), dependsOn: list(f.dependsOn), failAction: txt(f.failAction), reworkStageNo: txt(f.reworkStageNo), reworkLimit: num(f.reworkLimit),
+      workCenterId: txt(f.workCenterId), stationId: txt(f.stationId), expectedEntryZoneId: txt(f.expectedEntryZoneId), expectedExitZoneId: txt(f.expectedExitZoneId),
+      requiredSkills: list(f.requiredSkills), requiredPermitTypes: list(f.requiredPermitTypes), capacity: num(f.capacity), minDwellMinutes: num(f.minDwellMinutes),
+      maxDwellMinutes: num(f.maxDwellMinutes), maxQueueMinutes: num(f.maxQueueMinutes), requiresEvidence: flag(f.requiresEvidence),
+      overrideRequiresApproval: flag(f.overrideRequiresApproval), startOnEvents: list(f.startOnEvents), completeOnEvents: list(f.completeOnEvents),
+    };
+    if (Object.values(body).some((v) => typeof v === 'number' && isNaN(v))) return this.showToast('Numbers only in weight, limits, capacity and dwell fields.', true);
+    this.busy = true;
+    this.api.setExecution(o.id, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.busy = false;
+        const s = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
+        const j = (v: string[] | null | undefined) => (v ?? []).join(', ');
+        const b = (v: boolean | null | undefined) => (v === null || v === undefined ? '' : String(v));
+        this.exec = {
+          weight: s(r.weight), failAction: r.failAction ?? '', reworkStageNo: r.reworkStageNo ?? '', reworkLimit: s(r.reworkLimit), dependsOn: j(r.dependsOn),
+          workCenterId: r.workCenterId ?? '', stationId: r.stationId ?? '', expectedEntryZoneId: r.expectedEntryZoneId ?? '', expectedExitZoneId: r.expectedExitZoneId ?? '',
+          requiredSkills: j(r.requiredSkills), requiredPermitTypes: j(r.requiredPermitTypes), capacity: s(r.capacity), minDwellMinutes: s(r.minDwellMinutes),
+          maxDwellMinutes: s(r.maxDwellMinutes), maxQueueMinutes: s(r.maxQueueMinutes), requiresEvidence: b(r.requiresEvidence),
+          overrideRequiresApproval: b(r.overrideRequiresApproval), startOnEvents: j(r.startOnEvents), completeOnEvents: j(r.completeOnEvents),
+        };
+        this.execSaved = true;
+        this.showToast(`Execution settings of ${o.no} saved.`);
+        if (this.historyFor === o.id) this.loadHistory();
+      },
+      error: (err) => this.fail(err, `Could not save the execution settings of ${o.no}.`),
+    });
+  }
   backToProcess(): void { this.router.navigate(['/wip-operations/process-master/details']); }
   get descLength(): number { return this.draft?.description.length ?? 0; }
 
@@ -283,6 +395,15 @@ export class ProcessStageRouting implements OnDestroy {
     this.addDraft = { ...this.blank(), sequence: this.processStages.length + 1 };
     this.showErrors = false;
     this.createOpen = true;
+    // Stage No. and sequence the API will assign (GET /api/process-stages/next-stage-no)
+    const processId = this.processId;
+    this.api.nextStageNo(processId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (n) => {
+        if (!this.createOpen || this.processId !== processId) return;
+        this.addDraft = { ...this.addDraft, no: n.stageNo, sequence: n.sequence };
+      },
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not get the next stage number.'), true),
+    });
   }
 
   /** POST /api/process-stages (the API assigns the Stage No.) */
@@ -303,16 +424,22 @@ export class ProcessStageRouting implements OnDestroy {
   }
 
   // ===== Export =====
+  /** Server CSV (GET /api/process-stages/export) of the selected process with the type / status filters. */
   exportCsv(): void {
-    const head = ['Stage No.', 'Stage Name', 'Stage Type', 'Sequence', 'Planned Duration', 'Entry Criteria', 'Exit Criteria', 'Next Stage', 'Status'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = this.filtered.map((s) => [s.no, s.name, s.type, s.sequence, s.duration, s.entry, s.exit, this.nextLabel(s), s.status].map(q).join(','));
-    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${this.processCode || 'process'}-stages.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (!this.processId || this.busy) return;
+    this.busy = true;
+    this.api.exportCsv({ processId: this.processId, stageType: this.fType, status: this.fStatus }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        this.busy = false;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${this.processCode || 'process'}-stages.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => this.fail(err, 'Could not export the stages.'),
+    });
   }
 
   stub(what: string): void { this.showToast(`${what} will be available once it is wired up.`); }

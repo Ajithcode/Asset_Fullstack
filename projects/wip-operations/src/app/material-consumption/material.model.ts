@@ -18,6 +18,10 @@ export interface ConsumptionLine {
 export interface ConsumptionRecord {
   /** Server id of the consumption record. */
   id?: string;
+  /** Server id of the job order (for the job-level material calls). */
+  jobId?: string;
+  /** Server id of the linked asset. */
+  assetId?: string;
   ref: string;
   jobCode: string;
   jobName: string;

@@ -392,15 +392,69 @@ export class AlertNotification implements OnDestroy {
     });
   }
 
+  /** Server CSV (GET /api/alert-masters/export) for the open tab and filters. */
   exportCsv(): void {
-    const head = ['Alert ID', 'Title', 'Category', 'Severity', 'Related To', 'Location', 'Time', 'Status'];
-    const rows = this.rows.map((a) => [a.id, `${a.title} ${a.detail}`.trim(), a.category, a.severity, a.relatedTo, a.location, a.at, a.status]);
-    const csv = [head, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = `alerts_${stamp(new Date()).slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    if (this.busy) return;
+    this.busy = true;
+    const tab = this.tab === 'active' ? 'unresolved' : this.tab === 'in-progress' ? 'inprogress' : this.tab;
+    this.api.exportCsv({ tab, severity: this.fSeverity, category: this.fCategory }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        this.busy = false;
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `alerts_${stamp(new Date()).slice(0, 10)}.csv`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not export alerts.'), true);
+      },
+    });
+  }
+
+  /** POST /{id}/start from the alert view. */
+  start(a: ApiAlert): void {
+    if (!a.uid || this.busy) return;
+    this.busy = true;
+    this.api.start(a.uid).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.alerts = this.alerts.map((x) => (x.uid === saved.uid ? saved : x));
+        if (this.viewing?.uid === saved.uid) this.viewing = saved;
+        this.refreshCounts();
+        this.showToast(`${saved.id} is in progress.`);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not start work on the alert.'), true);
+      },
+    });
+  }
+
+  /** Selected alerts on screen (the API takes their record ids). */
+  private get selectedUids(): string[] {
+    return this.alerts.filter((a) => this.selected.has(a.id) && a.uid).map((a) => a.uid as string);
+  }
+
+  /** POST /bulk-acknowledge or /bulk-resolve for the ticked alerts. */
+  bulk(action: 'acknowledge' | 'resolve'): void {
+    const uids = this.selectedUids;
+    if (!uids.length || this.busy) return;
+    this.busy = true;
+    this.api.bulk(action, uids).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.busy = false;
+        this.selected.clear();
+        const skipped = r.skipped?.length ? `; skipped ${r.skipped.join(', ')}` : '';
+        this.showToast(`${r.updated} alert(s) ${action === 'acknowledge' ? 'acknowledged' : 'resolved'}${skipped}.`, !!r.skipped?.length);
+        this.load();
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, `Could not ${action} the selected alerts.`), true);
+      },
+    });
   }
 
   @HostListener('document:click')

@@ -33,8 +33,20 @@ import {
 } from 'lucide-angular';
 import { AuthService, DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { JobOrder, OrderStatus, Priority } from './job-order.model';
-import { ApiJobOrder, JobOrderSummary, JobOrdersApiService } from './job-orders-api.service';
+import {
+  ApiJobOrder,
+  JobOrderExecutionDetails,
+  JobOrderLifecycleOptions,
+  JobOrderLifecycleSummary,
+  JobOrderSummary,
+  JobOrderUpdate,
+  JobOrdersApiService,
+  JobStageInstance,
+  JobTaskInstance,
+} from './job-orders-api.service';
 import { JobTemplatesApiService } from '../job-templates/job-templates-api.service';
+import { ProcessMasterApiService } from '../process-master/process-master-api.service';
+import { localIso } from '../shared/wip-api.service';
 
 type DetailTab = 'overview' | 'tasks' | 'resources' | 'materials' | 'progress' | 'issues' | 'permits' | 'attachments' | 'costs' | 'history';
 
@@ -50,6 +62,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 export class JobOrders implements OnDestroy {
   private readonly api = inject(JobOrdersApiService);
   private readonly templatesApi = inject(JobTemplatesApiService);
+  private readonly processesApi = inject(ProcessMasterApiService);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -98,6 +111,26 @@ export class JobOrders implements OnDestroy {
   createOpen = false;
   draft = this.blankDraft();
   showErrors = false;
+  /** GET /api/job-orders/next-number, shown in the New Job Order dialog */
+  nextNo = '';
+
+  /** GET /api/job-orders/lifecycle-summary (schedule health cards) and /lifecycle-options (progress methods) */
+  lifecycle: JobOrderLifecycleSummary | null = null;
+  lifecycleOptions: JobOrderLifecycleOptions | null = null;
+
+  /** Edit Job Order dialog (PUT /api/job-orders/{id}); linked assets typed comma-separated */
+  editForm: (JobOrderUpdate & { id: string; code: string; assets: string }) | null = null;
+  /** Execution Details dialog (PUT /api/job-orders/{id}/execution-details) */
+  execForm: (JobOrderExecutionDetails & { id: string; code: string; released: boolean }) | null = null;
+  processOptions: { id: string; label: string }[] = [];
+  /** Progress override dialog (PATCH /api/job-orders/{id}/execution-progress) */
+  progressForm: { id: string; code: string; value: number | null; reason: string; overridden: boolean } | null = null;
+  /** Stage / task instances of the open order (Tasks & Checklist tab) */
+  stages: JobStageInstance[] = [];
+  stagesLoading = false;
+  stagesError = '';
+  /** Task instance dialog (PATCH /api/job-orders/{id}/task-instances/{taskId}) */
+  taskForm: { orderId: string; task: JobTaskInstance; completed: boolean; result: string; remarks: string; evidence: string } | null = null;
 
   toast = '';
   toastError = false;
@@ -111,6 +144,10 @@ export class JobOrders implements OnDestroy {
       },
       error: () => undefined,
     });
+    this.api.lifecycleOptions().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => (this.lifecycleOptions = o),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the job order lifecycle options.'), true),
+    });
     this.load();
   }
 
@@ -122,6 +159,9 @@ export class JobOrders implements OnDestroy {
       next: (rows) => {
         this.orders = rows;
         this.loading = false;
+        // The list rows carry no detail: re-read the open order so its panel and edit dialogs stay current.
+        const open = rows.find((r) => r.code === this.openCode);
+        if (open) this.view_(open, true);
       },
       error: (err) => {
         this.orders = [];
@@ -130,6 +170,13 @@ export class JobOrders implements OnDestroy {
       },
     });
     this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (c) => (this.counts = c), error: () => (this.counts = null) });
+    this.api.lifecycleSummary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (s) => (this.lifecycle = s),
+      error: (err) => {
+        this.lifecycle = null;
+        this.showToast(this.auth.errorMessage(err, 'Could not load the schedule health summary.'), true);
+      },
+    });
   }
 
   ngOnDestroy(): void {
@@ -202,14 +249,161 @@ export class JobOrders implements OnDestroy {
   }
 
   /** Opens the detail and fills it from GET /api/job-orders/{id} (tasks, actuals, remarks). */
-  view_(o: ApiJobOrder): void {
+  view_(o: ApiJobOrder, keepTab = false): void {
+    if (this.openCode !== o.code) this.stages = [];
     this.openCode = o.code;
-    this.tab = 'overview';
+    if (!keepTab) this.tab = 'overview';
+    if (this.tab === 'tasks') this.loadStages(o);
     this.api.get(o.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (full) => (this.orders = this.orders.map((x) => (x.id === full.id ? full : x))),
       error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load ${o.code}.`), true),
     });
-    setTimeout(() => document.getElementById('jo-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    if (!keepTab) setTimeout(() => document.getElementById('jo-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
+  selectTab(t: DetailTab): void {
+    this.tab = t;
+    const o = this.open;
+    if (t === 'tasks' && o) this.loadStages(o);
+  }
+
+  /** GET /api/job-orders/{id}/stages – stage instances with their task instances (created on release). */
+  loadStages(o: ApiJobOrder): void {
+    this.stagesLoading = true;
+    this.stagesError = '';
+    this.api.stages(o.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (rows) => {
+        this.stages = [...(rows ?? [])].sort((a, b) => a.sequence - b.sequence || a.stageNo - b.stageNo);
+        this.stagesLoading = false;
+      },
+      error: (err) => {
+        this.stages = [];
+        this.stagesLoading = false;
+        this.stagesError = this.auth.errorMessage(err, `Could not load the stages of ${o.code}.`);
+      },
+    });
+  }
+
+  /** A stage can be arrived at before anything has happened on it. */
+  canArrive(s: JobStageInstance): boolean {
+    return !s.arrivedAt && !s.actualStart && !s.actualEnd;
+  }
+
+  /** POST /api/job-orders/{id}/stages/{stageNo}/arrive */
+  arrive(o: ApiJobOrder, s: JobStageInstance): void {
+    this.run(this.api.arriveStage(o.id, s.stageNo), `${o.code}: arrived at stage ${s.stageNo} – ${s.stageName}.`, `Could not record the arrival at ${s.stageName}.`, o);
+  }
+
+  openTask(o: ApiJobOrder, t: JobTaskInstance): void {
+    this.taskForm = { orderId: o.id, task: t, completed: !t.completedAt, result: t.result ?? '', remarks: t.remarks ?? '', evidence: (t.evidenceUrls ?? []).join('\n') };
+    this.showErrors = false;
+  }
+
+  /** PATCH /api/job-orders/{id}/task-instances/{taskId} */
+  saveTask(): void {
+    const f = this.taskForm;
+    const o = this.open;
+    if (!f || !o) return;
+    const urls = f.evidence.split(/\r?\n/).map((u) => u.trim()).filter((u) => !!u);
+    this.run(
+      this.api.updateTask(f.orderId, f.task.id, { completed: f.completed, evidenceUrls: urls, result: f.result.trim() || null, remarks: f.remarks.trim() || null }),
+      `${f.task.taskName} ${f.completed ? 'completed' : 'reopened'}.`,
+      `Could not update ${f.task.taskName}.`,
+      o,
+      () => (this.taskForm = null),
+    );
+  }
+
+  fmtIso(s: string | null): string {
+    return s ? this.fmt(localIso(s)) : '–';
+  }
+
+  // ===== Edit dialogs =====
+
+  /** Opens the Edit Job Order dialog from the loaded detail (PUT replaces every field it carries). */
+  openEdit(o: ApiJobOrder): void {
+    const e = o.edit;
+    if (!e) return;
+    this.editForm = {
+      id: o.id,
+      code: o.code,
+      name: o.name,
+      assets: e.linkedAssets.join(', '),
+      linkedAssets: e.linkedAssets,
+      locationId: e.locationId,
+      location: e.location,
+      priority: o.priority,
+      plannedStart: o.plannedStart,
+      plannedEnd: o.plannedEnd,
+      assignedTo: o.assignedTo,
+      supervisorId: e.supervisorId,
+      description: e.description,
+      remarks: e.remarks,
+    };
+    this.showErrors = false;
+  }
+
+  get editInvalid(): boolean {
+    const f = this.editForm;
+    return !f || !f.name.trim() || !f.assets.trim() || !f.location.trim() || !f.plannedStart || !f.plannedEnd || f.plannedEnd < f.plannedStart;
+  }
+
+  saveEdit(): void {
+    this.showErrors = true;
+    const f = this.editForm;
+    const o = this.open;
+    if (!f || !o || this.editInvalid) return;
+    // A changed location name replaces the stored location id as well.
+    const locationId = f.location.trim() === (o.edit?.location ?? '') ? f.locationId : '';
+    const body: JobOrderUpdate = { ...f, locationId, linkedAssets: f.assets.split(',').map((a) => a.trim()).filter((a) => !!a) };
+    this.run(this.api.update(f.id, body), `${f.code} saved.`, `Could not save ${f.code}.`, o, () => (this.editForm = null));
+  }
+
+  openExecution(o: ApiJobOrder): void {
+    const e = o.edit;
+    if (!e) return;
+    this.execForm = { id: o.id, code: o.code, released: e.released, ...e.details };
+    this.showErrors = false;
+    if (!this.processOptions.length) {
+      this.processesApi.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (rows) => (this.processOptions = rows.filter((p) => !!p.id).map((p) => ({ id: p.id!, label: `${p.code} – ${p.name}` }))),
+        error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the process masters.'), true),
+      });
+    }
+  }
+
+  saveExecution(): void {
+    this.showErrors = true;
+    const f = this.execForm;
+    const o = this.open;
+    if (!f || !o || (f.plannedQuantity !== null && f.plannedQuantity < 0)) return;
+    const { id, code, released, ...body } = f;
+    this.run(this.api.updateExecutionDetails(id, body), `Execution details of ${code} saved.`, `Could not save the execution details of ${code}.`, o, () => (this.execForm = null));
+  }
+
+  openProgress(o: ApiJobOrder): void {
+    this.progressForm = { id: o.id, code: o.code, value: o.progress, reason: o.edit?.progressOverrideReason ?? '', overridden: !!o.edit?.progressOverride };
+    this.showErrors = false;
+  }
+
+  get progressInvalid(): boolean {
+    const v = this.progressForm?.value;
+    return v === null || v === undefined || v < 0 || v > 100;
+  }
+
+  /** PATCH /api/job-orders/{id}/execution-progress – override, or clear the override (clear = true). */
+  saveProgress(clear: boolean): void {
+    this.showErrors = true;
+    const f = this.progressForm;
+    const o = this.open;
+    if (!f || !o || (!clear && this.progressInvalid)) return;
+    this.run(
+      this.api.setExecutionProgress(f.id, f.value, f.reason, clear),
+      clear ? `${f.code} is back on calculated progress.` : `Progress of ${f.code} set to ${f.value}%.`,
+      `Could not change the progress of ${f.code}.`,
+      o,
+      () => (this.progressForm = null),
+    );
   }
 
   closeDetail(): void { this.openCode = null; }
@@ -251,15 +445,15 @@ export class JobOrders implements OnDestroy {
   }
 
   /** Runs a write, then reloads the list (and the open detail). */
-  private run(call: ReturnType<JobOrdersApiService['setStatus']>, ok: string, fail: string, o: ApiJobOrder): void {
+  private run(call: ReturnType<JobOrdersApiService['setStatus']>, ok: string, fail: string, _o: ApiJobOrder, done?: () => void): void {
     if (this.busy) return;
     this.busy = true;
     call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.busy = false;
+        done?.();
         this.showToast(ok);
         this.load();
-        if (this.openCode === o.code) this.view_(o);
       },
       error: (err) => {
         this.busy = false;
@@ -303,6 +497,11 @@ export class JobOrders implements OnDestroy {
     this.draft = this.blankDraft();
     this.showErrors = false;
     this.createOpen = true;
+    this.nextNo = '';
+    this.api.nextNumber().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (no) => (this.nextNo = no),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not read the next job order number.'), true),
+    });
     this.templatesApi.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (rows) => (this.templateOptions = rows.filter((t) => t.status === 'Active').map((t) => ({ id: t.id, label: `${t.code} – ${t.name}` }))),
       error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the job templates.'), true),
@@ -334,24 +533,43 @@ export class JobOrders implements OnDestroy {
     });
   }
 
+  /** GET /api/job-orders/export for the selected rows, or the rows the filters show (passed as ids). */
   exportCsv(): void {
     const rows = this.selected.size ? this.siteOrders.filter((o) => this.selected.has(o.code)) : this.filtered;
-    const head = ['Job Order No.', 'Job Name', 'Template', 'Asset', 'Location', 'Priority', 'Planned Start', 'Due Date', 'Progress %', 'Status'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const csv = [head, ...rows.map((o) => [o.code, o.name, o.templateCode, o.assetCode, o.location, o.priority, o.plannedStart, o.plannedEnd, o.progress, o.status])]
-      .map((r) => r.map(q).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'job-orders.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    if (!rows.length) {
+      this.showToast('No job orders to export.', true);
+      return;
+    }
+    if (this.busy) return;
+    this.busy = true;
+    this.api.exportCsv(rows.map((o) => o.id)).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        this.busy = false;
+        const d = new Date();
+        const name = `job-orders-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.csv`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(url);
+        this.showToast(`Exported ${rows.length} job order(s) to ${name}.`);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not export job orders.'), true);
+      },
+    });
   }
 
   toggleMenu(key: string, e: Event): void { e.stopPropagation(); this.menuFor = this.menuFor === key ? '' : key; }
 
   @HostListener('document:click') closeMenus(): void { this.menuFor = ''; }
-  @HostListener('document:keydown.escape') onEscape(): void { this.menuFor = ''; this.createOpen = false; }
+  @HostListener('document:keydown.escape') onEscape(): void {
+    this.menuFor = '';
+    this.createOpen = false;
+    this.editForm = this.execForm = this.progressForm = this.taskForm = null;
+  }
 
   private showToast(message: string, error = false): void {
     this.toast = message;

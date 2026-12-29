@@ -5,6 +5,12 @@ export type LogStatus = 'Not Started' | 'On Track' | 'In Progress' | 'At Risk' |
 export type StageState = 'done' | 'now' | 'todo';
 
 export interface ProgressEntry {
+  /** Server id of the update */
+  id?: string;
+  /** Status the update reported */
+  status?: string;
+  /** User / System / Device; System and Device rows are read-only history */
+  source?: string;
   /** Local date-time yyyy-MM-ddTHH:mm */
   at: string;
   stage: string;
@@ -27,6 +33,8 @@ export interface ProgressJob {
   title: string;
   process: string;
   asset: string;
+  /** Server id of the linked asset */
+  assetId?: string;
   location: string;
   owner: string;
   /** Index into stageNames of the stage currently running */

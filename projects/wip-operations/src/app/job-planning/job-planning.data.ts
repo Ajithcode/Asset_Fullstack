@@ -31,9 +31,14 @@ export interface PlanBar {
   /** Permit-to-work required for the job, '' when none */
   permit: string;
   source: Extract<DataSource, 'FE' | 'EXT'>;
+  /** External order ref and remarks of the bar (kept when the bar is edited) */
+  extRef?: string;
+  remarks?: string;
 }
 
 export interface ResourceBlock {
+  /** Resource block id from the API */
+  id?: string;
   from: string;
   to: string;
   reason: 'Leave' | 'Maintenance';

@@ -120,7 +120,10 @@
 
         <div class="panel">
             <h3><lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon>Checklist / Reference</h3>
-            <label class="row"><span class="lbl">Checklist Template</span><select class="control" [(ngModel)]="d.checklistTemplate" name="chk"><option value="">None</option><option *ngFor="let x of checklists" [value]="x.id">{{ x.label }}</option></select></label>
+            <label class="row"><span class="lbl">Checklist Template</span><select class="control" [(ngModel)]="d.checklistTemplate" name="chk"><option value="">None</option><option *ngFor="let x of checklistChoices(d.checklistTemplate)" [value]="x.id">{{ x.label }}</option></select></label>
+            <div class="row"><span class="lbl">Checklists of Asset</span><span class="suffix-wrap"><input class="control" [(ngModel)]="chkAsset" name="chkAsset" placeholder="Asset ID (optional)" (keydown.enter)="findAssetChecklists()" />
+              <button type="button" class="btn btn-outline btn-sm" (click)="findAssetChecklists()">Find</button><button *ngIf="assetChecklists" type="button" class="link-btn" (click)="clearAssetChecklists()">Clear</button></span></div>
+            <ul *ngIf="assetItems.length" class="muted"><li *ngFor="let it of assetItems">{{ it.sequenceOrder ?? '' }} {{ it.itemDescription }}<ng-container *ngIf="it.responseType"> ({{ it.responseType }})</ng-container><strong *ngIf="it.isCritical"> · Critical</strong></li></ul>
             <label class="row"><span class="lbl">Reference Document</span><input class="control" [(ngModel)]="d.referenceDoc" name="ref" placeholder="e.g. SOP.pdf" /></label>
             <label class="row"><span class="lbl">Instruction / Work Aid</span><input class="control" [(ngModel)]="d.workAid" name="aid" placeholder="e.g. Guide.pdf" /></label>
             <h3 class="sub-h"><lucide-icon [img]="icons.CircleAlert" [size]="18"></lucide-icon>SLA &amp; Target</h3>

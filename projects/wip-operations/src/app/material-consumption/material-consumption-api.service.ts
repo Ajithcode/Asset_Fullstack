@@ -6,7 +6,7 @@ import { ConsumptionRecord, ConsumptionStatus, IssueType } from './material.mode
 
 /** Material Consumption API of the WIP service (port 5440): /api/material-consumptions. */
 
-interface LineDto {
+export interface LineDto {
   materialId: string | null;
   materialCode: string | null;
   materialName: string | null;
@@ -103,6 +103,8 @@ function toRecord(d: ConsumptionDto): ConsumptionRecord {
   const status = (['Posted', 'Pending', 'Rejected'].includes(d.status ?? '') ? d.status : 'Pending') as ConsumptionStatus;
   return {
     id: d.id,
+    jobId: d.jobOrderId ?? undefined,
+    assetId: d.assetId ?? undefined,
     ref: d.consumptionRef ?? d.id,
     jobCode: d.jobOrderNo ?? '',
     jobName: d.jobOrderName ?? '',
@@ -208,5 +210,146 @@ export class MaterialConsumptionApiService {
 
   remove(r: ConsumptionRecord): Observable<unknown> {
     return this.http.delete(`${this.url}/${encodeURIComponent(r.id!)}`);
+  }
+
+  /** GET /next-ref: the reference the next record will get. */
+  nextRef(): Observable<string> {
+    return this.http.get<{ consumptionRef: string }>(`${this.url}/next-ref`).pipe(map((r) => r.consumptionRef));
+  }
+
+  /** GET /export: server CSV with the given filters. */
+  exportCsv(f: ConsumptionExportFilter): Observable<Blob> {
+    let params = new HttpParams().set('sortBy', 'consumptionRef').set('sortDir', 'desc');
+    for (const [k, v] of Object.entries(f)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.url}/export`, { params, responseType: 'blob' });
+  }
+
+  /** GET /asset/{assetId}: every consumption against one asset. */
+  byAsset(assetId: string): Observable<ConsumptionRecord[]> {
+    return this.http.get<ConsumptionDto[]>(`${this.url}/asset/${encodeURIComponent(assetId)}`).pipe(map((r) => (r ?? []).map(toRecord)));
+  }
+
+  /** GET /{id}/history: audit trail, oldest first. */
+  history(r: ConsumptionRecord): Observable<ConsumptionHistoryEntry[]> {
+    return this.http.get<{ history: ConsumptionHistoryEntry[] | null }>(`${this.url}/${encodeURIComponent(r.id!)}/history`).pipe(map((h) => h.history ?? []));
+  }
+}
+
+/** GET /api/material-consumptions/export query. */
+export interface ConsumptionExportFilter {
+  search?: string;
+  jobOrderId?: string;
+  process?: string;
+  location?: string;
+  from?: string;
+  to?: string;
+  status?: string;
+}
+
+export interface ConsumptionHistoryEntry {
+  at: string | null;
+  by: string | null;
+  action: string | null;
+  remarks: string | null;
+}
+
+/** MaterialConsumption entity as /api/wip-materials returns it (job-level actual use). */
+export interface JobMaterialLine {
+  id: string;
+  consumptionRef: string | null;
+  stageNo: number | null;
+  stageName: string | null;
+  lines: LineDto[] | null;
+  totalQuantity: number;
+  totalCost: number;
+  quantityReturned: number | null;
+  quantityScrap: number | null;
+  stockDeductedAtIssue: boolean;
+  inventoryPostingStatus: string | null;
+  inventoryTransactionId: string | null;
+  inventoryPostingMessage: string | null;
+  consumedOn: string | null;
+  createdAt?: string | null;
+}
+
+/** GET /api/wip-materials/jobs/{id}/reconciliation */
+export interface MaterialReconciliation {
+  jobOrderNo: string | null;
+  inventoryConnected: boolean;
+  totalCost: number;
+  lines: {
+    itemCode: string;
+    itemName: string | null;
+    unit: string | null;
+    planned: number;
+    consumed: number;
+    returned: number;
+    scrap: number;
+    variance: number;
+    variancePercent: number | null;
+    cost: number;
+    pendingPostings: number;
+    batches: string[];
+    isSubstitute: boolean;
+  }[];
+}
+
+/** POST /api/wip-materials/jobs/{id}/reserve */
+export interface MaterialReservation {
+  inventoryConnected: boolean;
+  lines: { materialCode: string | null; materialName: string | null; quantity: number; status: string | null; transactionId: string | null; message: string | null }[];
+}
+
+/** ConsumeMaterialCommand */
+export interface ConsumeMaterialInput {
+  itemCode: string | null;
+  itemName: string | null;
+  materialId: string | null;
+  quantity: number;
+  unit: string | null;
+  stageNo: number | null;
+  warehouseId: string | null;
+  binId: string | null;
+  batchNo: string | null;
+  serialNo: string | null;
+  unitCost: number | null;
+  returnedQuantity: number | null;
+  scrapQuantity: number | null;
+  stockDeductedAtIssue: boolean;
+  substitutionFor: string | null;
+  substitutionReason: string | null;
+  wipItemId: string | null;
+  remarks: string | null;
+}
+
+/** Job-level material use: /api/wip-materials (WIP service). */
+@Injectable({ providedIn: 'root' })
+export class WipMaterialsApiService {
+  private readonly http = inject(HttpClient);
+  private readonly url = `${environment.wipApiUrl}api/wip-materials`;
+
+  /** GET /jobs/{id}/lines: actual-use records of a job, newest first. */
+  lines(jobId: string): Observable<JobMaterialLine[]> {
+    return this.http.get<JobMaterialLine[]>(`${this.url}/jobs/${encodeURIComponent(jobId)}/lines`).pipe(map((r) => r ?? []));
+  }
+
+  /** GET /jobs/{id}/reconciliation: planned vs consumed per material. */
+  reconciliation(jobId: string): Observable<MaterialReconciliation> {
+    return this.http.get<MaterialReconciliation>(`${this.url}/jobs/${encodeURIComponent(jobId)}/reconciliation`);
+  }
+
+  /** POST /jobs/{id}/reserve: reserve the job's BOM stock in Inventory. */
+  reserve(jobId: string): Observable<MaterialReservation> {
+    return this.http.post<MaterialReservation>(`${this.url}/jobs/${encodeURIComponent(jobId)}/reserve`, {});
+  }
+
+  /** POST /jobs/{id}/consume */
+  consume(jobId: string, cmd: ConsumeMaterialInput): Observable<JobMaterialLine> {
+    return this.http.post<JobMaterialLine>(`${this.url}/jobs/${encodeURIComponent(jobId)}/consume`, cmd);
+  }
+
+  /** PATCH /{lineId}/posting: Inventory posting status (Pending / Posted / Rejected / Reversed). */
+  setPosting(lineId: string, status: string, message: string | null): Observable<JobMaterialLine> {
+    return this.http.patch<JobMaterialLine>(`${this.url}/${encodeURIComponent(lineId)}/posting`, { status, message, transactionId: null });
   }
 }

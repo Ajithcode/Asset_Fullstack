@@ -59,6 +59,7 @@
               <button type="button" class="icon-btn" (click)="toggleMenu('r' + i.id, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
               <div *ngIf="menuFor === 'r' + i.id" class="menu" role="menu" (click)="$event.stopPropagation()">
                 <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="busy || i.status === s" (click)="setStatus(i, s)">Mark as {{ s }}</button>
+                <button type="button" role="menuitem" [disabled]="busy" (click)="deleteIssue(i)">Delete</button>
               </div>
             </span>
           </td>
@@ -193,6 +194,13 @@
       <h3>Investigation &amp; Root Cause</h3>
       <textarea class="control rc" rows="5" [(ngModel)]="i.rootCause" name="eRc2" [readonly]="!editing"></textarea>
       <p class="muted" *ngIf="!editing">Click Edit on the issue row to change the root cause.</p>
+      <h3>Related Issues</h3>
+      <dl class="kv kv--sm">
+        <dt>Same asset{{ i.asset ? ' (' + i.asset + ')' : '' }}</dt>
+        <dd><ng-container *ngFor="let r of relatedByAsset; let last = last"><a class="link" (click)="openRelated(r)">{{ r.issueId }}</a> {{ r.issueType }}{{ last ? '' : ', ' }}</ng-container><span *ngIf="!relatedByAsset.length" class="muted">—</span></dd>
+        <dt>Same job{{ i.job ? ' (' + i.job + ')' : '' }}</dt>
+        <dd><ng-container *ngFor="let r of relatedByJob; let last = last"><a class="link" (click)="openRelated(r)">{{ r.issueId }}</a> {{ r.issueType }}{{ last ? '' : ', ' }}</ng-container><span *ngIf="!relatedByJob.length" class="muted">—</span></dd>
+      </dl>
     </div>
 
     <!-- Resolution -->
@@ -203,6 +211,13 @@
         <tbody><tr *ngFor="let a of i.actions; let k = index"><td>{{ k + 1 }}</td><td>{{ a.item }}</td><td>{{ a.owner }}</td><td>{{ fmt(a.target) }}</td>
           <td><button type="button" class="ac" [ngClass]="actionClass(a.status)" [disabled]="busy" (click)="cycleAction(open, k)" title="Click to change status">{{ a.status }}</button></td></tr></tbody>
       </table>
+      <ng-container *ngIf="record">
+        <h3>Issue Record</h3>
+        <label class="row"><span class="lbl">Severity</span><input class="control" [(ngModel)]="recForm.severity" name="recSev" /></label>
+        <label class="row row--top"><span class="lbl">Resolution Remarks</span><textarea class="control" rows="3" [(ngModel)]="recForm.resolutionRemarks" name="recRem"></textarea></label>
+        <label class="row"><span class="lbl">Closed Date</span><input type="datetime-local" class="control" [(ngModel)]="recForm.closedDate" name="recClosed" /></label>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="saveRecord()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save Record</button></div>
+      </ng-container>
     </div>
 
     <!-- SLA -->

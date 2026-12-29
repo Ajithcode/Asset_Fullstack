@@ -23,7 +23,7 @@
   <div class="card filters">
     <label class="filter"><span>Job</span><select [ngModel]="fJob()" (ngModelChange)="fJob.set($event)" name="job"><option value="">All Jobs</option>@for (j of jobs; track j.code) {<option [value]="j.code">{{ j.code }}</option>}</select></label>
     <label class="filter"><span>Status</span><select [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event)" name="st"><option value="">All Statuses</option>@for (s of statuses; track s) {<option [value]="s">{{ s }}</option>}</select></label>
-    <label class="filter"><span>Work Center</span><select [ngModel]="fWc()" (ngModelChange)="fWc.set($event)" name="wc"><option value="">All Work Centers</option>@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+    <label class="filter"><span>Work Center</span><select [ngModel]="fWc()" (ngModelChange)="setWc($event)" name="wc"><option value="">All Work Centers</option>@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
     <label class="filter"><span>Period</span><select [ngModel]="fPeriod()" (ngModelChange)="fPeriod.set($event)" name="pd"><option value="">All Periods</option>@for (p of periods; track p) {<option [value]="p">{{ p }}</option>}</select></label>
     <label class="filter"><span>Variance Band</span><select [ngModel]="fBand()" (ngModelChange)="fBand.set($event)" name="band"><option value="">All</option>@for (b of bands; track b) {<option [value]="b">{{ b === 'On budget' ? 'On budget (±5%)' : b + ' budget' }}</option>}</select></label>
     <label class="search"><input class="control" [ngModel]="search()" (ngModelChange)="search.set($event)" name="q" placeholder="Search job / product / template..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
@@ -31,6 +31,39 @@
     <span class="grow"></span>
     <span class="jc-calc">Last calculated <b>{{ lastCalc() }}</b> <span class="src src--be">BE</span> · INR</span>
   </div>
+
+  <!-- Portfolio summary (GET /api/job-costing/summary, work center filter) -->
+  @if (summary(); as s) {
+    <div class="card jc-card">
+      <div class="jc-head">
+        <h3><lucide-icon [img]="icons.ChartColumn" [size]="18"></lucide-icon>Portfolio by Element <span class="src src--be">BE</span></h3>
+        <span class="grow"></span>
+        <span class="vb vb--under">Under {{ s.byBand['Under'] || 0 }}</span>
+        <span class="vb vb--on">On budget {{ s.byBand['On budget'] || 0 }}</span>
+        <span class="vb vb--over">Over {{ s.byBand['Over'] || 0 }}</span>
+        <span class="cs cs--open">Open {{ s.kpis.open }}</span>
+        <span class="cs cs--locked">Locked {{ s.kpis.locked }}</span>
+        <span class="cs cs--posted">Posted {{ s.kpis.posted }}</span>
+        <span class="muted">Committed {{ inr(s.kpis.committed) }}</span>
+      </div>
+      <div class="table-card">
+        <table class="jm-table jc-sm">
+          <thead><tr><th>Element</th><th class="num">Estimate</th><th class="num">Actual</th><th class="num">EAC</th><th class="num">EAC − Estimate</th></tr></thead>
+          <tbody>
+            @for (e of s.byElement; track e.element) {
+              <tr>
+                <td><i class="sw" [ngClass]="elClass($any(e.element))"></i>{{ e.element }}</td>
+                <td class="num">{{ inr(e.estimate) }}</td><td class="num"><strong>{{ inr(e.actual) }}</strong></td><td class="num">{{ inr(e.eac) }}</td>
+                <td class="num" [ngClass]="varClass(e.eac - e.estimate)">{{ signed(e.eac - e.estimate) }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty">No job costs for this work center.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
 
   <!-- Job cost table -->
   <div class="card jc-card">
@@ -114,6 +147,7 @@
         <span class="vb" [ngClass]="bandClass(o.band)">{{ o.band === 'On budget' ? 'On budget' : o.band + ' budget' }} {{ pctS(o.variancePct) }}</span>
         <span class="muted-inline">Last calculated {{ o.c.lastCalc }}</span>
         <span class="grow"></span>
+        <button type="button" class="btn btn-outline btn-xs" (click)="editSheet(o)" [disabled]="busy || o.c.status !== 'Open' || !o.edit" title="Period, % complete, committed, overhead (Open costs only)"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon>Edit Cost Sheet</button>
         <button type="button" class="btn btn-outline btn-xs" (click)="recalcOne(o.code)" [disabled]="busy || o.c.status !== 'Open'"><lucide-icon [img]="icons.RefreshCw" [size]="14"></lucide-icon>Recalculate</button>
         <button type="button" class="btn btn-outline btn-xs" (click)="toggleLock(o)" [disabled]="busy || o.c.status === 'Posted'"><lucide-icon [img]="o.c.status === 'Open' ? icons.Lock : icons.LockOpen" [size]="14"></lucide-icon>{{ o.c.status === 'Open' ? 'Lock / Close' : 'Reopen' }}</button>
         <button type="button" class="btn btn-primary btn-xs" (click)="postErp(o)" [disabled]="busy || o.c.status !== 'Locked'"><lucide-icon [img]="icons.Send" [size]="14"></lucide-icon>Post to ERP</button>
@@ -208,7 +242,7 @@
               </div>
               <div class="table-card">
                 <table class="jm-table jc-sm">
-                  <thead><tr><th>Item</th><th>Stage</th><th class="num">Std Qty</th><th class="num">Issued</th><th class="num">Price (std → act)</th><th class="num">Cost</th><th class="num">Variance</th></tr></thead>
+                  <thead><tr><th>Item</th><th>Stage</th><th class="num">Std Qty</th><th class="num">Issued</th><th class="num">Price (std → act)</th><th class="num">Cost</th><th class="num">Variance</th>@if (o.c.status === 'Open') {<th class="actions-h"></th>}</tr></thead>
                   <tbody>
                     @for (m of o.mats; track m.l.item) {
                       <tr>
@@ -219,6 +253,7 @@
                         <td class="num">{{ aed2(m.l.stdPrice) }} → {{ aed2(m.l.actPrice) }}</td>
                         <td class="num">{{ inr(m.r.actual) }}</td>
                         <td class="num" [ngClass]="varClass(m.r.actual - m.r.std)">{{ signed(m.r.actual - m.r.std) }}</td>
+                        @if (o.c.status === 'Open') {<td class="actions"><button type="button" class="icon-btn" (click)="editLine(o, 'Material', $index)" [disabled]="busy || !lineAt(o, 'Material', $index)" aria-label="Edit material line" title="Edit material line"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button></td>}
                       </tr>
                     }
                   </tbody>
@@ -230,7 +265,7 @@
               <h3><lucide-icon [img]="icons.Users" [size]="17"></lucide-icon>Labour <span class="src src--fe">FE</span><span class="src src--fd">FD</span></h3>
               <div class="table-card">
                 <table class="jm-table jc-sm">
-                  <thead><tr><th>Operator</th><th>Stage</th><th class="num">Std Hours</th><th class="num">Hours</th><th class="num">Rate (std → act)</th><th class="num">Cost</th><th class="num">Variance</th></tr></thead>
+                  <thead><tr><th>Operator</th><th>Stage</th><th class="num">Std Hours</th><th class="num">Hours</th><th class="num">Rate (std → act)</th><th class="num">Cost</th><th class="num">Variance</th>@if (o.c.status === 'Open') {<th class="actions-h"></th>}</tr></thead>
                   <tbody>
                     @for (m of o.labs; track m.l.operator + m.l.stage) {
                       <tr>
@@ -241,6 +276,7 @@
                         <td class="num">{{ aed2(m.l.stdRate) }} → {{ aed2(m.l.rate) }}</td>
                         <td class="num">{{ inr(m.r.actual) }}</td>
                         <td class="num" [ngClass]="varClass(m.r.actual - m.r.std)">{{ signed(m.r.actual - m.r.std) }}</td>
+                        @if (o.c.status === 'Open') {<td class="actions"><button type="button" class="icon-btn" (click)="editLine(o, 'Labour', $index)" [disabled]="busy || !lineAt(o, 'Labour', $index)" aria-label="Edit labour line" title="Edit labour line"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button></td>}
                       </tr>
                     }
                   </tbody>
@@ -252,7 +288,7 @@
               <h3><lucide-icon [img]="icons.Cog" [size]="17"></lucide-icon>Machine / Asset Hours × Rate <span class="src src--fd">FD</span><span class="src src--cm">CM</span></h3>
               <div class="table-card">
                 <table class="jm-table jc-sm">
-                  <thead><tr><th>Asset</th><th>Stage</th><th class="num">Std Hours</th><th class="num">Run Hours</th><th class="num">Rate (std → act)</th><th class="num">Cost</th><th class="num">Variance</th></tr></thead>
+                  <thead><tr><th>Asset</th><th>Stage</th><th class="num">Std Hours</th><th class="num">Run Hours</th><th class="num">Rate (std → act)</th><th class="num">Cost</th><th class="num">Variance</th>@if (o.c.status === 'Open') {<th class="actions-h"></th>}</tr></thead>
                   <tbody>
                     @for (m of o.macs; track m.l.assetId) {
                       <tr>
@@ -263,6 +299,7 @@
                         <td class="num">{{ aed2(m.l.stdRate) }} → {{ aed2(m.l.rate) }}</td>
                         <td class="num">{{ inr(m.r.actual) }}</td>
                         <td class="num" [ngClass]="varClass(m.r.actual - m.r.std)">{{ signed(m.r.actual - m.r.std) }}</td>
+                        @if (o.c.status === 'Open') {<td class="actions"><button type="button" class="icon-btn" (click)="editLine(o, 'Machine', $index)" [disabled]="busy || !lineAt(o, 'Machine', $index)" aria-label="Edit machine line" title="Edit machine line"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button></td>}
                       </tr>
                     }
                   </tbody>
@@ -271,18 +308,27 @@
             </div>
 
             <div class="panel">
-              <h3><lucide-icon [img]="icons.Recycle" [size]="17"></lucide-icon>Rework &amp; Scrap <span class="src src--fe">FE</span><span class="src src--be">BE</span></h3>
+              <div class="jc-ph">
+                <h3><lucide-icon [img]="icons.Recycle" [size]="17"></lucide-icon>Rework &amp; Scrap <span class="src src--fe">FE</span><span class="src src--be">BE</span></h3>
+                @if (o.c.status === 'Open') {<button type="button" class="link-btn" (click)="editLoss(o, null)" [disabled]="busy || !o.edit"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon>Book Rework / Scrap</button>}
+              </div>
               <div class="table-card">
                 <table class="jm-table jc-sm">
-                  <thead><tr><th>Type</th><th>Reference</th><th>Stage</th><th class="num">Qty</th><th class="num">Cost</th><th>Reason</th></tr></thead>
+                  <thead><tr><th>Type</th><th>Reference</th><th>Stage</th><th class="num">Qty</th><th class="num">Cost</th><th>Reason</th>@if (o.c.status === 'Open') {<th class="actions-h"></th>}</tr></thead>
                   <tbody>
-                    @for (x of o.c.losses; track x.ref) {
+                    @for (x of o.c.losses; track $index) {
                       <tr>
                         <td><span class="cs" [ngClass]="x.kind === 'Scrap' ? 'cs--scrap' : 'cs--rework'">{{ x.kind }}</span></td>
                         <td><strong>{{ x.ref }}</strong></td><td>{{ x.stage }}</td><td class="num">{{ qty(x.qty) }}</td><td class="num">{{ inr(x.cost) }}</td><td class="wrap">{{ x.reason }}</td>
+                        @if (o.c.status === 'Open') {
+                          <td class="actions">
+                            <button type="button" class="icon-btn" (click)="editLoss(o, $index)" [disabled]="busy || !o.edit?.losses?.[$index]" aria-label="Edit entry" title="Edit entry"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button>
+                            <button type="button" class="icon-btn icon-btn--danger" (click)="deleteLoss(o, $index)" [disabled]="busy || !o.edit?.losses?.[$index]" aria-label="Delete entry" title="Delete entry"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button>
+                          </td>
+                        }
                       </tr>
                     } @empty {
-                      <tr><td colspan="6" class="empty">No rework or scrap booked against this job.</td></tr>
+                      <tr><td [attr.colspan]="o.c.status === 'Open' ? 7 : 6" class="empty">No rework or scrap booked against this job.</td></tr>
                     }
                   </tbody>
                 </table>
@@ -342,6 +388,50 @@
         }
       </div>
     </aside>
+  }
+
+  <!-- Cost sheet / cost line / rework-scrap dialogs (Open job costs only) -->
+  @if (dialog; as d) {
+    <div class="overlay" (click)="closeDialog()">
+      <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jc-dlg" (click)="$event.stopPropagation()">
+        @if (d.kind === 'sheet') {
+          <div class="form-head"><h2 id="jc-dlg" class="grow">Edit Cost Sheet · {{ d.code }}</h2><button type="button" class="icon-btn" (click)="closeDialog()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+          <label class="row"><span class="lbl">Period</span><input class="control" [(ngModel)]="d.f.period" name="sPeriod" placeholder="e.g. 2026-12" /></label>
+          <label class="row"><span class="lbl">% Complete</span><input type="number" min="0" max="100" class="control" [(ngModel)]="d.f.percentComplete" name="sPct" [class.is-invalid]="showErrors && d.f.percentComplete !== null && (d.f.percentComplete < 0 || d.f.percentComplete > 100)" /></label>
+          <label class="row"><span class="lbl">Completed Qty</span><input type="number" min="0" class="control" [(ngModel)]="d.f.completedQuantity" name="sDone" /></label>
+          <label class="row"><span class="lbl">Quality Allowance</span><input type="number" min="0" class="control" [(ngModel)]="d.f.qualityAllowance" name="sQa" /></label>
+          <label class="row"><span class="lbl">Committed</span><input type="number" min="0" class="control" [(ngModel)]="d.f.committed" name="sCommitted" /></label>
+          <label class="row"><span class="lbl">Overhead Basis</span><select class="control" [(ngModel)]="d.f.overheadBasis" name="sBasis">@for (b of overheadBases; track b) {<option [value]="b">{{ b }}</option>}</select></label>
+          <label class="row"><span class="lbl">Overhead Rate (std)</span><input type="number" min="0" class="control" [(ngModel)]="d.f.overheadStandardRate" name="sStdRate" /></label>
+          <label class="row"><span class="lbl">Overhead Rate (act)</span><input type="number" min="0" class="control" [(ngModel)]="d.f.overheadActualRate" name="sActRate" /></label>
+          <label class="row"><span class="lbl">Cost Pool</span><input class="control" [(ngModel)]="d.f.overheadPool" name="sPool" /></label>
+          <label class="row"><span class="lbl">Currency</span><input class="control" [(ngModel)]="d.f.currency" name="sCur" maxlength="3" /></label>
+          <p class="muted">Only changed fields are sent; the rest stay as they are.</p>
+        }
+        @else if (d.kind === 'line') {
+          <div class="form-head"><h2 id="jc-dlg" class="grow">Edit {{ d.f.element }} Line · {{ d.code }}</h2><button type="button" class="icon-btn" (click)="closeDialog()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+          <label class="row"><span class="lbl"><em>*</em> {{ d.f.element === 'Material' ? 'Item' : d.f.element === 'Labour' ? 'Operator' : 'Asset' }}</span><input class="control" [(ngModel)]="d.f.reference" name="lRef" [class.is-invalid]="showErrors && !d.f.reference.trim()" /></label>
+          <label class="row"><span class="lbl">Description</span><input class="control" [(ngModel)]="d.f.description" name="lDesc" /></label>
+          <label class="row"><span class="lbl">{{ d.f.element === 'Material' ? 'UoM' : 'Role' }}</span><input class="control" [(ngModel)]="d.f.uomOrRole" name="lUom" /></label>
+          <label class="row"><span class="lbl">Stage</span><input class="control" [(ngModel)]="d.f.stage" name="lStage" /></label>
+          <label class="row"><span class="lbl">Std {{ d.f.element === 'Material' ? 'Qty' : 'Hours' }} / Unit</span><input type="number" min="0" class="control" [(ngModel)]="d.f.perUnit" name="lPer" /></label>
+          <label class="row"><span class="lbl">Std {{ d.f.element === 'Material' ? 'Price' : 'Rate' }}</span><input type="number" min="0" class="control" [(ngModel)]="d.f.standardPrice" name="lStd" /></label>
+          <label class="row"><span class="lbl">Actual {{ d.f.element === 'Material' ? 'Qty' : 'Hours' }}</span><input type="number" min="0" class="control" [(ngModel)]="d.f.actualQuantity" name="lQty" /></label>
+          <label class="row"><span class="lbl">Actual {{ d.f.element === 'Material' ? 'Price' : 'Rate' }}</span><input type="number" min="0" class="control" [(ngModel)]="d.f.actualPrice" name="lAct" /></label>
+          <p class="muted">Source {{ d.source || '—' }} – saving marks the line as Manual.</p>
+        }
+        @else if (d.kind === 'loss') {
+          <div class="form-head"><h2 id="jc-dlg" class="grow">{{ d.lossId ? 'Edit' : 'Book' }} Rework / Scrap · {{ d.code }}</h2><button type="button" class="icon-btn" (click)="closeDialog()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+          <label class="row"><span class="lbl"><em>*</em> Type</span><select class="control" [(ngModel)]="d.f.kind" name="xKind">@for (k of lossKinds; track k) {<option [value]="k">{{ k }}</option>}</select></label>
+          <label class="row"><span class="lbl">Reference</span><input class="control" [(ngModel)]="d.f.reference" name="xRef" /></label>
+          <label class="row"><span class="lbl">Stage</span><input class="control" [(ngModel)]="d.f.stage" name="xStage" /></label>
+          <label class="row"><span class="lbl">Qty</span><input type="number" min="0" class="control" [(ngModel)]="d.f.quantity" name="xQty" /></label>
+          <label class="row"><span class="lbl"><em>*</em> Cost</span><input type="number" min="0" class="control" [(ngModel)]="d.f.cost" name="xCost" [class.is-invalid]="showErrors && (d.f.cost === null || d.f.cost < 0)" /></label>
+          <label class="row row--top"><span class="lbl">Reason</span><textarea class="control" rows="2" [(ngModel)]="d.f.reason" name="xReason"></textarea></label>
+        }
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="closeDialog()">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveDialog()">Save</button></div>
+      </div>
+    </div>
   }
 
   @if (toast) {<div class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>}

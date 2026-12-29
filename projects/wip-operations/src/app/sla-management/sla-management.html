@@ -85,6 +85,46 @@
     <p *ngIf="!loading && !error && !filtered.length" class="empty">{{ slas.length ? 'No SLAs match the filters.' : 'No SLAs yet. Use New SLA to add one.' }}</p>
   </div>
 
+  <!-- SLA instances (running clocks) -->
+  <div class="card table-card sl-inst">
+    <div class="filters sl-inst-head">
+      <h3><lucide-icon [img]="icons.Timer" [size]="18"></lucide-icon>SLA Instances</h3>
+      <ng-container *ngIf="engine as e">
+        <span class="sl-inst-stat">Running <strong>{{ e.running }}</strong></span>
+        <span class="sl-inst-stat">Warning <strong>{{ e.warningNow }}</strong></span>
+        <span class="sl-inst-stat sl-inst-stat--bad">Breached <strong>{{ e.breachedNow }}</strong></span>
+        <span class="sl-inst-stat">Met <strong>{{ e.met }}</strong></span>
+        <span class="sl-inst-stat">Missed <strong>{{ e.missed }}</strong></span>
+        <span class="sl-inst-stat">Excluded <strong>{{ e.excluded }}</strong></span>
+        <span class="sl-inst-stat">Compliance <strong>{{ e.overallCompliance ?? '—' }}{{ e.overallCompliance === null ? '' : '%' }}</strong></span>
+      </ng-container>
+      <span class="grow"></span>
+      <label class="filter"><span>Type</span><select [(ngModel)]="instType" name="instType" (change)="loadInstances()"><option value="">All Types</option><option *ngFor="let x of instTypes" [value]="x">{{ x }}</option></select></label>
+      <label class="filter"><span>State</span><select [(ngModel)]="instState" name="instState" (change)="loadInstances()"><option value="">All States</option><option *ngFor="let x of instStates" [value]="x">{{ x }}</option></select></label>
+      <label class="filter"><span>Open only</span><input type="checkbox" [(ngModel)]="instOpenOnly" name="instOpen" (change)="loadInstances()" /></label>
+      <button type="button" class="btn btn-outline" [disabled]="busy" (click)="evaluateInstances()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Evaluate Now</button>
+    </div>
+    <table class="jm-table">
+      <thead><tr><th>SLA</th><th>Type</th><th>Job Order</th><th>Stage</th><th>Subject</th><th>Started</th><th>Target</th><th>Elapsed</th><th>Remaining</th><th>Breach</th><th>State</th><th class="actions-h">Actions</th></tr></thead>
+      <tbody>
+        <tr *ngFor="let i of instances">
+          <td class="name">{{ i.slaName ?? '—' }}</td><td>{{ i.slaType }}</td><td>{{ i.jobOrderNo ?? '—' }}</td><td>{{ i.stageNo ?? '—' }}</td><td>{{ i.subjectRef ?? '—' }}</td>
+          <td>{{ i.startedAt | date: 'dd MMM yyyy, HH:mm' }}</td><td>{{ mins(i.targetMinutes) }}</td><td>{{ mins(i.elapsedMinutes) }}</td><td>{{ mins(i.remainingMinutes) }}</td><td>{{ i.breachMinutes > 0 ? mins(i.breachMinutes) : '—' }}</td>
+          <td><span class="status" [ngClass]="i.slaState === 'Breached' || i.slaState === 'MissedClosed' ? 'st--inactive' : 'st--active'" [title]="i.exclusionReason ?? ''">{{ i.slaState }}</span></td>
+          <td class="actions"><button *ngIf="i.slaState !== 'Excluded'" type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="excludeInstance(i)">Exclude</button></td>
+        </tr>
+        <tr *ngIf="instLoading"><td colspan="12" class="empty">Loading SLA instances…</td></tr>
+        <tr *ngIf="!instLoading && instError"><td colspan="12" class="empty">{{ instError }} <button type="button" class="link-btn" (click)="loadInstances(instPage)">Retry</button></td></tr>
+        <tr *ngIf="!instLoading && !instError && !instances.length"><td colspan="12" class="empty">No SLA instances match.</td></tr>
+      </tbody>
+    </table>
+    <div *ngIf="instTotal > instPageSize" class="sl-inst-pager">
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="instPage <= 1" (click)="loadInstances(instPage - 1)">Previous</button>
+      <span>Page {{ instPage }} of {{ instPages }} · {{ instTotal }} instances</span>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="instPage >= instPages" (click)="loadInstances(instPage + 1)">Next</button>
+    </div>
+  </div>
+
   <!-- Detail -->
   <section *ngIf="open as o" id="sla-detail" class="card form-card" aria-labelledby="sla-title">
     <ng-container *ngIf="draft as d">

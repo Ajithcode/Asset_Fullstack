@@ -89,3 +89,8 @@
 
 @media (max-width: 1500px) { .kc-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .kc-charts { grid-template-columns: 1fr 1fr; } .kc-charts > .panel:last-child { grid-column: 1 / -1; } }
 @media (max-width: 900px) { .kc-charts { grid-template-columns: 1fr; } .kc-tiles { grid-template-columns: 1fr 1fr; } }
+
+/* Calculations tab */
+.kc-score { font-size: 13px; color: var(--jm-muted); }
+.kc-score strong { margin-left: 6px; font-size: 18px; color: var(--jm-accent); }
+.kc-note { padding: 0 14px 10px; }

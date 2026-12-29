@@ -18,6 +18,7 @@ import {
   ImagePlus,
   Info,
   ListChecks,
+  Pencil,
   Repeat,
   RotateCcw,
   Search,
@@ -30,7 +31,7 @@ import {
 } from 'lucide-angular';
 import { DataSource, QualityStatus, jobRef } from '../shared/wip-reference.data';
 import { Check, Decision, DefectCode, Disposition, GateDef, GateResult, Ncr, NcrSeverity, RootCause } from './quality-gate.data';
-import { FpyRow, InspectionRow, ParetoRow, QualityGateApiService, QualitySummary, ReworkRow } from './quality-gate-api.service';
+import { FpyRow, GateForm, InspectionRow, ParetoRow, QualityGateApiService, QualitySummary, ReworkRow } from './quality-gate-api.service';
 import { wipJobSite } from '../shared/wip-site';
 
 type CheckEval = 'Pass' | 'Fail' | 'Pending';
@@ -92,7 +93,7 @@ export class QualityGate implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   readonly icons = {
-    Ban, Camera, ChartColumn, CircleCheck, CirclePause, CircleX, ClipboardCheck, FileWarning, Gauge, ImagePlus, Info, ListChecks,
+    Ban, Camera, ChartColumn, CircleCheck, CirclePause, CircleX, ClipboardCheck, FileWarning, Gauge, ImagePlus, Info, ListChecks, Pencil,
     Repeat, RotateCcw, Search, ShieldAlert, ShieldCheck, Trash2, TriangleAlert, Wrench, X
   };
 
@@ -187,7 +188,8 @@ export class QualityGate implements OnDestroy {
       pareto: this.api.pareto(),
       inspections: this.api.inspections(),
       ncrs: this.api.ncrs(),
-      reworks: this.api.reworks()
+      reworks: this.api.reworks(),
+      defects: this.api.defectCodes()
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -202,6 +204,7 @@ export class QualityGate implements OnDestroy {
           this.inspections.set(r.inspections);
           this.ncrs.set(r.ncrs);
           this.reworks.set(r.reworks);
+          this.defectMaster.set(r.defects);
           this.loading.set(false);
         },
         error: (err) => {
@@ -268,6 +271,124 @@ export class QualityGate implements OnDestroy {
   });
 
   readonly rwRows = computed(() => this.reworks().filter((r) => !this.rwOpenOnly() || r.status !== 'Closed'));
+
+  // ===== Gates, NCRs and defect codes =====
+  /** Defect code master from GET /defect-codes (with ids for edit / delete). */
+  readonly defectMaster = signal<DefectCode[]>([]);
+  readonly ncrOpenOnly = signal(true);
+  readonly ncrRows = computed(() => this.ncrs().filter((n) => !this.ncrOpenOnly() || n.status !== 'Closed'));
+  /** Defect code form: uid '' adds a new code. */
+  defectForm = { uid: '', code: '', name: '', category: '' };
+  defectErrors = false;
+
+  // Add / Edit Gate (POST /gates, PUT /gates/{id})
+  /** null = closed; uid '' = new gate. */
+  gateEdit: { uid: string; form: GateForm } | null = null;
+  gateErrors = '';
+
+  openGate(g?: GateDef): void {
+    this.gateErrors = '';
+    this.gateEdit = {
+      uid: g?.uid ?? '',
+      form: {
+        code: g?.code ?? '', name: g?.name ?? '', stage: g?.stage ?? '', station: g?.station ?? '', workCenter: g?.workCenter ?? '',
+        reworkRoute: (g?.reworkRoute ?? []).join(', '),
+        checks: (g?.checklist ?? []).map((c) => ({ ...c })),
+      },
+    };
+  }
+
+  wcKnown(code: string): boolean {
+    return this.workCenters.some((w) => w.code === code);
+  }
+
+  addGateCheck(): void {
+    this.gateEdit?.form.checks.push({ parameter: '', spec: '', kind: 'Numeric', min: null, max: null, unit: '', source: '', defectCode: '' });
+  }
+
+  removeGateCheck(i: number): void {
+    this.gateEdit?.form.checks.splice(i, 1);
+  }
+
+  /** Same rules as the API: code and name required; each check needs a parameter, a numeric one a limit, and min ≤ max. */
+  saveGate(): void {
+    const e = this.gateEdit;
+    if (!e) return;
+    const f = e.form;
+    const num = (v: number | null) => (v === null || String(v) === '' ? null : Number(v));
+    let error = !f.code.trim() || !f.name.trim() ? 'Gate code and name are required.' : '';
+    for (const [n, c] of f.checks.entries()) {
+      if (error) break;
+      const lo = num(c.min);
+      const hi = num(c.max);
+      if (!c.parameter.trim()) error = `Check ${n + 1}: parameter is required.`;
+      else if (c.kind === 'Numeric' && lo === null && hi === null) error = `${c.parameter}: give a min and / or max limit.`;
+      else if (c.kind === 'Numeric' && lo !== null && hi !== null && lo > hi) error = `${c.parameter}: min is above max.`;
+    }
+    this.gateErrors = error;
+    if (error) return;
+    this.run(this.api.saveGate(e.uid, f), () => {
+      this.showToast(`${f.code.trim().toUpperCase()} ${e.uid ? 'saved' : 'added'}.`);
+      this.gateEdit = null;
+      this.load();
+    });
+  }
+
+  /** DELETE /gates/{id} */
+  deleteGate(g: GateDef): void {
+    if (!g.uid || !window.confirm(`Delete quality gate ${g.code} – ${g.name}?`)) return;
+    this.run(this.api.deleteGate(g.uid), () => {
+      this.showToast(`${g.code} deleted.`);
+      if (this.fGate() === g.code) this.fGate.set('');
+      this.load();
+    });
+  }
+
+  /** POST /ncrs/{id}/close */
+  closeNcr(n: Ncr): void {
+    if (!n.uid) return;
+    const remarks = window.prompt(`Closing remarks for ${n.id} (optional):`);
+    if (remarks === null) return;
+    this.run(this.api.closeNcr(n.uid, remarks), () => {
+      this.showToast(`${n.id} closed.`);
+      this.load();
+    });
+  }
+
+  editDefect(d: DefectCode): void {
+    this.defectForm = { uid: d.uid ?? '', code: d.code, name: d.name, category: d.category ?? '' };
+    this.defectErrors = false;
+  }
+
+  resetDefect(): void {
+    this.defectForm = { uid: '', code: '', name: '', category: '' };
+    this.defectErrors = false;
+  }
+
+  /** POST /defect-codes or PUT /defect-codes/{id} */
+  saveDefect(): void {
+    const f = this.defectForm;
+    if (!f.code.trim() || !f.name.trim()) {
+      this.defectErrors = true;
+      return;
+    }
+    const call = f.uid ? this.api.updateDefect(f.uid, f) : this.api.createDefect(f);
+    this.run(call, () => {
+      this.showToast(`${f.code.trim().toUpperCase()} ${f.uid ? 'saved' : 'added'}.`);
+      this.resetDefect();
+      this.load();
+    });
+  }
+
+  /** DELETE /defect-codes/{id} */
+  deleteDefect(d: DefectCode): void {
+    if (!d.uid || !window.confirm(`Delete defect code ${d.code} – ${d.name}?`)) return;
+    this.run(this.api.deleteDefect(d.uid), () => {
+      this.showToast(`${d.code} deleted.`);
+      if (this.defectForm.uid === d.uid) this.resetDefect();
+      this.load();
+    });
+  }
 
   // Drawer
   readonly selected = computed(() => this.allRows().find((r) => r.i.id === this.selId()) || null);
@@ -478,7 +599,8 @@ export class QualityGate implements OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    if (this.selId()) this.close();
+    if (this.gateEdit) this.gateEdit = null;
+    else if (this.selId()) this.close();
     else this.toast = '';
   }
 

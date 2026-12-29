@@ -134,6 +134,23 @@ export class AlertNotificationApiService {
     return this.http.delete(`${this.base}/${encodeURIComponent(uid)}`);
   }
 
+  /** POST /{id}/start — work begins on the alert (In Progress). */
+  start(uid: string): Observable<ApiAlert> {
+    return this.http.post<AlertDto>(`${this.base}/${encodeURIComponent(uid)}/start`, { note: null, userName: null }).pipe(map(toAlert));
+  }
+
+  /** POST /bulk-acknowledge or /bulk-resolve (BulkAlertRequest); alerts whose status does not allow it come back as skipped. */
+  bulk(action: 'acknowledge' | 'resolve', uids: string[]): Observable<{ updated: number; skipped: string[] }> {
+    return this.http.post<{ updated: number; skipped: string[] }>(`${this.base}/bulk-${action}`, { ids: uids, note: null, userName: null });
+  }
+
+  /** Server CSV (GET /export); tab is the API's list tab (all, unresolved, acknowledged, inprogress, resolved). */
+  exportCsv(f: { tab: string; severity: string; category: string }): Observable<Blob> {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(f)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.base}/export`, { params, responseType: 'blob' });
+  }
+
   rules(): Observable<ApiRule[]> {
     return this.http.get<RuleDto[]>(`${this.base}/rules`).pipe(map((r) => (r ?? []).map(toRule)));
   }

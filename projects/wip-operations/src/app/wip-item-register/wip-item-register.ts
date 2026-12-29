@@ -19,10 +19,17 @@ import {
   Timer,
   Truck,
   X,
+  Pencil,
+  History,
+  ArrowRightLeft,
+  Check,
 } from 'lucide-angular';
 import { AuthService } from 'shared-ui';
 import { DataSource, QualityStatus, WipItemRef, WipItemStatus, jobTitle } from '../shared/wip-reference.data';
-import { LiveCarrier, WipApiService, WipItemSummary } from '../shared/wip-api.service';
+import { LiveCarrier, WipApiService, WipItemEdit, WipItemEvent, WipItemSummary, localIso } from '../shared/wip-api.service';
+
+/** WIP / quality statuses that the API only accepts with a reason */
+const NEEDS_REASON = ['On Hold', 'Scrapped', 'Quarantine', 'Failed'];
 import { wipJobSite } from '../shared/wip-site';
 
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'grey';
@@ -52,11 +59,20 @@ export class WipItemRegister {
   private readonly api = inject(WipApiService);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
-  readonly icons = { Boxes, CircleAlert, Clock, Eye, Info, Link2Off, MapPin, QrCode, RotateCcw, Search, ShieldCheck, Timer, Truck, X };
+  readonly icons = { ArrowRightLeft, Boxes, Check, CircleAlert, Clock, Eye, History, Info, Link2Off, MapPin, Pencil, QrCode, RotateCcw, Search, ShieldCheck, Timer, Truck, X };
   readonly ownership = OWNERSHIP;
   /** Status / quality filter options from GET /api/wip-items/options */
   readonly statuses = signal<string[]>([]);
   readonly qualities = signal<string[]>([]);
+  readonly linkMethods = signal<string[]>([]);
+
+  /** Drawer actions: edit (PUT), status (PATCH), transfer (POST /wip-links/transfer), history (GET /{id}/history) */
+  readonly edit = signal<WipItemEdit | null>(null);
+  readonly statusDraft = signal<{ wipStatus: string; qualityStatus: string; reason: string } | null>(null);
+  readonly transferDraft = signal<{ toCarrierId: string; linkMethod: string; remarks: string } | null>(null);
+  readonly history = signal<WipItemEvent[]>([]);
+  readonly historyLoading = signal(false);
+  readonly historyError = signal('');
 
   /** Register rows from GET /api/wip-items */
   readonly items = signal<WipItemRef[]>([]);
@@ -122,6 +138,7 @@ export class WipItemRegister {
       next: (o) => {
         this.statuses.set(o.statuses ?? []);
         this.qualities.set(o.qualityStatuses ?? []);
+        this.linkMethods.set(o.linkMethods ?? []);
       },
       error: () => undefined,
     });
@@ -166,10 +183,139 @@ export class WipItemRegister {
 
   view(i: WipItemRef): void {
     this.openId.set(i.id);
+    this.edit.set(null);
+    this.statusDraft.set(null);
+    this.transferDraft.set(null);
+    this.loadHistory(i);
   }
 
   close(): void {
     this.openId.set(null);
+    this.edit.set(null);
+    this.statusDraft.set(null);
+    this.transferDraft.set(null);
+  }
+
+  /* ---------- Drawer actions ---------- */
+
+  private loadHistory(i: WipItemRef): void {
+    this.history.set([]);
+    this.historyError.set('');
+    this.historyLoading.set(true);
+    this.api.itemHistory(i).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (events) => {
+        this.history.set([...events].reverse());
+        this.historyLoading.set(false);
+      },
+      error: (err) => {
+        this.historyLoading.set(false);
+        this.historyError.set(this.auth.errorMessage(err, `Could not load the history of ${i.id}.`));
+      },
+    });
+  }
+
+  startEdit(i: WipItemRef): void {
+    this.edit.set({
+      productCode: i.productCode, description: i.description, serial: i.serial, batch: i.batch, qty: i.qty, uom: i.uom,
+      barcode: i.barcode, rfidEpc: i.rfidEpc, priority: i.priority, mesRef: i.mesRef,
+    });
+  }
+
+  patchEdit(change: Partial<WipItemEdit>): void {
+    this.edit.update((e) => (e ? { ...e, ...change } : e));
+  }
+
+  saveEdit(i: WipItemRef): void {
+    const e = this.edit();
+    if (!e || this.busy()) return;
+    this.busy.set(true);
+    this.api.updateItem(i, e).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.edit.set(null);
+        this.flash(`${i.id} saved.`);
+        this.load();
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.flash(this.auth.errorMessage(err, `Could not save ${i.id}.`));
+      },
+    });
+  }
+
+  startStatus(i: WipItemRef): void {
+    this.statusDraft.set({ wipStatus: i.status, qualityStatus: i.quality, reason: '' });
+  }
+
+  patchStatus(change: Partial<{ wipStatus: string; qualityStatus: string; reason: string }>): void {
+    this.statusDraft.update((s) => (s ? { ...s, ...change } : s));
+  }
+
+  needsReason(): boolean {
+    const s = this.statusDraft();
+    return !!s && (NEEDS_REASON.includes(s.wipStatus) || NEEDS_REASON.includes(s.qualityStatus));
+  }
+
+  saveStatus(i: WipItemRef): void {
+    const s = this.statusDraft();
+    if (!s || this.busy()) return;
+    const wip = s.wipStatus !== i.status ? s.wipStatus : null;
+    const quality = s.qualityStatus !== i.quality ? s.qualityStatus : null;
+    if (!wip && !quality) return this.flash('Choose a new WIP status or quality status.');
+    if (this.needsReason() && !s.reason.trim()) return this.flash('Give a reason for this status.');
+    this.busy.set(true);
+    this.api.setItemStatus(i, wip, quality, s.reason.trim() || null).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (saved) => {
+        this.busy.set(false);
+        this.statusDraft.set(null);
+        this.flash(`${i.id} is now ${saved.status} / ${saved.quality}.`);
+        this.load();
+        this.loadHistory(i);
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.flash(this.auth.errorMessage(err, `Could not change the status of ${i.id}.`));
+      },
+    });
+  }
+
+  startTransfer(): void {
+    this.transferDraft.set({ toCarrierId: '', linkMethod: this.linkMethods()[0] ?? '', remarks: '' });
+  }
+
+  patchTransfer(change: Partial<{ toCarrierId: string; linkMethod: string; remarks: string }>): void {
+    this.transferDraft.update((t) => (t ? { ...t, ...change } : t));
+  }
+
+  /** Moves the item to another carrier; it then inherits that carrier's location. */
+  saveTransfer(i: WipItemRef): void {
+    const t = this.transferDraft();
+    if (!t || this.busy()) return;
+    const to = t.toCarrierId.trim();
+    if (!to) return this.flash('Enter the target carrier ID.');
+    this.busy.set(true);
+    this.api.transfer(i, to, t.linkMethod || null, t.remarks.trim()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.transferDraft.set(null);
+        this.flash(`${i.id} moved to ${to}.`);
+        this.load();
+        this.loadHistory(i);
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.flash(this.auth.errorMessage(err, `Could not move ${i.id} to ${to}.`));
+      },
+    });
+  }
+
+  eventTime(iso: string): string {
+    return this.fmt(localIso(iso));
+  }
+
+  historyMeta(h: WipItemEvent): string {
+    const parts = [h.stageName, h.stationId, h.carrierId, h.result, h.operator ? `by ${h.operator}` : null].filter((x): x is string => !!x);
+    return parts.join(' · ') + (h.remarks ? ` – ${h.remarks}` : '');
   }
 
   /** Unlink from the carrier: the item keeps its last confirmed location until a new valid location event arrives. */

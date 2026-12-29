@@ -31,6 +31,7 @@ interface ScheduleBarDto {
   permitNo: string | null;
   source: string;
   externalRef: string | null;
+  remarks: string | null;
 }
 
 interface ScheduleDto {
@@ -55,6 +56,45 @@ interface ResourceBlockDto {
   to: string;
   reason: string;
   reference: string | null;
+}
+
+/** GET /api/job-planning/summary for the planning window. */
+export interface PlanSummary {
+  from: string;
+  to: string;
+  scheduledJobs: number;
+  inProgress: number;
+  completed: number;
+  unscheduledJobs: number;
+  conflicts: number;
+  jobsWithConflicts: number;
+  reservedResources: number;
+  utilizationPercent: number;
+  loadHours: number;
+  capacityHours: number;
+}
+
+/** Item of GET /api/job-planning/unscheduled */
+export interface UnscheduledJob {
+  id: string;
+  jobOrderNo: string;
+  jobName: string | null;
+  workCenterId: string | null;
+  priority: string | null;
+  plannedStart: string | null;
+  dueDate: string | null;
+  estimatedHours: number | null;
+  source: string;
+  externalRef: string | null;
+}
+
+/** Body of PUT /api/job-planning/resource-blocks/{id} (SaveResourceBlockRequest); times local "YYYY-MM-DDTHH:mm". */
+export interface ResourceBlockRequest {
+  resourceId: string;
+  from: string;
+  to: string;
+  reason: string;
+  reference: string;
 }
 
 export interface PlanWorkCenter {
@@ -83,6 +123,9 @@ export interface ScheduleRequest {
   resourceIds: string[];
   predecessorJobNo: string;
   permitNo: string;
+  /** Kept on update: PUT /bars/{id} replaces remarks and external ref with what is sent. */
+  remarks?: string;
+  externalRef?: string;
 }
 
 const src = (s: string | null | undefined): 'FE' | 'EXT' => (s === 'EXT' ? 'EXT' : 'FE');
@@ -116,6 +159,51 @@ export class JobPlanningApiService {
     });
   }
 
+  summary(weekStart: string): Observable<PlanSummary> {
+    const params = new HttpParams().set('from', weekStart).set('days', 7);
+    return this.http.get<PlanSummary>(`${this.url}/summary`, { params });
+  }
+
+  unscheduled(): Observable<UnscheduledJob[]> {
+    return this.http.get<{ items: UnscheduledJob[] }>(`${this.url}/unscheduled`).pipe(map((r) => r?.items ?? []));
+  }
+
+  /** PUT /bars/{id} – the whole bar is replaced (resources, predecessor, permit, remarks). */
+  updateBar(barId: string, r: ScheduleRequest): Observable<unknown> {
+    return this.http.put(`${this.url}/bars/${encodeURIComponent(barId)}`, {
+      jobOrderId: r.jobOrderId,
+      workCenterCode: r.workCenterCode,
+      start: toUtc(r.start),
+      durationHours: r.durationHours,
+      resourceIds: r.resourceIds,
+      predecessorJobNo: r.predecessorJobNo || null,
+      permitNo: r.permitNo || null,
+      externalRef: r.externalRef || null,
+      remarks: r.remarks || null
+    });
+  }
+
+  updateBlock(blockId: string, r: ResourceBlockRequest): Observable<unknown> {
+    return this.http.put(`${this.url}/resource-blocks/${encodeURIComponent(blockId)}`, this.blockBody(r));
+  }
+
+  /** POST /resource-blocks – same SaveResourceBlockRequest contract and validation as the update. */
+  createBlock(r: ResourceBlockRequest): Observable<unknown> {
+    return this.http.post(`${this.url}/resource-blocks`, this.blockBody(r));
+  }
+
+  deleteBlock(blockId: string): Observable<unknown> {
+    return this.http.delete(`${this.url}/resource-blocks/${encodeURIComponent(blockId)}`);
+  }
+
+  private blockBody(r: ResourceBlockRequest) {
+    return { resourceId: r.resourceId, from: toUtc(r.from), to: toUtc(r.to), reason: r.reason, reference: r.reference || null };
+  }
+
+  setCapacity(code: string, hoursPerDay: number): Observable<{ code: string; name: string; capacityHoursPerDay: number }> {
+    return this.http.put<{ code: string; name: string; capacityHoursPerDay: number }>(`${this.url}/work-centers/${encodeURIComponent(code)}/capacity`, { hoursPerDay });
+  }
+
   shift(barId: string, hours: number): Observable<unknown> {
     return this.http.post(`${this.url}/bars/${encodeURIComponent(barId)}/shift`, { hours });
   }
@@ -139,7 +227,9 @@ export class JobPlanningApiService {
       resources: (b.resources ?? []).map((r) => r.id),
       pred: b.predecessorJobNo ?? '',
       permit: b.permitNo ?? '',
-      source: src(b.source)
+      source: src(b.source),
+      extRef: b.externalRef ?? '',
+      remarks: b.remarks ?? ''
     }));
 
     const jobs = new Map<string, ApiPlanJob>();
@@ -160,7 +250,7 @@ export class JobPlanningApiService {
       role: r.role ?? '',
       blocks: blocks
         .filter((k) => k.resourceId === r.id)
-        .map((k) => ({ from: localIso(k.from), to: localIso(k.to), reason: k.reason === 'Leave' ? 'Leave' : 'Maintenance', ref: k.reference ?? '' }))
+        .map((k) => ({ id: k.id, from: localIso(k.from), to: localIso(k.to), reason: k.reason === 'Leave' ? 'Leave' : 'Maintenance', ref: k.reference ?? '' }))
     }));
 
     const permits: PlanPermit[] = (o.permits ?? [])

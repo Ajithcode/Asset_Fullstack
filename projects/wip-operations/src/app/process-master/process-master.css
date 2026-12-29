@@ -41,3 +41,5 @@
 .panel .row { margin-bottom: 12px; }
 .form-head .inline-sel { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; }
 .form-head .inline-sel .control { height: 36px; }
+.pm-route { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: #ecfdf5; color: #047857; font-size: 13px; font-weight: 600; }
+.pm-route--bad { background: #fef2f2; color: #b91c1c; }

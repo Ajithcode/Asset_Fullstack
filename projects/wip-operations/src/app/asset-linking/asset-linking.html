@@ -10,6 +10,7 @@
       <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.Info" [size]="22"></lucide-icon></span><div><strong>{{ inactiveCount | number }}</strong><span>Inactive</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Waypoints" [size]="22"></lucide-icon></span><div><strong>{{ relationshipTypeCount }}</strong><span>Relationship Types</span></div></div>
     </div>
+    <button type="button" class="btn btn-outline" (click)="openRegister()"><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Asset Register</button>
     <button type="button" class="btn btn-primary" (click)="openAdd()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>New Linking</button>
   </div>
 
@@ -96,6 +97,7 @@
         <button type="button" class="btn btn-outline btn-sm" (click)="view = 'tree'; closeDetail()"><lucide-icon [img]="icons.Network" [size]="16"></lucide-icon>View Tree</button>
         <button type="button" class="btn btn-outline btn-sm" (click)="tab = 'hierarchy'"><lucide-icon [img]="icons.Waypoints" [size]="16"></lucide-icon>View Hierarchy</button>
         <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="clone(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="toggleStatus(o)"><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon>Mark {{ o.status === 'Active' ? 'Inactive' : 'Active' }}</button>
         <button *ngIf="readOnly" type="button" class="btn btn-primary btn-sm" (click)="readOnly = false"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
         <button *ngIf="!readOnly" type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
         <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
@@ -200,7 +202,7 @@
               <td>{{ a.relationship }}</td>
               <td><span class="status" [ngClass]="statusClass(a.status)">{{ a.status }}</span></td>
               <td class="actions">
-                <button type="button" class="icon-btn" (click)="stub('Asset detail')" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
+                <button type="button" class="icon-btn" (click)="viewAsset(a.code)" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
                 <button *ngIf="!readOnly" type="button" class="icon-btn icon-btn--danger" (click)="removeLinked(a.code)" aria-label="Remove link" title="Remove link"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
               </td>
             </tr>
@@ -214,6 +216,11 @@
           <span>Linked in</span><div class="chips"><span class="chip" *ngFor="let u of d.usedIn.slice(0, 3)"><lucide-icon [img]="icons.CircleCheck" [size]="15"></lucide-icon>{{ u }}</span></div>
           <span>Used for</span><div class="chips"><span class="chip" *ngFor="let u of d.usedIn.slice(3)"><lucide-icon [img]="icons.CircleCheck" [size]="15"></lucide-icon>{{ u }}</span><span *ngIf="d.usedIn.length <= 3" class="muted">—</span></div>
           <span>Dependency</span><div class="box-line">{{ d.dependency || '—' }}</div>
+          <ng-container *ngIf="impact as im">
+            <span>{{ d.primary.code }} is parent in</span><div class="chips"><span class="chip" *ngFor="let x of im.asParent">{{ x.id }} · {{ x.relationship }}</span><span *ngIf="!im.asParent.length" class="muted">—</span></div>
+            <span>{{ d.primary.code }} is child in</span><div class="chips"><span class="chip" *ngFor="let x of im.asChild">{{ x.id }} · {{ x.primary.code }}</span><span *ngIf="!im.asChild.length" class="muted">—</span></div>
+            <span>Assets below</span><div class="box-line">{{ im.descendants }} (impacted if {{ d.primary.code }} fails)</div>
+          </ng-container>
         </div>
       </ng-template>
     </ng-container>
@@ -235,6 +242,56 @@
       </div>
       <label class="row row--top"><span class="lbl">Description</span><textarea class="control" rows="2" maxlength="500" [(ngModel)]="addDraft.description" name="aDesc"></textarea></label>
       <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="createLink()">Create Link</button></div>
+    </div>
+  </div>
+
+  <!-- Register record of a linked asset -->
+  <div *ngIf="assetDetail as r" class="overlay" (click)="assetDetail = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="al-asset" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="al-asset" class="grow">{{ r.assetId }} – {{ r.assetName || '—' }}</h2><button type="button" class="icon-btn" (click)="assetDetail = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl">Asset Type</span><span class="ro">{{ r.assetType || '—' }}</span></label>
+      <label class="row"><span class="lbl">Serial No.</span><span class="ro">{{ r.serialNumber || '—' }}</span></label>
+      <label class="row"><span class="lbl">RFID Tag</span><span class="ro">{{ r.rfidTag || '—' }}</span></label>
+      <label class="row"><span class="lbl">IoT Device</span><span class="ro">{{ r.iotDeviceId || '—' }}</span></label>
+      <label class="row"><span class="lbl">Current Status</span><span class="ro">{{ r.currentStatus || '—' }}</span></label>
+      <label class="row"><span class="lbl">Utilization</span><span class="ro">{{ r.utilizationStatus || '—' }}</span></label>
+      <label class="row"><span class="lbl">Condition</span><span class="ro">{{ r.condition || '—' }}</span></label>
+      <label class="row"><span class="lbl">Last Maintenance</span><span class="ro">{{ dmy(r.lastMaintenanceDate) }}</span></label>
+    </div>
+  </div>
+
+  <!-- WIP asset register (/api/asset-linkings) -->
+  <div *ngIf="registerOpen" class="overlay" (click)="registerOpen = false">
+    <div class="dialog card dialog--wide" role="dialog" aria-modal="true" aria-labelledby="al-reg" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="al-reg" class="grow">Asset Register</h2>
+        <button type="button" class="btn btn-outline btn-sm" (click)="newRegister()"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Add Asset</button>
+        <button type="button" class="icon-btn" (click)="registerOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <ng-container *ngIf="regEditId !== null">
+        <label class="row"><span class="lbl"><em>*</em> Asset ID</span><input *ngIf="!regEditId" class="control" [(ngModel)]="regAssetId" name="rAsset" /><span *ngIf="regEditId" class="ro">{{ regAssetId }}</span></label>
+        <label class="row"><span class="lbl">Asset Name</span><input class="control" [(ngModel)]="regForm.assetName" name="rName" /></label>
+        <label class="row"><span class="lbl">Asset Type</span><select class="control" [(ngModel)]="regForm.assetType" name="rType"><option value="">—</option><option *ngFor="let x of assetTypes" [value]="x">{{ x }}</option></select></label>
+        <label class="row"><span class="lbl">Serial No.</span><input class="control" [(ngModel)]="regForm.serialNumber" name="rSerial" /></label>
+        <label class="row"><span class="lbl">RFID Tag</span><input class="control" [(ngModel)]="regForm.rfidTag" name="rRfid" /></label>
+        <label class="row"><span class="lbl">IoT Device</span><input class="control" [(ngModel)]="regForm.iotDeviceId" name="rIot" /></label>
+        <label class="row"><span class="lbl"><em *ngIf="regEditId">*</em> Current Status</span><select class="control" [(ngModel)]="regForm.currentStatus" name="rStatus"><option value="Active">Active</option><option value="Inactive">Inactive</option></select></label>
+        <label class="row"><span class="lbl">Utilization</span><input class="control" [(ngModel)]="regForm.utilizationStatus" name="rUtil" /></label>
+        <label class="row"><span class="lbl">Condition</span><input class="control" [(ngModel)]="regForm.condition" name="rCond" /></label>
+        <label class="row"><span class="lbl">Last Maintenance</span><input type="date" class="control" [(ngModel)]="regForm.lastMaintenanceDate" name="rMaint" /></label>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="regEditId = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveRegister()">{{ regEditId ? 'Save Asset' : 'Add Asset' }}</button></div>
+      </ng-container>
+      <table class="jm-table">
+        <thead><tr><th>Asset ID</th><th>Name</th><th>Type</th><th>Serial No.</th><th>Status</th><th class="actions-h">Actions</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let r of registerRows">
+            <td class="code">{{ r.assetId }}</td><td>{{ r.assetName || '—' }}</td><td>{{ r.assetType || '—' }}</td><td>{{ r.serialNumber || '—' }}</td><td>{{ r.currentStatus || '—' }}</td>
+            <td class="actions">
+              <button type="button" class="icon-btn" (click)="editRegister(r)" aria-label="Edit" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
+              <button type="button" class="icon-btn icon-btn--danger" [disabled]="busy" (click)="deleteRegister(r)" aria-label="Delete" title="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+            </td>
+          </tr>
+          <tr *ngIf="!registerRows.length"><td colspan="6" class="empty">{{ registerLoading ? 'Loading asset register…' : registerError || 'No assets in the register yet.' }}</td></tr>
+        </tbody>
+      </table>
     </div>
   </div>
 

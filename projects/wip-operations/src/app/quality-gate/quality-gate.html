@@ -169,6 +169,159 @@
     </div>
   </div>
 
+  <!-- Non-conformance reports -->
+  <div class="card qg-card">
+    <div class="qg-head">
+      <h3><lucide-icon [img]="icons.FileWarning" [size]="18"></lucide-icon>Non-Conformance Reports</h3>
+      <span class="grow"></span>
+      <label class="check"><input type="checkbox" [ngModel]="ncrOpenOnly()" (ngModelChange)="ncrOpenOnly.set($event)" name="ncrOpen" />Open only</label>
+    </div>
+    <div class="table-card">
+      <table class="jm-table qg-table">
+        <thead>
+          <tr><th>NCR</th><th>WIP Item / Inspection</th><th>Defect</th><th>Severity</th><th>Root Cause</th><th>Disposition</th><th class="num">Qty</th><th>Raised</th><th>Status</th><th class="actions-h">Actions</th></tr>
+        </thead>
+        <tbody>
+          @for (n of ncrRows(); track n.id) {
+            <tr>
+              <td><strong>{{ n.id }}</strong><small class="block muted-inline">{{ n.gate }}</small></td>
+              <td><strong>{{ n.itemId || '–' }}</strong><small class="block muted-inline">{{ n.inspection }}</small></td>
+              <td>{{ n.defect }}<small class="block muted-inline">{{ defectName(n.defect) }}</small></td>
+              <td>{{ n.severity }}</td>
+              <td>{{ n.rootCause }}</td>
+              <td>{{ n.disposition }}</td>
+              <td class="num">{{ n.qty }} {{ n.uom }}</td>
+              <td>{{ n.raised ? n.raised.replace('T', ' ') : '–' }}</td>
+              <td><span class="rws" [ngClass]="'rws--' + slug(n.status)">{{ n.status }}</span></td>
+              <td class="actions">
+                @if (n.status === 'Open') {
+                  <button type="button" class="btn btn-sm btn-outline" [disabled]="busy()" (click)="closeNcr(n)">Close NCR</button>
+                } @else {<span class="muted-inline">–</span>}
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="10" class="empty">{{ loading() ? 'Loading…' : 'No NCRs.' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="qg-grid">
+    <!-- Quality gates -->
+    <div class="card qg-card">
+      <div class="qg-head">
+        <h3><lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon>Quality Gates</h3>
+        <span class="grow"></span>
+        <span class="muted">{{ gates.length }} gate(s)</span>
+        <button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="openGate()">Add Gate</button>
+      </div>
+      <div class="table-card">
+        <table class="jm-table qg-table">
+          <thead><tr><th>Gate</th><th>Stage / Station</th><th>Work Center</th><th>Rework Route</th><th class="actions-h">Actions</th></tr></thead>
+          <tbody>
+            @for (g of gates; track g.code) {
+              <tr>
+                <td><strong>{{ g.code }}</strong><small class="block muted-inline">{{ g.name }}</small></td>
+                <td>{{ g.stage || '–' }}<small class="block muted-inline">{{ g.station }}</small></td>
+                <td>{{ g.workCenter || '–' }}</td>
+                <td class="wrap">{{ g.reworkRoute.join(' → ') || '–' }}</td>
+                <td class="actions"><button type="button" class="icon-btn" [disabled]="busy() || !g.uid" (click)="openGate(g)" aria-label="Edit gate" [title]="'Edit ' + g.code"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button><button type="button" class="icon-btn icon-btn--danger" [disabled]="busy() || !g.uid" (click)="deleteGate(g)" aria-label="Delete gate" [title]="'Delete ' + g.code"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty">{{ loading() ? 'Loading…' : 'No quality gates.' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Defect codes -->
+    <div class="card qg-card">
+      <div class="qg-head">
+        <h3><lucide-icon [img]="icons.ShieldAlert" [size]="18"></lucide-icon>Defect Codes</h3>
+        <span class="grow"></span>
+        <span class="muted">{{ defectMaster().length }} code(s)</span>
+      </div>
+      <div class="ncr-grid">
+        <label class="fld"><span>Code <em>*</em></span><input class="control" [(ngModel)]="defectForm.code" name="dfCode" [class.is-invalid]="defectErrors && !defectForm.code.trim()" /></label>
+        <label class="fld"><span>Name <em>*</em></span><input class="control" [(ngModel)]="defectForm.name" name="dfName" [class.is-invalid]="defectErrors && !defectForm.name.trim()" /></label>
+        <label class="fld"><span>Category</span><input class="control" [(ngModel)]="defectForm.category" name="dfCat" /></label>
+        <span class="fld">
+          <button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="saveDefect()">{{ defectForm.uid ? 'Save' : 'Add' }}</button>
+          @if (defectForm.uid) {<button type="button" class="btn btn-sm btn-outline" (click)="resetDefect()">Cancel</button>}
+        </span>
+      </div>
+      <div class="table-card">
+        <table class="jm-table qg-table">
+          <thead><tr><th>Code</th><th>Name</th><th>Category</th><th class="actions-h">Actions</th></tr></thead>
+          <tbody>
+            @for (d of defectMaster(); track d.code) {
+              <tr>
+                <td><strong>{{ d.code }}</strong></td><td>{{ d.name }}</td><td>{{ d.category || '–' }}</td>
+                <td class="actions">
+                  <button type="button" class="icon-btn" [disabled]="busy()" (click)="editDefect(d)" aria-label="Edit defect code" [title]="'Edit ' + d.code"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button>
+                  <button type="button" class="icon-btn icon-btn--danger" [disabled]="busy()" (click)="deleteDefect(d)" aria-label="Delete defect code" [title]="'Delete ' + d.code"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="4" class="empty">{{ loading() ? 'Loading…' : 'No defect codes.' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  @if (gateEdit; as ge) {
+    <div class="overlay" (click)="gateEdit = null">
+      <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="qg-gate-title" (click)="$event.stopPropagation()">
+        <div class="form-head"><lucide-icon [img]="icons.ShieldCheck" [size]="20"></lucide-icon><h2 id="qg-gate-title" class="grow">{{ ge.uid ? 'Edit Gate – ' + ge.form.code : 'Add Gate' }}</h2><button type="button" class="icon-btn" (click)="gateEdit = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        <div class="ncr-grid">
+          <label class="fld"><span>Gate Code <em>*</em></span><input class="control" [(ngModel)]="ge.form.code" name="gCode" [class.is-invalid]="!!gateErrors && !ge.form.code.trim()" /></label>
+          <label class="fld"><span>Gate Name <em>*</em></span><input class="control" [(ngModel)]="ge.form.name" name="gName" [class.is-invalid]="!!gateErrors && !ge.form.name.trim()" /></label>
+          <label class="fld"><span>Stage</span><input class="control" [(ngModel)]="ge.form.stage" name="gStage" /></label>
+          <label class="fld"><span>Station</span><input class="control" [(ngModel)]="ge.form.station" name="gStation" /></label>
+          <label class="fld"><span>Work Center</span><select class="control" [(ngModel)]="ge.form.workCenter" name="gWc"><option value="">–</option>@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}@if (ge.form.workCenter && !wcKnown(ge.form.workCenter)) {<option [value]="ge.form.workCenter">{{ ge.form.workCenter }}</option>}</select></label>
+          <label class="fld"><span>Rework Route</span><input class="control" [(ngModel)]="ge.form.reworkRoute" name="gRoute" placeholder="Comma separated; ends with re-inspection" /></label>
+        </div>
+        <div class="qg-head">
+          <h3><lucide-icon [img]="icons.ListChecks" [size]="18"></lucide-icon>Checklist ({{ ge.form.checks.length }})</h3>
+          <span class="grow"></span>
+          <button type="button" class="btn btn-sm btn-outline" (click)="addGateCheck()">Add Check</button>
+        </div>
+        <div class="table-card">
+          <table class="jm-table qg-table">
+            <thead><tr><th>Parameter *</th><th>Spec</th><th>Kind</th><th class="num">Min</th><th class="num">Max</th><th>Unit</th><th>Source</th><th>Defect Code</th><th></th></tr></thead>
+            <tbody>
+              @for (c of ge.form.checks; track $index; let i = $index) {
+                <tr>
+                  <td><input class="control" [(ngModel)]="c.parameter" [name]="'gcP' + i" [attr.aria-label]="'Parameter ' + (i + 1)" /></td>
+                  <td><input class="control" [(ngModel)]="c.spec" [name]="'gcS' + i" aria-label="Spec" /></td>
+                  <td><select class="control" [(ngModel)]="c.kind" [name]="'gcK' + i" aria-label="Kind"><option value="Numeric">Numeric</option><option value="Visual">Visual</option></select></td>
+                  <td><input class="control" type="number" step="any" [(ngModel)]="c.min" [name]="'gcMin' + i" [disabled]="c.kind === 'Visual'" aria-label="Min" /></td>
+                  <td><input class="control" type="number" step="any" [(ngModel)]="c.max" [name]="'gcMax' + i" [disabled]="c.kind === 'Visual'" aria-label="Max" /></td>
+                  <td><input class="control" [(ngModel)]="c.unit" [name]="'gcU' + i" aria-label="Unit" /></td>
+                  <td><select class="control" [(ngModel)]="c.source" [name]="'gcSrc' + i" aria-label="Source"><option value="">–</option>@for (l of legend; track l.code) {<option [value]="l.code">{{ l.code }}</option>}</select></td>
+                  <td><select class="control" [(ngModel)]="c.defectCode" [name]="'gcD' + i" aria-label="Defect code"><option value="">–</option>@for (d of defectCodes; track d.code) {<option [value]="d.code">{{ d.code }} – {{ d.name }}</option>}</select></td>
+                  <td class="actions"><button type="button" class="icon-btn icon-btn--danger" (click)="removeGateCheck(i)" aria-label="Remove check"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="9" class="empty">No checklist lines.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (gateErrors) {<p class="c-bad">{{ gateErrors }}</p>}
+        <div class="form-foot">
+          <span class="grow"></span>
+          <button type="button" class="btn btn-outline" (click)="gateEdit = null">Cancel</button>
+          <button type="button" class="btn btn-primary" [disabled]="busy()" (click)="saveGate()">{{ ge.uid ? 'Save' : 'Add Gate' }}</button>
+        </div>
+      </div>
+    </div>
+  }
+
   <div class="qg-note">
     <lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>
     <span>Data sources:</span>

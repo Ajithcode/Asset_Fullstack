@@ -72,3 +72,12 @@ fieldset:disabled .chip button, fieldset:disabled .chip--add { display: none; }
 
 @media (max-width: 1500px) { fieldset.sl-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .sl-col:last-child { grid-column: 1 / -1; } }
 @media (max-width: 800px) { fieldset.sl-grid { grid-template-columns: 1fr; } .perf { grid-template-columns: 1fr; justify-items: center; } }
+
+/* SLA instances (running clocks) */
+.sl-inst { margin-top: 14px; }
+.sl-inst-head { border: 0; box-shadow: none; flex-wrap: wrap; }
+.sl-inst-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; color: var(--jm-accent); }
+.sl-inst-stat { font-size: 12.5px; color: var(--jm-muted); }
+.sl-inst-stat strong { margin-left: 4px; color: #111827; }
+.sl-inst-stat--bad strong { color: #b91c1c; }
+.sl-inst-pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 10px 14px; font-size: 13px; }

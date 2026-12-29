@@ -186,4 +186,83 @@ export class SlaManagementApiService {
   remove(uid: string): Observable<unknown> {
     return this.http.delete(`${this.base}/${encodeURIComponent(uid)}`);
   }
+
+  /** Server CSV of the SLAs matching the filters (GET /export). */
+  exportCsv(f: { search: string; slaType: string; assetType: string; department: string; status: string }): Observable<Blob> {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(f)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.base}/export`, { params, responseType: 'blob' });
+  }
+
+  // ----- SLA engine (/api/wip-sla): running SLA clocks applied to jobs, stages, queues …
+
+  private readonly engine = `${environment.wipApiUrl}api/wip-sla`;
+
+  instanceTypes(): Observable<string[]> {
+    return this.http.get<string[]>(`${this.engine}/types`);
+  }
+
+  instances(f: { type: string; state: string; openOnly: boolean; page: number; pageSize: number }): Observable<SlaInstancePage> {
+    let params = new HttpParams().set('openOnly', f.openOnly).set('page', f.page).set('pageSize', f.pageSize);
+    if (f.type) params = params.set('type', f.type);
+    if (f.state) params = params.set('state', f.state);
+    return this.http.get<SlaInstancePage>(`${this.engine}/instances`, { params });
+  }
+
+  instanceSummary(): Observable<SlaEngineSummary> {
+    return this.http.get<SlaEngineSummary>(`${this.engine}/summary`);
+  }
+
+  /** Re-evaluates every running clock now; returns how many changed. */
+  evaluate(): Observable<{ updated: number }> {
+    return this.http.post<{ updated: number }>(`${this.engine}/evaluate`, {});
+  }
+
+  exclude(id: string, reason: string): Observable<SlaInstance> {
+    return this.http.post<SlaInstance>(`${this.engine}/instances/${encodeURIComponent(id)}/exclude`, { reason });
+  }
+}
+
+/** SlaInstance entity (GET /api/wip-sla/instances). */
+export interface SlaInstance {
+  id: string;
+  slaMasterId: string | null;
+  slaName: string | null;
+  slaType: string;
+  jobOrderId: string | null;
+  jobOrderNo: string | null;
+  stageNo: number | null;
+  subjectRef: string | null;
+  targetMinutes: number;
+  warningThresholdPercent: number;
+  startedAt: string;
+  stoppedAt: string | null;
+  elapsedMinutes: number;
+  remainingMinutes: number;
+  breachMinutes: number;
+  /** Running, Warning, Breached, Met, MissedClosed, Excluded. */
+  slaState: string;
+  exclusionReason: string | null;
+}
+
+export interface SlaInstancePage {
+  items: SlaInstance[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}
+
+/** GET /api/wip-sla/summary */
+export interface SlaEngineSummary {
+  definitions: number;
+  definitionsExpiringIn30Days: number;
+  instances: number;
+  running: number;
+  warningNow: number;
+  breachedNow: number;
+  met: number;
+  missed: number;
+  excluded: number;
+  overallCompliance: number | null;
+  byType: { type: string; running: number; breachedNow: number; closed: number; compliance: number | null; averageBreachMinutes: number }[];
 }

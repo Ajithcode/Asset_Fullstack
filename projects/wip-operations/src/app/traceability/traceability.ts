@@ -35,9 +35,9 @@ import {
   User,
   X,
 } from 'lucide-angular';
-import { Trace, TraceStatus, TraceType } from './trace.model';
+import { QualityCheck, Trace, TraceExceptionItem, TraceStatus, TraceType } from './trace.model';
 import { wipJobSite } from '../shared/wip-site';
-import { TraceRow, TraceabilityApiService } from './traceability-api.service';
+import { TraceCompleteness, TraceRow, TraceabilityApiService } from './traceability-api.service';
 
 type Tab = 'overview' | 'lineage' | 'history' | 'forward' | 'backward' | 'quality' | 'documents';
 
@@ -106,6 +106,24 @@ export class Traceability implements OnDestroy {
   dialogOpen = false;
   showErrors = false;
   form = this.blank();
+  /** Trace being edited in the dialog (PUT /{id}); null = new trace */
+  editUid: string | null = null;
+  /** Next trace id from GET /next-id, shown in the New Trace dialog */
+  nextId = '';
+
+  /** GET /api/traceability/completeness (null until loaded) */
+  completeness: TraceCompleteness | null = null;
+
+  /** Detail forms: quality check, dispatch, exception resolution */
+  qcForm = { name: '', result: 'Pass' as QualityCheck['result'], remarks: '' };
+  dispatchForm = { ref: '', name: '', qty: null as number | null };
+  resolveFor: number | null = null;
+  resolution = '';
+
+  /** Split / merge of WIP items (POST /api/traceability/split | merge) */
+  wipDialog: 'split' | 'merge' | null = null;
+  splitForm = { item: '', reason: '', children: [this.blankChild(), this.blankChild()] };
+  mergeForm = { items: '', serialNo: '', batchNo: '', barcode: '', reason: '' };
 
   toast = '';
   toastError = false;
@@ -136,6 +154,7 @@ export class Traceability implements OnDestroy {
       .subscribe({
         next: ({ traces, summary }) => {
           this.traces = traces;
+          this.loadCompleteness();
           this.summary = {
             batches: summary.batches ?? 0, traceable: summary.traceable ?? 0, traceablePct: summary.traceablePercent ?? 0,
             exceptions: summary.exceptions ?? 0, lineage: summary.lineageCapture ?? 0,
@@ -148,6 +167,14 @@ export class Traceability implements OnDestroy {
           this.loading = false;
         },
       });
+  }
+
+  /** GET /api/traceability/completeness (its own error does not block the list). */
+  private loadCompleteness(): void {
+    this.api.completeness().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (c) => (this.completeness = c),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the traceability completeness.'), true),
+    });
   }
 
   private loadDetail(id: string): void {
@@ -282,8 +309,33 @@ export class Traceability implements OnDestroy {
 
   openDialog(): void {
     this.form = this.blank();
+    this.editUid = null;
+    this.nextId = '';
     this.showErrors = false;
     this.dialogOpen = true;
+    this.api.nextId().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (id) => (this.nextId = id),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not get the next trace id.'), true),
+    });
+  }
+
+  /** Opens the dialog on an existing trace (saved with PUT /{id}). */
+  editTrace(t: Trace): void {
+    this.menuFor = '';
+    this.form = { type: t.type, batch: t.batch, product: t.product, job: t.job, process: t.process, qty: t.qty };
+    this.editUid = this.uidOf(t);
+    this.nextId = t.id;
+    this.showErrors = false;
+    this.dialogOpen = true;
+  }
+
+  /** DELETE /{id} */
+  deleteTrace(t: Trace): void {
+    this.menuFor = '';
+    if (!confirm(`Delete trace ${t.id}?`)) return;
+    this.run(this.api.remove(this.uidOf(t)), `${t.id} deleted.`, () => {
+      if (this.openId === t.id) this.openId = null;
+    });
   }
 
   saveTrace(): void {
@@ -291,11 +343,29 @@ export class Traceability implements OnDestroy {
     this.showErrors = true;
     if (!f.batch.trim() || !f.product.trim() || !f.job.trim() || f.qty <= 0) return;
     const body = { traceType: f.type, batchNo: f.batch.trim().toUpperCase(), product: f.product.trim(), jobOrderNo: f.job.trim().toUpperCase(), process: f.process || undefined, quantity: f.qty };
+    if (this.editUid) {
+      this.run(this.api.update(this.editUid, body), `Trace ${this.nextId} updated.`, () => (this.dialogOpen = false));
+      return;
+    }
     this.run(this.api.create(body), `Trace for ${body.batchNo} created.`, () => (this.dialogOpen = false));
   }
 
+  /** Without a trace: GET /export (the server's CSV of the register). With one: that trace's row. */
   exportCsv(t?: Trace): void {
-    const list = t ? [t] : this.filtered;
+    if (!t) {
+      this.api.exportCsv().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (blob) => {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'traces.csv';
+          a.click();
+          URL.revokeObjectURL(a.href);
+        },
+        error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not export the trace records.'), true),
+      });
+      return;
+    }
+    const list = [t];
     const head = ['Trace ID', 'Type', 'Batch / Lot No.', 'Product', 'Job Order', 'Process', 'Quantity', 'Status', 'Created On'];
     const rows = list.map((x) => [x.id, x.type, x.batch, x.product, x.job, x.process, this.qty(x), x.status, x.createdOn]);
     const csv = [head, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -306,11 +376,93 @@ export class Traceability implements OnDestroy {
     URL.revokeObjectURL(a.href);
   }
 
+  // ===== Detail commands =====
+
+  /** Tooltip of the gaps figure: the first records that break completeness. */
+  gapsTitle(c: TraceCompleteness): string {
+    return c.exceptions.slice(0, 10).map((x) => `${x.serialNo || x.wipItemId || x.jobOrderId}: ${x.reason}`).join('\n');
+  }
+
+  /** POST /{id}/quality-checks */
+  addQualityCheck(t: Trace): void {
+    const f = this.qcForm;
+    if (!f.name.trim()) { this.showToast('Enter the inspection name.', true); return; }
+    this.run(this.api.addQualityCheck(this.uidOf(t), { name: f.name.trim(), result: f.result, remarks: f.remarks.trim() || null }), `Quality check "${f.name.trim()}" recorded.`,
+      () => (this.qcForm = { name: '', result: 'Pass', remarks: '' }));
+  }
+
+  /** Media upload + POST /{id}/documents */
+  uploadDocument(t: Trace, input: HTMLInputElement): void {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.run(this.api.addDocument(this.uidOf(t), file), `${file.name} attached to ${t.id}.`);
+  }
+
+  /** DELETE /{id}/documents/{documentId} */
+  deleteDocument(t: Trace, d: { id?: string; name: string }): void {
+    if (!confirm(`Remove ${d.name} from ${t.id}?`)) return;
+    this.run(this.api.deleteDocument(this.uidOf(t), d.id || d.name), `${d.name} removed.`);
+  }
+
+  openDocument(d: { url?: string | null }): void {
+    if (d.url) window.open(d.url, '_blank', 'noopener');
+  }
+
+  /** POST /{id}/exceptions/{sequence}/resolve */
+  resolveException(t: Trace, e: TraceExceptionItem): void {
+    if (!this.resolution.trim()) { this.showToast('Say how it was resolved.', true); return; }
+    this.run(this.api.resolveException(this.uidOf(t), e.sequence, this.resolution.trim()), `Exception #${e.sequence} resolved.`, () => {
+      this.resolveFor = null;
+      this.resolution = '';
+    });
+  }
+
+  /** POST /{id}/dispatches */
+  addDispatch(t: Trace): void {
+    const f = this.dispatchForm;
+    if (!f.ref.trim()) { this.showToast('Enter the dispatch reference.', true); return; }
+    this.run(this.api.addDispatch(this.uidOf(t), { ref: f.ref.trim(), name: f.name.trim() || null, qty: f.qty }), `Dispatch ${f.ref.trim()} recorded.`,
+      () => (this.dispatchForm = { ref: '', name: '', qty: null }));
+  }
+
+  // ===== Split / merge WIP items =====
+
+  private blankChild() { return { serialNo: '', batchNo: '', quantity: 0, barcode: '' }; }
+
+  openWipDialog(kind: 'split' | 'merge'): void {
+    this.splitForm = { item: '', reason: '', children: [this.blankChild(), this.blankChild()] };
+    this.mergeForm = { items: '', serialNo: '', batchNo: '', barcode: '', reason: '' };
+    this.wipDialog = kind;
+  }
+
+  addSplitChild(): void { this.splitForm.children.push(this.blankChild()); }
+  removeSplitChild(i: number): void { if (this.splitForm.children.length > 2) this.splitForm.children.splice(i, 1); }
+
+  /** POST /api/traceability/split */
+  saveSplit(): void {
+    const f = this.splitForm;
+    const body = {
+      item: f.item.trim(),
+      children: f.children.map((c) => ({ serialNo: c.serialNo.trim() || null, batchNo: c.batchNo.trim() || null, quantity: Number(c.quantity) || 0, barcode: c.barcode.trim() || null })),
+      reason: f.reason.trim() || null,
+    };
+    this.run(this.api.split(body), `${body.item} split into ${body.children.length} items.`, () => (this.wipDialog = null));
+  }
+
+  /** POST /api/traceability/merge */
+  saveMerge(): void {
+    const f = this.mergeForm;
+    const items = f.items.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+    const body = { items, serialNo: f.serialNo.trim() || null, batchNo: f.batchNo.trim() || null, barcode: f.barcode.trim() || null, reason: f.reason.trim() || null };
+    this.run(this.api.merge(body), `${items.length} items merged.`, () => (this.wipDialog = null));
+  }
+
   @HostListener('document:click')
   onDocClick(): void { this.menuFor = ''; }
 
   @HostListener('document:keydown.escape')
-  onEscape(): void { this.dialogOpen = false; this.menuFor = ''; }
+  onEscape(): void { this.dialogOpen = false; this.wipDialog = null; this.menuFor = ''; }
 
   private showToast(message: string, error = false): void {
     this.toast = message;
