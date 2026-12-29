@@ -93,7 +93,7 @@
       </section>
     } @else {
       <div class="empty kd-no-tiles">
-        All tiles are hidden in this view.
+        {{ loading ? 'Loading KPIs…' : 'All tiles are hidden in this view.' }}
         <button type="button" class="btn btn--link" (click)="layoutOpen = true">Edit KPI layout</button>
       </div>
     }
@@ -104,7 +104,7 @@
           <option value="" disabled>Select Trend Granularity</option>
           @for (g of granularities; track g) { <option [value]="g">{{ g }}</option> }
         </select>
-        <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries" kind="line" [height]="240" [min]="80" [max]="120" [format]="percentFormat"
+        <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries" kind="line" [height]="240" [min]="trendMin" [max]="120" [format]="percentFormat"
           yTitle="KPI Score (%)" ariaLabel="KPI performance trend" />
       </app-ra-widget>
 

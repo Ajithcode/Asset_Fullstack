@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RA_PEOPLE } from '../../shared/analytics-common';
+import { LIVE, RA_USERS } from '../../shared/analytics-common';
 
 export interface ActionPlan {
   title: string;
@@ -36,7 +36,7 @@ export interface ActionPlan {
           </div>
           <div class="field" [class.invalid]="tried && dueError">
             <label for="ap-due">Due date <span class="req">*</span></label>
-            <input id="ap-due" name="due" type="date" min="2026-10-28" [(ngModel)]="plan.due" />
+            <input id="ap-due" name="due" type="date" [min]="minDue" [(ngModel)]="plan.due" />
             @if (tried && dueError) { <small>{{ dueError }}</small> }
           </div>
           <div class="field" [class.invalid]="tried && !plan.priority">
@@ -73,7 +73,8 @@ export class IotActionPlanDialog implements OnInit {
   @Output() saved = new EventEmitter<ActionPlan>();
   @Output() cancel = new EventEmitter<void>();
 
-  readonly people = RA_PEOPLE;
+  readonly minDue = LIVE ? new Date().toISOString().slice(0, 10) : '2026-10-28';
+  readonly people = RA_USERS;
   readonly priorities = ['Critical', 'High', 'Medium', 'Low'];
   plan: ActionPlan = { title: '', owner: '', due: '', priority: '', notes: '' };
   tried = false;

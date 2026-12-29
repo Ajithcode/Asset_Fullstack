@@ -5,7 +5,7 @@ export type Frequency = 'Real-time' | 'Hourly' | 'Daily' | 'Weekly' | 'Monthly' 
 export type FieldType = 'id' | 'text' | 'number' | 'money' | 'percent' | 'date';
 
 export type ConnectionType = 'REST' | 'OData' | 'JDBC';
-export type ConnectionStatus = 'Connected' | 'Warning' | 'Disconnected' | 'Testing';
+export type ConnectionStatus = 'Connected' | 'Warning' | 'Disconnected' | 'Testing' | 'Not tested';
 
 export interface DatasetField {
   group: string;
@@ -19,8 +19,9 @@ export interface Dataset {
   modules: string[];
   /** Field groups (see FIELD_GROUPS) that make up the dataset */
   groups: string[];
-  rows: number;
-  sizeGb: number;
+  /** null until it is known */
+  rows: number | null;
+  sizeGb: number | null;
   refreshed: string | null;
   owner: string;
 }
@@ -63,11 +64,13 @@ export interface ApiConnection {
   baseUrl: string;
   auth: string;
   status: ConnectionStatus;
-  uptime: number;
-  lastTested: string;
+  /** % of the connection tests that passed; null before the first one */
+  uptime: number | null;
+  lastTested: string | null;
   /** Only whether a secret is stored — the value itself is never kept in the browser */
   secretStored: boolean;
-  certExpiresInDays: number;
+  /** null until a test has read the certificate */
+  certExpiresInDays: number | null;
   syncDelayMin: number;
   owner: string;
 }

@@ -1,13 +1,17 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   ChartColumn, ChartPie, CircleDollarSign, Coins, FileText, Lightbulb, LucideAngularModule, Target, TriangleAlert, Wrench
 } from 'lucide-angular';
-import { CURRENT_USER, RA_CATEGORIES, RA_PEOPLE, exportTable, tablesRequest } from '../shared/analytics-common';
+import {
+  AnalyticsApiService, AnalyticsGroup, PageData, PageFiltersDto, chartValues, filterValue, kpiFigure, optionLabels, orDash, periodQuery
+} from '../shared/analytics-api.service';
+import { CURRENT_USER, LIVE, RA_CATEGORIES, RA_USERS, exportTable, tablesRequest } from '../shared/analytics-common';
+import { LivePage } from '../shared/live-page';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, GaugeChart, RA_COLORS, compactNumber } from '../shared/charts';
 import {
-  ALL_CATEGORIES, ALL_COST_CENTERS, BUDGET_TARGET, COST_CENTERS, CURRENCIES, CostAsset, CostCenterRow, Currency, FinancialView, LIFECYCLE_LIMIT,
-  TCO_COLORS, TCO_COMPONENTS, buildFinancialView, moneyIn, toCurrency
+  ALL_CATEGORIES, ALL_COST_CENTERS, BUDGET_TARGET, COST_CENTERS, CURRENCIES, CostAsset, CostCenterRow, Currency, FinancialView, FinancialViewDto,
+  LIFECYCLE_LIMIT, TCO_COLORS, TCO_COMPONENTS, buildFinancialView, mapFinancial, moneyIn, toCurrency
 } from './financial-analytics.data';
 import { CostAssetTable, CostCenterTable } from './financial-tables';
 import {
@@ -15,7 +19,8 @@ import {
   RaWidget, fmtDate, previousSeries, sumOf
 } from '../inventory-analytics/parts';
 
-/** Change vs the previous period (%). Not available until a data source is wired. */
+const GROUP: AnalyticsGroup = 'financial-analytics';
+/** Demo mode only: in api mode the change comes with each figure */
 const KPI_DELTAS = { assetValue: 0, maintenance: 0, capex: 0, opex: 0, nbv: 0 };
 
 /** Reports & Analytics > Financial Analytics */
@@ -32,8 +37,12 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
   protected readonly slug = 'financial-analytics';
 
   readonly icons = { CircleDollarSign, Target, ChartColumn };
-  readonly categories = [ALL_CATEGORIES, ...RA_CATEGORIES];
-  readonly costCenterOptions = [ALL_COST_CENTERS, ...COST_CENTERS.map((c) => `${c.code} ${c.name}`)];
+  private readonly live = LIVE ? new LivePage<FinancialViewDto>(inject(AnalyticsApiService), GROUP, this, 'financial analytics') : null;
+  private data: PageData<FinancialViewDto> | null = null;
+  private shownCurrency: Currency = 'AED';
+
+  categories = [ALL_CATEGORIES, ...RA_CATEGORIES];
+  costCenterOptions = [ALL_COST_CENTERS, ...COST_CENTERS.map((c) => `${c.code} ${c.name}`)];
   readonly currencies = CURRENCIES;
   readonly budgetTarget = BUDGET_TARGET;
   category = '';
@@ -55,13 +64,65 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
   siteLabels: string[] = [];
   siteSeries: ChartSeries[] = [];
   tcoCenter = '';
-  budgetUtilization = 0;
+  budgetUtilization: number | null = 0;
+  /** Right axis of Budget vs Actual (variance in %); widened when a cost center is further off */
+  varianceMin = -40;
+  varianceMax = 20;
 
   readonly pctFormat = (v: number) => `${Math.round(v)}%`;
   readonly sliceFormat = (v: number) => compactNumber(v);
 
   ngOnInit(): void {
+    if (LIVE) {
+      this.requests.filters<PageFiltersDto>(GROUP).subscribe({
+        next: ({ filters: f }) => {
+          this.organizations = optionLabels('All organizations', f['organization']);
+          this.locations = optionLabels('All locations', f['location']);
+          this.categories = optionLabels(ALL_CATEGORIES, f['category']);
+          this.costCenterOptions = optionLabels(ALL_COST_CENTERS, f['costCenter']);
+        },
+        error: (err) => console.warn('[financial-analytics] filters failed', err)
+      });
+    }
     this.apply();
+  }
+
+  override ngOnDestroy(): void {
+    this.live?.stop();
+    super.ngOnDestroy();
+  }
+
+  override refresh(): void {
+    if (!LIVE) super.refresh();
+    else if (!this.refreshing) this.apply();
+  }
+
+  override saveView(name: string): void {
+    if (this.live) this.live.saveView(name, this.period, this.filterValues, () => super.saveView(name));
+    else super.saveView(name);
+  }
+
+  private get filterValues(): Record<string, string | undefined> {
+    return {
+      organization: filterValue(this.organization), location: filterValue(this.location), category: filterValue(this.category), costCenter: filterValue(this.costCenter)
+    };
+  }
+
+  private show(data: PageData<FinancialViewDto> | null): void {
+    this.data = data;
+    this.render(data ? mapFinancial(data, this.period) : buildFinancialView({ period: this.period, organization: '', location: '', category: '', costCenter: ALL_COST_CENTERS }));
+  }
+
+  private render(v: FinancialView): void {
+    this.view = v;
+    this.shownCurrency = this.currency;
+    this.buildKpis(v);
+    this.buildCharts(v);
+    this.buildInsights(v);
+  }
+
+  get budgetText(): string {
+    return orDash(this.budgetUtilization, (v) => `${v}%`);
   }
 
   get costAxisTitle(): string {
@@ -74,7 +135,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
 
   /** Purple while within budget, red once spend passes it */
   get gaugeColor(): string {
-    return this.budgetUtilization > 100 ? RA_COLORS.red : RA_COLORS.purple;
+    return (this.budgetUtilization ?? 0) > 100 ? RA_COLORS.red : RA_COLORS.purple;
   }
 
   get pendingCapex(): number {
@@ -92,15 +153,37 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
 
   /** Recomputes the view whenever a filter changes. */
   apply(): void {
+    if (this.live) {
+      // Amounts are converted here, so another currency needs no new data
+      if (this.view && this.currency !== this.shownCurrency) {
+        this.render(this.view);
+        return;
+      }
+      if (!this.view) this.show(null);
+      this.live.load({ ...periodQuery(this.period), ...this.filterValues }, this.compare, (data) => this.show(data));
+      return;
+    }
     const v = buildFinancialView({ period: this.period, organization: this.organization, location: this.location, category: this.category, costCenter: this.costCenter || ALL_COST_CENTERS });
     v.capexRequests = v.capexRequests.filter((r) => !this.decided.has(r.ref));
-    this.view = v;
-    this.buildKpis(v);
-    this.buildCharts(v);
-    this.buildInsights(v);
+    this.render(v);
   }
 
   private buildKpis(v: FinancialView): void {
+    if (LIVE) {
+      const live = (id: string, key: string, label: string, goodWhenUp: boolean, tone: KpiCardData['tone'], icon: KpiCardData['icon']): KpiCardData => {
+        const f = kpiFigure(this.data?.kpis, key);
+        const text = (aed: number) => this.fmt(aed);
+        return { id, label, value: orDash(f.value, text), delta: f.delta, goodWhenUp, previous: orDash(f.previous, text), tone, icon };
+      };
+      this.kpis = [
+        live('total-asset-value', 'asset-value', 'Total Asset Value', true, 'purple', Coins),
+        live('maintenance-spend', 'maintenance', 'Maintenance Spend', false, 'blue', Wrench),
+        live('capex', 'capex', 'CAPEX', false, 'green', ChartColumn),
+        live('opex', 'opex', 'OPEX', false, 'orange', ChartPie),
+        live('net-book-value', 'nbv', 'Net Book Value', true, 'purple', FileText)
+      ];
+      return;
+    }
     const d = KPI_DELTAS;
     const kpi = (id: string, label: string, aed: number, delta: number, goodWhenUp: boolean, tone: KpiCardData['tone'], icon: KpiCardData['icon']): KpiCardData => ({
       id, label, value: this.fmt(aed), delta, goodWhenUp, previous: this.fmt(aed / (1 + delta / 100)), tone, icon
@@ -109,7 +192,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
       kpi('total-asset-value', 'Total Asset Value', v.totalAssetValue, d.assetValue, true, 'purple', Coins),
       kpi('maintenance-spend', 'Maintenance Spend', v.maintenance, d.maintenance, false, 'blue', Wrench),
       kpi('capex', 'CAPEX', v.capex, d.capex, false, 'green', ChartColumn),
-      kpi('opex', 'OPEX', v.opex, d.opex, false, 'orange', ChartPie),
+      kpi('opex', 'OPEX', v.opex ?? 0, d.opex, false, 'orange', ChartPie),
       kpi('net-book-value', 'Net Book Value', v.netBookValue, d.nbv, true, 'purple', FileText)
     ];
   }
@@ -118,8 +201,9 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
     const cur = (values: number[]) => values.map((x) => toCurrency(x, this.currency));
     this.tcoSeries = TCO_COMPONENTS.map((name, i) => ({ name, values: cur(v.tco[i]), color: TCO_COLORS[i], type: 'bar' as const }));
     this.tcoSeries.push({ name: 'Total TCO (cumulative)', values: cur(v.tcoCumulative), color: RA_COLORS.purple, type: 'line', axis: 'right' });
-    if (this.compare) {
-      this.tcoSeries.push({ name: 'Total TCO (previous period)', values: cur(previousSeries(v.tcoCumulative, KPI_DELTAS.assetValue)), color: RA_COLORS.grey, type: 'line', axis: 'right', dashed: true });
+    const before = this.data?.compareView;
+    if (this.compare && (!LIVE || before)) {
+      this.tcoSeries.push({ name: 'Total TCO (previous period)', values: cur(before?.tcoCumulative ?? previousSeries(v.tcoCumulative, KPI_DELTAS.assetValue)), color: RA_COLORS.grey, type: 'line', axis: 'right', dashed: true });
     }
     this.tcoCenter = this.fmt(v.tcoTotal).replace(`${this.currency} `, '');
 
@@ -127,9 +211,12 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
     this.budgetSeries = [
       { name: 'Budget', values: cur(v.costCenters.map((c) => c.budget)), color: RA_COLORS.sky, type: 'bar' },
       { name: 'Actual', values: cur(v.costCenters.map((c) => c.actual)), color: RA_COLORS.purple, type: 'bar' },
-      { name: 'Variance %', values: v.costCenters.map((c) => c.utilization - 100), color: RA_COLORS.red, type: 'line', axis: 'right' }
+      { name: 'Variance %', values: chartValues(v.costCenters.map((c) => (c.utilization === null ? null : c.utilization - 100))), color: RA_COLORS.red, type: 'line', axis: 'right' }
     ];
-    this.budgetUtilization = v.budget ? Math.round((v.spend / v.budget) * 1000) / 10 : 0;
+    this.budgetUtilization = v.budget ? Math.round((v.spend / v.budget) * 1000) / 10 : LIVE ? null : 0;
+    const variances = v.costCenters.flatMap((c) => (c.utilization === null ? [] : [c.utilization - 100]));
+    this.varianceMin = Math.min(-40, ...variances.map((x) => Math.floor(x / 20) * 20));
+    this.varianceMax = Math.max(20, ...variances.map((x) => Math.ceil(x / 20) * 20));
 
     this.categorySlices = v.categoryCosts.map((c) => ({ name: c.name, value: toCurrency(c.value, this.currency), color: c.color }));
 
@@ -137,8 +224,8 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
       { name: 'Monthly Depreciation', values: cur(v.depreciation), color: RA_COLORS.blue, type: 'bar' },
       { name: 'Accumulated Depreciation', values: cur(v.accumulated), color: RA_COLORS.purple, type: 'line', axis: 'right' }
     ];
-    if (this.compare) {
-      this.depreciationSeries.push({ name: 'Monthly Depreciation (previous period)', values: cur(previousSeries(v.depreciation, KPI_DELTAS.nbv)), color: RA_COLORS.grey, type: 'line', dashed: true });
+    if (this.compare && (!LIVE || before)) {
+      this.depreciationSeries.push({ name: 'Monthly Depreciation (previous period)', values: cur(before?.depreciation ?? previousSeries(v.depreciation, KPI_DELTAS.nbv)), color: RA_COLORS.grey, type: 'line', dashed: true });
     }
 
     // Wrap the last word of the site name onto a second line ("Jebel Ali\nWarehouse")
@@ -155,10 +242,11 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
 
   private buildInsights(v: FinancialView): void {
     const list: InsightCard[] = [];
-    if (v.maintenance > 0 && KPI_DELTAS.maintenance > 0) {
+    const rise = this.maintenanceRise;
+    if (v.maintenance > 0 && rise > 0) {
       list.push({
-        id: 'maintenance', tone: 'red', icon: TriangleAlert, title: `Maintenance spend ${KPI_DELTAS.maintenance}% above prior period`,
-        text: `Maintenance costs are ${KPI_DELTAS.maintenance}% higher than the previous period (${this.fmt(v.maintenance)}), driven by increased corrective maintenance.`,
+        id: 'maintenance', tone: 'red', icon: TriangleAlert, title: `Maintenance spend ${rise}% above prior period`,
+        text: `Maintenance costs are ${rise}% higher than the previous period (${this.fmt(v.maintenance)})${LIVE ? '' : ', driven by increased corrective maintenance'}.`,
         actions: [{ id: 'view', label: 'View costs' }, { id: 'plan', label: 'Create action plan', primary: true }]
       });
     }
@@ -189,8 +277,12 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
     this.insights = list;
   }
 
+  private get maintenanceRise(): number {
+    return LIVE ? kpiFigure(this.data?.kpis, 'maintenance').delta ?? 0 : KPI_DELTAS.maintenance;
+  }
+
   private get overLifecycle(): CostAsset[] {
-    return this.view.assets.filter((a) => a.lifecyclePct > LIFECYCLE_LIMIT);
+    return this.view.assets.filter((a) => (a.lifecyclePct ?? 0) > LIFECYCLE_LIMIT);
   }
 
   // ===== Insight + table actions =====
@@ -209,7 +301,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
         });
         break;
       case 'maintenance:plan':
-        this.openActionPlan(`Reduce corrective maintenance spend (${this.fmt(v.maintenance)}, +${KPI_DELTAS.maintenance}% vs prior period)`);
+        this.openActionPlan(`Reduce corrective maintenance spend (${this.fmt(v.maintenance)}, +${this.maintenanceRise}% vs prior period)`);
         break;
       case 'lifecycle:view':
         this.showAssets(this.overLifecycle, 'Assets above lifecycle cost threshold');
@@ -236,7 +328,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
           subtitle: 'Underutilized assets with recoverable value',
           columns: ['Asset ID', 'Asset Name', 'Category', 'Location', 'Utilization', 'Recoverable Value'],
           numeric: [4, 5],
-          rows: v.disposals.map((d) => [d.id, d.name, d.category, d.site, `${d.utilization}%`, this.fmt(d.recoverable)]),
+          rows: v.disposals.map((d) => [d.id, d.name, d.category, d.site, orDash(d.utilization, (x) => `${x}%`), this.fmt(d.recoverable)]),
           fileName: 'disposal-candidates.csv'
         });
         break;
@@ -257,7 +349,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
         fields: [
           { key: 'request', label: 'Request', type: 'select', value: all, options: [all, ...reqs.map((r) => `${r.ref} · ${r.title} · ${this.fmt(r.amount)}`)], required: true },
           { key: 'decision', label: 'Decision', type: 'select', value: 'Approve', options: ['Approve', 'Reject', 'Request more information'], required: true },
-          { key: 'approver', label: 'Approver', type: 'select', value: CURRENT_USER.name, options: RA_PEOPLE },
+          { key: 'approver', label: 'Approver', type: 'select', value: CURRENT_USER.name, options: RA_USERS },
           { key: 'comments', label: 'Comments', type: 'textarea', value: '', required: true }
         ]
       },
@@ -279,7 +371,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
       subtitle: `${this.scopeText} · ${this.currency}`,
       columns: ['Asset ID', 'Asset Name', 'Category', 'Location', 'TCO', 'Expected Lifecycle Cost', 'Lifecycle %'],
       numeric: [4, 5, 6],
-      rows: rows.map((a) => [a.id, a.name, a.category, a.site, this.fmt(a.tco), this.fmt(a.plannedTco), `${a.lifecyclePct}%`]),
+      rows: rows.map((a) => [a.id, a.name, a.category, a.site, this.fmt(a.tco), orDash(a.plannedTco, (x) => this.fmt(x)), orDash(a.lifecyclePct, (x) => `${x}%`)]),
       fileName: 'lifecycle-cost-assets.csv'
     });
   }
@@ -293,9 +385,9 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
         { label: 'Maintenance cost', value: this.fmt(a.maintenance) },
         { label: 'Depreciation', value: this.fmt(a.depreciation) },
         { label: 'Total cost of ownership', value: this.fmt(a.tco) },
-        { label: 'Operating hours', value: a.hours.toLocaleString('en-US') },
-        { label: 'Cost per operating hour', value: `${this.currency} ${toCurrency(a.costPerHour, this.currency).toFixed(2)}` },
-        { label: 'Lifecycle cost used', value: `${a.lifecyclePct}% of ${this.fmt(a.plannedTco)}` }
+        { label: 'Operating hours', value: orDash(a.hours, (x) => x.toLocaleString('en-US')) },
+        { label: 'Cost per operating hour', value: orDash(a.costPerHour, (x) => `${this.currency} ${toCurrency(x, this.currency).toFixed(2)}`) },
+        { label: 'Lifecycle cost used', value: a.lifecyclePct === null || a.plannedTco === null ? '—' : `${a.lifecyclePct}% of ${this.fmt(a.plannedTco)}` }
       ]
     });
   }
@@ -312,7 +404,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
         { label: 'Budget', value: this.fmt(c.budget) },
         { label: 'Actual', value: this.fmt(c.actual) },
         { label: 'Variance', value: `${c.variance > 0 ? '+' : ''}${this.fmt(c.variance)}` },
-        { label: 'Utilization', value: `${c.utilization.toFixed(1)}%` },
+        { label: 'Utilization', value: orDash(c.utilization, (x) => `${x.toFixed(1)}%`) },
         { label: 'Status', value: c.status }
       ]
     });
@@ -330,13 +422,13 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
   exportAssets(): void {
     const c = this.currency;
     exportTable('highest-cost-assets.csv', ['Asset ID', 'Asset Name', 'Category', 'Location', `Acquisition (${c})`, `Maintenance (${c})`, `Depreciation (${c})`, `TCO (${c})`, `Cost per Op. Hour (${c})`],
-      [...this.view.assets].sort((a, b) => b.tco - a.tco).map((a) => [a.id, a.name, a.category, a.site, this.raw(a.acquisition), this.raw(a.maintenance), this.raw(a.depreciation), this.raw(a.tco), toCurrency(a.costPerHour, c).toFixed(2)]));
+      [...this.view.assets].sort((a, b) => b.tco - a.tco).map((a) => [a.id, a.name, a.category, a.site, this.raw(a.acquisition), this.raw(a.maintenance), this.raw(a.depreciation), this.raw(a.tco), orDash(a.costPerHour, (x) => toCurrency(x, c).toFixed(2))]));
   }
 
   exportCostCenters(): void {
     const c = this.currency;
     exportTable('cost-center-performance.csv', ['Cost Center', `Budget (${c})`, `Actual (${c})`, `Variance (${c})`, 'Utilization %', 'Status'],
-      this.view.costCenters.map((r) => [`${r.code} ${r.name}`, this.raw(r.budget), this.raw(r.actual), this.raw(r.variance), r.utilization.toFixed(1), r.status]));
+      this.view.costCenters.map((r) => [`${r.code} ${r.name}`, this.raw(r.budget), this.raw(r.actual), this.raw(r.variance), orDash(r.utilization, (x) => x.toFixed(1)), r.status]));
   }
 
   private raw(aed: number): number {
@@ -344,7 +436,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
   }
 
   private exportSeries(file: string, labels: string[], series: ChartSeries[]): void {
-    exportTable(file, ['', ...series.map((s) => s.name)], labels.map((l, i) => [l.replace('\n', ' '), ...series.map((s) => Math.round(s.values[i] ?? 0))]));
+    exportTable(file, ['', ...series.map((s) => s.name)], labels.map((l, i) => [l.replace('\n', ' '), ...series.map((s) => (Number.isNaN(s.values[i]) ? '—' : Math.round(s.values[i] ?? 0)))]));
   }
 
   exportTco(): void {
@@ -365,7 +457,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
 
   exportUtilization(): void {
     exportTable('budget-utilization.csv', ['Current Spend', 'Total Budget', 'Remaining Budget', 'Utilization %', 'Target %'],
-      [[this.fmt(this.view.spend), this.fmt(this.view.budget), this.fmt(this.view.budget - this.view.spend), this.budgetUtilization, BUDGET_TARGET]]);
+      [[this.fmt(this.view.spend), this.fmt(this.view.budget), this.fmt(this.view.budget - this.view.spend), orDash(this.budgetUtilization), BUDGET_TARGET]]);
   }
 
   exportSites(): void {

@@ -1,6 +1,9 @@
-import { Injectable } from '@angular/core';
-import { CURRENT_USER } from '../shared/analytics-common';
-import { DATASETS, NEXT_BY_FREQUENCY, datasetFields, emptyRunStats, localStamp } from './data-export-api.data';
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable, map, tap } from 'rxjs';
+import { environment } from 'shared-ui';
+import { CURRENT_USER, LIVE } from '../shared/analytics-common';
+import { DATASETS, NEXT_BY_FREQUENCY, RunStats, datasetFields, emptyRunStats, gulfStamp, localStamp } from './data-export-api.data';
 import {
   AccessLog, ApiConnection, ConnectionType, Dataset, DatasetField, ExportDraft, ExportJob, ExportStatus, LogResult
 } from './data-export-api.model';
@@ -17,25 +20,166 @@ export interface ConnectionForm {
 
 export const DESTINATION_LABEL: Record<string, string> = { S3: 'S3', 'Secure FTP': 'SFTP', Email: 'Email', API: 'API' };
 
-// Export jobs, connections and access logs live in memory and start empty until the API supplies them;
-// runs and connection tests triggered from the UI are still simulated client-side.
+interface OptionDto {
+  value: string;
+  /** Why the server cannot do it; null when it can */
+  problem: string | null;
+}
+
+type JobDto = Omit<ExportJob, 'owner' | 'lastError'> & { owner: string | null; lastError: string | null };
+type ConnectionDto = Omit<ApiConnection, 'owner' | 'syncDelayMin'> & { owner: string | null; syncDelayMin: number | null; message: string | null };
+
+/** GET api/data-export/overview */
+interface OverviewDto {
+  jobs: JobDto[];
+  connections: ConnectionDto[];
+  logs: AccessLog[];
+  stats7: RunStats;
+  stats30: RunStats;
+  deliveredTb: number;
+  security: { apiKeys: number; allowlistedIps: number; roles: number };
+  options: { formats: OptionDto[]; deliveries: OptionDto[] };
+}
+
+// Api mode: jobs, connections, logs and figures come from api/data-export (the methods under "Api mode").
+// Demo mode: they live in memory and start empty; runs and connection tests are simulated.
 @Injectable({ providedIn: 'root' })
 export class DataExportService {
   readonly datasets: Dataset[] = DATASETS;
   jobs: ExportJob[] = [];
   connections: ApiConnection[] = [];
   logs: AccessLog[] = [];
-  readonly stats7 = emptyRunStats();
-  readonly stats30 = emptyRunStats();
+  stats7 = emptyRunStats();
+  stats30 = emptyRunStats();
   /** Data delivered over the last 30 days, in TB */
   deliveredTb = 0;
-  apiKeys = 0;
-  allowlistedIps = 0;
-  roles = 0;
+  /** null until they are loaded */
+  apiKeys: number | null = LIVE ? null : 0;
+  allowlistedIps: number | null = LIVE ? null : 0;
+  roles: number | null = LIVE ? null : 0;
+  /** False when the last load failed */
+  online = true;
 
   private seq = 1;
   private logSeq = 1;
   private conSeq = 1;
+
+  // ----- Api mode -----
+
+  private readonly http = inject(HttpClient);
+  private readonly url = `${environment.reportAnalyticsApiUrl}api/data-export`;
+  private options: OverviewDto['options'] = { formats: [], deliveries: [] };
+
+  /** Loads everything the page shows. */
+  load(): Observable<void> {
+    return this.http.get<OverviewDto>(`${this.url}/overview`).pipe(
+      tap({ error: () => (this.online = false) }),
+      map((o) => {
+        this.online = true;
+        this.jobs = o.jobs.map((j) => this.toJob(j));
+        this.connections = o.connections.map((c) => this.toConnection(c));
+        this.logs = o.logs.map((l) => ({ ...l, at: gulfStamp(l.at) ?? '', client: /^Mozilla\//.test(l.client) ? 'Web console' : l.client || '—', ip: l.ip || '—' }));
+        this.stats7 = o.stats7;
+        this.stats30 = o.stats30;
+        this.deliveredTb = o.deliveredTb;
+        this.apiKeys = o.security.apiKeys;
+        this.allowlistedIps = o.security.allowlistedIps;
+        this.roles = o.security.roles;
+        this.options = o.options;
+      })
+    );
+  }
+
+  /** Row counts of the datasets; their fields are the same in both modes. */
+  loadDatasets(): Observable<void> {
+    return this.http.get<{ datasets: { id: string; rows: number; refreshed: string }[] }>(`${this.url}/datasets`).pipe(
+      map(({ datasets }) => {
+        for (const d of datasets) {
+          const own = this.dataset(d.id);
+          if (own) [own.rows, own.refreshed] = [d.rows, gulfStamp(d.refreshed)];
+        }
+      })
+    );
+  }
+
+  private toJob(j: JobDto): ExportJob {
+    return {
+      ...j, module: this.dataset(j.datasetId)?.modules[0] ?? j.module, owner: j.owner ?? '—', lastRun: gulfStamp(j.lastRun), nextRun: gulfStamp(j.nextRun),
+      lastError: j.lastError ?? undefined
+    };
+  }
+
+  private toConnection(c: ConnectionDto): ApiConnection {
+    return { ...c, status: c.lastTested ? c.status : 'Not tested', lastTested: gulfStamp(c.lastTested), owner: c.owner ?? '—', syncDelayMin: c.syncDelayMin ?? 0 };
+  }
+
+  /** Why the server cannot write this format or deliver this way; '' when it can. */
+  problem(kind: 'formats' | 'deliveries', value: string): string {
+    return this.options[kind].find((o) => o.value === value)?.problem ?? '';
+  }
+
+  storeJob(d: ExportDraft, saveAsDraft: boolean): Observable<ExportJob> {
+    const body = {
+      name: d.name.trim(), datasetId: d.datasetId, format: d.format, fields: d.fields, filters: d.filters, delivery: d.delivery, target: d.target.trim(),
+      frequency: d.frequency, time: d.time, encrypted: d.encrypted, saveAsDraft
+    };
+    return this.toJobs(d.id ? this.http.put<JobDto>(`${this.url}/jobs/${d.id}`, body) : this.http.post<JobDto>(`${this.url}/jobs`, body));
+  }
+
+  /** Runs, pauses or resumes a job; a run answers when it is delivered or has failed. */
+  jobAction(job: ExportJob, action: 'run' | 'pause' | 'resume'): Observable<ExportJob> {
+    return this.toJobs(this.http.post<JobDto>(`${this.url}/jobs/${job.id}/${action}`, null));
+  }
+
+  removeJob(job: ExportJob): Observable<unknown> {
+    return this.http.delete(`${this.url}/jobs/${job.id}`).pipe(tap(() => (this.jobs = this.jobs.filter((j) => j.id !== job.id))));
+  }
+
+  /** Keeps the list in step with the job the server answered with. */
+  private toJobs(call: Observable<JobDto>): Observable<ExportJob> {
+    return call.pipe(
+      map((dto) => {
+        const job = this.toJob(dto);
+        this.jobs = this.jobs.some((j) => j.id === job.id) ? this.jobs.map((j) => (j.id === job.id ? job : j)) : [job, ...this.jobs];
+        return job;
+      })
+    );
+  }
+
+  /** The secret is never sent: the service has no use for one and stores none. */
+  storeConnection(form: ConnectionForm): Observable<ApiConnection> {
+    return this.http
+      .post<ConnectionDto>(`${this.url}/connections`, { name: form.name.trim(), type: form.type, baseUrl: form.baseUrl.trim().replace(/\/+$/, ''), auth: form.auth })
+      .pipe(
+        map((dto) => this.toConnection(dto)),
+        tap((c) => (this.connections = [...this.connections, c]))
+      );
+  }
+
+  /** Tests a connection; the result carries the server's message. */
+  testStored(con: ApiConnection): Observable<{ connection: ApiConnection; message: string }> {
+    return this.http.post<ConnectionDto>(`${this.url}/connections/${con.id}/test`, null).pipe(
+      map((dto) => {
+        const connection = this.toConnection(dto);
+        this.connections = this.connections.map((c) => (c.id === connection.id ? connection : c));
+        return { connection, message: dto.message ?? '' };
+      })
+    );
+  }
+
+  removeConnection(con: ApiConnection): Observable<unknown> {
+    return this.http.delete(`${this.url}/connections/${con.id}`).pipe(tap(() => (this.connections = this.connections.filter((c) => c.id !== con.id))));
+  }
+
+  /** The first rows of a dataset (at most 25), in the column order of sample(). */
+  previewRows(datasetId: string, fields: string[] | null, filters: ExportDraft['filters'] = []): Observable<(string | number)[][]> {
+    const columns = this.sample(datasetId, fields).header;
+    const cell = (v: string | number | null | undefined) =>
+      typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? (gulfStamp(v) ?? '').slice(0, 10) : (v ?? '');
+    return this.http
+      .post<{ rows: Record<string, string | number | null>[] }>(`${this.url}/datasets/preview`, { datasetId, fields: fields ?? [], filters })
+      .pipe(map((r) => r.rows.map((row) => columns.map((name) => cell(row[name])))));
+  }
 
   dataset(id: string): Dataset | undefined {
     return this.datasets.find((d) => d.id === id);
@@ -104,7 +248,7 @@ export class DataExportService {
       nextRun: null,
       status,
       owner: CURRENT_USER.name,
-      sizeGb: Number(((ds.sizeGb * draft.fields.length) / Math.max(1, this.fields(ds.id).length)).toFixed(2))
+      sizeGb: Number((((ds.sizeGb ?? 0) * draft.fields.length) / Math.max(1, this.fields(ds.id).length)).toFixed(2))
     };
     job.nextRun = this.nextRun(job);
     this.jobs.unshift(job);
@@ -211,14 +355,15 @@ export class DataExportService {
   finishTest(con: ApiConnection): string {
     con.lastTested = localStamp(new Date());
     con.syncDelayMin = 0;
-    if (con.certExpiresInDays <= 30) {
+    if (con.certExpiresInDays !== null && con.certExpiresInDays <= 30) {
       con.status = 'Warning';
       this.log('Connection test', con.name, con.name);
       return `${con.name} responded, but its certificate expires in ${con.certExpiresInDays} days.`;
     }
-    const wasDown = con.uptime < 90;
+    const uptime = con.uptime ?? 100;
+    const wasDown = uptime < 90;
     con.status = 'Connected';
-    con.uptime = wasDown ? 95.0 : Math.min(99.9, Number((con.uptime + 0.1).toFixed(1)));
+    con.uptime = wasDown ? 95.0 : Math.min(99.9, Number((uptime + 0.1).toFixed(1)));
     this.log('Connection test', con.name, con.name);
     return wasDown ? `${con.name} is reachable again.` : `${con.name} connection is healthy.`;
   }

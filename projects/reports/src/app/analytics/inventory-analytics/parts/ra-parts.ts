@@ -114,6 +114,8 @@ export function sortBy<T>(rows: T[], state: SortState): T[] {
   return [...rows].sort((a, b) => {
     const x = a[k];
     const y = b[k];
+    // Rows without a value go last, whichever way the column is sorted
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
     const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
     return c * state.dir;
   });
@@ -127,8 +129,8 @@ export interface KpiCardData {
   id: string;
   label: string;
   value: string;
-  /** Change vs the previous period, in % */
-  delta: number;
+  /** Change vs the previous period, in %; null when there is nothing to compare with */
+  delta: number | null;
   /** Whether an increase is good (green) or bad (red) */
   goodWhenUp: boolean;
   previous: string;

@@ -73,7 +73,7 @@
   </label>
 </div>
 
-@if (!view.monitored.length) {
+@if (!view.monitored.length && loaded) {
   <div class="ra-notice">
     No monitored assets match the selected filters.
     <button type="button" class="btn btn--link" (click)="resetFilters()">Reset filters</button>
@@ -106,7 +106,7 @@
       <section class="widget span-2" id="pa-rul">
         <header class="widget__head">
           <lucide-icon class="widget__grip" [img]="icons.GripVertical" [size]="16" />
-          <h2>Remaining Useful Life Forecast <span class="widget__info" title="Average predicted remaining useful life in hours, with the model's confidence band for critical assets."><lucide-icon [img]="icons.Info" [size]="14" /></span></h2>
+          <h2>Remaining Useful Life Forecast <span class="widget__info" [title]="rulInfo"><lucide-icon [img]="icons.Info" [size]="14" /></span></h2>
           <ra-menu label="Remaining Useful Life Forecast actions" (select)="widgetAction($event, 'rul', 'Remaining Useful Life Forecast', rulTpl)" />
         </header>
         <div class="widget__body"><ng-container [ngTemplateOutlet]="rulTpl" /></div>
@@ -152,11 +152,11 @@
       </section>
       <ng-template #accuracyTpl>
         <div class="pa-accuracy">
-          <ra-gauge-chart [value]="view.accuracy" [target]="accuracyTarget" [display]="view.accuracy + '%'" [caption]="'Model Accuracy · Target ' + accuracyTarget + '%'" [color]="colors.purple" [size]="200" />
+          <ra-gauge-chart [value]="view.accuracy" [target]="accuracyTarget" [display]="pct(view.accuracy)" [caption]="'Model Accuracy · Target ' + accuracyTarget + '%'" [color]="colors.purple" [size]="200" />
           <ul class="pa-metrics">
-            <li><i [style.background]="colors.green"></i><span>Precision</span><strong>{{ view.precision }}%</strong></li>
-            <li><i [style.background]="colors.blue"></i><span>Recall</span><strong>{{ view.recall }}%</strong></li>
-            <li><i [style.background]="colors.orange"></i><span>False Positive Rate</span><strong>{{ view.falsePositiveRate }}%</strong></li>
+            <li><i [style.background]="colors.green"></i><span>Precision</span><strong>{{ pct(view.precision) }}</strong></li>
+            <li><i [style.background]="colors.blue"></i><span>Recall</span><strong>{{ pct(view.recall) }}</strong></li>
+            <li><i [style.background]="colors.orange"></i><span>False Positive Rate</span><strong>{{ pct(view.falsePositiveRate) }}</strong></li>
           </ul>
         </div>
       </ng-template>
@@ -206,9 +206,9 @@
                   <td>{{ a.id }}</td>
                   <td><button type="button" class="link" (click)="showAsset(a)">{{ a.name }}</button></td>
                   <td>{{ a.site.name }}</td>
-                  <td><span class="score" [attr.data-tone]="scoreTone(a.riskScore)">{{ a.riskScore }}</span></td>
+                  <td><span class="score" [attr.data-tone]="scoreTone(a.riskScore)">{{ a.riskScore ?? '—' }}</span></td>
                   <td><span class="pa-window" [class.pa-window--soon]="a.failureWindowDays !== null">{{ windowText(a) }}</span></td>
-                  <td class="num">{{ a.rulHours.toLocaleString('en-US') }} hrs</td>
+                  <td class="num">{{ hoursText(a.rulHours) }}</td>
                   <td>{{ recommendation(a) }}</td>
                   <td>{{ a.owner }}</td>
                   <td><span class="ra-status" [attr.data-tone]="riskTone(a.risk)"><i></i>{{ a.risk }}</span></td>
@@ -262,9 +262,9 @@
                   <td>{{ i + 1 }}</td>
                   <td>{{ m.type }}</td>
                   <td class="num">{{ m.monitored }}</td>
-                  <td class="num">{{ m.accuracy }}%</td>
-                  <td class="num">{{ m.precision }}%</td>
-                  <td class="num">{{ m.recall }}%</td>
+                  <td class="num">{{ pct(m.accuracy) }}</td>
+                  <td class="num">{{ pct(m.precision) }}</td>
+                  <td class="num">{{ pct(m.recall) }}</td>
                   <td><span class="ra-status" [attr.data-tone]="m.status === 'Online' ? 'green' : 'orange'"><i></i>{{ m.status }}</span></td>
                   <td><button type="button" class="btn btn--sm" (click)="showModel(m)">View</button></td>
                 </tr>
@@ -301,7 +301,7 @@
   <ra-detail-dialog [data]="detail" (close)="detail = null" (primary)="detailPrimary()" />
 }
 @if (action) {
-  <ra-action-dialog [request]="action" (close)="action = null" (submitted)="submitAction($event)" />
+  <ra-action-dialog [request]="action" [people]="people" (close)="action = null" (submitted)="submitAction($event)" />
 }
 @if (savingView) {
   <ra-save-view-dialog [taken]="viewNames" (close)="savingView = false" (save)="confirmSaveView($event)" />

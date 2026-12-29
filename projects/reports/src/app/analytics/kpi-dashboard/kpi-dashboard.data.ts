@@ -1,8 +1,8 @@
-import { money } from '../shared/analytics-common';
+import { LIVE, money } from '../shared/analytics-common';
 import { dateFromOffset, formatDate } from '../inspection-analytics/kit/scope';
 
-// KPI catalogue (definitions only) for the KPI Dashboard. Current values, owners and trends come from the
-// reporting API; until it is wired up every catalogue KPI reads 'No Data'.
+// KPI catalogue (definitions only) for the KPI Dashboard. In api mode definitions, values, owners and trends come from
+// api/kpi-dashboard (kpiFromApi); in demo mode every catalogue KPI reads 'No Data'.
 
 export const KPI_MODULES = ['Asset', 'Maintenance', 'Inspection', 'Inventory', 'Operations', 'Compliance', 'Financial'] as const;
 export type KpiModule = (typeof KPI_MODULES)[number];
@@ -23,10 +23,14 @@ export interface KpiDef {
   owner: string;
   /** % change vs the previous period */
   change: number;
+  /** Api mode: false when there is no earlier value to compare with */
+  hasChange?: boolean;
+  /** Api mode: the service's own status */
+  status?: KpiStatus;
   /** Amount accumulates over the period (cost, capex); otherwise a point-in-time figure */
   flow?: boolean;
-  /** Days from today until the owner's next review / action is due */
-  dueInDays: number;
+  /** Days from today until the owner's next review / action is due; null when no date is set */
+  dueInDays: number | null;
   info: string;
   custom?: boolean;
 }
@@ -184,7 +188,7 @@ export function evaluateKpi(def: KpiDef, scope: KpiScope): KpiState {
     changeGood,
     spark,
     attainment: noData ? 0 : attainment(value, target, def.direction),
-    due: noData ? '—' : formatDate(dateFromOffset(def.dueInDays))
+    due: (noData && !LIVE) || def.dueInDays === null ? '—' : formatDate(dateFromOffset(def.dueInDays))
   };
 }
 
@@ -197,4 +201,80 @@ function targetLabel(def: KpiDef, target: number): string {
 function signedText(v: number, digits: number, suffix: string): string {
   const r = Number(v.toFixed(digits));
   return `${r > 0 ? '+' : ''}${r}${suffix}`;
+}
+
+// ===== API =====
+
+/** One row of `view.kpis` of GET api/kpi-dashboard/overview */
+export interface KpiRowDto {
+  id: string;
+  name: string;
+  module: KpiModule;
+  unit: KpiUnit;
+  value: number | null;
+  change: number | null;
+  target: number;
+  direction: KpiDirection;
+  status: KpiStatus;
+  owner: string | null;
+  flow: boolean;
+  dueInDays: number | null;
+  info: string;
+  custom: boolean;
+}
+
+export interface KpiOverviewDto {
+  kpis: KpiRowDto[];
+}
+
+/** One entry of GET api/kpi-dashboard/kpis */
+export interface KpiEntryDto {
+  id: string;
+  dueDate: string | null;
+  enteredValue: number | null;
+}
+
+/** GET api/kpi-dashboard/history */
+export interface KpiHistoryDto {
+  labels: string[];
+  series: { id: string; values: (number | null)[] }[];
+}
+
+/** GET api/kpi-dashboard/boards */
+export interface KpiBoardDto {
+  key: string;
+  label: string;
+  dashboard: string;
+  custom: boolean;
+  ids: string[];
+  items: { id: string; visible: boolean }[];
+}
+
+export function kpiFromApi(k: KpiRowDto): KpiDef {
+  return { ...k, owner: k.owner ?? '', change: k.change ?? 0, hasChange: k.change !== null };
+}
+
+/** The state of a KPI from the API: its own status, "—" where nothing can be compared. */
+export function liveKpi(def: KpiDef, history: (number | null)[]): KpiState {
+  const s = evaluateKpi(def, { share: 1, periodShare: 1, offset: 0 });
+  return {
+    ...s,
+    status: def.status ?? s.status,
+    varianceText: def.target > 0 ? s.varianceText : '—',
+    changeText: def.hasChange ? s.changeText : '',
+    spark: history.filter((v) => v !== null)
+  };
+}
+
+/** Calendar quarters of month labels ("Jan 2026"): label and the indexes of its months. */
+export function quartersOf(labels: string[]): { label: string; at: number[] }[] {
+  const out: { label: string; at: number[] }[] = [];
+  labels.forEach((l, i) => {
+    const d = new Date(`1 ${l}`);
+    const label = `Q${Math.floor(d.getMonth() / 3) + 1} ${d.getFullYear()}`;
+    const last = out[out.length - 1];
+    if (last?.label === label) last.at.push(i);
+    else out.push({ label, at: [i] });
+  });
+  return out;
 }

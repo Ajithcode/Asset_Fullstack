@@ -8,8 +8,8 @@ export interface RaKpi {
   id: string;
   label: string;
   value: string;
-  /** Change vs the previous period, in % */
-  delta: number;
+  /** Change vs the previous period, in %; null shows "—" */
+  delta: number | null;
   /** A falling value is good news (e.g. open work orders, MTTR) */
   lowerIsBetter?: boolean;
   icon: LucideIconData;
@@ -44,7 +44,7 @@ export interface RaInsight {
         <span class="kpi__label">{{ kpi.label }}</span>
         <strong class="kpi__value">{{ kpi.value }}</strong>
         <span class="kpi__delta" [class.kpi__delta--bad]="!good">
-          <lucide-icon [img]="kpi.delta < 0 ? icons.ArrowDown : icons.ArrowUp" [size]="13" />
+          @if (kpi.delta !== null) { <lucide-icon [img]="kpi.delta < 0 ? icons.ArrowDown : icons.ArrowUp" [size]="13" /> }
           {{ deltaText }} <small>vs. previous period</small>
         </span>
       </div>
@@ -59,10 +59,12 @@ export class RaKpiCard {
   @Output() action = new EventEmitter<string>();
 
   get good(): boolean {
-    return this.kpi.lowerIsBetter ? this.kpi.delta <= 0 : this.kpi.delta >= 0;
+    const delta = this.kpi.delta ?? 0;
+    return this.kpi.lowerIsBetter ? delta <= 0 : delta >= 0;
   }
 
   get deltaText(): string {
+    if (this.kpi.delta === null) return '—';
     return `${this.kpi.delta > 0 ? '+' : ''}${Number(this.kpi.delta.toFixed(1))}%`;
   }
 }

@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Check, Info, LucideAngularModule, Play, Plus, Trash2 } from 'lucide-angular';
+import { LIVE } from '../shared/analytics-common';
 import { DatasetField, DeliveryType, ExportDraft, ExportFilter, ExportFormat, ExportJob, Frequency } from './data-export-api.model';
 import { DataExportService } from './data-export-api.service';
 
@@ -295,7 +296,7 @@ export class ExportBuilder {
 
   get datasetSummary(): string {
     const ds = this.service.dataset(this.draft.datasetId);
-    return ds ? `${ds.rows.toLocaleString('en-US')} rows · ${this.allFields.length} fields · refreshed ${ds.refreshed ? ds.refreshed.replace('T', ' ') : '—'}` : '';
+    return ds ? `${ds.rows === null ? '—' : ds.rows.toLocaleString('en-US')} rows · ${this.allFields.length} fields · refreshed ${ds.refreshed ? ds.refreshed.replace('T', ' ') : '—'}` : '';
   }
 
   setDataset(id: string): void {
@@ -381,6 +382,8 @@ export class ExportBuilder {
   }
 
   get deliveryError(): string {
+    const refused = LIVE ? this.service.problem('deliveries', this.draft.delivery) : '';
+    if (refused) return refused;
     const t = this.draft.target.trim();
     switch (this.draft.delivery) {
       case 'S3':
@@ -421,10 +424,16 @@ export class ExportBuilder {
     return this.draft.frequency === 'Weekly' ? `Weekly, ${this.weekday} ${this.clock} (GST)` : `${this.draft.frequency}, ${this.clock} (GST)`;
   }
 
+  /** The server refused the export: the draft stays open with the reason. */
+  showError(message: string): void {
+    this.submitted = true;
+    this.error = message;
+  }
+
   // ----- Navigation & save -----
 
   private stepError(i: number): string {
-    if (i === 0) return this.service.dataset(this.draft.datasetId) ? '' : 'Choose a dataset.';
+    if (i === 0) return this.service.dataset(this.draft.datasetId) ? (LIVE ? this.service.problem('formats', this.draft.format) : '') : 'Choose a dataset.';
     if (i === 1) return this.draft.fields.length ? '' : 'Select at least one field.';
     if (i === 2) return this.filterError();
     if (i === 3) return this.deliveryError || (this.needsTime && !/^\d{2}:\d{2}$/.test(this.clock) ? 'Choose a run time.' : '');

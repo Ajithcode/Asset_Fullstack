@@ -78,8 +78,10 @@
         <span class="kpi__label">{{ k.label }}</span>
         <strong class="kpi__value">{{ k.value }}</strong>
         <span class="kpi__delta" [class.kpi__delta--bad]="!k.good">
-          <lucide-icon [img]="k.delta >= 0 ? icons.ArrowUp : icons.ArrowDown" [size]="13" />
-          {{ k.delta > 0 ? '+' : '' }}{{ k.delta }}%
+          @if (k.delta !== null) {
+            <lucide-icon [img]="k.delta >= 0 ? icons.ArrowUp : icons.ArrowDown" [size]="13" />
+            {{ k.delta > 0 ? '+' : '' }}{{ k.delta }}%
+          } @else { — }
           <small>{{ compare ? 'prev. ' + k.prev : 'vs. previous period' }}</small>
         </span>
       </div>
@@ -99,7 +101,7 @@
   }
 </section>
 
-@if (!assets.length) {
+@if (!assets.length && loaded) {
   <div class="widget empty">
     No connected assets match these filters.
     <button type="button" class="btn btn--link" (click)="resetFilters()">Reset filters</button>
@@ -213,7 +215,7 @@
 
 <ng-template #healthTpl let-size>
   <div class="iot-health">
-    <ra-gauge-chart [value]="sensorHealth" [target]="95" caption="Sensor Health" [color]="sensorHealth >= 95 ? colors.green : colors.orange" [size]="size" />
+    <ra-gauge-chart [value]="sensorHealth" [target]="95" caption="Sensor Health" [color]="(sensorHealth ?? 0) >= 95 ? colors.green : colors.orange" [size]="size" />
     <ul class="iot-health__legend">
       <li><i [style.background]="colors.green"></i><span>Healthy</span><b>{{ num(healthCounts.Healthy) }}</b></li>
       <li><i [style.background]="colors.orange"></i><span>Warning</span><b>{{ num(healthCounts.Warning) }}</b></li>
@@ -293,8 +295,8 @@
             <td>{{ i + 1 }}</td>
             <td>{{ d.type }}</td>
             <td class="num">{{ num(d.connected) }}</td>
-            <td class="num">{{ d.availability }}%</td>
-            <td class="num"><span class="iot-signal" [attr.data-tone]="signalTone(d.signal)"><lucide-icon [img]="icons.Signal" [size]="14" /> {{ d.signal }} dBm</span></td>
+            <td class="num">{{ d.availability === null ? '—' : d.availability + '%' }}</td>
+            <td class="num"><span class="iot-signal" [attr.data-tone]="signalTone(d.signal)"><lucide-icon [img]="icons.Signal" [size]="14" /> {{ d.signal === null ? '—' : d.signal + ' dBm' }}</span></td>
             <td class="num"><span [class.iot-bad]="d.failed > 10">{{ d.failed }}</span></td>
           </tr>
         }
@@ -356,8 +358,8 @@
               <tr>
                 <td>{{ r.site }}</td>
                 <td class="num" [class.iot-col-hi]="breakdown.key === 'connected'">{{ num(r.connected) }}</td>
-                <td class="num" [class.iot-col-hi]="breakdown.key === 'utilization'">{{ r.utilization }}%</td>
-                <td class="num" [class.iot-col-hi]="breakdown.key === 'availability'">{{ r.availability }}%</td>
+                <td class="num" [class.iot-col-hi]="breakdown.key === 'utilization'">{{ r.utilization === null ? '—' : r.utilization + '%' }}</td>
+                <td class="num" [class.iot-col-hi]="breakdown.key === 'availability'">{{ r.availability === null ? '—' : r.availability + '%' }}</td>
                 <td class="num" [class.iot-col-hi]="breakdown.key === 'alerts'">{{ r.alerts }}</td>
               </tr>
             }
@@ -467,7 +469,7 @@
         <div><dt>Last telemetry</dt><dd>{{ telemetryTime(detail.asset.lastSeenMin) }} ({{ agoText(detail.asset.lastSeenMin) }})</dd></div>
         <div><dt>Avg. signal</dt><dd>{{ detail.asset.signal === null ? '—' : detail.asset.signal + ' dBm' }}</dd></div>
         <div><dt>Telemetry availability</dt><dd>{{ detail.asset.availability === null ? '—' : detail.asset.availability + '%' }}</dd></div>
-        <div><dt>Utilization / target</dt><dd>{{ detail.asset.utilization === null ? '—' : detail.utilization + '%' }} / {{ detail.asset.target }}%</dd></div>
+        <div><dt>Utilization / target</dt><dd>{{ detail.asset.utilization === null ? '—' : detail.utilization + '%' }} / {{ detail.asset.target ? detail.asset.target + '%' : '—' }}</dd></div>
       </dl>
       @if (detail.asset.utilization !== null && sparkFor(detail).length) {
         <div class="iot-spark">

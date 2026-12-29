@@ -89,7 +89,7 @@
         <ra-cartesian-chart [labels]="utilLabels" [series]="utilSeries" kind="bar" [stacked]="true" [max]="100" [format]="pct" [showValues]="true"
           [height]="210" yTitle="Utilization (%)" ariaLabel="Warehouse utilization" />
       } @else {
-        <p class="empty">No warehouses for the current filters.</p>
+        <p class="empty">{{ utilEmptyText }}</p>
       }
     </ra-c-widget>
 

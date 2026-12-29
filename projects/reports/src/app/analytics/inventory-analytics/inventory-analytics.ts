@@ -2,11 +2,15 @@ import { Component, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ChartColumnIncreasing, Coins, LucideAngularModule, Package, RefreshCw, Target, TriangleAlert, Warehouse as WarehouseIcon } from 'lucide-angular';
-import { exportTable, money, tablesRequest } from '../shared/analytics-common';
+import {
+  AnalyticsApiService, AnalyticsGroup, PageData, PageFiltersDto, PurchaseLine, filterValue, kpiFigure, optionLabels, orDash, periodQuery
+} from '../shared/analytics-api.service';
+import { LIVE, exportTable, money, tablesRequest } from '../shared/analytics-common';
+import { LivePage } from '../shared/live-page';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, RA_COLORS } from '../shared/charts';
 import {
-  ALL_CATEGORIES, ALL_STATUSES, ALL_STORES, ALL_WAREHOUSES, INV_CATEGORIES, InventoryView, ReorderItem, STOCK_STATUSES, STORES, Supplier,
-  WAREHOUSES, Warehouse, buildInventoryView
+  ALL_CATEGORIES, ALL_STATUSES, ALL_STORES, ALL_WAREHOUSES, INV_CATEGORIES, InventoryLookupsDto, InventoryView, InventoryViewDto, ReorderItem,
+  STOCK_STATUSES, STORES, Supplier, WAREHOUSES, Warehouse, buildInventoryView, mapInventory
 } from './inventory-analytics.data';
 import { ReorderTable, SupplierTable } from './inventory-tables';
 import {
@@ -14,7 +18,8 @@ import {
   RaWidget, fmtInt, previousSeries, siteInScope, sumOf
 } from './parts';
 
-/** Change vs the previous period comes from the inventory API; 0 until it is wired */
+const GROUP: AnalyticsGroup = 'inventory-analytics';
+/** Demo mode only: in api mode the change comes with each figure */
 const KPI_DELTAS = { value: 0, items: 0, turnover: 0, belowReorder: 0, accuracy: 0 };
 const UTIL_LIMIT = 90;
 
@@ -32,7 +37,11 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
   private readonly router = inject(Router);
   protected readonly slug = 'inventory-analytics';
 
-  readonly categories = [ALL_CATEGORIES, ...INV_CATEGORIES];
+  private readonly live = LIVE ? new LivePage<InventoryViewDto>(inject(AnalyticsApiService), GROUP, this, 'inventory analytics') : null;
+  private data: PageData<InventoryViewDto> | null = null;
+  private lookups: InventoryLookupsDto = { warehouses: [], stores: [] };
+
+  categories = [ALL_CATEGORIES, ...INV_CATEGORIES];
   readonly statuses = [ALL_STATUSES, ...STOCK_STATUSES];
   readonly allWarehouses = ALL_WAREHOUSES;
   warehouse = '';
@@ -57,7 +66,61 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
   readonly pct = (v: number) => `${Math.round(v)}%`;
 
   ngOnInit(): void {
+    if (LIVE) {
+      this.requests.filters<PageFiltersDto<InventoryLookupsDto>>(GROUP).subscribe({
+        next: (f) => {
+          this.organizations = optionLabels('All organizations', f.filters['organization']);
+          this.categories = optionLabels(ALL_CATEGORIES, f.filters['category']);
+          this.lookups = f.lookups;
+          this.scopeOptions();
+        },
+        error: (err) => console.warn('[inventory-analytics] filters failed', err)
+      });
+    }
     this.apply();
+  }
+
+  override ngOnDestroy(): void {
+    this.live?.stop();
+    super.ngOnDestroy();
+  }
+
+  override refresh(): void {
+    if (!LIVE) super.refresh();
+    else if (!this.refreshing) this.apply();
+  }
+
+  override saveView(name: string): void {
+    if (this.live) this.live.saveView(name, this.period, this.filterValues, () => super.saveView(name));
+    else super.saveView(name);
+  }
+
+  private get filterValues(): Record<string, string | undefined> {
+    return {
+      organization: filterValue(this.organization), warehouse: filterValue(this.warehouse), store: filterValue(this.store),
+      category: filterValue(this.category), status: filterValue(this.status)
+    };
+  }
+
+  /** Warehouses of the organization and stores of the warehouse picked; a choice no longer offered is cleared. */
+  private scopeOptions(): void {
+    this.warehouseOptions = this.lookups.warehouses
+      .filter((w) => !filterValue(this.organization) || !w.organization || w.organization === this.organization)
+      .map((w) => ({ code: w.code, name: w.name, site: orDash(w.site), share: 0, utilization: null, accuracy: null, turnover: null, belowReorder: 0, keeper: '' }));
+    if (filterValue(this.warehouse) && !this.warehouseOptions.some((w) => w.name === this.warehouse)) this.warehouse = '';
+    const codes = this.warehouseOptions.filter((w) => !filterValue(this.warehouse) || w.name === this.warehouse).map((w) => w.code);
+    this.storeOptions = optionLabels(ALL_STORES, this.lookups.stores.filter((s) => codes.includes(s.warehouse)).map((s) => s.name));
+    if (this.store && !this.storeOptions.includes(this.store)) this.store = '';
+  }
+
+  private show(data: PageData<InventoryViewDto> | null): void {
+    this.data = data;
+    this.view = data
+      ? mapInventory(data, this.period)
+      : buildInventoryView({ period: this.period, organization: '', location: '', warehouse: ALL_WAREHOUSES, store: ALL_STORES, category: '', status: ALL_STATUSES });
+    this.buildKpis(this.view);
+    this.buildCharts(this.view);
+    this.buildInsights(this.view);
   }
 
   get totalItemsText(): string {
@@ -71,6 +134,12 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
 
   /** Recomputes the view whenever a filter changes. */
   apply(): void {
+    if (this.live) {
+      if (this.lookups.warehouses.length) this.scopeOptions();
+      if (!this.view) this.show(null);
+      this.live.load({ ...periodQuery(this.period), ...this.filterValues }, this.compare, (data) => this.show(data));
+      return;
+    }
     this.warehouseOptions = WAREHOUSES.filter((w) => siteInScope(w.site, this.organization, this.location));
     if (this.warehouse && this.warehouse !== ALL_WAREHOUSES && !this.warehouseOptions.some((w) => w.name === this.warehouse)) this.warehouse = '';
     const codes = this.warehouseOptions.filter((w) => !this.warehouse || this.warehouse === ALL_WAREHOUSES || w.name === this.warehouse).map((w) => w.code);
@@ -88,14 +157,31 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
   }
 
   private buildKpis(v: InventoryView): void {
+    if (LIVE) {
+      const kpi = (id: string, label: string, format: (n: number) => string, goodWhenUp: boolean, tone: KpiCardData['tone'], icon: KpiCardData['icon']): KpiCardData => {
+        const f = kpiFigure(this.data?.kpis, id);
+        return { id, label, value: orDash(f.value, format), delta: f.delta, goodWhenUp, previous: orDash(f.previous, format), tone, icon };
+      };
+      this.kpis = [
+        kpi('inventory-value', 'Total Inventory Value', money, true, 'purple', Coins),
+        kpi('stock-items', 'Stock Items', fmtInt, true, 'green', Package),
+        kpi('turnover', 'Inventory Turnover', (n) => `${n.toFixed(1)}x`, true, 'orange', RefreshCw),
+        kpi('below-reorder', 'Items Below Reorder', fmtInt, false, 'red', TriangleAlert),
+        kpi('stock-accuracy', 'Stock Accuracy', (n) => `${n.toFixed(1)}%`, true, 'blue', Target)
+      ];
+      return;
+    }
     const prev = (value: number, delta: number) => value / (1 + delta / 100);
+    const turnover = v.turnover ?? 0;
+    const accuracy = v.accuracy ?? 0;
+    const belowReorder = v.belowReorder ?? 0;
     const d = KPI_DELTAS;
     this.kpis = [
       { id: 'inventory-value', label: 'Total Inventory Value', value: money(v.totalValue), delta: d.value, goodWhenUp: true, previous: money(prev(v.totalValue, d.value)), tone: 'purple', icon: Coins },
       { id: 'stock-items', label: 'Stock Items', value: fmtInt(v.stockItems), delta: d.items, goodWhenUp: true, previous: fmtInt(prev(v.stockItems, d.items)), tone: 'green', icon: Package },
-      { id: 'turnover', label: 'Inventory Turnover', value: `${v.turnover.toFixed(1)}x`, delta: d.turnover, goodWhenUp: true, previous: `${prev(v.turnover, d.turnover).toFixed(1)}x`, tone: 'orange', icon: RefreshCw },
-      { id: 'below-reorder', label: 'Items Below Reorder', value: fmtInt(v.belowReorder), delta: d.belowReorder, goodWhenUp: false, previous: fmtInt(prev(v.belowReorder, d.belowReorder)), tone: 'red', icon: TriangleAlert },
-      { id: 'stock-accuracy', label: 'Stock Accuracy', value: `${v.accuracy.toFixed(1)}%`, delta: d.accuracy, goodWhenUp: true, previous: `${prev(v.accuracy, d.accuracy).toFixed(1)}%`, tone: 'blue', icon: Target }
+      { id: 'turnover', label: 'Inventory Turnover', value: `${turnover.toFixed(1)}x`, delta: d.turnover, goodWhenUp: true, previous: `${prev(turnover, d.turnover).toFixed(1)}x`, tone: 'orange', icon: RefreshCw },
+      { id: 'below-reorder', label: 'Items Below Reorder', value: fmtInt(belowReorder), delta: d.belowReorder, goodWhenUp: false, previous: fmtInt(prev(belowReorder, d.belowReorder)), tone: 'red', icon: TriangleAlert },
+      { id: 'stock-accuracy', label: 'Stock Accuracy', value: `${accuracy.toFixed(1)}%`, delta: d.accuracy, goodWhenUp: true, previous: `${prev(accuracy, d.accuracy).toFixed(1)}%`, tone: 'blue', icon: Target }
     ];
   }
 
@@ -106,8 +192,8 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
       { name: 'Issues', values: v.issues, color: RA_COLORS.red, type: 'line' },
       { name: 'Closing Value', values: v.closing, color: RA_COLORS.purple, type: 'line' }
     ];
-    if (this.compare) {
-      this.trendSeries.push({ name: 'Closing Value (previous period)', values: previousSeries(v.closing, KPI_DELTAS.value), color: RA_COLORS.grey, type: 'line', dashed: true });
+    if (this.compare && (!LIVE || this.data?.compareView)) {
+      this.trendSeries.push({ name: 'Closing Value (previous period)', values: this.data?.compareView?.closing ?? previousSeries(v.closing, KPI_DELTAS.value), color: RA_COLORS.grey, type: 'line', dashed: true });
     }
     this.categorySeries = v.categories
       .map((name, i) => ({ name, values: v.categoryStacks[i], color: v.categoryColors[i], type: 'bar' as const }))
@@ -119,12 +205,13 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
     this.consumptionSeries = v.consumption.map((c, i) => ({ name: c.name, values: c.values, color: lineColors[i] }));
 
     // One stacked series per band so each bar takes its band colour (only one band has a value per bar)
-    this.utilLabels = v.warehouses.map((w) => w.name.replace(/ (Warehouse|Store)$/, '\n$1'));
-    const band = (lo: number, hi: number) => v.warehouses.map((w) => (w.utilization >= lo && w.utilization < hi ? w.utilization : 0));
+    const measured = v.warehouses.flatMap((w) => (w.utilization === null ? [] : [{ name: w.name, utilization: w.utilization }]));
+    this.utilLabels = measured.map((w) => w.name.replace(/ (Warehouse|Store)$/, '\n$1'));
+    const band = (lo: number, hi: number) => measured.map((w) => (w.utilization >= lo && w.utilization < hi ? w.utilization : 0));
     this.utilSeries = [
       { name: 'Normal (< 85%)', values: band(0, 85), color: RA_COLORS.purple, type: 'bar' },
       { name: 'High (85–90%)', values: band(85, UTIL_LIMIT), color: RA_COLORS.orange, type: 'bar' },
-      { name: `Critical (≥ ${UTIL_LIMIT}%)`, values: band(UTIL_LIMIT, 101), color: RA_COLORS.red, type: 'bar' }
+      { name: `Critical (≥ ${UTIL_LIMIT}%)`, values: band(UTIL_LIMIT, Infinity), color: RA_COLORS.red, type: 'bar' }
     ];
   }
 
@@ -132,7 +219,7 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
     const list: InsightCard[] = [];
     this.insights = list;
     if (!v.hasScope) return;
-    const n = v.belowReorder;
+    const n = v.belowReorder ?? v.reorderItems.length;
     list.push(
       n
         ? {
@@ -173,8 +260,15 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
     this.insights = list;
   }
 
-  private get busiestWarehouse(): Warehouse | undefined {
-    return [...this.view.warehouses].sort((a, b) => b.utilization - a.utilization)[0];
+  /** Text of the empty Warehouse Utilization widget. */
+  get utilEmptyText(): string {
+    return this.view.warehouses.length ? 'No warehouse in scope has a capacity set.' : 'No warehouses for the current filters.';
+  }
+
+  private get busiestWarehouse(): (Warehouse & { utilization: number }) | undefined {
+    return this.view.warehouses
+      .flatMap((w) => (w.utilization === null ? [] : [{ ...w, utilization: w.utilization }]))
+      .sort((a, b) => b.utilization - a.utilization)[0];
   }
 
   // ===== Insight + table actions =====
@@ -201,7 +295,7 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
           columns: ['Item Code', 'Item Name', 'Category', 'Warehouse', 'Store', 'Qty', 'Value (AED)', 'Days Since Issue'],
           numeric: [5, 6, 7],
           rows: [...v.slowItems].sort((a, b) => b.value - a.value)
-            .map((x) => [x.code, x.name, x.category, x.warehouseName, x.store, x.quantity, fmtInt(x.value), x.daysSinceIssue]),
+            .map((x) => [x.code, x.name, x.category, x.warehouseName, x.store, x.quantity, fmtInt(x.value), orDash(x.daysSinceIssue)]),
           fileName: 'slow-moving-stock.csv'
         });
         break;
@@ -223,16 +317,20 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
       subtitle: this.scopeText,
       columns: ['Item Code', 'Item Name', 'Category', 'Warehouse', 'Store', 'Available', 'Reorder Level', 'Days of Cover', 'Lead Time (days)', 'Supplier', 'Risk'],
       numeric: [5, 6, 7, 8],
-      rows: [...rows].sort((a, b) => a.riskRank - b.riskRank || a.daysCover - b.daysCover)
-        .map((r) => [r.code, r.name, r.category, r.warehouseName, r.store, r.available, r.reorderLevel, r.daysCover, r.leadTime, r.supplier, r.risk]),
+      rows: [...rows].sort((a, b) => a.riskRank - b.riskRank || (a.daysCover ?? Infinity) - (b.daysCover ?? Infinity) || 0)
+        .map((r) => [r.code, r.name, r.category, r.warehouseName, r.store, r.available, r.reorderLevel, orDash(r.daysCover), orDash(r.leadTime), r.supplier, r.risk]),
       fileName: 'items-below-reorder.csv'
     });
   }
 
   private requestFor(rows: ReorderItem[]): void {
     const qty = sumOf(rows.map((r) => r.reorderLevel * 2 - r.available));
-    const suppliers = [...new Set(rows.map((r) => r.supplier))];
-    this.openPurchaseRequest(`${rows.length} items below reorder level`, qty, suppliers.length === 1 ? suppliers[0] : 'Multiple suppliers');
+    const suppliers = [...new Set(rows.map((r) => (LIVE && r.supplier === '—' ? '' : r.supplier)))];
+    this.openPurchaseRequest(`${rows.length} items below reorder level`, qty, suppliers.length === 1 ? suppliers[0] : 'Multiple suppliers', 'High', rows.map((r) => this.orderLine(r)));
+  }
+
+  private orderLine(r: ReorderItem): PurchaseLine {
+    return { itemId: r.itemId ?? '', reorderLevelId: r.reorderLevelId ?? null, quantity: r.reorderLevel * 2 - r.available };
   }
 
   private showWarehouse(): void {
@@ -243,8 +341,8 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
       subtitle: w.site,
       items: [
         { label: 'Utilization', value: `${w.utilization}% of capacity` },
-        { label: 'Stores', value: STORES.filter((s) => s.warehouse === w.code).map((s) => s.name).join(', ') },
-        { label: 'Stock accuracy', value: `${w.accuracy}%` },
+        { label: 'Stores', value: (LIVE ? this.lookups.stores : STORES).filter((s) => s.warehouse === w.code).map((s) => s.name).join(', ') || (LIVE ? '—' : '') },
+        { label: 'Stock accuracy', value: orDash(w.accuracy, (x) => `${x}%`) },
         { label: 'Items below reorder', value: String(this.view.reorderItems.filter((r) => r.warehouse === w.code).length) },
         { label: 'Storekeeper', value: w.keeper }
       ]
@@ -252,7 +350,7 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
   }
 
   createRequest(r: ReorderItem): void {
-    this.openPurchaseRequest(`${r.code} · ${r.name}`, r.reorderLevel * 2 - r.available, r.supplier, r.risk === 'Low' ? 'Medium' : r.risk);
+    this.openPurchaseRequest(`${r.code} · ${r.name}`, r.reorderLevel * 2 - r.available, LIVE && r.supplier === '—' ? '' : r.supplier, r.risk === 'Low' ? 'Medium' : r.risk, [this.orderLine(r)]);
   }
 
   viewItem(r: ReorderItem): void {
@@ -261,8 +359,8 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
       subtitle: `${r.category} · ${r.warehouseName} / ${r.store}`,
       items: [
         { label: 'Available', value: `${r.available} (reorder level ${r.reorderLevel})` },
-        { label: 'Days of cover', value: `${r.daysCover} days` },
-        { label: 'Lead time', value: `${r.leadTime} days` },
+        { label: 'Days of cover', value: orDash(r.daysCover, (x) => `${x} days`) },
+        { label: 'Lead time', value: orDash(r.leadTime, (x) => `${x} days`) },
         { label: 'Risk', value: r.critical ? `${r.risk} · critical spare` : r.risk },
         { label: 'Unit cost', value: money(r.unitCost) },
         { label: 'Supplier', value: r.supplier },
@@ -277,8 +375,8 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
       subtitle: `Main category: ${s.category}`,
       items: [
         { label: 'Items supplied', value: fmtInt(s.items) },
-        { label: 'On-time delivery', value: `${s.onTime}%` },
-        { label: 'Fill rate', value: `${s.fillRate}%` },
+        { label: 'On-time delivery', value: orDash(s.onTime, (x) => `${x}%`) },
+        { label: 'Fill rate', value: orDash(s.fillRate, (x) => `${x}%`) },
         { label: 'Open purchase orders', value: String(s.openPos) },
         { label: 'Items below reorder', value: String(this.view.reorderItems.filter((r) => r.supplier === s.name).length) }
       ]
@@ -300,12 +398,12 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
 
   exportReorder(): void {
     exportTable('inventory-items-below-reorder.csv', ['Item Code', 'Item Name', 'Category', 'Warehouse', 'Store', 'Available', 'Reorder Level', 'Lead Time (days)', 'Supplier', 'Risk'],
-      this.view.reorderItems.map((r) => [r.code, r.name, r.category, r.warehouseName, r.store, r.available, r.reorderLevel, r.leadTime, r.supplier, r.risk]));
+      this.view.reorderItems.map((r) => [r.code, r.name, r.category, r.warehouseName, r.store, r.available, r.reorderLevel, orDash(r.leadTime), r.supplier, r.risk]));
   }
 
   exportSuppliers(): void {
     exportTable('inventory-top-suppliers.csv', ['Supplier', 'Category', 'Items', 'On-Time Delivery %', 'Fill Rate %', 'Open POs'],
-      this.view.suppliers.map((s) => [s.name, s.category, s.items, s.onTime, s.fillRate, s.openPos]));
+      this.view.suppliers.map((s) => [s.name, s.category, s.items, orDash(s.onTime), orDash(s.fillRate), s.openPos]));
   }
 
   private exportSeries(file: string, series: ChartSeries[]): void {
@@ -330,6 +428,6 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
   }
 
   exportUtilization(): void {
-    exportTable('warehouse-utilization.csv', ['Code', 'Warehouse', 'Site', 'Utilization %'], this.view.warehouses.map((w) => [w.code, w.name, w.site, w.utilization]));
+    exportTable('warehouse-utilization.csv', ['Code', 'Warehouse', 'Site', 'Utilization %'], this.view.warehouses.map((w) => [w.code, w.name, w.site, orDash(w.utilization)]));
   }
 }

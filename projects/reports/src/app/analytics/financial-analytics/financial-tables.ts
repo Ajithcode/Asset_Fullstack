@@ -1,5 +1,6 @@
 import { Component, ElementRef, EventEmitter, HostListener, Input, OnChanges, Output, inject } from '@angular/core';
 import { ArrowUpDown, Ellipsis, LucideAngularModule } from 'lucide-angular';
+import { orDash } from '../shared/analytics-api.service';
 import { SortState, sortBy, toggleSort } from '../inventory-analytics/parts/ra-parts';
 import { CostAsset, CostCenterRow, Currency, moneyIn, toCurrency } from './financial-analytics.data';
 
@@ -101,7 +102,7 @@ export class CostAssetTable implements OnChanges {
   }
 
   perHour(a: CostAsset): string {
-    return `${this.currency} ${toCurrency(a.costPerHour, this.currency).toFixed(2)}`;
+    return orDash(a.costPerHour, (x) => `${this.currency} ${toCurrency(x, this.currency).toFixed(2)}`);
   }
 
   toggleMenu(i: number): void {
@@ -153,7 +154,7 @@ export class CostAssetTable implements OnChanges {
               <td class="num">{{ fmt(r.budget) }}</td>
               <td class="num">{{ fmt(r.actual) }}</td>
               <td class="num" [class.raf-over]="r.variance > 0" [class.raf-under]="r.variance <= 0">{{ variance(r) }}</td>
-              <td class="num">{{ r.utilization.toFixed(0) }}%</td>
+              <td class="num">{{ utilization(r) }}</td>
               <td><span class="pill" [attr.data-tone]="tone(r.status)">{{ r.status }}</span></td>
             </tr>
           } @empty {
@@ -192,6 +193,10 @@ export class CostCenterTable implements OnChanges {
 
   fmt(aed: number): string {
     return moneyIn(aed, this.currency);
+  }
+
+  utilization(r: CostCenterRow): string {
+    return orDash(r.utilization, (x) => `${x.toFixed(0)}%`);
   }
 
   variance(r: CostCenterRow): string {

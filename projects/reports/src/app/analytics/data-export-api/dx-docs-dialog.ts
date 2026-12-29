@@ -1,5 +1,7 @@
 import { Component, EventEmitter, Output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { environment } from 'shared-ui';
+import { LIVE } from '../shared/analytics-common';
 
 interface Endpoint {
   method: 'GET' | 'POST';
@@ -7,7 +9,7 @@ interface Endpoint {
   text: string;
 }
 
-/** Reporting API quick reference (DEMO MODE text; the real reference ships with the reporting API). */
+/** Reporting API quick reference (in demo mode the planned one, in api mode the endpoints of this service). */
 @Component({
   standalone: true,
   selector: 'dx-docs-dialog',
@@ -18,8 +20,8 @@ interface Endpoint {
       <div class="dialog dialog--wide" role="dialog" aria-modal="true" aria-labelledby="dx-docs-title" (click)="$event.stopPropagation()">
         <h2 id="dx-docs-title">Reporting API &amp; Data Export — Documentation</h2>
         <p>
-          DEMO MODE: endpoints below describe the planned Asset360 reporting API. Base URL
-          <code class="dx-mono">https://api.asset360.purpleiq.com</code>. All calls use HTTPS and an
+          {{ intro }}
+          <code class="dx-mono">{{ base }}</code>. All calls use HTTPS and an
           <code class="dx-mono">Authorization: Bearer &lt;token&gt;</code> header — never put keys in the URL.
         </p>
         <table class="table dx-docs">
@@ -37,8 +39,12 @@ interface Endpoint {
         <h3 class="dx-h3">Example</h3>
         <pre class="dx-code">{{ example }}</pre>
         <p class="muted dx-small">
-          Formats: csv, xlsx, json, parquet. Responses are paginated (<code class="dx-mono">?page=1&amp;pageSize=500</code>), times are
-          ISO 8601 in Asia/Dubai, amounts in AED. Rate limit: 600 requests/minute per key.
+          @if (live) {
+            Formats: csv, xlsx, json. Times are ISO 8601 in UTC, schedules in Asia/Dubai, amounts in AED.
+          } @else {
+            Formats: csv, xlsx, json, parquet. Responses are paginated (<code class="dx-mono">?page=1&amp;pageSize=500</code>), times are
+            ISO 8601 in Asia/Dubai, amounts in AED. Rate limit: 600 requests/minute per key.
+          }
           API keys, IP allowlist and roles are managed in
           <a class="link" routerLink="/administration/integration-api" (click)="closed.emit()">Administration › Integration &amp; API</a>.
         </p>
@@ -52,7 +58,19 @@ interface Endpoint {
 export class DocsDialog {
   @Output() closed = new EventEmitter<void>();
 
-  readonly endpoints: Endpoint[] = [
+  readonly live = LIVE;
+  readonly base = LIVE ? new URL(environment.reportAnalyticsApiUrl, location.origin).href.replace(/\/$/, '') : 'https://api.asset360.purpleiq.com';
+  readonly intro = LIVE ? 'Endpoints of the Asset360 data export API. Base URL' : 'DEMO MODE: endpoints below describe the planned Asset360 reporting API. Base URL';
+
+  readonly endpoints: Endpoint[] = LIVE ? [
+    { method: 'GET', path: '/api/data-export/datasets', text: 'List datasets with their fields and row counts.' },
+    { method: 'POST', path: '/api/data-export/datasets/preview', text: 'The first 25 rows of a dataset, with the fields and filters you choose.' },
+    { method: 'GET', path: '/api/data-export/jobs', text: 'List export jobs and their last run.' },
+    { method: 'POST', path: '/api/data-export/jobs/{id}/run', text: 'Run an export job now; answers when it is delivered or has failed.' },
+    { method: 'GET', path: '/api/data-export/jobs/{id}/runs', text: 'The last 100 runs of an export job.' },
+    { method: 'GET', path: '/api/data-export/jobs/{id}/download', text: 'Download the export file, built from the data as it is now.' },
+    { method: 'GET', path: '/api/data-export/logs?limit=200', text: 'The latest access log entries.' }
+  ] : [
     { method: 'GET', path: '/api/v1/reports', text: 'List standard and custom reports you can access.' },
     { method: 'GET', path: '/api/v1/reports/{id}/export?format=csv', text: 'Download a report in csv, xlsx, json or parquet.' },
     { method: 'GET', path: '/api/v1/datasets', text: 'List datasets with their fields and refresh time.' },
@@ -62,7 +80,11 @@ export class DocsDialog {
     { method: 'GET', path: '/api/v1/exports/{id}/runs/{runId}', text: 'Run status and download link (valid 15 minutes).' }
   ];
 
-  readonly example = [
+  readonly example = LIVE ? [
+    'curl -H "Authorization: Bearer $ASSET360_TOKEN" \\',
+    `  "${this.base}/api/data-export/jobs/EXP-0001/download" \\`,
+    '  -o export.csv'
+  ].join('\n') : [
     'curl -H "Authorization: Bearer $ASSET360_TOKEN" \\',
     '  "https://api.asset360.purpleiq.com/api/v1/reports/RPT-0012/export?format=csv" \\',
     '  -o asset-register.csv',

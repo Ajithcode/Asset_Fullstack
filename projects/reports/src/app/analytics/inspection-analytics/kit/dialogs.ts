@@ -1,7 +1,7 @@
 import { Component, EventEmitter, HostListener, Input, OnInit, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
-import { RA_PEOPLE, tableSource } from '../../shared/analytics-common';
+import { LIVE, RA_USERS, tableSource } from '../../shared/analytics-common';
 import { ExportMenu, ExportRequest } from 'shared-ui';
 
 // Dialogs shared by the Inspection, Compliance and KPI dashboards. Each closes on Escape or a backdrop click.
@@ -59,7 +59,7 @@ export interface ActionPlan {
           <label for="rak-plan-notes">Notes</label>
           <textarea id="rak-plan-notes" name="notes" maxlength="500" [(ngModel)]="plan.notes"></textarea>
         </div>
-        <p class="muted rak-demo">DEMO MODE: the plan is not sent to the corrective action register yet.</p>
+        @if (demo) { <p class="muted rak-demo">DEMO MODE: the plan is not sent to the corrective action register yet.</p> }
         <div class="dialog__actions">
           <button type="button" class="btn" (click)="closed.emit()">Cancel</button>
           <button type="submit" class="btn btn--primary">Create action plan</button>
@@ -76,7 +76,8 @@ export class RaActionPlanDialog implements OnInit {
   @Output() saved = new EventEmitter<ActionPlan>();
   @Output() closed = new EventEmitter<void>();
 
-  readonly people = RA_PEOPLE;
+  readonly demo = !LIVE;
+  readonly people = RA_USERS;
   readonly priorities = ['Critical', 'High', 'Medium', 'Low'];
   readonly today = new Date().toISOString().slice(0, 10);
   plan: ActionPlan = { title: '', owner: '', due: '', priority: '', notes: '' };
@@ -335,7 +336,7 @@ export class RaShareDialog {
   tried = false;
 
   get available(): string[] {
-    return RA_PEOPLE.filter((p) => !this.selected.includes(p));
+    return RA_USERS.filter((p) => !this.selected.includes(p));
   }
 
   add(person: string): void {

@@ -164,7 +164,7 @@ export abstract class ScopedAnalyticsPage extends AnalyticsPage {
   }
 
   exportKpis(): void {
-    exportTable(`${this.fileStem}-kpis.csv`, ['KPI', 'Value', 'Change vs previous period (%)', 'Period'], this.kpis.map((k) => [k.label, k.value, k.delta, this.periodLabel]));
+    exportTable(`${this.fileStem}-kpis.csv`, ['KPI', 'Value', 'Change vs previous period (%)', 'Period'], this.kpis.map((k) => [k.label, k.value, k.delta ?? '—', this.periodLabel]));
     this.notify('KPI summary exported.');
   }
 

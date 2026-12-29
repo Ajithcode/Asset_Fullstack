@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit } from '@angular/core';
+import { Component, HostListener, OnInit, inject } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -7,13 +7,20 @@ import {
   LucideAngularModule, Maximize2, RadioTower, RefreshCw, Signal, TriangleAlert, Wifi, X
 } from 'lucide-angular';
 import { ExportFormat, ExportMenu, ExportRequest } from 'shared-ui';
-import { AnalyticsPage, RA_CATEGORIES, exportTable, percent, tablesRequest, withExportFormat } from '../shared/analytics-common';
+import {
+  AnalyticsApiService, AnalyticsGroup, PageData, PageFiltersDto, filterValue, kpiFigure, optionLabels, orDash, periodQuery
+} from '../shared/analytics-api.service';
+import { LivePage } from '../shared/live-page';
+import { AnalyticsPage, LIVE, RA_CATEGORIES, exportTable, percent, tablesRequest, withExportFormat } from '../shared/analytics-common';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, GaugeChart, RA_COLORS, Sparkline } from '../shared/charts';
 import { IotActionPlanDialog, ActionPlan } from './iot-action-plan/iot-action-plan';
 import { IotSiteMap, MapPoint } from './iot-site-map/iot-site-map';
 import {
-  CONNECTIVITY, Connectivity, DEVICE_TYPES, IOT_ALERTS, IOT_ASSETS, IOT_SITES, IotAlert, IotAsset, agoText, telemetryTime
+  CONNECTIVITY, Connectivity, DEVICE_TYPES, IOT_ALERTS, IOT_ASSETS, IOT_SITES, IotAlert, IotAsset, IotLive, IotSite,
+  IotViewDto, agoText, mapIot, telemetryTime
 } from './iot-utilization.data';
+
+const GROUP: AnalyticsGroup = 'iot-utilization-analytics';
 
 type KpiKey = 'connected' | 'utilization' | 'availability' | 'alerts';
 export type WidgetKey = 'trend' | 'telemetry' | 'connectivity' | 'category' | 'health' | 'events' | 'map' | 'variance' | 'devices';
@@ -26,7 +33,8 @@ interface Kpi {
   label: string;
   value: string;
   prev: string;
-  delta: number;
+  /** null: nothing to compare with */
+  delta: number | null;
   /** Is the change an improvement? (fewer alerts is good) */
   good: boolean;
   tone: string;
@@ -43,8 +51,8 @@ interface UtilRow {
 interface DeviceRow {
   type: string;
   connected: number;
-  availability: number;
-  signal: number;
+  availability: number | null;
+  signal: number | null;
   failed: number;
 }
 
@@ -59,8 +67,8 @@ interface Insight {
 interface SiteRow {
   site: string;
   connected: number;
-  utilization: number;
-  availability: number;
+  utilization: number | null;
+  availability: number | null;
   alerts: number;
 }
 
@@ -112,8 +120,8 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
     RadioTower, RefreshCw, Signal, TriangleAlert, Wifi, X
   };
   readonly colors = RA_COLORS;
-  readonly categories = ['All categories', ...RA_CATEGORIES];
-  readonly deviceTypes = ['All device types', ...DEVICE_TYPES];
+  categories = ['All categories', ...RA_CATEGORIES];
+  deviceTypes = ['All device types', ...DEVICE_TYPES];
   readonly statuses = ['All statuses', ...CONNECTIVITY];
   readonly titles = WIDGET_TITLES;
   readonly telemetryTime = telemetryTime;
@@ -124,6 +132,13 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   deviceType = '';
   connectivity = '';
   compare = false;
+
+  private readonly live = LIVE ? new LivePage<IotViewDto>(inject(AnalyticsApiService), GROUP, this, 'IoT analytics') : null;
+  private readonly api = inject(AnalyticsApiService);
+  private data: PageData<IotViewDto> | null = null;
+  private shown: IotLive | null = null;
+  /** The first response has arrived (the empty notice waits for it) */
+  loaded = !LIVE;
 
   // Live data: "Updated n sec ago" ticks every second; auto refresh nudges the live numbers every 30 s
   autoRefresh = true;
@@ -144,7 +159,7 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   categorySeries: ChartSeries[] = [];
   connectivitySlices: ChartSlice[] = [];
   healthCounts = { Healthy: 0, Warning: 0, Failed: 0 };
-  sensorHealth = 0;
+  sensorHealth: number | null = 0;
   mapPoints: MapPoint[] = [];
   mapLegend = { online: 0, intermittent: 0, offline: 0 };
   deviceRows: DeviceRow[] = [];
@@ -168,13 +183,25 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   viewTried = false;
 
   ngOnInit(): void {
-    this.recompute();
+    if (LIVE) {
+      this.api.filters<PageFiltersDto>(GROUP).subscribe({
+        next: ({ filters: f }) => {
+          this.organizations = optionLabels('All organizations', f['organization']);
+          this.locations = optionLabels('All locations', f['location']);
+          this.categories = optionLabels('All categories', f['category']);
+          this.deviceTypes = optionLabels('All device types', f['deviceType']);
+        },
+        error: (err) => console.warn('[iot-utilization-analytics] filters failed', err)
+      });
+    }
+    this.reload();
     this.secondTimer = setInterval(() => this.updatedSeconds++, 1000);
     this.setAutoRefresh(this.autoRefresh);
   }
 
   override ngOnDestroy(): void {
     super.ngOnDestroy();
+    this.live?.stop();
     if (this.secondTimer) clearInterval(this.secondTimer);
     if (this.autoTimer) clearInterval(this.autoTimer);
   }
@@ -186,6 +213,10 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   }
 
   override refresh(): void {
+    if (this.live) {
+      if (!this.refreshing) this.load();
+      return;
+    }
     super.refresh();
     this.liveTick();
   }
@@ -196,14 +227,42 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
     this.autoTimer = on ? setInterval(() => this.liveTick(), AUTO_REFRESH_MS) : null;
   }
 
-  // Re-aggregates the view model (live telemetry will come from the IoT API once wired)
+  // Api mode reloads the figures; demo mode re-aggregates the view model
   private liveTick(): void {
+    if (this.live) {
+      if (!this.refreshing) this.load(true);
+      return;
+    }
     this.updatedSeconds = 0;
     this.recompute();
   }
 
   onFilterChange(): void {
+    this.reload();
+  }
+
+  private reload(): void {
     this.recompute();
+    if (this.live) this.load();
+  }
+
+  private get filterValues(): Record<string, string | undefined> {
+    return {
+      organization: filterValue(this.organization), location: filterValue(this.location), category: filterValue(this.category),
+      deviceType: filterValue(this.deviceType), connectivity: filterValue(this.connectivity)
+    };
+  }
+
+  /** `keep`: an automatic refresh that fails leaves the last figures on screen, with their age. */
+  private load(keep = false): void {
+    this.live?.load({ ...periodQuery(this.period), ...this.filterValues }, false, (data) => {
+      if (!data && keep) return;
+      this.data = data;
+      this.shown = data && mapIot(data);
+      this.loaded = true;
+      if (data) this.updatedSeconds = 0;
+      this.recompute();
+    });
   }
 
   resetFilters(): void {
@@ -213,7 +272,7 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
     this.category = '';
     this.deviceType = '';
     this.connectivity = '';
-    this.recompute();
+    this.reload();
   }
 
   toggleCompare(): void {
@@ -230,10 +289,15 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
       && (!this.connectivity || this.connectivity === this.statuses[0] || a.status === this.connectivity);
   }
 
+  private get sites(): IotSite[] {
+    return LIVE ? this.shown?.sites ?? [] : IOT_SITES;
+  }
+
+  /** Rebuilds the view model; in api mode the service has already applied the filters. */
   private recompute(): void {
-    this.assets = IOT_ASSETS.filter((a) => this.matches(a));
+    this.assets = LIVE ? this.shown?.assets ?? [] : IOT_ASSETS.filter((a) => this.matches(a));
     const inScope = new Set(this.assets);
-    this.alerts = IOT_ALERTS.filter((al) => inScope.has(al.asset));
+    this.alerts = LIVE ? this.shown?.alerts ?? [] : IOT_ALERTS.filter((al) => inScope.has(al.asset));
     this.utilRows = this.assets
       .filter((a) => a.utilization !== null)
       .map((a) => {
@@ -242,7 +306,7 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
       });
 
     const avgUtil = round1(avg(this.utilRows.map((r) => r.utilization)));
-    const avgAvail = this.availabilityOf(this.assets);
+    const avgAvail = this.availabilityOf(this.assets) ?? 0;
     // Period-over-period change needs previous-period figures from the API; none available yet
     const [dConn, dUtil, dAvail, dAlerts] = [0, 0, 0, 0];
     const none = this.assets.length === 0;
@@ -253,6 +317,7 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
       { key: 'availability', label: 'Telemetry Availability', value: none ? '—' : percent(avgAvail), prev: percent(prev(avgAvail, dAvail)), delta: dAvail, good: dAvail >= 0, tone: 'blue', icon: RadioTower },
       { key: 'alerts', label: 'Active IoT Alerts', value: String(this.alerts.length), prev: String(Math.round(prev(this.alerts.length, dAlerts))), delta: dAlerts, good: dAlerts <= 0, tone: 'red', icon: TriangleAlert }
     ];
+    if (LIVE) this.kpis = this.kpis.map((k) => this.liveKpi(k));
 
     this.buildTrends();
     this.buildDistribution();
@@ -261,14 +326,28 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
     this.buildInsights();
   }
 
-  private availabilityOf(assets: IotAsset[]): number {
+  private liveKpi(k: Kpi): Kpi {
+    const f = kpiFigure(this.data?.kpis, k.key);
+    const text = (v: number) => (k.key === 'utilization' || k.key === 'availability' ? percent(v) : this.num(v));
+    return { ...k, value: orDash(f.value, text), prev: orDash(f.previous, text), delta: f.delta, good: !f.delta || f.delta > 0 === (k.key !== 'alerts') };
+  }
+
+  private availabilityOf(assets: IotAsset[]): number | null {
     const values = assets.filter((a) => a.availability !== null).map((a) => a.availability ?? 0);
-    if (!values.length) return 0;
+    if (!values.length) return null;
     return round1(Math.min(100, avg(values)));
   }
 
-  /** Utilization, telemetry and event trends: no time-series source yet, so these charts render empty. */
+  /** Utilization, telemetry and event trends; demo mode has none, so these charts render empty. */
   private buildTrends(): void {
+    if (this.shown) {
+      const { labels, utilization, telemetry, events } = this.shown;
+      this.trendLabels = labels;
+      this.trendSeries = utilization.map((s, i) => ({ ...s, color: i ? RA_COLORS.green : RA_COLORS.purple, dashed: i > 0 }));
+      this.telemetrySeries = telemetry.map((s, i) => ({ ...s, color: i ? RA_COLORS.orange : RA_COLORS.blue }));
+      this.eventSeries = events.map((s) => ({ ...s, color: s.name === 'Critical' ? RA_COLORS.red : RA_COLORS.orange }));
+      return;
+    }
     this.trendLabels = [];
     this.trendSeries = [];
     this.telemetrySeries = [];
@@ -278,7 +357,8 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   private buildDistribution(): void {
     this.connectivitySlices = CONNECTIVITY.map((s) => ({ name: s, value: this.assets.filter((a) => a.status === s).length, color: STATUS_COLORS[s] }));
 
-    const cats = RA_CATEGORIES.filter((c) => this.utilRows.some((r) => r.asset.category === c));
+    const known = LIVE ? [...new Set(this.utilRows.map((r) => r.asset.category))].filter((c) => c !== '—').sort() : RA_CATEGORIES;
+    const cats = known.filter((c) => this.utilRows.some((r) => r.asset.category === c));
     this.categoryLabels = cats;
     this.categorySeries = [
       { name: 'Utilization', values: cats.map((c) => round1(avg(this.utilRows.filter((r) => r.asset.category === c).map((r) => r.utilization)))), color: RA_COLORS.purple, type: 'bar' },
@@ -291,13 +371,15 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
       Failed: this.assets.filter((a) => a.health === 'Failed').length
     };
     // Sensor health = share of sensors still reporting usable readings (healthy or warning)
-    this.sensorHealth = this.assets.length ? round1(((this.healthCounts.Healthy + this.healthCounts.Warning) / this.assets.length) * 100) : 0;
+    const usable = this.healthCounts.Healthy + this.healthCounts.Warning;
+    const sensors = LIVE ? usable + this.healthCounts.Failed : this.assets.length;
+    this.sensorHealth = sensors ? round1((usable / sensors) * 100) : LIVE ? null : 0;
   }
 
   private buildMap(): void {
     const points: MapPoint[] = [];
     const legend = { online: 0, intermittent: 0, offline: 0 };
-    IOT_SITES.forEach((site) => {
+    this.sites.forEach((site) => {
       const here = this.assets.filter((a) => a.site === site.name);
       const online = here.filter((a) => a.status === 'Online').length;
       const intermittent = here.filter((a) => a.status === 'Intermittent').length;
@@ -305,42 +387,50 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
       legend.online += online;
       legend.intermittent += intermittent;
       legend.offline += offline;
+      const { lat, lng } = site;
+      if (lat === null || lng === null) return;
       // One pin per status cluster, nudged apart so they don't overlap
-      if (online) points.push({ lat: site.lat, lng: site.lng, color: RA_COLORS.green, label: `${site.name}: ${online} online` });
-      if (intermittent) points.push({ lat: site.lat + 0.09, lng: site.lng + 0.1, color: RA_COLORS.orange, label: `${site.name}: ${intermittent} intermittent` });
-      if (offline) points.push({ lat: site.lat - 0.08, lng: site.lng + 0.12, color: RA_COLORS.red, label: `${site.name}: ${offline} offline` });
+      if (online) points.push({ lat, lng, color: RA_COLORS.green, label: `${site.name}: ${online} online` });
+      if (intermittent) points.push({ lat: lat + 0.09, lng: lng + 0.1, color: RA_COLORS.orange, label: `${site.name}: ${intermittent} intermittent` });
+      if (offline) points.push({ lat: lat - 0.08, lng: lng + 0.12, color: RA_COLORS.red, label: `${site.name}: ${offline} offline` });
     });
     this.mapPoints = points;
     this.mapLegend = legend;
   }
 
   private buildDevices(): void {
-    this.deviceRows = DEVICE_TYPES.map((type) => {
+    const types = LIVE ? [...new Set([...DEVICE_TYPES, ...this.assets.map((a) => a.deviceType)])] : DEVICE_TYPES;
+    this.deviceRows = types.map((type) => {
       const list = this.assets.filter((a) => a.deviceType === type);
       const signals = list.filter((a) => a.signal !== null).map((a) => a.signal ?? 0);
       return {
         type,
         connected: list.length,
         availability: this.availabilityOf(list),
-        signal: Math.round(avg(signals)),
+        signal: signals.length ? Math.round(avg(signals)) : null,
         failed: list.filter((a) => a.health === 'Failed').length
       };
     }).filter((r) => r.connected > 0);
   }
 
   private buildInsights(): void {
-    const alertAssets = new Set(this.alerts.map((a) => a.asset)).size;
+    const alertAssets = new Set(this.alerts.map((a) => (LIVE ? a.asset.name : a.asset))).size;
+    const kinds = [...new Set(this.alerts.map((a) => a.type.toLowerCase()))].slice(0, 3).join(', ');
     const below = this.belowTarget;
     const belowCats = new Set(below.map((r) => r.asset.category)).size;
-    const vib = this.alerts.filter((a) => a.type === 'Abnormal vibration');
+    const vib = this.alerts.filter((a) => this.isVibration(a));
     const vibAssets = new Set(vib.map((a) => a.asset)).size;
     const offline = this.offline24h.length;
     const list: Insight[] = [];
-    if (this.alerts.length) list.push({ key: 'alerts', tone: 'red', view: 'View alerts', title: `${this.alerts.length} active IoT alerts require review`, text: `${this.alerts.length} active alerts across ${alertAssets} assets including critical temperature, vibration and connectivity issues.` });
+    if (this.alerts.length) list.push({ key: 'alerts', tone: 'red', view: 'View alerts', title: `${this.alerts.length} active IoT alerts require review`, text: `${this.alerts.length} active alerts across ${alertAssets} assets including ${LIVE ? kinds : 'critical temperature, vibration and connectivity issues'}.` });
     if (below.length) list.push({ key: 'below', tone: 'orange', view: 'Open asset details', title: `${below.length} assets below utilization target`, text: `${below.length} assets are operating below their category utilization target across ${belowCats} asset ${belowCats === 1 ? 'category' : 'categories'}.` });
-    if (vib.length) list.push({ key: 'vibration', tone: 'red', view: 'View sensors', title: `${vib.length} sensors reporting abnormal vibration`, text: `${vib.length} vibration readings across ${vibAssets} assets are above the 7.1 mm/s alarm threshold.` });
+    if (vib.length) list.push({ key: 'vibration', tone: 'red', view: 'View sensors', title: `${vib.length} sensors reporting abnormal vibration`, text: LIVE ? `${vib.length} vibration alerts are open across ${vibAssets} assets.` : `${vib.length} vibration readings across ${vibAssets} assets are above the 7.1 mm/s alarm threshold.` });
     if (offline) list.push({ key: 'offline', tone: 'orange', view: 'View devices', title: `${offline} devices offline for more than 24 hours`, text: `${offline} IoT devices have been offline for more than 24 hours and may require investigation.` });
     this.insights = list;
+  }
+
+  private isVibration(a: IotAlert): boolean {
+    return LIVE ? /vibration/i.test(a.type) : a.type === 'Abnormal vibration';
   }
 
   get belowTarget(): UtilRow[] {
@@ -376,7 +466,8 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   get sortedDevices(): DeviceRow[] {
     const dir = this.deviceAsc ? 1 : -1;
     const key = this.deviceSort;
-    return [...this.deviceRows].sort((a, b) => (a[key] > b[key] ? dir : a[key] < b[key] ? -dir : 0));
+    const value = (r: DeviceRow) => r[key] ?? -Infinity;
+    return [...this.deviceRows].sort((a, b) => (value(a) > value(b) ? dir : value(a) < value(b) ? -dir : 0));
   }
 
   sortVariance(key: VarianceSort): void {
@@ -393,17 +484,18 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
     return !active ? ArrowUpDown : asc ? ArrowUp : ArrowDown;
   }
 
-  statusTone(s: Connectivity): string {
-    return STATUS_TONES[s];
+  statusTone(s: Connectivity | '—'): string {
+    return s === '—' ? 'grey' : STATUS_TONES[s];
   }
 
-  signalTone(dbm: number): string {
+  signalTone(dbm: number | null): string {
+    if (dbm === null) return 'grey';
     return dbm >= -70 ? 'green' : dbm >= -75 ? 'orange' : 'red';
   }
 
-  /** Utilization history for the detail dialog (no history source yet) */
-  sparkFor(_row: UtilRow): number[] {
-    return [];
+  /** Utilization history for the detail dialog (none in demo mode) */
+  sparkFor(row: UtilRow): number[] {
+    return row.asset.history ?? [];
   }
 
   num(v: number): string {
@@ -454,12 +546,13 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   }
 
   get siteRows(): SiteRow[] {
-    return IOT_SITES.map((s) => {
+    return this.sites.map((s) => {
       const list = this.assets.filter((a) => a.site === s.name);
+      const used = this.utilRows.filter((r) => r.asset.site === s.name).map((r) => r.utilization);
       return {
         site: s.name,
         connected: list.length,
-        utilization: round1(avg(this.utilRows.filter((r) => r.asset.site === s.name).map((r) => r.utilization))),
+        utilization: used.length ? round1(avg(used)) : null,
         availability: this.availabilityOf(list),
         alerts: this.alerts.filter((a) => a.asset.site === s.name).length
       };
@@ -473,22 +566,26 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
 
   private exportKpiTable(k: Kpi): void {
     exportTable(`iot-${k.key}-by-location.csv`, ['Location', 'Connected Assets', 'Average Utilization %', 'Telemetry Availability %', 'Active Alerts'],
-      this.siteRows.map((r) => [r.site, r.connected, r.utilization, r.availability, r.alerts]));
+      this.siteTable);
+  }
+
+  private get siteTable(): (string | number)[][] {
+    return this.siteRows.map((r) => [r.site, r.connected, r.utilization ?? '', r.availability ?? '', r.alerts]);
   }
 
   // ===== Insights =====
 
   openInsight(i: Insight): void {
-    if (i.key === 'alerts') this.openList('alerts', 'Active IoT alerts', `${this.alerts.length} alerts, newest first`);
+    if (i.key === 'alerts') this.openList('alerts', 'Active IoT alerts', `${this.alerts.length} alerts, ${LIVE ? 'most severe' : 'newest'} first`);
     else if (i.key === 'below') this.openList('assets', 'Assets below utilization target', `${this.belowTarget.length} assets, largest shortfall first`);
-    else if (i.key === 'vibration') this.openList('alerts', 'Abnormal vibration readings', 'Vibration sensors above the 7.1 mm/s alarm threshold', 'Abnormal vibration');
+    else if (i.key === 'vibration') this.openList('alerts', 'Abnormal vibration readings', LIVE ? 'Open vibration alerts, most severe first' : 'Vibration sensors above the 7.1 mm/s alarm threshold', true);
     else this.openList('devices', 'Devices offline for more than 24 hours', `${this.offline24h.length} devices, longest offline first`);
   }
 
-  openList(kind: ListKind, title: string, subtitle: string, alertType = ''): void {
+  openList(kind: ListKind, title: string, subtitle: string, vibrationOnly = false): void {
     this.list = {
       kind, title, subtitle,
-      alerts: kind === 'alerts' ? this.alerts.filter((a) => !alertType || a.type === alertType) : [],
+      alerts: kind === 'alerts' ? this.alerts.filter((a) => !vibrationOnly || this.isVibration(a)) : [],
       rows: kind === 'assets' ? this.belowTarget : [],
       assets: kind === 'devices' ? this.offline24h : []
     };
@@ -499,6 +596,10 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   }
 
   onPlanSaved(plan: ActionPlan): void {
+    if (this.live) {
+      this.live.savePlan({ ...plan, context: this.actionPlan?.context }, () => (this.actionPlan = null));
+      return;
+    }
     this.actionPlan = null;
     this.notify(`Action plan “${plan.title}” created and assigned to ${plan.owner} (due ${plan.due}).`);
   }
@@ -510,7 +611,7 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   }
 
   alertsFor(asset: IotAsset): IotAlert[] {
-    return this.alerts.filter((a) => a.asset === asset);
+    return this.alerts.filter((a) => a.asset === asset || (asset.deviceId !== '—' && a.asset.deviceId === asset.deviceId));
   }
 
   // ===== Export / save view =====
@@ -553,7 +654,7 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   private exportWidgetTable(key: WidgetKey): void {
     const file = `iot-${key}.csv`;
     const series = (labels: string[], list: ChartSeries[]) =>
-      exportTable(file, ['Label', ...list.map((s) => s.name)], labels.map((l, i) => [l.replace('\n', ' '), ...list.map((s) => s.values[i])]));
+      exportTable(file, ['Label', ...list.map((s) => s.name)], labels.map((l, i) => [l.replace('\n', ' '), ...list.map((s) => (Number.isNaN(s.values[i]) ? '' : s.values[i]))]));
     switch (key) {
       case 'trend': return series(this.trendLabels, this.trendSeries);
       case 'telemetry': return series(this.trendLabels, this.telemetrySeries);
@@ -561,11 +662,11 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
       case 'category': return series(this.categoryLabels, this.categorySeries);
       case 'connectivity': return exportTable(file, ['Status', 'Assets'], this.connectivitySlices.map((s) => [s.name, s.value]));
       case 'health': return exportTable(file, ['Sensor Health', 'Sensors'], [['Healthy', this.healthCounts.Healthy], ['Warning', this.healthCounts.Warning], ['Failed', this.healthCounts.Failed]]);
-      case 'map': return exportTable(file, ['Location', 'Connected', 'Avg Utilization %', 'Availability %', 'Active Alerts'], this.siteRows.map((r) => [r.site, r.connected, r.utilization, r.availability, r.alerts]));
+      case 'map': return exportTable(file, ['Location', 'Connected', 'Avg Utilization %', 'Availability %', 'Active Alerts'], this.siteTable);
       case 'variance': return exportTable(file, ['Asset ID', 'Asset Name', 'Location', 'Utilization %', 'Target %', 'Variance (pts)', 'Last Telemetry', 'Status'],
         this.belowTarget.map((r) => [r.asset.id, r.asset.name, r.asset.site, r.utilization, r.asset.target, r.variance, telemetryTime(r.asset.lastSeenMin), r.asset.status]));
       case 'devices': return exportTable(file, ['Device Type', 'Connected', 'Availability %', 'Avg Signal (dBm)', 'Failed Sensors'],
-        this.deviceRows.map((r) => [r.type, r.connected, r.availability, r.signal, r.failed]));
+        this.deviceRows.map((r) => [r.type, r.connected, r.availability ?? '', r.signal ?? '', r.failed]));
     }
   }
 
@@ -578,6 +679,14 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   confirmSaveView(): void {
     this.viewTried = true;
     if (!this.viewName.trim()) return;
+    if (this.live) {
+      const name = this.viewName.trim();
+      this.live.saveView(name, this.period, this.filterValues, () => {
+        this.saveViewOpen = false;
+        this.saveView(name);
+      });
+      return;
+    }
     this.saveViewOpen = false;
     this.saveView(this.viewName.trim());
   }

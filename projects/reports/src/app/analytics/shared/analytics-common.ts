@@ -1,10 +1,16 @@
 import { Directive, OnDestroy, inject } from '@angular/core';
-import { ExportFormat, ExportRequest, ExportService, PDF_LIMIT_MESSAGE, pushToast } from 'shared-ui';
+import { ExportFormat, ExportRequest, ExportService, PDF_LIMIT_MESSAGE, isMockMode, pushToast } from 'shared-ui';
 import { ADMIN_LOCATIONS, ADMIN_PEOPLE, CURRENT_USER, ORGANIZATIONS } from './admin-common';
 
 // Entity lists (organizations, locations, categories, people) and figures come from the APIs (not wired yet).
 
 export { ADMIN_PEOPLE as RA_PEOPLE, CURRENT_USER };
+
+/** True when the pages work against the services (config.json dataMode "api"); false = the sales demo. */
+export const LIVE = !isMockMode();
+
+/** People who can own a plan or a KPI. Filled in place by AnalyticsApiService.loadPeople() in api mode. */
+export const RA_USERS: string[] = LIVE ? [] : ADMIN_PEOPLE;
 
 export const RA_BASE_PATH = '/reports-analytics';
 

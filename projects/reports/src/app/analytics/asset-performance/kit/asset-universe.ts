@@ -122,7 +122,7 @@ export function periodMonths(period: string): number[] {
   }
 }
 
-export function inScope(a: RaAsset, s: RaScope): boolean {
+export function inScope(a: Pick<RaAsset, 'site' | 'category' | 'type'>, s: RaScope): boolean {
   if (s.organization && s.organization !== 'All organizations' && a.site.org !== s.organization) return false;
   if (s.location && s.location !== 'All locations' && a.site.name !== s.location) return false;
   if (s.category && s.category !== ALL_CATEGORIES && a.category !== s.category) return false;

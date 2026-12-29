@@ -1,24 +1,35 @@
 import { Component, ElementRef, HostListener, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { HttpClient } from '@angular/common/http';
+import { EMPTY, Observable, Subscription, catchError, map, of, switchMap } from 'rxjs';
 import {
   Banknote, Box, ChartColumn, ChevronDown, CirclePlus, ClipboardCheck, ClipboardList, Cog, Database, Factory, FileText, Gauge,
   HeartPulse, LucideAngularModule, LucideIconData, Package, RefreshCw, Settings, Share2, Shield, ShieldCheck, Target, TriangleAlert,
   Upload, Users, Wrench
 } from 'lucide-angular';
-import { AnalyticsPage, RA_MONTH_LABELS, exportTable, money, tablesRequest } from '../shared/analytics-common';
+import { environment } from 'shared-ui';
+import {
+  AnalyticsApiService, AnalyticsGroup, PageFiltersDto, axisLabels, filterValue, optionLabels, periodQuery
+} from '../shared/analytics-api.service';
+import { LivePage } from '../shared/live-page';
+import { AnalyticsPage, LIVE, RA_MONTH_LABELS, exportTable, money, tablesRequest } from '../shared/analytics-common';
 import { CartesianChart, ChartSeries, HBarChart, HBarRow, RA_COLORS } from '../shared/charts';
 import {
   ActionPlan, DetailField, RaActionPlanDialog, RaDetailDialog, RaListDialog, RaSaveViewDialog, RaShareDialog, RaWidget
 } from '../inspection-analytics/kit';
 import {
-  BUSINESS_UNITS, KPI_CATALOG, KPI_MODULES, KPI_VIEWS, KpiDef, KpiModule, KpiState, KpiViewDef, attainment, evaluateKpi, kpiScope
+  BUSINESS_UNITS, KPI_CATALOG, KPI_MODULES, KPI_VIEWS, KpiBoardDto, KpiDef, KpiEntryDto, KpiHistoryDto, KpiModule, KpiOverviewDto, KpiState,
+  KpiViewDef, attainment, evaluateKpi, kpiFromApi, kpiScope, liveKpi, quartersOf
 } from './kpi-dashboard.data';
 import { KpiTile } from './kpi-tile';
 import { KpiLayoutDialog, LayoutItem } from './kpi-layout-dialog';
 import { KpiFormDialog, KpiFormValue } from './kpi-form-dialog';
 import { KpiExceptionsTable } from './kpi-exceptions-table';
 import { ExportMenu } from 'shared-ui';
+
+const GROUP: AnalyticsGroup = 'kpi-dashboard';
+const HISTORY_MONTHS = 12;
 
 interface TileVm {
   state: KpiState;
@@ -73,10 +84,23 @@ export class KpiDashboardPage extends AnalyticsPage {
   private readonly host = inject(ElementRef<HTMLElement>);
   readonly icons = { ChartColumn, ChevronDown, CirclePlus, RefreshCw, Settings, Share2, Upload };
   readonly moduleIcons = MODULE_ICONS;
-  readonly businessUnits = BUSINESS_UNITS;
+  businessUnits = BUSINESS_UNITS;
   readonly exceptionStatuses = EXCEPTION_STATUSES;
   readonly granularities = ['Monthly', 'Quarterly'];
   readonly percentFormat = (v: number) => `${Math.round(v)}%`;
+
+  private readonly api = inject(AnalyticsApiService);
+  private readonly http = inject(HttpClient);
+  private readonly live = LIVE ? new LivePage<KpiOverviewDto>(this.api, GROUP, this, 'the KPI dashboard') : null;
+  private readonly url = `${environment.reportAnalyticsApiUrl}api/kpi-dashboard`;
+  private readonly startView = inject(ActivatedRoute).snapshot.queryParamMap.get('view');
+  private historySub: Subscription | null = null;
+  /** Monthly values of the last 12 months and of the 12 before; loaded after the tiles */
+  private history: KpiHistoryDto | null = null;
+  private priorHistory: KpiHistoryDto | null = null;
+  loading = LIVE;
+  /** Lower end of the trend axis; lowered when a score is below it */
+  trendMin = 80;
 
   /** Session copies so created / edited KPIs and custom views survive filter changes */
   catalog: KpiDef[] = KPI_CATALOG.map((k) => ({ ...k }));
@@ -110,7 +134,136 @@ export class KpiDashboardPage extends AnalyticsPage {
   constructor() {
     super();
     this.views.forEach((v) => (this.layouts[v.key] = v.ids.map((id) => ({ id, visible: true }))));
+    if (LIVE) {
+      this.catalog = [];
+      this.api.filters<PageFiltersDto>(GROUP).subscribe({
+        next: ({ filters: f }) => {
+          this.organizations = optionLabels('All organizations', f['organization']);
+          this.locations = optionLabels('All locations', f['location']);
+          this.businessUnits = optionLabels(BUSINESS_UNITS[0], f['businessUnit']);
+        },
+        error: (err) => console.warn('[kpi-dashboard] filters failed', err)
+      });
+      this.loadBoards(this.startView ?? undefined).subscribe();
+    }
     this.apply();
+  }
+
+  override ngOnDestroy(): void {
+    this.live?.stop();
+    this.historySub?.unsubscribe();
+    super.ngOnDestroy();
+  }
+
+  override refresh(): void {
+    if (!LIVE) super.refresh();
+    else if (!this.refreshing) this.apply();
+  }
+
+  // ===== Api mode =====
+
+  /** Loads the user's views with their layout and opens `key` when it exists. */
+  private loadBoards(key?: string): Observable<void> {
+    return this.http.get<KpiBoardDto[]>(`${this.url}/boards`).pipe(
+      map((boards) => {
+        this.views = boards.map((b) => ({ key: b.key, label: b.label, dashboard: b.dashboard, ids: b.ids, custom: b.custom }));
+        this.layouts = Object.fromEntries(boards.map((b) => [b.key, b.items]));
+        if (key && this.layouts[key]) this.activeKey = key;
+        if (!this.layouts[this.activeKey]) this.activeKey = this.views[0].key;
+        this.rebuild();
+      }),
+      catchError((err) => {
+        console.warn('[kpi-dashboard] views failed', err);
+        return EMPTY;
+      })
+    );
+  }
+
+  private load(): void {
+    const scope = { organization: filterValue(this.organization), location: filterValue(this.location), businessUnit: filterValue(this.businessUnit) };
+    this.historySub?.unsubscribe();
+    this.live?.load({ ...periodQuery(this.period), ...scope }, false, (data) => {
+      this.loading = false;
+      this.catalog = (data?.view.kpis ?? []).map(kpiFromApi);
+      this.history = this.priorHistory = null;
+      this.rebuild();
+      if (!data) return;
+      const months = (monthsBack: number) =>
+        this.api.get<KpiHistoryDto>(GROUP, 'history', { ...scope, months: HISTORY_MONTHS, monthsBack });
+      this.historySub = months(0)
+        .pipe(
+          switchMap((h) => {
+            this.history = h;
+            this.rebuild();
+            return months(HISTORY_MONTHS);
+          })
+        )
+        .subscribe({
+          next: (h) => {
+            this.priorHistory = h;
+            this.rebuild();
+          },
+          error: (err) => console.warn('[kpi-dashboard] history failed', err)
+        });
+    });
+  }
+
+  private valuesOf(history: KpiHistoryDto | null, id: string): (number | null)[] {
+    return history?.series.find((s) => s.id === id)?.values ?? [];
+  }
+
+  /** Stores the layout of a view; `done` runs once it is saved. */
+  private putLayout(key: string, items: { id: string; visible: boolean }[], done: () => void): void {
+    this.live?.once(
+      this.http.put<KpiBoardDto>(`${this.url}/boards/${encodeURIComponent(key)}`, { items }),
+      (b) => {
+        this.layouts[key] = b.items;
+        done();
+        this.rebuild();
+      },
+      'Could not save the layout.'
+    );
+  }
+
+  /** Average score per month of the KPIs shown; amounts that add up over a period have no monthly target and are left out. */
+  private monthlyScores(shown: KpiState[], history: KpiHistoryDto | null): number[] {
+    return (this.history?.labels ?? []).map((_, i) => {
+      const scores = shown.flatMap((s) => {
+        const v = s.def.flow || s.target <= 0 ? null : this.valuesOf(history, s.def.id)[i];
+        return v === null || v === undefined ? [] : [Math.min(120, attainment(v, s.target, s.def.direction))];
+      });
+      return this.mean(scores);
+    });
+  }
+
+  private mean(values: number[]): number {
+    const known = values.filter((v) => Number.isFinite(v));
+    return known.length ? Number((known.reduce((a, b) => a + b, 0) / known.length).toFixed(1)) : NaN;
+  }
+
+  private buildLiveTrend(shown: KpiState[]): void {
+    let labels = axisLabels(this.history?.labels);
+    let overall = this.monthlyScores(shown, this.history);
+    let previous = this.monthlyScores(shown, this.priorHistory);
+    if (!overall.some((v) => Number.isFinite(v))) {
+      this.trendLabels = [];
+      this.trendSeries = [];
+      return;
+    }
+    if (this.granularity === 'Quarterly') {
+      const quarters = quartersOf(this.history?.labels ?? []);
+      const byQuarter = (values: number[]) => quarters.map((q) => this.mean(q.at.map((i) => values[i])));
+      labels = quarters.map((q) => q.label);
+      overall = byQuarter(overall);
+      previous = byQuarter(previous);
+    }
+    this.trendMin = Math.min(80, ...[...overall, ...previous].filter((v) => Number.isFinite(v)).map((v) => Math.floor(v / 10) * 10));
+    this.trendLabels = labels;
+    this.trendSeries = [
+      { name: 'Overall Score', values: overall, color: RA_COLORS.purple, area: true },
+      { name: 'Target', values: overall.map(() => 100), color: RA_COLORS.grey, dashed: true },
+      { name: 'Prior Period', values: previous, color: RA_COLORS.blue }
+    ];
   }
 
   // ===== Views =====
@@ -134,7 +287,7 @@ export class KpiDashboardPage extends AnalyticsPage {
   selectView(key: string): void {
     this.activeKey = key;
     this.customMenuOpen = false;
-    this.apply();
+    this.rebuild();
   }
 
   get shareLink(): string {
@@ -146,8 +299,13 @@ export class KpiDashboardPage extends AnalyticsPage {
 
   /** Re-evaluates every KPI against the filters and rebuilds the tiles, charts, exceptions and insights. */
   apply(): void {
+    this.rebuild();
+    if (LIVE) this.load();
+  }
+
+  private rebuild(): void {
     const scope = kpiScope(this.period, this.organization, this.location, this.businessUnit);
-    this.states = new Map(this.catalog.map((d) => [d.id, evaluateKpi(d, scope)]));
+    this.states = new Map(this.catalog.map((d) => [d.id, LIVE ? liveKpi(d, this.valuesOf(this.history, d.id)) : evaluateKpi(d, scope)]));
     const layout = this.layouts[this.activeKey] ?? [];
     this.tiles = layout
       .filter((l) => l.visible && this.states.has(l.id))
@@ -174,6 +332,10 @@ export class KpiDashboardPage extends AnalyticsPage {
 
   /** Overall score = average attainment vs target of the KPIs shown (100% = on target). */
   private buildTrend(shown: KpiState[]): void {
+    if (LIVE) {
+      this.buildLiveTrend(shown);
+      return;
+    }
     if (!shown.length) {
       this.trendLabels = [];
       this.trendSeries = [];
@@ -231,8 +393,8 @@ export class KpiDashboardPage extends AnalyticsPage {
     const below = ex.filter((s) => s.status !== 'Over Budget');
     const over = ex.filter((s) => s.status === 'Over Budget').sort((a, b) => b.value - b.target - (a.value - a.target))[0];
     const atRisk = ex.filter((s) => s.status === 'At Risk').sort((a, b) => a.attainment - b.attainment)[0];
-    const dueWeek = ex.filter((s) => s.def.dueInDays <= 7);
-    const owners = new Set(dueWeek.map((s) => s.def.owner)).size;
+    const dueWeek = ex.filter((s) => this.dueThisWeek(s));
+    const owners = new Set(dueWeek.map((s) => s.def.owner).filter((o) => o || !LIVE)).size;
     const names = (list: KpiState[]) => {
       const n = list.map((s) => s.def.name);
       return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n.join('');
@@ -279,6 +441,14 @@ export class KpiDashboardPage extends AnalyticsPage {
     this.insights = insights;
   }
 
+  private dueThisWeek(s: KpiState): boolean {
+    return s.def.dueInDays !== null && s.def.dueInDays <= 7;
+  }
+
+  private ownerOf(d: KpiDef): string {
+    return d.owner || (LIVE ? '—' : '');
+  }
+
   // ===== Header actions =====
 
   /** Page Export (CSV / PDF): the KPIs of the current dashboard view. */
@@ -288,10 +458,15 @@ export class KpiDashboardPage extends AnalyticsPage {
     );
 
   private exportRow(s: KpiState): (string | number)[] {
-    return [s.def.name, s.def.module, s.valueText, s.targetText, s.varianceText, s.changeText, s.status, s.def.owner, s.due];
+    return [s.def.name, s.def.module, s.valueText, s.targetText, s.varianceText, s.changeText, s.status, this.ownerOf(s.def), s.due];
   }
 
   shared(message: string): void {
+    if (LIVE) {
+      // There is no service that gives other people access to a view, so nothing is reported as shared
+      this.notify('Sharing with people is not available yet. Use Copy link to send this page.');
+      return;
+    }
     this.shareOpen = false;
     this.notify(message);
   }
@@ -306,6 +481,13 @@ export class KpiDashboardPage extends AnalyticsPage {
   }
 
   saveLayout(items: LayoutItem[]): void {
+    if (LIVE) {
+      this.putLayout(this.activeKey, items.map((i) => ({ id: i.id, visible: i.visible })), () => {
+        this.layoutOpen = false;
+        this.notify(`Layout saved for ${this.activeView.dashboard}.`);
+      });
+      return;
+    }
     this.layouts[this.activeKey] = items.map((i) => ({ id: i.id, visible: i.visible }));
     this.layoutOpen = false;
     this.apply();
@@ -313,6 +495,27 @@ export class KpiDashboardPage extends AnalyticsPage {
   }
 
   resetLayout(): void {
+    if (this.live) {
+      const done = () => {
+        this.layoutOpen = false;
+        this.notify('Layout reset to the default tiles.');
+      };
+      const key = this.activeKey;
+      if (KPI_VIEWS.some((v) => v.key === key)) {
+        // Deleting the saved copy of a standard view puts its default layout back; 404: nothing was saved
+        const removed = this.http.delete(`${this.url}/boards/${encodeURIComponent(key)}`).pipe(
+          catchError((err) => {
+            if (err?.status === 404) return of(null);
+            throw err;
+          }),
+          switchMap(() => this.loadBoards(key))
+        );
+        this.live.once(removed, done, 'Could not reset the layout.');
+      } else {
+        this.putLayout(key, (this.layouts[key] ?? []).map((l) => ({ id: l.id, visible: true })), done);
+      }
+      return;
+    }
     this.layouts[this.activeKey] = this.activeView.ids.map((id) => ({ id, visible: true }));
     this.layoutOpen = false;
     this.apply();
@@ -320,6 +523,18 @@ export class KpiDashboardPage extends AnalyticsPage {
   }
 
   saveCustomView(name: string): void {
+    if (this.live) {
+      const items = this.tiles.map((t) => ({ id: t.state.def.id, visible: true }));
+      this.live.once(
+        this.http.post<KpiBoardDto>(`${this.url}/boards`, { label: name, items }).pipe(switchMap((b) => this.loadBoards(b.key))),
+        () => {
+          this.saveCustomOpen = false;
+          this.notify(`Custom view “${name}” saved with ${items.length} KPIs.`);
+        },
+        'Could not save the view.'
+      );
+      return;
+    }
     const key = `custom:${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${this.views.length}`;
     const ids = this.tiles.map((t) => t.state.def.id);
     this.views = [...this.views, { key, label: name, dashboard: `${name} (custom)`, ids, custom: true }];
@@ -343,8 +558,46 @@ export class KpiDashboardPage extends AnalyticsPage {
     return this.activeView.key === 'finance' ? 'Financial' : this.activeView.key === 'maintenance' ? 'Maintenance' : this.activeView.key === 'operations' ? 'Operations' : 'Asset';
   }
 
+  /** Creates or changes a KPI in the library; a new one is added to the view on screen, with a first review in 14 days. */
+  private storeKpi(value: KpiFormValue, editing: KpiDef | null): void {
+    const body = { name: value.name, module: value.module, unit: value.unit, target: value.target, direction: value.direction, owner: value.owner };
+    const key = this.activeKey;
+    const saved: Observable<unknown> = editing
+      ? // The form has no due date and shows the value of the period, so both are sent back as they are stored
+        this.http.get<KpiEntryDto[]>(`${this.url}/kpis`).pipe(
+          switchMap((list) => {
+            const entry = list.find((k) => k.id === editing.id);
+            return this.http.put(`${this.url}/kpis/${encodeURIComponent(editing.id)}`, { ...body, value: entry?.enteredValue ?? null, dueDate: entry?.dueDate?.slice(0, 10) ?? null });
+          })
+        )
+      : this.http.post<KpiEntryDto>(`${this.url}/kpis`, { ...body, value: value.value, dueDate: new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10) }).pipe(
+          switchMap((created) =>
+            this.http.put<KpiBoardDto>(`${this.url}/boards/${encodeURIComponent(key)}`, { items: [...(this.layouts[key] ?? []), { id: created.id, visible: true }] }).pipe(
+              map((b) => {
+                this.layouts[key] = b.items;
+              }),
+              // The KPI exists by now; it can still be added with Edit KPI Layout
+              catchError(() => of(undefined))
+            )
+          )
+        );
+    this.live?.once(
+      saved,
+      () => {
+        this.form = null;
+        this.notify(editing ? `${value.name} updated.` : `KPI “${value.name}” added to ${value.module} and to ${this.activeView.dashboard}.`);
+        this.apply();
+      },
+      'Could not save the KPI.'
+    );
+  }
+
   saveKpi(value: KpiFormValue): void {
     const editing = this.formKpi;
+    if (LIVE) {
+      this.storeKpi(value, editing);
+      return;
+    }
     if (editing) {
       Object.assign(editing, { name: value.name, target: value.target as number, direction: value.direction, owner: value.owner });
       this.notify(`${value.name} updated.`);
@@ -376,11 +629,22 @@ export class KpiDashboardPage extends AnalyticsPage {
         this.form = s.def;
         break;
       case 'Hide tile':
+        if (LIVE) {
+          this.putLayout(this.activeKey, (this.layouts[this.activeKey] ?? []).map((l) => (l.id === s.def.id ? { ...l, visible: false } : l)), () =>
+            this.notify(`${s.def.name} hidden. Use Edit KPI Layout to show it again.`)
+          );
+          break;
+        }
         this.layouts[this.activeKey] = (this.layouts[this.activeKey] ?? []).map((l) => (l.id === s.def.id ? { ...l, visible: false } : l));
         this.apply();
         this.notify(`${s.def.name} hidden. Use Edit KPI Layout to show it again.`);
         break;
       default:
+        if (LIVE) {
+          const values = this.valuesOf(this.history, s.def.id);
+          exportTable(`kpi-${s.def.id}.csv`, ['Month', s.def.name], (this.history?.labels ?? []).map((l, i) => [l, values[i] ?? '—']));
+          break;
+        }
         exportTable(`kpi-${s.def.id}.csv`, ['Month', s.def.name], RA_MONTH_LABELS.map((l, i) => [l.replace('\n', ' '), s.spark[i]]));
     }
   }
@@ -397,7 +661,7 @@ export class KpiDashboardPage extends AnalyticsPage {
         { label: 'Direction', value: s.def.direction === 'higher' ? 'Higher is better' : 'Lower is better' },
         { label: 'Status', value: s.status },
         { label: 'Change vs previous period', value: s.changeText },
-        { label: 'Owner', value: s.def.owner },
+        { label: 'Owner', value: this.ownerOf(s.def) },
         { label: 'Next review due', value: s.due },
         { label: 'Scope', value: `${this.locationLabel} · ${this.businessUnit || BUSINESS_UNITS[0]}` },
         { label: 'Period', value: this.periodLabel }
@@ -416,7 +680,7 @@ export class KpiDashboardPage extends AnalyticsPage {
   exportTrend(): void {
     const [overall, target, prior] = this.trendSeries;
     exportTable('kpi-performance-trend.csv', ['Period', 'Overall Score %', 'Target %', 'Prior Period %'],
-      this.trendLabels.map((l, i) => [l.replace('\n', ' '), overall.values[i], target.values[i], prior.values[i]]));
+      this.trendLabels.map((l, i) => [l.replace('\n', ' '), ...[overall, target, prior].map((x) => (Number.isNaN(x.values[i]) ? '—' : x.values[i]))]));
   }
 
   exportTargets(): void {
@@ -435,7 +699,7 @@ export class KpiDashboardPage extends AnalyticsPage {
         this.showExceptions('KPI exceptions', this.viewExceptions);
         break;
       case 'due-week':
-        this.showExceptions('KPI actions due this week', this.viewExceptions.filter((s) => s.def.dueInDays <= 7));
+        this.showExceptions('KPI actions due this week', this.viewExceptions.filter((s) => this.dueThisWeek(s)));
         break;
       case 'settings':
         if (ins.kpi) this.form = ins.kpi.def;
@@ -468,13 +732,17 @@ export class KpiDashboardPage extends AnalyticsPage {
       header: ['KPI', 'Current', 'Target', 'Status', 'Owner', 'On this view'],
       rows: defs.map((d) => {
         const s = this.states.get(d.id) as KpiState;
-        return [d.name, s.valueText, s.targetText, s.status, d.owner, this.tiles.some((t) => t.state.def.id === d.id) ? 'Yes' : 'No'];
+        return [d.name, s.valueText, s.targetText, s.status, this.ownerOf(d), this.tiles.some((t) => t.state.def.id === d.id) ? 'Yes' : 'No'];
       }),
       fileName: `kpi-library-${module.toLowerCase()}.csv`
     };
   }
 
   planSaved(plan: ActionPlan): void {
+    if (this.live) {
+      this.live.savePlan({ ...plan, context: this.plan?.context }, () => (this.plan = null));
+      return;
+    }
     this.plan = null;
     this.notify(`DEMO MODE: action plan “${plan.title}” created for ${plan.owner}, due ${plan.due}.`);
   }

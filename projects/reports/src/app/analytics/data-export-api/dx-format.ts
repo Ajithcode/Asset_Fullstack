@@ -19,7 +19,8 @@ export const CONNECTION_TONES: Record<ConnectionStatus, string> = {
   Connected: 'green',
   Warning: 'orange',
   Disconnected: 'red',
-  Testing: 'blue'
+  Testing: 'blue',
+  'Not tested': 'grey'
 };
 
 export const MODULE_ICONS: Record<string, typeof Boxes> = {

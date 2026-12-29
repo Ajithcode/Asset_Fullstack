@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ExternalLink, LucideAngularModule } from 'lucide-angular';
+import { LIVE } from '../shared/analytics-common';
 import { ApiConnection, ExportJob } from './data-export-api.model';
 import { CONNECTION_TONES, formatStamp } from './dx-format';
 
@@ -21,8 +22,8 @@ import { CONNECTION_TONES, formatStamp } from './dx-format';
           <dt>Authentication</dt><dd>{{ connection.auth }}</dd>
           <dt>Secret</dt><dd class="dx-mono">{{ connection.secretStored ? '•••••••••••• (stored in vault)' : 'Not set' }}</dd>
           <dt>Certificate</dt>
-          <dd [class.dx-warn]="connection.certExpiresInDays <= 30">Expires in {{ connection.certExpiresInDays }} days</dd>
-          <dt>Uptime (30 days)</dt><dd>{{ connection.uptime }}%</dd>
+          <dd [class.dx-warn]="expiring">{{ connection.certExpiresInDays === null ? '—' : 'Expires in ' + connection.certExpiresInDays + ' days' }}</dd>
+          <dt>{{ uptimeLabel }}</dt><dd>{{ connection.uptime === null ? '—' : connection.uptime + '%' }}</dd>
           @if (connection.syncDelayMin > 0) {
             <dt>Sync delay</dt><dd class="dx-warn">{{ connection.syncDelayMin }} minutes behind</dd>
           }
@@ -42,7 +43,7 @@ import { CONNECTION_TONES, formatStamp } from './dx-format';
           <a class="btn" routerLink="/administration/integration-api">
             Manage credentials <lucide-icon [img]="icons.ExternalLink" [size]="13"></lucide-icon>
           </a>
-          @if (connection.certExpiresInDays <= 30) {
+          @if (expiring) {
             <button type="button" class="btn btn--outline" (click)="rotate.emit(connection)">Rotate certificate</button>
           }
           <button type="button" class="btn btn--outline" [disabled]="connection.status === 'Testing'" (click)="test.emit(connection)">
@@ -63,11 +64,18 @@ export class ConnectionDetails {
 
   readonly icons = { ExternalLink };
 
+  /** The service measures uptime as the share of connection tests that passed */
+  readonly uptimeLabel = LIVE ? 'Uptime (tests passed)' : 'Uptime (30 days)';
+
+  get expiring(): boolean {
+    return this.connection.certExpiresInDays !== null && this.connection.certExpiresInDays <= 30;
+  }
+
   get tone(): string {
     return CONNECTION_TONES[this.connection.status];
   }
 
-  stamp(s: string): string {
+  stamp(s: string | null): string {
     return formatStamp(s);
   }
 }

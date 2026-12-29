@@ -4,6 +4,7 @@ import {
   CalendarClock, ChartColumn, ChevronRight, CircleCheck, CircleX, Database, FileText, Info, KeyRound, Layers, LucideAngularModule, Plug,
   ScrollText, Shield, TriangleAlert, Users
 } from 'lucide-angular';
+import { LIVE } from '../shared/analytics-common';
 import { ApiConnection, ExportJob } from './data-export-api.model';
 import { DataExportService } from './data-export-api.service';
 import { formatStamp } from './dx-format';
@@ -35,16 +36,22 @@ export class IntegrationStatusCard {
   private readonly service = inject(DataExportService);
   readonly icons = { Info };
 
+  /** A scheduled run is more than 15 minutes late */
+  private get overdue(): boolean {
+    const limit = Date.now() - 15 * 60_000;
+    return this.service.jobs.some((j) => j.status !== 'Running' && j.nextRun !== null && new Date(`${j.nextRun}:00+04:00`).getTime() < limit);
+  }
+
   get rows(): { label: string; icon: typeof Info; ok: boolean }[] {
     const jobs = this.service.jobs;
     const cons = this.service.connections;
     return [
       { label: 'Exports', icon: FileText, ok: !jobs.some((j) => j.status === 'Failed') },
       { label: 'API Connections', icon: Plug, ok: !cons.some((c) => c.status === 'Warning' || c.status === 'Disconnected') },
-      { label: 'Scheduled Jobs', icon: CalendarClock, ok: true },
+      { label: 'Scheduled Jobs', icon: CalendarClock, ok: !LIVE || !this.overdue },
       { label: 'Data Delivery', icon: Database, ok: (this.service.successRate ?? 100) >= 95 },
       { label: 'External Systems', icon: ChartColumn, ok: !cons.some((c) => c.status === 'Disconnected') },
-      { label: 'Storage & Queues', icon: Layers, ok: true }
+      { label: 'Storage & Queues', icon: Layers, ok: this.service.online }
     ];
   }
 }
@@ -64,17 +71,17 @@ export class IntegrationStatusCard {
       <ul class="dx-sec-list">
         <li>
           <span class="kpi__icon dx-icon-sm" data-tone="purple"><lucide-icon [img]="icons.KeyRound" [size]="16"></lucide-icon></span>
-          <span><strong>API Keys</strong><small>{{ service.apiKeys }} active keys</small></span>
+          <span><strong>API Keys</strong><small>{{ service.apiKeys ?? '—' }} active keys</small></span>
           <a class="btn btn--sm" routerLink="/administration/integration-api">View <lucide-icon [img]="icons.ChevronRight" [size]="13"></lucide-icon></a>
         </li>
         <li>
           <span class="kpi__icon dx-icon-sm" data-tone="blue"><lucide-icon [img]="icons.Shield" [size]="16"></lucide-icon></span>
-          <span><strong>IP Allowlist</strong><small>{{ service.allowlistedIps }} allowed IPs</small></span>
+          <span><strong>IP Allowlist</strong><small>{{ service.allowlistedIps ?? '—' }} allowed IPs</small></span>
           <a class="btn btn--sm" routerLink="/administration/integration-api">Manage <lucide-icon [img]="icons.ChevronRight" [size]="13"></lucide-icon></a>
         </li>
         <li>
           <span class="kpi__icon dx-icon-sm" data-tone="green"><lucide-icon [img]="icons.Users" [size]="16"></lucide-icon></span>
-          <span><strong>Role-Based Access</strong><small>{{ service.roles }} roles configured</small></span>
+          <span><strong>Role-Based Access</strong><small>{{ service.roles ?? '—' }} roles configured</small></span>
           <a class="btn btn--sm" routerLink="/administration/integration-api">Manage <lucide-icon [img]="icons.ChevronRight" [size]="13"></lucide-icon></a>
         </li>
         <li>
@@ -158,14 +165,14 @@ export class IntegrationInsights {
     if (failed.length) {
       out.push({
         key: 'failed', tone: 'red', icon: CircleX,
-        title: `${failed.length} export job${failed.length > 1 ? 's' : ''} failed in the last 24 hours`,
+        title: `${failed.length} export job${failed.length > 1 ? 's' : ''} failed ${LIVE ? 'on the last run' : 'in the last 24 hours'}`,
         text: failed.map((j) => j.name).join(', '),
         label: failed.length > 1 ? 'Retry jobs' : 'Retry job',
         event: { action: 'retry', jobs: failed, connection: null, resource: '' }
       });
     }
     for (const c of this.service.connections) {
-      if (c.certExpiresInDays <= 30) {
+      if (c.certExpiresInDays !== null && c.certExpiresInDays <= 30) {
         out.push({
           key: 'cert-' + c.id, tone: 'orange', icon: TriangleAlert,
           title: `API connection certificate expires in ${c.certExpiresInDays} days`, text: c.name, label: 'Rotate certificate',

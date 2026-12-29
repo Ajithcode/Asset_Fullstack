@@ -1,6 +1,7 @@
 import { Component, Input, OnChanges, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Info, LucideAngularModule } from 'lucide-angular';
+import { LIVE } from '../shared/analytics-common';
 import { CartesianChart, ChartSeries, RA_COLORS } from '../shared/charts';
 import { DataExportService } from './data-export-api.service';
 
@@ -33,7 +34,7 @@ import { DataExportService } from './data-export-api.service';
             kind="bar"
             [stacked]="true"
             [height]="210"
-            [rightMin]="80"
+            [rightMin]="rateMin"
             [rightMax]="100"
             [rightFormat]="pct"
             yTitle="Number of runs"
@@ -71,6 +72,8 @@ export class DeliveryHealth implements OnChanges {
   labels: string[] = [];
   runSeries: ChartSeries[] = [];
   apiSeries: ChartSeries[] = [];
+  /** Lower end of the success rate axis; lowered when a day is below it */
+  rateMin = 80;
 
   pct(v: number): string {
     return `${Math.round(v)}%`;
@@ -87,7 +90,9 @@ export class DeliveryHealth implements OnChanges {
   build(): void {
     const s = this.range === '7' ? this.service.stats7 : this.service.stats30;
     this.labels = this.range === '7' ? s.labels.slice() : s.labels.map((l, i) => (i % 5 === 4 || i === 0 ? l : l.slice(0, 2)));
-    const rate = s.success.map((v, i) => Number(((v / Math.max(1, v + s.failed[i])) * 100).toFixed(1)));
+    // A day without runs has no success rate
+    const rate = s.success.map((v, i) => LIVE && v + s.failed[i] === 0 ? NaN : Number(((v / Math.max(1, v + s.failed[i])) * 100).toFixed(1)));
+    if (LIVE) this.rateMin = Math.min(80, ...rate.filter((v) => Number.isFinite(v)).map((v) => Math.floor(v / 10) * 10));
     this.runSeries = [
       { name: 'Successful', values: s.success.slice(), color: RA_COLORS.green, type: 'bar' },
       { name: 'Failed', values: s.failed.slice(), color: RA_COLORS.red, type: 'bar' },

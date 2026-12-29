@@ -19,7 +19,9 @@ export type KpiMenuAction = 'details' | 'export';
         <span class="kpi__label">{{ kpi.label }}</span>
         <strong class="kpi__value">{{ kpi.value }}</strong>
         <span class="kpi__delta" [class.kpi__delta--bad]="isBad">
-          <lucide-icon [img]="kpi.delta < 0 ? icons.ArrowDown : icons.ArrowUp" [size]="13"></lucide-icon>
+          @if (kpi.delta !== null) {
+            <lucide-icon [img]="kpi.delta < 0 ? icons.ArrowDown : icons.ArrowUp" [size]="13"></lucide-icon>
+          }
           {{ deltaText }}
           <small>vs. previous period</small>
         </span>
@@ -54,10 +56,11 @@ export class RaKpiCard {
   menuOpen = false;
 
   get isBad(): boolean {
-    return this.kpi.delta !== 0 && this.kpi.delta > 0 !== this.kpi.goodWhenUp;
+    return !!this.kpi.delta && this.kpi.delta > 0 !== this.kpi.goodWhenUp;
   }
 
   get deltaText(): string {
+    if (this.kpi.delta === null) return '—';
     return `${this.kpi.delta > 0 ? '+' : ''}${this.kpi.delta.toFixed(1)}%`;
   }
 

@@ -143,6 +143,7 @@ export class CartesianChart implements OnChanges, AfterViewInit, OnDestroy {
   }
 
   tipValue(s: ChartSeries, i: number): string {
+    if (Number.isNaN(s.values[i])) return '—';
     return (s.axis === 'right' ? this.rightFormat : this.format)(s.values[i] ?? 0);
   }
 
@@ -163,10 +164,11 @@ export class CartesianChart implements OnChanges, AfterViewInit, OnDestroy {
   }
 
   ngOnChanges(): void {
-    // Normalise inputs so missing / non-numeric values never reach the SVG attributes
+    // Normalise inputs so missing / non-numeric values never reach the SVG attributes; NaN marks "no value" and is skipped below
     this.labels = this.labels ?? [];
-    this.series = (this.series ?? []).map((s) => ({ ...s, values: (s.values ?? []).slice(0, this.labels.length).map((v) => (Number.isFinite(v) ? v : 0)) }));
-    this.empty = !this.labels.length || !this.series.some((s) => s.values.length);
+    this.series = (this.series ?? []).map((s) => ({ ...s, values: (s.values ?? []).slice(0, this.labels.length).map((v) => (Number.isFinite(v) || Number.isNaN(v) ? v : 0)) }));
+    const known = (v: number | undefined) => (v === undefined || Number.isNaN(v) ? 0 : v);
+    this.empty = !this.labels.length || !this.series.some((s) => s.values.some((v) => !Number.isNaN(v)));
     if (this.hover !== null && this.hover >= this.labels.length) this.hover = null;
     const hasRight = this.series.some((s) => s.axis === 'right');
     this.padL = this.yTitle ? 52 : 44;
@@ -185,8 +187,8 @@ export class CartesianChart implements OnChanges, AfterViewInit, OnDestroy {
     const barSeries = left.filter((s) => !this.isLine(s));
     const peak = (list: ChartSeries[], stack: boolean) =>
       stack && list.length
-        ? Math.max(0, ...this.labels.map((_, i) => list.reduce((a, s) => a + (s.values[i] ?? 0), 0)))
-        : Math.max(0, ...list.flatMap((s) => s.values));
+        ? Math.max(0, ...this.labels.map((_, i) => list.reduce((a, s) => a + known(s.values[i]), 0)))
+        : Math.max(0, ...list.flatMap((s) => s.values.map(known)));
     const finite = (v: number | null) => (v !== null && Number.isFinite(v) ? v : 0);
     const leftMax = finite(this.max) || niceMax(Math.max(peak(barSeries, this.stacked), peak(left.filter((s) => this.isLine(s)), false)) * 1.08);
     const rightMax = finite(this.rightMax) || niceMax(peak(right, false) * 1.08);
@@ -211,7 +213,7 @@ export class CartesianChart implements OnChanges, AfterViewInit, OnDestroy {
       const x0 = this.labelX[i] - groupW / 2;
       let base = this.min;
       barSeries.forEach((s, k) => {
-        const v = s.values[i] ?? 0;
+        const v = known(s.values[i]);
         if (this.stacked) {
           const top = yLeft(base + v);
           const isTop = k === barSeries.length - 1;
@@ -229,7 +231,7 @@ export class CartesianChart implements OnChanges, AfterViewInit, OnDestroy {
       .filter((s) => this.isLine(s))
       .map((s) => {
         const y = s.axis === 'right' ? yRight : yLeft;
-        const points = s.values.map((v, i) => ({ x: this.labelX[i], y: y(v) }));
+        const points = s.values.map((v, i) => ({ x: this.labelX[i], y: y(v) })).filter((p) => !Number.isNaN(p.y));
         const d = points.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
         const base = this.padT + this.plotH;
         const area = s.area && points.length ? `${d} L${points[points.length - 1].x.toFixed(1)} ${base} L${points[0].x.toFixed(1)} ${base} Z` : null;
