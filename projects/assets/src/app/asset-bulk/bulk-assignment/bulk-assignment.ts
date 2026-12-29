@@ -2,7 +2,6 @@ import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import * as XLSX from 'xlsx';
 import { Observable, finalize, forkJoin, of, switchMap } from 'rxjs';
 import {
   LucideAngularModule,
@@ -576,7 +575,7 @@ export class BulkAssignment implements OnInit, OnDestroy {
     forkJoin({ assets: this.assignments.listAssets(), lookups: this.assignments.lookups() })
       .pipe(finalize(() => (this.busy = false)))
       .subscribe({
-        next: ({ assets, lookups }) => {
+        next: async ({ assets, lookups }) => {
           const people = lookups.employees.filter((e) => e.active);
           const today = isoDate(new Date());
           const body = assets.slice(0, 25).map((a, i) => {
@@ -588,6 +587,7 @@ export class BulkAssignment implements OnInit, OnDestroy {
             return [a.tag, a.assetName, a.assetType, kind, assignee, kind === 'Employee' ? e?.department ?? '' : kind === 'Department' ? d?.name ?? '' : '', kind === 'Location' ? '' : site?.name ?? e?.location ?? '', today, '', this.reasons[i % 4], e?.costCenter ?? '', ''];
           });
           if (!body.length) return this.sampleFromTemplate();
+          const XLSX = await import('xlsx');
           const sheet = XLSX.utils.aoa_to_sheet([FIELDS.map((f) => f.label), ...body]);
           const book = XLSX.utils.book_new();
           XLSX.utils.book_append_sheet(book, sheet, 'Assignments');

@@ -2,7 +2,6 @@ import { Component, EventEmitter, HostListener, Input, Output, inject } from '@a
 import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   Building2,
@@ -497,7 +496,8 @@ export class ServiceRequests {
 
   // ===== Export & menus =====
 
-  export(): void {
+  async export(): Promise<void> {
+    const XLSX = await import('xlsx');
     this.menuOpen = '';
     const rows = this.rows
       .filter((r) => !this.checked.size || this.checked.has(r.id))

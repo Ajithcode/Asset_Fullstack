@@ -2,7 +2,6 @@ import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, NgZone,
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import * as XLSX from 'xlsx';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import {
   LucideAngularModule,
@@ -591,7 +590,8 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
   // ===== Export =====
 
   /** The filtered history rows (loaded from the Tracking service) as an Excel sheet. */
-  export(): void {
+  async export(): Promise<void> {
+    const XLSX = await import('xlsx');
     const rows = this.filtered.map((r, i) => ({
       '#': i + 1, 'Date & Time': r.at.replace('T', ' '), Location: r.location, Site: r.place.site, 'Zone / Area': r.place.zone, 'Location Type': r.place.type,
       'Movement Type': r.movement, Source: r.source, Remarks: r.remarks, 'Dwell Time': this.fmtDwell(r.dwell), 'Recorded By': r.by,

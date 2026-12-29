@@ -3,7 +3,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   ArrowDown,
@@ -1034,7 +1033,8 @@ export class LocationHistoryOverview {
       });
   }
 
-  export(): void {
+  async export(): Promise<void> {
+    const XLSX = await import('xlsx');
     this.menuOpen = '';
     const book = XLSX.utils.book_new();
     if (this.tab === 'summary') {

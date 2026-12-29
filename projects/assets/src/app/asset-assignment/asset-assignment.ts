@@ -2,7 +2,6 @@ import { Component, HostListener, OnDestroy, OnInit, effect, inject, untracked }
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   ArrowUp,
@@ -661,7 +660,8 @@ export class AssetAssignment implements OnInit, OnDestroy {
   // ===== Export =====
 
   /** Ticked assignments, or else every assignment matching the filters, as an Excel sheet. */
-  export(): void {
+  async export(): Promise<void> {
+    const XLSX = await import('xlsx');
     const source = this.checked.size ? this.filtered.filter((a) => this.checked.has(a.id)) : this.filtered;
     const rows = source.map((a, i) => ({
       '#': i + 1, Asset: a.assetName, 'Asset Type': a.assetType, 'Asset Tag': a.tag, 'Serial Number': a.serial, 'Assignment Type': roleOf(a), 'Assignee Type': a.type, 'Assigned To': a.assignee,

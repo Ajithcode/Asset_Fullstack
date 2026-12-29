@@ -1,7 +1,6 @@
 import { Component, EventEmitter, HostListener, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   ArrowDown,
@@ -366,7 +365,8 @@ export class SpareParts {
 
   // ===== Export & menus =====
 
-  export(kind: 'xlsx' | 'csv' = 'xlsx'): void {
+  async export(kind: 'xlsx' | 'csv' = 'xlsx'): Promise<void> {
+    const XLSX = await import('xlsx');
     this.menuOpen = '';
     const rows = this.usageRows
       .filter((r) => !this.checked.size || this.checked.has(r.part.partNo))

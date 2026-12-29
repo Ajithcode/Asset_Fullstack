@@ -2,7 +2,6 @@ import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/cor
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
-import * as XLSX from 'xlsx';
 import { Observable, Subject, debounceTime, forkJoin, from, map, of, switchMap, throwError } from 'rxjs';
 import {
   LucideAngularModule,
@@ -624,8 +623,9 @@ export class AssetBulk implements OnInit, OnDestroy {
     );
   }
 
-  private parse(file: File, buffer: ArrayBuffer): void {
+  private async parse(file: File, buffer: ArrayBuffer): Promise<void> {
     try {
+      const XLSX = await import('xlsx');
       const book = XLSX.read(buffer, { type: 'array', cellDates: true });
       // Use the first sheet that has data rows (skips an Instructions sheet placed first), else the first with headings
       const grids = book.SheetNames.map((name) => {
