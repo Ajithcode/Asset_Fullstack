@@ -96,9 +96,9 @@ export class CostTrackingPage {
     return [...bars, { name: 'Total Cost', values: totalLine, color: '#6d28d9', type: 'line' as const }];
   });
   // Stack order bottom → top as in the design
-  protected readonly trendLegend = (['corrective', 'preventive', 'amc', 'other'] as CostCategoryKey[]).map(
-    (k) => this.categories.find((c) => c.key === k)!
-  );
+  protected readonly trendLegend = (['corrective', 'preventive', 'amc', 'other'] as CostCategoryKey[])
+    .map((k) => this.categories.find((c) => c.key === k))
+    .filter((c): c is NonNullable<typeof c> => !!c); // categories are empty in api mode
 
   readonly slices = computed<ChartSlice[]>(() => this.totals().map((t) => ({ name: t.name, value: t.cost, color: t.color })));
 
