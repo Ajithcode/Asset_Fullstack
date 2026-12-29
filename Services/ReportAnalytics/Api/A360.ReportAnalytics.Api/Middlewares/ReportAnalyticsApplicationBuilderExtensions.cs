@@ -46,5 +46,6 @@ public static class ReportAnalyticsApplicationBuilderExtensions
             app.Services.GetRequiredService<IoTUtilizationAnalyticsPage>(), app.Services.GetRequiredService<PredictiveAnalyticsPage>(), app.Services.GetRequiredService<KpiDashboardPage>());
         app.MapKpiDashboardEndpoints();
         app.MapDataExportEndpoints();
+        app.MapAnalyticsActionPlanEndpoints();
     }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using MongoDB.Bson;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Sequences;
@@ -77,7 +78,7 @@ public static class DataExportEndpoints
     }
 
     /// <summary>Everything the screen shows on opening.</summary>
-    private static async Task<IResult> OverviewAsync(HttpContext http, DataExportRepository exports, IReportMailer mailer)
+    private static async Task<IResult> OverviewAsync(HttpContext http, DataExportRepository exports, IReportMailer mailer, IAnalyticsSourceRepository source)
     {
         var user = User(http);
         var now = DateTime.UtcNow;
@@ -93,9 +94,30 @@ public static class DataExportEndpoints
             stats7 = Stats(runs, logs, 7, now),
             stats30 = Stats(runs, logs, 30, now),
             deliveredTb = AnalyticsMath.Round(await exports.DeliveredBytesAsync(user?.TenantId, user?.ClientId, http.RequestAborted) / 1e12, 6),
+            security = await SecurityAsync(source, user?.ClientId, now, http.RequestAborted),
             options = Options(mailer),
-            unavailable = new[] { "API keys", "Allow-listed IP addresses", "Access roles", "Connection sync delay", "Certificate rotation" }
+            unavailable = new[] { "Connection sync delay", "Certificate rotation" }
         });
+    }
+
+    /// <summary>
+    /// Active reporting API keys and allowed addresses (Platform Services, Export / API) and active roles (Administration). A record
+    /// that names no client applies to all of them.
+    /// </summary>
+    private static async Task<object> SecurityAsync(IAnalyticsSourceRepository source, string? clientId, DateTime now, CancellationToken ct)
+    {
+        var mine = new BsonDocument("client_id", new BsonDocument("$in", new BsonArray { clientId is null ? BsonNull.Value : clientId, BsonNull.Value }));
+        Task<IReadOnlyList<BsonDocument>> Read(string collection, params string[] fields) => source.ReadAsync(collection, null, null, mine, fields, null, ct);
+        static bool Active(BsonDocument row) => !AnalyticsMath.Has(row.Text("status"), "inactive", "revoked", "disabled");
+        var keys = await Read("platform_report_api_keys", "status", "expires_at", "revoked_at");
+        var settings = await Read("platform_reporting_settings", "ip_allowlist");
+        var roles = await Read("administration_roles", "status");
+        return new
+        {
+            apiKeys = keys.Count(key => Active(key) && key.Date("revoked_at") is null && !(key.Date("expires_at") <= now)),
+            allowlistedIps = settings.SelectMany(row => row.GetValue("ip_allowlist", BsonNull.Value) is BsonArray list ? list.Select(ip => ip.ToString()) : []).Distinct().Count(),
+            roles = roles.Count(Active)
+        };
     }
 
     private static async Task<IResult> DatasetsAsync(HttpContext http, IAnalyticsSourceRepository source, IReportMailer mailer)

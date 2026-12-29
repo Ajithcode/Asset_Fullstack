@@ -87,7 +87,7 @@ public static class AnalyticsPageEndpoints
     private static async Task<IResult> FiltersAsync(IAnalyticsPage page, HttpContext http)
     {
         var (context, problem) = await ContextAsync(page, http, ignoreFilters: true);
-        return context is null ? problem! : Results.Ok(new { datePresets = InteractiveDashboardOptions.DatePresets.All.Concat(ScreenPresets), filters = await page.FilterOptionsAsync(context) });
+        return context is null ? problem! : Results.Ok(new { datePresets = InteractiveDashboardOptions.DatePresets.All.Concat(ScreenPresets), filters = await page.FilterOptionsAsync(context), lookups = await page.LookupsAsync(context) });
     }
 
     private static async Task<IResult> OverviewAsync(IAnalyticsPage page, HttpContext http)

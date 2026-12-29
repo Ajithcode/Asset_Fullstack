@@ -6,12 +6,16 @@ using static A360.ReportAnalytics.Api.Analytics.Pages.AnalyticsMath;
 
 namespace A360.ReportAnalytics.Api.Analytics.Pages;
 
+/// <summary>A site with monitored devices; Count is its assets whose device is connected now.</summary>
 public sealed record IoTSiteRow(string Name, string? Code, string? Org, double? Lat, double? Lng, int Count);
 
-/// <summary>One monitored device and the asset it is fitted to. Health is null until a device health record exists.</summary>
+/// <summary>
+/// One monitored device and the asset it is fitted to. Health is null until a device health record exists. History is the asset's
+/// utilization in each of the last 12 weeks, oldest first, whatever the period; null for a week without readings.
+/// </summary>
 public sealed record IoTAssetRow(
     string Id, string Name, string? Category, string? Site, string? Org, string DeviceType, string DeviceId, string Status, string? Health, double? Utilization, double Target,
-    double? Availability, double? Signal, int? LastSeenMin);
+    double? Availability, double? Signal, int? LastSeenMin, IReadOnlyList<double?> History);
 
 public sealed record IoTAlertRow(string Id, IoTAssetRow? Asset, string AssetName, string? Site, string Type, string Severity, string Reading, int RaisedMin);
 
@@ -28,6 +32,7 @@ public sealed record IoTUtilizationView(
 /// <summary>IoT / Utilization Analytics from the Tracking service's devices, device health, telemetry, utilization and alerts.</summary>
 public sealed class IoTUtilizationAnalyticsPage : IAnalyticsPage
 {
+    private const int HistoryWeeks = 12;
     private const double UtilizationTarget = Contracts.AssetPerformanceOptions.DefaultUtilizationTarget;
     private static readonly string[] DeviceTypes = ["Asset Tags", "Telematics", "Environment Sensors", "Power Meters", "Vibration Sensors", "CCTV Cameras"];
     private static readonly string[] Connectivity = ["Online", "Intermittent", "Offline", "Never Connected"];
@@ -112,22 +117,37 @@ public sealed class IoTUtilizationAnalyticsPage : IAnalyticsPage
             return Percent(rows.Sum(row => row.Running), rows.Sum(row => row.Running + row.Idle));
         }
 
+        var history = await context.SharedAsync("iot.history", async () =>
+            (await context.ReadAsync("AssetUtilization", Between("date", context.UtcNow.AddDays(-7 * HistoryWeeks), context.UtcNow), "date", "asset_registration_id", "running_minutes", "idle_minutes"))
+            .Where(row => row.Date("date") is not null)
+            .Select(row => (Asset: assetIndex.Find(row.Text("asset_registration_id"))?.MongoId ?? row.Text("asset_registration_id") ?? string.Empty,
+                Week: Math.Clamp(HistoryWeeks - 1 - (int)((context.UtcNow - row.Date("date")!.Value).TotalDays / 7), 0, HistoryWeeks - 1),
+                Running: row.Number("running_minutes") ?? 0, Idle: row.Number("idle_minutes") ?? 0))
+            .ToLookup(row => row.Asset));
+        IReadOnlyList<double?> HistoryOf(string? asset)
+        {
+            var used = asset is null ? [] : history[asset].ToList();
+            return used.Count == 0 ? [] : Enumerable.Range(0, HistoryWeeks)
+                .Select(week => used.Where(row => row.Week == week).ToList())
+                .Select(rows => Percent(rows.Sum(row => row.Running), rows.Sum(row => row.Running + row.Idle))).ToList();
+        }
+
         var sites = await context.ReadAsync("master_sites", null, "site_name", "code", "organization", "latitude", "longitude");
         string? OrganizationOf(string? site) => sites.FirstOrDefault(row => AnalyticsPageContext.Same(row.Text("site_name"), site))?.Text("organization.name");
 
         var rows = fleet.Devices.ToDictionary(device => device, device => new IoTAssetRow(
             device.Asset.Id, device.Asset.Name, device.Asset.Category, device.Site, OrganizationOf(device.Site), device.Type, device.Id, device.Status, device.Health,
             device.Asset.Key is null ? null : Utilization([device.Asset.Key], from, end), UtilizationTarget,
-            device.Status == "Never Connected" ? null : Availability([device], from, end), device.Signal, Minutes(device.LastSeen, context.UtcNow)));
+            device.Status == "Never Connected" ? null : Availability([device], from, end), device.Signal, Minutes(device.LastSeen, context.UtcNow), HistoryOf(device.Asset.Key)));
 
         var openAlerts = fleet.Alerts.Where(alert => alert.OpenAt(end)).OrderBy(alert => alert.Severity).ThenByDescending(alert => alert.Raised).ToList();
-        var siteRows = fleet.Devices.Where(device => device.Site is not null && device.Status is "Online" or "Intermittent")
+        var siteRows = fleet.Devices.Where(device => device.Site is not null)
             .GroupBy(device => device.Site!, StringComparer.OrdinalIgnoreCase)
             .Select(group =>
             {
                 var site = sites.FirstOrDefault(row => AnalyticsPageContext.Same(row.Text("site_name"), group.Key));
                 return new IoTSiteRow(group.Key, site?.Text("code"), site?.Text("organization.name"), site?.Number("latitude"), site?.Number("longitude"),
-                    group.Select(device => device.Asset.Id).Distinct().Count());
+                    group.Where(device => device.Status is "Online" or "Intermittent").Select(device => device.Asset.Id).Distinct().Count());
             }).OrderByDescending(site => site.Count).ToList();
 
         IReadOnlyList<double?> Events(string severity) =>

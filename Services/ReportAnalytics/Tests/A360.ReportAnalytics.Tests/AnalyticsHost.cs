@@ -185,7 +185,17 @@ internal static class SampleData
         transfer["to_warehouse_id"] = second.ToString();
         var reversal = Move("Reversal", 5, 4);
         reversal["reversal_of_id"] = undone.ToString();
-        await Add("inventory_transactions", Move("Receipt", 100, 40), Move("Issue", 40, 10), Move("Issue", 5, 5, undone), reversal, transfer);
+        // Of the 40 issued, 30 went to Production on an issue form; the rest was posted straight to the ledger.
+        var issued = ObjectId.GenerateNewId();
+        await Add("inventory_stores", new BsonDocument { { "code", "S1" }, { "name", "Ground floor" }, { "warehouse_id", main.ToString() } });
+        await Add("inventory_stock_documents", new BsonDocument
+        {
+            { "kind", "Issue" }, { "department", "Production" }, { "document_status", "Posted" },
+            { "lines", new BsonArray { new BsonDocument("postings", new BsonArray { new BsonDocument("transaction_id", issued.ToString()) }) } }
+        });
+        await Add("user_management_users", new BsonDocument { { "name", "Nadia" }, { "status", "Active" } }, new BsonDocument { { "name", "Left Us" }, { "status", "Inactive" } },
+            new BsonDocument { { "name", "Eve" }, { "client_id", "c2" }, { "tenant_id", "t2" } });
+        await Add("inventory_transactions", Move("Receipt", 100, 40), Move("Issue", 30, 10, issued), Move("Issue", 10, 10), Move("Issue", 5, 5, undone), reversal, transfer);
 
         // Three inspections done (two passed), one due and not done.
         BsonDocument Inspection(string code, string? result, string category) => new()

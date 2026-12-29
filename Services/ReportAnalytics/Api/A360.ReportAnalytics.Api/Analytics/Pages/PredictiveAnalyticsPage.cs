@@ -49,6 +49,7 @@ public sealed class PredictiveAnalyticsPage : IAnalyticsPage
 {
     private const int GraceDays = 14;
     private const int FailureWindow = 30;
+    private const int VibrationDays = 7;
     private const double ReviewConfidence = 70;
     private static readonly string[] Levels = ["Critical", "High", "Medium", "Low"];
     private static readonly string[] Metrics = ["Temperature", "Vibration", "Energy", "Pressure"];
@@ -126,7 +127,7 @@ public sealed class PredictiveAnalyticsPage : IAnalyticsPage
                 usage.TryGetValue(asset.MongoId, out var used) ? Percent(used.Running, used.Running + used.Idle) : null, Round(Math.Max(0, 100 - down / hours * 100), 1),
                 events.Count == 0 ? null : Round(Math.Max(0, hours - down) / events.Count, 1), prediction is not null, prediction?.Risk ?? "Low",
                 prediction?.Health is { } health ? Round(100 - health, 1) : null, left, left <= FailureWindow * 24 ? (int)Math.Ceiling(left.Value / 24) : null, prediction?.Confidence,
-                prediction?.Anomalies.Any(anomaly => anomaly.Metric == "Vibration" && anomaly.At >= now.AddDays(-FailureWindow)) ?? false,
+                prediction?.Anomalies.Any(anomaly => anomaly.Metric == "Vibration" && anomaly.At >= now.AddDays(-VibrationDays)) ?? false,
                 prediction?.Issue, prediction?.Action, prediction?.WorkOrder);
         }
 

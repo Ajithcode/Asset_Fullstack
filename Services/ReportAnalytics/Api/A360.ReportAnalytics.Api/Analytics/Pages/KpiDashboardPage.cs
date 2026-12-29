@@ -62,7 +62,7 @@ public static class KpiCatalog
     public static List<KpiCatalogEntry> Merge(IReadOnlyList<KpiDefinition> own) =>
     [
         .. BuiltIn.Select(entry => own.FirstOrDefault(kpi => !kpi.IsCustom && kpi.KpiId == entry.Id) is { } changed
-            ? entry with { Name = changed.Name, Target = changed.Target, Owner = changed.Owner, DueDate = changed.DueDate } : entry),
+            ? entry with { Name = changed.Name, Target = changed.Target, Direction = Directions.Contains(changed.Direction) ? changed.Direction : entry.Direction, Owner = changed.Owner, DueDate = changed.DueDate } : entry),
         .. own.Where(kpi => kpi.IsCustom).Select(kpi => new KpiCatalogEntry(
             kpi.KpiId, kpi.Name, kpi.Module, kpi.Unit, kpi.Target, kpi.Direction, false, "Entered by hand", kpi.Owner, kpi.DueDate, true, kpi.Value))
     ];
@@ -135,11 +135,14 @@ public sealed class KpiDashboardPage(
         KpiCatalog.Merge((await context.ReadAsync(DefinitionsCollection)).Where(row => row.Text("tenant_id") == context.TenantId && row.Text("client_id") == context.ClientId)
             .Select(row => MongoDB.Bson.Serialization.BsonSerializer.Deserialize<KpiDefinition>(row)).ToList()));
 
-    /// <summary>Values for each of the last months (the current one so far included), for the tiles' small trend lines.</summary>
-    public async Task<(IReadOnlyList<string> Labels, IReadOnlyList<KpiHistorySeries> Series)> HistoryAsync(AnalyticsPageContext context, int months)
+    /// <summary>
+    /// Values for each of the last months (the current one so far included), for the tiles' small trend lines. MonthsBack ends the range that
+    /// many months earlier, for the period before.
+    /// </summary>
+    public async Task<(IReadOnlyList<string> Labels, IReadOnlyList<KpiHistorySeries> Series)> HistoryAsync(AnalyticsPageContext context, int months, int monthsBack = 0)
     {
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(context.UtcNow, context.Period.Zone));
-        var first = new DateOnly(today.Year, today.Month, 1).AddMonths(1 - months);
+        var first = new DateOnly(today.Year, today.Month, 1).AddMonths(1 - months - monthsBack);
         var labels = new List<string>();
         var values = new List<Values>();
         for (var i = 0; i < months; i++)

@@ -10,7 +10,7 @@ using static A360.ReportAnalytics.Api.Endpoints.AnalyticsPageEndpoints;
 
 namespace A360.ReportAnalytics.Api.Endpoints;
 
-/// <summary>Value applies to custom KPIs only. For a built-in KPI the module, unit and direction are fixed and may be left out.</summary>
+/// <summary>Value applies to custom KPIs only. For a built-in KPI the module and unit are fixed; they and the direction may be left out.</summary>
 public sealed record SaveKpiRequest(string? Name, string? Module, string? Unit, double? Value, double? Target, string? Direction, string? Owner, DateOnly? DueDate);
 
 public sealed record KpiBoardItemDto(string Id, bool Visible);
@@ -43,7 +43,7 @@ public static class KpiDashboardEndpoints
     {
         var group = routes.MapGroup("/api/kpi-dashboard").WithTags("KPI Dashboard");
         group.MapGet("/options", () => Results.Ok(new { modules = KpiCatalog.Modules, units = KpiCatalog.Units, directions = KpiCatalog.Directions })).WithName("GetKpiOptions");
-        group.MapGet("/history", (KpiDashboardPage page, HttpContext http, int? months) => HistoryAsync(page, http, months)).WithName("GetKpiHistory");
+        group.MapGet("/history", (KpiDashboardPage page, HttpContext http, int? months, int? monthsBack) => HistoryAsync(page, http, months, monthsBack)).WithName("GetKpiHistory");
         group.MapGet("/kpis", KpisAsync).WithName("GetKpiDefinitions");
         group.MapPost("/kpis", CreateKpiAsync).WithName("CreateKpi");
         group.MapPut("/kpis/{id}", UpdateKpiAsync).WithName("UpdateKpi");
@@ -58,11 +58,16 @@ public static class KpiDashboardEndpoints
     private static KpiBoardResponse Board(string key, string label, string dashboard, params string[] ids) =>
         new(key, label, dashboard, false, ids, ids.Select(id => new KpiBoardItemDto(id, true)).ToList());
 
-    private static async Task<IResult> HistoryAsync(KpiDashboardPage page, HttpContext http, int? months)
+    private static async Task<IResult> HistoryAsync(KpiDashboardPage page, HttpContext http, int? months, int? monthsBack)
     {
         if (months is < 2 or > MaxHistoryMonths)
         {
             return Invalid("Months", $"months must be from 2 to {MaxHistoryMonths}");
+        }
+
+        if (monthsBack is < 0 or > MaxHistoryMonths)
+        {
+            return Invalid("MonthsBack", $"monthsBack must be from 0 to {MaxHistoryMonths}");
         }
 
         var (context, problem) = await ContextAsync(page, http);
@@ -71,7 +76,7 @@ public static class KpiDashboardEndpoints
             return problem!;
         }
 
-        var (labels, series) = await page.HistoryAsync(context, months ?? 6);
+        var (labels, series) = await page.HistoryAsync(context, months ?? 6, monthsBack ?? 0);
         return Results.Ok(new { labels, series });
     }
 
@@ -195,7 +200,8 @@ public static class KpiDashboardEndpoints
         }
         else
         {
-            (kpi.Module, kpi.Unit, kpi.Direction) = (builtIn.Module, builtIn.Unit, builtIn.Direction);
+            (kpi.Module, kpi.Unit) = (builtIn.Module, builtIn.Unit);
+            kpi.Direction = string.IsNullOrWhiteSpace(request.Direction) ? builtIn.Direction : Pick("Direction", request.Direction, KpiCatalog.Directions);
         }
 
         if (errors.Count > 0)
@@ -304,9 +310,9 @@ public static class KpiDashboardEndpoints
 
         var known = KpiCatalog.Merge(await kpis.GetForTenantAsync(board.TenantId, board.ClientId, http.RequestAborted)).Select(entry => entry.Id).ToHashSet();
         var items = request.Items ?? [];
-        if (items.Count == 0 || !items.Any(item => item.Visible) || items.FirstOrDefault(item => !known.Contains(item.Id)) is not null || items.DistinctBy(item => item.Id).Count() != items.Count)
+        if (items.Count == 0 || items.FirstOrDefault(item => !known.Contains(item.Id)) is not null || items.DistinctBy(item => item.Id).Count() != items.Count)
         {
-            return Invalid("Items", "Items must list existing KPI ids once each, with at least one visible");
+            return Invalid("Items", "Items must list existing KPI ids once each");
         }
 
         board.Label = label;

@@ -89,6 +89,8 @@ public static class ReportAnalyticsServiceCollectionExtensions
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<KpiDefinitionRepository>());
         services.AddScoped<KpiBoardRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<KpiBoardRepository>());
+        services.AddScoped<AnalyticsActionPlanRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AnalyticsActionPlanRepository>());
         services.AddScoped<DataExportRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<DataExportRepository>());
         services.AddScoped<ExportRunner>();

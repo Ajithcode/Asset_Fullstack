@@ -54,6 +54,26 @@ public sealed class DataExportTests(AnalyticsHost host)
     }
 
     [Fact]
+    public async Task The_overview_counts_the_clients_keys_addresses_and_roles()
+    {
+        await host.Database.GetCollection<BsonDocument>("platform_report_api_keys").InsertManyAsync(
+        [
+            new BsonDocument { { "client_id", "c1" }, { "status", "Active" }, { "key_hash", "h1" } },
+            new BsonDocument { { "client_id", "c1" }, { "status", "Revoked" }, { "key_hash", "h2" } },
+            new BsonDocument { { "client_id", "c1" }, { "status", "Active" }, { "key_hash", "h3" }, { "expires_at", DateTime.UtcNow.AddDays(-1) } },
+            new BsonDocument { { "client_id", "c2" }, { "status", "Active" }, { "key_hash", "h4" } }
+        ]);
+        await host.Database.GetCollection<BsonDocument>("platform_reporting_settings").InsertOneAsync(new BsonDocument { { "client_id", "c1" }, { "ip_allowlist", new BsonArray { "10.0.0.1", "10.1.0.0/24" } } });
+        await host.Database.GetCollection<BsonDocument>("administration_roles").InsertManyAsync(
+            [new BsonDocument { { "client_id", "c1" }, { "status", "Active" } }, new BsonDocument("status", "Active"), new BsonDocument { { "client_id", "c2" }, { "status", "Active" } }]);
+
+        var body = await (await host.User.GetAsync($"{Url}/overview")).Content.ReadAsStringAsync();
+        var security = JsonDocument.Parse(body).RootElement.GetProperty("security");
+        Assert.Equal((1, 2, 2), (security.GetProperty("apiKeys").GetInt32(), security.GetProperty("allowlistedIps").GetInt32(), security.GetProperty("roles").GetInt32()));
+        Assert.DoesNotContain("h1", body);
+    }
+
+    [Fact]
     public async Task An_encrypted_export_is_never_attached()
     {
         var id = await CreateAsync(Job("Secret", encrypted: true));

@@ -8,8 +8,9 @@ namespace A360.ReportAnalytics.Api.Analytics.Pages;
 public sealed record InventoryWarehouseRow(
     string Code, string Name, string? Site, double Value, double? Share, double? Utilization, double? Accuracy, double? Turnover, int BelowReorder, string? Keeper);
 
+/// <summary>ReorderLevelId is the warehouse level the row comes from; null when it follows the item's own reorder level.</summary>
 public sealed record InventoryReorderRow(
-    string ItemId, string Code, string Name, string Category, string? Warehouse, string? WarehouseName, string? Store, string? Site, double Available, double ReorderLevel,
+    string? ReorderLevelId, string ItemId, string Code, string Name, string Category, string? Warehouse, string? WarehouseName, string? Store, string? Site, double Available, double ReorderLevel,
     int? LeadTime, string? Supplier, double? DaysCover, string Risk, int RiskRank, bool Critical, double UnitCost);
 
 public sealed record InventorySlowRow(
@@ -17,9 +18,13 @@ public sealed record InventorySlowRow(
 
 public sealed record InventorySupplierRow(string Name, string? Category, int Items, double? OnTime, double? FillRate, int OpenPos);
 
+public sealed record WarehouseChoice(string Code, string Name, string? Site, string? Organization);
+
+public sealed record StoreChoice(string Code, string Name, string Warehouse);
+
 public sealed record NamedValues(string Name, IReadOnlyList<double> Values);
 
-/// <summary>Money is in AED. opening + receipts − issues = closing at every point; statusCounts are units.</summary>
+/// <summary>Consumption is the units issued by the three departments that used most. Money is in AED. opening + receipts − issues = closing at every point; statusCounts are units.</summary>
 public sealed record InventoryAnalyticsView(
     IReadOnlyList<string> Labels,
     bool HasScope,
@@ -53,6 +58,7 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
     public const int SlowDays = 180;
     private const int ConsumptionDays = 90;
     private const string Uncategorised = "Uncategorised";
+    private const string NoDepartment = "Unassigned";
     private static readonly string[] Inbound = ["Receipt", "Return", "Adjustment In"];
     private static readonly string[] Usage = ["Issue", "Consumption"];
     private static readonly string[] Statuses = ["Available", "Reserved", "On Order", "Quarantined", "Obsolete"];
@@ -72,7 +78,7 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
     private sealed record Position(Item Item, Place Warehouse, string? Store, string? BinId, string BatchNo, double Quantity, double Reserved, double Value);
 
     /// <summary>One ledger entry's effect on the stock in scope at one warehouse.</summary>
-    private sealed record Movement(Item Item, Place Warehouse, DateTime At, double Quantity, double Value, bool IsUsage);
+    private sealed record Movement(Item Item, Place Warehouse, DateTime At, double Quantity, double Value, bool IsUsage, string Department);
 
     private sealed record Stock(
         IReadOnlyDictionary<string, Item> Items, IReadOnlyList<Place> Warehouses, IReadOnlyDictionary<string, string?> BinStores, IReadOnlyList<Position> Positions,
@@ -90,6 +96,25 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
             ["store"] = Names((await context.ReadAsync("inventory_stores")).Select(store => store.Text("name"))),
             ["category"] = Names((await context.ReadAsync("inventory_items")).Select(item => item.Text("category") ?? Uncategorised)),
             ["status"] = Statuses
+        };
+    }
+
+    /// <summary>The warehouse and store lists: a store is only offered for its own warehouse.</summary>
+    public async Task<object?> LookupsAsync(AnalyticsPageContext context)
+    {
+        var sites = await context.ReadAsync("master_sites", null, "site_name", "code", "organization");
+        var warehouses = await context.ReadAsync("inventory_warehouses");
+        var codes = warehouses.ToDictionary(warehouse => warehouse.Key(), warehouse => warehouse.Text("code") ?? warehouse.Key());
+        return new
+        {
+            warehouses = warehouses.Select(warehouse => new WarehouseChoice(
+                    codes[warehouse.Key()], warehouse.Text("name") ?? codes[warehouse.Key()], SiteOf(warehouse),
+                    sites.FirstOrDefault(site => AnalyticsPageContext.Same(site.Text("site_name"), SiteOf(warehouse)))?.Text("organization.name")))
+                .OrderBy(warehouse => warehouse.Name, StringComparer.OrdinalIgnoreCase).ToList(),
+            stores = (await context.ReadAsync("inventory_stores")).Where(store => store.Text("name") is not null)
+                .Select(store => new StoreChoice(store.Text("code") ?? store.Key(), store.Text("name")!,
+                    codes.GetValueOrDefault(store.Text("warehouse_id") ?? string.Empty) ?? store.Text("warehouse_code") ?? string.Empty))
+                .OrderBy(store => store.Name, StringComparer.OrdinalIgnoreCase).ToList()
         };
     }
 
@@ -123,9 +148,9 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
             stock.Positions.Where(position => position.Item.Category == category).Sum(position => position.Quantity)
             - movements.Where(move => move.Item.Category == category && move.At >= at).Sum(move => move.Quantity);
 
-        var consumption = categories
-            .Select(category => new NamedValues(category, buckets
-                .Select(bucket => Round(-movements.Where(move => move.IsUsage && move.Item.Category == category && bucket.Contains(move.At)).Sum(move => move.Quantity)))
+        var consumption = Names(movements.Where(move => move.IsUsage).Select(move => move.Department))
+            .Select(department => new NamedValues(department, buckets
+                .Select(bucket => Round(-movements.Where(move => move.IsUsage && AnalyticsPageContext.Same(move.Department, department) && bucket.Contains(move.At)).Sum(move => move.Quantity)))
                 .ToList()))
             .Where(series => series.Values.Any(value => value != 0))
             .OrderByDescending(series => series.Values.Sum())
@@ -251,6 +276,25 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
         var types = entries.ToDictionary(entry => entry.Key(), entry => entry.Text("transaction_type"));
         var movements = new List<Movement>();
 
+        // A posted issue form names the department; its lines keep the ledger entries they made.
+        var departments = new Dictionary<string, string>();
+        foreach (var document in await context.ReadAsync("inventory_stock_documents", new BsonDocument("kind", "Issue"), "department", "issue_to_type", "issue_to", "lines.postings.transaction_id"))
+        {
+            var name = document.Text("department") ?? (AnalyticsPageContext.Same(document.Text("issue_to_type"), "Department") ? document.Text("issue_to") : null);
+            foreach (var id in document.Items("lines").SelectMany(line => line.Items("postings")).Select(posting => posting.Text("transaction_id")))
+            {
+                if (name is not null && id is not null)
+                {
+                    departments[id] = name;
+                }
+            }
+        }
+
+        // Material another module took for its own work (Maintenance, WIP) counts as that module's.
+        string DepartmentOf(BsonDocument entry) =>
+            departments.GetValueOrDefault(entry.Text("reversal_of_id") ?? entry.Key())
+            ?? (entry.Text("source_module") is { } module && !Has(module, "inventory") ? module : NoDepartment);
+
         foreach (var entry in entries)
         {
             if (!stock.Items.TryGetValue(entry.Text("item_id") ?? string.Empty, out var item) || entry.Date("transaction_date") is not { } at)
@@ -275,7 +319,7 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
             {
                 if (places.TryGetValue(warehouseId ?? string.Empty, out var place) && InStore(context, stock.BinStores, binId, out _))
                 {
-                    movements.Add(new Movement(item, place, at, quantity * direction * sign, value * direction * sign, Usage.Contains(type)));
+                    movements.Add(new Movement(item, place, at, quantity * direction * sign, value * direction * sign, Usage.Contains(type), DepartmentOf(entry)));
                 }
             }
 
@@ -296,7 +340,7 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
         var rows = new List<InventoryReorderRow>();
         var covered = new HashSet<string>();
 
-        InventoryReorderRow? Row(Item item, Place? place, string? store, double level, int? lead, IEnumerable<Position> held)
+        InventoryReorderRow? Row(string? levelId, Item item, Place? place, string? store, double level, int? lead, IEnumerable<Position> held)
         {
             var available = held.Sum(position => position.Quantity - position.Reserved);
             if (level <= 0 || available > level)
@@ -309,7 +353,7 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
             double? cover = available <= 0 ? 0 : daily > 0 ? Round(available / daily, 1) : null;
             var leadDays = lead is > 0 ? lead : item.LeadTime;
             var risk = available <= 0 || cover is not null && cover < (leadDays ?? 7) ? "High" : cover is not null && cover < (leadDays ?? 7) * 2 || available <= level / 2 ? "Medium" : "Low";
-            return new InventoryReorderRow(item.Id, item.Code, item.Name, item.Category, place?.Code, place?.Name, store, place?.Site, Round(available), level, leadDays,
+            return new InventoryReorderRow(levelId, item.Id, item.Code, item.Name, item.Category, place?.Code, place?.Name, store, place?.Site, Round(available), level, leadDays,
                 item.Supplier, cover, risk, risk == "High" ? 0 : risk == "Medium" ? 1 : 2, item.Critical, Round(context.ToAed(item.UnitCost, item.Currency) ?? 0));
         }
 
@@ -328,7 +372,7 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
             }
 
             var held = stock.Positions.Where(position => position.Item.Id == item.Id && position.Warehouse.Id == place.Id && (bin is null || position.BinId == bin));
-            if (Row(item, place, store, level.Number("reorder_level") ?? 0, (int?)level.Number("lead_time_days"), held) is { } row)
+            if (Row(level.Key(), item, place, store, level.Number("reorder_level") ?? 0, (int?)level.Number("lead_time_days"), held) is { } row)
             {
                 rows.Add(row);
             }
@@ -339,7 +383,7 @@ public sealed class InventoryAnalyticsPage : IAnalyticsPage
         {
             var held = stock.Positions.ToLookup(position => position.Item.Id);
             rows.AddRange(stock.Items.Values.Where(item => item.Active && !covered.Contains(item.Id))
-                .Select(item => Row(item, null, null, item.ReorderLevel, item.LeadTime, held[item.Id])).OfType<InventoryReorderRow>());
+                .Select(item => Row(null, item, null, null, item.ReorderLevel, item.LeadTime, held[item.Id])).OfType<InventoryReorderRow>());
         }
 
         return rows.OrderBy(row => row.RiskRank).ThenBy(row => row.DaysCover ?? double.MaxValue).ThenBy(row => row.Code).ToList();

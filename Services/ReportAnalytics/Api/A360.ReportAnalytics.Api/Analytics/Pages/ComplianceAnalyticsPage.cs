@@ -195,7 +195,9 @@ public sealed class ComplianceAnalyticsPage : IAnalyticsPage
                 new("critical-findings", "Critical Findings", open.Count(row => row.Severity == "Critical"), "number"),
                 new("capa-rate", "CAPA Closure Rate", CapaRate(end), "percent", false), new("overdue-capa", "Overdue CAPA", overdue.Count, "number"),
                 new("expiring", "Expiring Within 90 Days", expiringAtEnd, "number"),
-                new("inspection-completion", "Inspection Completion", Percent(due.Count - notAssessed, due.Count), "percent", false)
+                new("inspection-completion", "Inspection Completion", Percent(due.Count - notAssessed, due.Count), "percent", false),
+                // Holds and violations keep only their present state, so an earlier period has no count to compare with.
+                new("risks", "Active Compliance Risks", end >= context.UtcNow ? records.Risks.Count : null, "number")
             ],
             [
                 new("Findings", ["Finding", "Requirement", "Regulation", "Area", "Asset", "Site", "Severity", "Due", "Owner", "Status"],

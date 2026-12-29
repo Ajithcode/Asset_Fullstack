@@ -68,9 +68,14 @@ public sealed class AnalyticsPageTests(AnalyticsHost host)
                 view.GetProperty("opening")[i].GetDouble() + view.GetProperty("receipts")[i].GetDouble() - view.GetProperty("issues")[i].GetDouble(), 2);
         }
 
-        Assert.Equal(40, Sum(view.GetProperty("consumption")[0].GetProperty("values")));
+        Assert.Equal([("Production", 30), ("Unassigned", 10)],
+            view.GetProperty("consumption").EnumerateArray().Select(line => (line.GetProperty("name").GetString()!, Sum(line.GetProperty("values")))));
         var reorder = Assert.Single(view.GetProperty("reorderItems").EnumerateArray().ToList());
         Assert.Equal(35, reorder.GetProperty("available").GetDouble());
+        Assert.Equal(24, reorder.GetProperty("reorderLevelId").GetString()!.Length);
+        var lookups = (await JsonAsync(host.User, "/api/inventory-analytics/filters")).GetProperty("lookups");
+        Assert.Equal(["Main", "Second"], lookups.GetProperty("warehouses").EnumerateArray().Select(row => row.GetProperty("name").GetString()));
+        Assert.Equal("W1", Assert.Single(lookups.GetProperty("stores").EnumerateArray().ToList()).GetProperty("warehouse").GetString());
         Assert.Equal([55, 5, 0, 0, 0], view.GetProperty("statusCounts").EnumerateArray().Select(value => value.GetDouble()));
         Assert.Equal(50, view.GetProperty("warehouses").EnumerateArray().First(row => row.GetProperty("code").GetString() == "W1").GetProperty("utilization").GetDouble());
     }
@@ -108,6 +113,7 @@ public sealed class AnalyticsPageTests(AnalyticsHost host)
         Assert.Equal(1, Kpi(overview, "overdue-capa"));
         Assert.Equal(75, Kpi(overview, "inspection-completion"));
         Assert.Equal(1, Kpi(overview, "expiring"));
+        Assert.Equal(overview.GetProperty("view").GetProperty("risks").GetArrayLength(), Kpi(overview, "risks"));
         var status = overview.GetProperty("view").GetProperty("status");
         Assert.Equal((2, 0, 1, 1), (status.GetProperty("compliant").GetInt32(), status.GetProperty("partial").GetInt32(), status.GetProperty("nonCompliant").GetInt32(), status.GetProperty("notAssessed").GetInt32()));
         Assert.Equal(50, Kpi(await OverviewAsync("compliance-analytics", "&area=Safety"), "compliance-score"));
@@ -122,6 +128,9 @@ public sealed class AnalyticsPageTests(AnalyticsHost host)
         Assert.Equal(1, Kpi(overview, "alerts"));
         var asset = overview.GetProperty("view").GetProperty("assets")[0];
         Assert.Equal(("Online", "Vibration Sensors", "AST-1"), (asset.GetProperty("status").GetString(), asset.GetProperty("deviceType").GetString(), asset.GetProperty("id").GetString()));
+        Assert.Equal(12, asset.GetProperty("history").GetArrayLength());
+        Assert.Equal(75, asset.GetProperty("history")[11].GetDouble());
+        Assert.Equal(JsonValueKind.Null, asset.GetProperty("history")[0].ValueKind);
         Assert.Equal(0, (await OverviewAsync("iot-utilization-analytics", "&location=Sharjah")).GetProperty("view").GetProperty("assets").GetArrayLength());
     }
 
@@ -153,6 +162,26 @@ public sealed class AnalyticsPageTests(AnalyticsHost host)
         var history = await JsonAsync(host.User, "/api/kpi-dashboard/history?months=3");
         Assert.Equal(3, history.GetProperty("labels").GetArrayLength());
         Assert.Equal(600, history.GetProperty("series").EnumerateArray().First(row => row.GetProperty("id").GetString() == "inventoryValue").GetProperty("values")[2].GetDouble());
+        var before = await JsonAsync(host.User, "/api/kpi-dashboard/history?months=2&monthsBack=1");
+        Assert.Equal(history.GetProperty("labels")[1].GetString(), before.GetProperty("labels")[1].GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.User.GetAsync("/api/kpi-dashboard/history?monthsBack=99")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Action_plans_are_kept_for_the_company()
+    {
+        const string url = "/api/analytics-action-plans";
+        var owners = (await JsonAsync(host.User, $"{url}/options")).GetProperty("owners").EnumerateArray().Select(name => name.GetString()).ToList();
+        Assert.Equal(["Nadia", "sara"], owners);
+        var plan = new { page = "inventory-analytics", title = "Clear slow stock", owner = "Nadia", due = SampleData.Now.AddDays(5).ToString("yyyy-MM-dd"), priority = "high", notes = "Sell it" };
+        var created = await host.User.PostAsJsonAsync(url, plan);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Matches(@"^AP-\d{4}-\d{5}$", (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("planId").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.User.PostAsJsonAsync(url, plan with { due = "2020-01-01" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.User.PostAsJsonAsync(url, plan with { owner = " " })).StatusCode);
+        Assert.Equal("High", Assert.Single((await JsonAsync(host.Colleague, $"{url}?page=inventory-analytics")).EnumerateArray().ToList()).GetProperty("priority").GetString());
+        Assert.Equal(0, (await JsonAsync(host.OtherClient, url)).GetArrayLength());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await host.Guarded.GetAsync(url)).StatusCode);
     }
 
     [Fact]
@@ -188,6 +217,14 @@ public sealed class AnalyticsPageTests(AnalyticsHost host)
         Assert.Equal(HttpStatusCode.OK, (await host.User.PutAsJsonAsync($"{url}/kpis/health", new { name = "Asset Health Score", target = 70, owner = "Ops" })).StatusCode);
         Assert.Equal(70, (await JsonAsync(host.Colleague, $"{url}/kpis")).EnumerateArray().First(row => row.GetProperty("id").GetString() == "health").GetProperty("target").GetDouble());
         Assert.Equal(85, (await JsonAsync(host.OtherClient, $"{url}/kpis")).EnumerateArray().First(row => row.GetProperty("id").GetString() == "health").GetProperty("target").GetDouble());
+
+        Assert.Equal(HttpStatusCode.OK, (await host.User.PutAsJsonAsync($"{url}/kpis/mttr", new { name = "MTTR", target = 8, direction = "higher" })).StatusCode);
+        Assert.Equal("higher", (await JsonAsync(host.User, $"{url}/kpis")).EnumerateArray().First(row => row.GetProperty("id").GetString() == "mttr").GetProperty("direction").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await host.User.DeleteAsync($"{url}/kpis/mttr")).StatusCode);
+
+        var hidden = new { items = new[] { new { id = "pm", visible = false } } };
+        Assert.Equal(HttpStatusCode.OK, (await host.User.PutAsJsonAsync($"{url}/boards/finance", hidden)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await host.User.DeleteAsync($"{url}/boards/finance")).StatusCode);
 
         var layout = new { items = new[] { new { id = "pm", visible = true }, new { id = "health", visible = false } } };
         Assert.Equal(HttpStatusCode.OK, (await host.User.PutAsJsonAsync($"{url}/boards/executive", layout)).StatusCode);

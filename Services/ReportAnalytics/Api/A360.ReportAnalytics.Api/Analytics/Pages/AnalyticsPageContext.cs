@@ -36,6 +36,9 @@ public interface IAnalyticsPage
     /// <summary>Choices for each filter in <see cref="FilterNames"/>.</summary>
     Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> FilterOptionsAsync(AnalyticsPageContext context);
 
+    /// <summary>Choices that need more than a name, e.g. which warehouse a store belongs to. Null when the page has none.</summary>
+    Task<object?> LookupsAsync(AnalyticsPageContext context) => Task.FromResult<object?>(null);
+
     Task<AnalyticsPageResult> BuildAsync(AnalyticsPageContext context);
 }
 
