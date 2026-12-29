@@ -177,3 +177,24 @@
 .wb-modal .note {
   margin-bottom: 12px;
 }
+
+/* Running Instances / Pending Approvals cards open their lists */
+.wb-stat-link {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wb-stat-link:hover {
+  border-color: #c4b5fd;
+}
+
+.wb-modal--wide {
+  width: min(920px, calc(100vw - 32px));
+}
+
+.wb-task-actions {
+  display: inline-flex;
+  gap: 6px;
+}
