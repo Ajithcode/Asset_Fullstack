@@ -48,18 +48,18 @@
         <div>
           <h3 class="section-title">Evidence</h3>
           <div class="evidence">
-            @for (e of evidence(); track $index) {
+            @for (e of evidence(); track e.evidenceId) {
               @if (isImage(e)) {
-                <button type="button" class="thumb" (click)="preview.set(e)"><img [src]="e" alt="Evidence {{ $index + 1 }}" /></button>
+                <button type="button" class="thumb" (click)="preview.set(e.url)"><img [src]="e.url" [alt]="e.caption || e.fileName" /></button>
               } @else {
-                <div class="thumb tile" [title]="e"><lucide-icon [img]="icons.Image" [size]="22"></lucide-icon><span>{{ evidenceLabel(e) }}</span></div>
+                <a class="thumb tile" [href]="e.url" target="_blank" rel="noopener" [title]="e.fileName"><lucide-icon [img]="icons.Image" [size]="22"></lucide-icon><span>{{ evidenceLabel(e) }}</span></a>
               }
             } @empty {
               <span class="muted">No evidence attached.</span>
             }
-            @if (f.evidence.length > 2) {
+            @if (allEvidence().length > 2) {
               <button type="button" class="link u" (click)="showAllEvidence.set(!showAllEvidence())">
-                <lucide-icon [img]="icons.Image" [size]="16"></lucide-icon>{{ showAllEvidence() ? 'Show less' : 'View evidence (' + f.evidence.length + ')' }}
+                <lucide-icon [img]="icons.Image" [size]="16"></lucide-icon>{{ showAllEvidence() ? 'Show less' : 'View evidence (' + allEvidence().length + ')' }}
               </button>
             }
           </div>
@@ -70,6 +70,7 @@
           <dl class="kv sub-box sub-box--soft ca">
             <dt>Action</dt><dd>{{ f.correctiveAction || 'Not defined yet' }}</dd>
             <dt>Assigned to</dt><dd><span class="u">{{ f.assignedTo || 'Unassigned' }}</span></dd>
+            @if (f.actionStatusLabel) { <dt>Action status</dt><dd>{{ f.actionStatusLabel }}@if (f.actionTargetDate) { · target {{ fmtDate(f.actionTargetDate) }} }</dd> }
             <dt>Due date</dt><dd [class.c-bad]="overdue()">{{ fmtDate(f.dueDate) || '—' }}</dd>
             <dt>Work order</dt>
             <dd>@if (f.workOrder) { <span class="wo">{{ f.workOrder }}</span> <span [class]="pillClass(f.workOrderStatus)">{{ f.workOrderStatus || 'Open' }}</span> } @else { <span class="muted">None</span> }</dd>
@@ -112,7 +113,7 @@
           @for (a of activity(); track $index) {
             <li>
               <span class="av">{{ initials(a.by) || '?' }}</span>
-              <div><div>{{ a.text }}</div><div class="muted">{{ a.by }} • {{ fmtDateTime(a.at) }}</div></div>
+              <div><div>{{ a.text }}</div><div class="muted">{{ a.kind }} • {{ a.by }} • {{ fmtDateTime(a.at) }}</div></div>
             </li>
           } @empty {
             <li class="muted">No activity yet.</li>

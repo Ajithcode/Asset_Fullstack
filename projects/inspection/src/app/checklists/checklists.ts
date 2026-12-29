@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, ChevronLeft, ChevronRight, Eye, Plus, Search, Share2, Upload, X } from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { InspectionScreensApi, mergeValues } from '../shared/inspection-screens-api';
 import { Checklist } from '../shared/inspection.models';
 import { Pager, pillClass } from '../shared/insp-utils';
 import { ChecklistDetail } from './checklist-detail';
@@ -49,8 +50,24 @@ export class ChecklistsPage implements OnInit {
   readonly icons = { ChevronLeft, ChevronRight, Eye, Plus, Search, Share2, Upload, X };
   readonly pillClass = pillClass;
   readonly checklistIcon = checklistIcon;
-  readonly modules = MODULES;
-  readonly scoringMethods = SCORING_METHODS;
+  readonly screens = inject(InspectionScreensApi);
+
+  // Picker values from GET checklists/form-options; built-in lists until it answers.
+  get modules(): string[] {
+    return this.screens.checklistOptions()?.modules ?? MODULES;
+  }
+  get scoringMethods(): string[] {
+    return this.screens.checklistOptions()?.scorings ?? SCORING_METHODS;
+  }
+  get assetCategories(): string[] {
+    return mergeValues(this.screens.checklistOptions()?.assetCategories ?? [], this.screens.checklistOptions()?.categories ?? []);
+  }
+  get assetTypes(): string[] {
+    return this.screens.checklistOptions()?.assetTypes ?? [];
+  }
+  get owners(): string[] {
+    return this.screens.checklistOptions()?.owners ?? [];
+  }
 
   readonly search = signal('');
   readonly moduleFilter = signal('');
@@ -86,6 +103,8 @@ export class ChecklistsPage implements OnInit {
     this.api.types.load();
     this.api.plans.load();
     this.api.inspections.load();
+    this.screens.loadChecklistOptions();
+    this.screens.refreshChecklistSummary();
   }
 
   mods(c: Checklist): string[] {
@@ -203,6 +222,8 @@ export class ChecklistsPage implements OnInit {
   }
 
   flash(msg: string): void {
+    // Every message follows a checklist change (or its failure): re-read the counts.
+    this.screens.refreshChecklistSummary();
     // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
     pushToast(msg);
   }

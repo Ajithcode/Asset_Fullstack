@@ -58,11 +58,17 @@
           <span class="ev-dot" [class]="'ev-dot ' + e.cls"></span>
           <div class="grow">
             <div class="strong">{{ e.insp.title || e.insp.inspectionCode }}</div>
-            <div class="muted">{{ e.insp.inspectionCode }}@if (e.insp.planCode) { • {{ e.insp.planCode }} • {{ e.insp.planName }} }</div>
+            @if (e.plan) {
+              <div class="muted">Planned • {{ e.insp.planCode }} • no inspection generated yet</div>
+            } @else {
+              <div class="muted">{{ e.insp.inspectionCode }}@if (e.insp.planCode) { • {{ e.insp.planCode }} • {{ e.insp.planName }} }</div>
+            }
           </div>
           <span class="who"><lucide-icon [img]="icons.User" [size]="15"></lucide-icon>{{ e.insp.assignedTo || 'Unassigned' }}</span>
           <span [class]="pillClass(e.status)">{{ e.status }}</span>
-          <a class="link" routerLink="/inspection/execution" [queryParams]="{ code: e.insp.inspectionCode }">View <lucide-icon [img]="icons.ChevronRight" [size]="15"></lucide-icon></a>
+          @if (!e.plan) {
+            <a class="link" routerLink="/inspection/execution" [queryParams]="{ code: e.insp.inspectionCode }">View <lucide-icon [img]="icons.ChevronRight" [size]="15"></lucide-icon></a>
+          }
         </div>
       } @empty {
         <div class="muted none">No inspections scheduled on this day.</div>

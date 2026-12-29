@@ -83,6 +83,12 @@
               <span class="muted">{{ work.assetCode }}</span><br />
               @if (work.location) { <span class="loc"><lucide-icon [img]="icons.MapPin" [size]="14"></lucide-icon>{{ work.location }}</span> }
               @if (work.siteName) { <br /><span class="muted">{{ work.siteName }}</span> }
+              @if (assetStatus(); as st) {
+                <br /><span class="muted">Last inspection:
+                  @if (st.lastInspection; as last) { {{ last.inspectionCode }} · {{ last.overallResult || last.status }} } @else { none completed }</span>
+                <br /><span class="muted">{{ st.overdue.length }} overdue · {{ st.openFindings.length }} open finding{{ st.openFindings.length === 1 ? '' : 's' }}</span>
+                @if (st.calibration.length) { <br /><span class="muted">{{ calibrationLabel(st) }}</span> }
+              }
             </span>
           </div>
         }

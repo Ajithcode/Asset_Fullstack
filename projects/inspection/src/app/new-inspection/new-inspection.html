@@ -54,7 +54,7 @@
                   @for (t of activeTypes(); track t.id) { <option [value]="t.inspectionTypeName">{{ t.inspectionTypeName }}</option> }
                 </select></label>
               <label class="field"><span class="field-label">Inspection Reference</span>
-                <input class="control" readonly [value]="editing?.inspectionCode || 'Automatically generated'" />
+                <input class="control" readonly [value]="editing?.inspectionCode || referenceFormat || 'Automatically generated'" />
                 <span class="field-hint">Automatically generated</span></label>
               <label class="field"><span class="field-label">Priority <span class="req">*</span></span>
                 <span class="with-dot"><span [class]="priorityClass(form.priority)"></span>
@@ -81,8 +81,8 @@
                   @for (t of triggers; track t) { <option [value]="t">{{ t }}</option> }
                 </select></label>
               <label class="field span-2"><span class="field-label">Description <span class="req">*</span></span>
-                <textarea class="control" [class.invalid]="bad('description')" [(ngModel)]="form.description" maxlength="1000" rows="3"></textarea>
-                <span class="field-hint right">{{ form.description.length }}/1000</span></label>
+                <textarea class="control" [class.invalid]="bad('description')" [(ngModel)]="form.description" [attr.maxlength]="descriptionMax" rows="3"></textarea>
+                <span class="field-hint right">{{ form.description.length }}/{{ descriptionMax }}</span></label>
             </div>
 
             <hr />
@@ -102,7 +102,8 @@
                     @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
                   </select></label>
                 <label class="field"><span class="field-label">Reference Standard <span class="muted">(Optional)</span></span>
-                  <input class="control" [(ngModel)]="form.referenceStandard" placeholder="e.g. Company Equipment Safety Procedure" /></label>
+                  <input class="control" [(ngModel)]="form.referenceStandard" list="ni-standards" placeholder="e.g. Company Equipment Safety Procedure" />
+                  <datalist id="ni-standards">@for (s of referenceStandards; track s) { <option [value]="s"></option> }</datalist></label>
                 <div class="field"><span class="field-label">Permit Required</span>
                   <span class="tg"><label class="toggle"><input type="checkbox" [(ngModel)]="form.permitRequired" aria-label="Permit required" /><span></span></label>
                     <span class="muted">A work permit is required to perform this inspection.</span></span></div>

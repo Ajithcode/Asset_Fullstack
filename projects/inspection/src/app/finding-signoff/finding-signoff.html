@@ -152,13 +152,16 @@
                   <div><dt>Due date</dt><dd>{{ f.dueDate || '—' }}</dd></div>
                   <div><dt>Work order</dt><dd>{{ f.workOrder || '—' }}</dd></div>
                   <div><dt>Work order status</dt><dd>{{ f.workOrderStatus || '—' }}</dd></div>
-                  <div><dt>Workflow step</dt><dd>{{ f.workflowStep }}</dd></div>
+                  <div><dt>Action status</dt><dd>{{ f.actionStatusLabel || f.workflowStep || '—' }}</dd></div>
+                  @if (f.verifications?.at(-1); as v) {
+                    <div><dt>Verification</dt><dd>{{ v.result }} — {{ v.verifiedBy }}<span class="muted block">{{ fmtDateTime(v.verifiedAt) }}</span></dd></div>
+                  }
                 </dl>
               }
               @case ('history') {
                 <ul class="hist">
-                  @for (a of f.activity; track $index) {
-                    <li><span class="dot"></span><span><strong>{{ a.by }}</strong> — {{ a.text }}<span class="muted block">{{ fmtDateTime(a.at) }}</span></span></li>
+                  @for (a of history(); track $index) {
+                    <li><span class="dot"></span><span><strong>{{ a.by }}</strong> — {{ a.text }}<span class="muted block">{{ a.kind }} · {{ fmtDateTime(a.at) }}</span></span></li>
                   } @empty { <li class="muted">No activity recorded.</li> }
                 </ul>
               }

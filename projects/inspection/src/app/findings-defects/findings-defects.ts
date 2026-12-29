@@ -31,25 +31,29 @@ import {
   Calendar
 } from 'lucide-angular';
 import { DateScopeService, SiteScopeService } from 'shared-ui';
-import { InspectionApi } from '../shared/inspection-api';
-import { InspectionFinding } from '../shared/inspection.models';
+import { FindingScreenApi, InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { FindingEvidence, InspectionFinding } from '../shared/inspection.models';
 import { downloadCsv, fmtDate, fmtDateTime, isoDay } from '../shared/insp-utils';
 import { FindingFormDrawer } from '../findings/finding-form-drawer';
+import { BulkUpdateDialog } from '../findings/bulk-update-dialog';
+import { MasterDialog, defectMasters } from '../findings/master-dialog';
+import { findingHistory } from '../findings/finding-history';
 
 type View = 'list' | 'inspection' | 'asset' | 'location';
 type DetailTab = 'details' | 'action' | 'history';
 type DefectStatus = 'Open' | 'In Progress' | 'Resolved';
 
-/** Display status used by the defect register. */
+/** Display status used by the defect register (the server's `defectStatus`, else derived from the status). */
 export function defectStatus(f: InspectionFinding): DefectStatus {
+  if (f.defectStatus === 'Open' || f.defectStatus === 'In Progress' || f.defectStatus === 'Resolved') return f.defectStatus;
   if (f.status === 'Closed') return 'Resolved';
   if (f.status === 'In Progress' || f.status === 'Pending Verification') return 'In Progress';
   return 'Open';
 }
 
-/** Priority derived from severity (Critical collapses into High). */
+/** The finding's priority (server value, else derived from severity); Critical collapses into High. */
 export function defectPriority(f: InspectionFinding): 'High' | 'Medium' | 'Low' {
-  const s = (f.severity ?? '').toLowerCase();
+  const s = (f.priority || f.severity || '').toLowerCase();
   return s === 'critical' || s === 'high' ? 'High' : s === 'medium' ? 'Medium' : 'Low';
 }
 
@@ -65,12 +69,13 @@ interface Group {
 /** Inspection Findings – Defects: defect register with grouped views and a details panel. */
 @Component({
   selector: 'app-insp-findings-defects',
-  imports: [FormsModule, RouterLink, LucideAngularModule, FindingFormDrawer],
+  imports: [FormsModule, RouterLink, LucideAngularModule, FindingFormDrawer, BulkUpdateDialog, MasterDialog],
   templateUrl: './findings-defects.html',
   styleUrls: ['../shared/insp-page.css', './findings-defects.css']
 })
 export class FindingDefectsPage {
   private readonly api = inject(InspectionApi);
+  private readonly screen = inject(FindingScreenApi);
   /** Site chosen in the header */
   private readonly siteScope = inject(SiteScopeService);
 
@@ -103,6 +108,10 @@ export class FindingDefectsPage {
   readonly checked = signal<Set<string>>(new Set());
   readonly selectedId = signal<string | null>(null);
   readonly drawerOpen = signal(false);
+  readonly bulkOpen = signal(false);
+  readonly settingsOpen = signal(false);
+  readonly uploading = signal(false);
+  readonly defectMasters = defectMasters(this.api);
   readonly toast = signal<string | null>(null);
   private toastTimer?: ReturnType<typeof setTimeout>;
 
@@ -114,6 +123,7 @@ export class FindingDefectsPage {
   constructor() {
     this.api.findings.load();
     this.api.inspections.load();
+    this.screen.loadSummary();
     // a new header site resets paging and the bulk selection
     effect(() => {
       this.siteScope.selected();
@@ -131,11 +141,11 @@ export class FindingDefectsPage {
   }
 
   location(f: InspectionFinding): string {
-    return this.locByInspection().get(f.inspectionCode)?.location || '—';
+    return f.location || this.locByInspection().get(f.inspectionCode)?.location || '—';
   }
 
   inspectionTitle(f: InspectionFinding): string {
-    return this.locByInspection().get(f.inspectionCode)?.title || '';
+    return f.inspectionTitle || this.locByInspection().get(f.inspectionCode)?.title || '';
   }
 
   groupOf(f: InspectionFinding, v: View): string {
@@ -143,6 +153,7 @@ export class FindingDefectsPage {
   }
 
   isOverdue(f: InspectionFinding): boolean {
+    if (typeof f.isOverdue === 'boolean') return f.isOverdue;
     return f.status !== 'Closed' && !!f.dueDate && f.dueDate.slice(0, 10) < this.today;
   }
 
@@ -156,18 +167,21 @@ export class FindingDefectsPage {
 
   readonly kpis = computed(() => {
     const all = this.scopedFindings();
+    // Server tiles (GET /summary) while the header is unscoped; otherwise count the scoped list.
+    const server = this.screen.summary()?.defects;
     const st = (s: DefectStatus) => all.filter((f) => defectStatus(f) === s).length;
-    const closed = all.filter((f) => f.status === 'Closed' && f.createdAt && f.updatedAt);
-    const days = closed.map((f) => (new Date(f.updatedAt!).getTime() - new Date(f.createdAt!).getTime()) / 86400000).filter((d) => d >= 0);
+    const closed = all.filter((f) => f.status === 'Closed' && f.createdAt && (f.closedAt || f.updatedAt));
+    const days = closed.map((f) => (new Date((f.closedAt || f.updatedAt)!).getTime() - new Date(f.createdAt!).getTime()) / 86400000).filter((d) => d >= 0);
     const avg = days.length ? days.reduce((a, b) => a + b, 0) / days.length : 0;
     const inspections = this.scopedInspections().length;
+    const total = server?.total ?? all.length;
     return {
-      total: all.length,
-      open: st('Open'),
-      progress: st('In Progress'),
-      resolved: st('Resolved'),
+      total,
+      open: server?.open ?? st('Open'),
+      progress: server ? server.inProgress + server.pendingVerification : st('In Progress'),
+      resolved: server?.resolved ?? st('Resolved'),
       avgDays: avg.toFixed(1),
-      rate: inspections ? ((all.length / inspections) * 100).toFixed(1) : '0.0'
+      rate: inspections ? ((total / inspections) * 100).toFixed(1) : '0.0'
     };
   });
 
@@ -240,7 +254,10 @@ export class FindingDefectsPage {
 
   readonly selected = computed(() => this.scopedFindings().find((f) => f.id === this.selectedId()) ?? null);
   readonly allChecked = computed(() => this.rows().length > 0 && this.rows().every((f) => this.checked().has(f.id)));
-  readonly selectedHistory = computed(() => [...(this.selected()?.activity ?? [])].sort((a, b) => b.at.localeCompare(a.at)));
+  /** GET /{id}/history for the details panel. */
+  private readonly history = findingHistory(() => this.selected(), (m) => this.flash(m));
+  readonly selectedHistory = this.history.entries;
+  readonly selectedEvidence = computed<FindingEvidence[]>(() => this.selected()?.evidenceItems ?? []);
   readonly people = computed(() => {
     const names = new Set<string>();
     this.findings.items().forEach((f) => { if (f.owner) names.add(f.owner); if (f.assignedTo) names.add(f.assignedTo); });
@@ -288,12 +305,40 @@ export class FindingDefectsPage {
     });
   }
 
+  checkedList(): string[] {
+    return [...this.checked()];
+  }
+
+  /** POST /bulk-update for the checked defects (resolving goes through verification). */
   bulkResolve(): void {
-    const ids = [...this.checked()];
-    if (!ids.length) return this.flash('Select defects with the checkboxes first.');
-    ids.forEach((id) => this.findings.save({ id, status: 'Closed', workflowStep: 'Closed' }).subscribe());
+    if (!this.checked().size) return this.flash('Select defects with the checkboxes first.');
+    this.bulkOpen.set(true);
+  }
+
+  onBulkDone(message: string): void {
+    this.bulkOpen.set(false);
     this.checked.set(new Set());
-    this.flash(`${ids.length} defect(s) marked Resolved.`);
+    this.flash(message);
+  }
+
+  /** Multipart POST /{id}/evidence for the selected defect. */
+  uploadEvidence(ev: Event): void {
+    const input = ev.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    const f = this.selected();
+    if (!f || !files.length) return;
+    this.uploading.set(true);
+    this.screen.uploadEvidence(f.id, files, { stage: 'Finding', captureDevice: 'Web', capturedBy: this.screen.currentUser() }).subscribe({
+      next: () => {
+        this.uploading.set(false);
+        this.flash(`${files.length} file(s) added to ${f.findingCode}.`);
+      },
+      error: (e) => {
+        this.uploading.set(false);
+        this.flash(apiErrorMessage(e));
+      }
+    });
   }
 
   onSaved(f: InspectionFinding): void {
@@ -302,8 +347,8 @@ export class FindingDefectsPage {
     this.flash(`Defect ${f.findingCode || f.title} saved.`);
   }
 
-  isImage(src: string): boolean {
-    return src.startsWith('data:image') || /^https?:\/\//i.test(src);
+  isImage(e: FindingEvidence): boolean {
+    return e.mediaType !== 'Video' && /^(https?:|data:image|\/)/i.test(e.url);
   }
 
   export(): void {

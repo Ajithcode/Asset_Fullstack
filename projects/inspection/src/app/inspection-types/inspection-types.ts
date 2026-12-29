@@ -23,6 +23,7 @@ import {
   X
 } from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { InspectionScreensApi, mergeValues } from '../shared/inspection-screens-api';
 import { InspectionType } from '../shared/inspection.models';
 import { Pager, downloadCsv, pillClass } from '../shared/insp-utils';
 import { pushToast } from 'shared-ui';
@@ -75,8 +76,18 @@ export class InspectionTypesPage implements OnInit {
   readonly store = this.api.types;
   readonly icons = { CircleCheck, CircleMinus, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Copy, Download, Ellipsis, FileText, Info, Layers, Pencil, Plus, Power, Search, Trash2, X };
   readonly pillClass = pillClass;
-  readonly priorities = PRIORITIES;
-  readonly frequencies = FREQUENCIES;
+  readonly screens = inject(InspectionScreensApi);
+
+  /** Priority master names, then GET inspection-types/form-options priorities, then the built-in list. */
+  get priorities(): string[] {
+    return mergeValues(this.screens.priorityNames(), this.screens.typeOptions()?.priorities ?? [], PRIORITIES);
+  }
+
+  /** Frequencies the type API accepts: form-options frequencies (Half-Yearly is stored as Semi-annually) plus On demand. */
+  get frequencies(): string[] {
+    const opts = this.screens.typeOptions()?.frequencies;
+    return opts?.length ? mergeValues(opts.map((f) => (f === 'Half-Yearly' ? 'Semi-annually' : f)), ['On demand']) : FREQUENCIES;
+  }
 
   readonly search = signal('');
   readonly statusFilter = signal('');
@@ -95,7 +106,7 @@ export class InspectionTypesPage implements OnInit {
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   readonly categories = computed(() => {
-    const set = new Set(CATEGORIES);
+    const set = new Set(this.screens.typeOptions()?.categories ?? CATEGORIES);
     this.store.items().forEach((t) => t.category && set.add(t.category));
     return [...set];
   });
@@ -109,11 +120,13 @@ export class InspectionTypesPage implements OnInit {
 
   readonly kpis = computed(() => {
     const rows = this.store.items();
-    const active = rows.filter((t) => t.isActive).length;
+    // Tiles from GET inspection-types/summary once it answers; counted from the loaded list until then.
+    const s = this.screens.typeSummary();
+    const active = s?.active ?? rows.filter((t) => t.isActive).length;
     return {
-      total: rows.length,
+      total: s?.total ?? rows.length,
       active,
-      inactive: rows.length - active,
+      inactive: s?.inactive ?? rows.length - active,
       usedInPlans: rows.filter((t) => this.planCounts().has(t.inspectionTypeName)).length
     };
   });
@@ -156,6 +169,9 @@ export class InspectionTypesPage implements OnInit {
     this.api.plans.load();
     this.api.inspections.load();
     this.api.checklists.load();
+    this.screens.loadTypeOptions();
+    this.screens.loadPriorities();
+    this.screens.refreshTypeSummary();
   }
 
   @HostListener('document:click')
@@ -309,6 +325,8 @@ export class InspectionTypesPage implements OnInit {
   }
 
   private flash(msg: string): void {
+    // Every flash follows a save, delete or failure: re-read the tiles so they match the server.
+    this.screens.refreshTypeSummary();
     // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
     pushToast(msg);
   }

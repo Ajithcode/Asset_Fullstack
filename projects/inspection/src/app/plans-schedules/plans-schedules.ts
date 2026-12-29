@@ -17,6 +17,7 @@ import {
   Users
 } from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { InspectionScreensApi } from '../shared/inspection-screens-api';
 import { InspectionPlan } from '../shared/inspection.models';
 import { downloadCsv, fmtDate, isoDay, pillClass } from '../shared/insp-utils';
 import { ScheduleCalendar } from './schedule-calendar';
@@ -35,6 +36,7 @@ const PREVIEW = 4;
 })
 export class PlansSchedulesPage {
   private readonly api = inject(InspectionApi);
+  private readonly screens = inject(InspectionScreensApi);
   readonly icons = { CalendarDays, CalendarPlus, CircleAlert, Download, Ellipsis, FileText, Layers, Pencil, Plus, Search, User, Users };
   readonly fmtDate = fmtDate;
   readonly pillClass = pillClass;
@@ -78,6 +80,8 @@ export class PlansSchedulesPage {
     this.plans.items().forEach((p) => p.inspectorName && names.add(p.inspectorName));
     this.inspections.items().forEach((i) => i.assignedTo && names.add(i.assignedTo));
     this.api.findings.items().forEach((f) => f.owner && names.add(f.owner));
+    // Assignees GET inspection-plans/form-options knows of (plan inspectors and inspection assignees).
+    this.screens.planOptions()?.assignees.forEach((n) => n && names.add(n));
     return [...names].sort();
   });
 
@@ -95,7 +99,9 @@ export class PlansSchedulesPage {
       open.filter((i) => i.status === 'Overdue' || (i.status !== 'In Progress' && !!i.dueDate && day(i.dueDate) < t)).length +
       plans.filter((p) => !!p.nextDueDate && day(p.nextDueDate) < t).length;
     const unassigned = open.filter((i) => !i.assignedTo?.trim()).length + plans.filter((p) => !p.inspectorName?.trim()).length;
-    return { active: plans.length, dueWeek: dueWeek.length + plannedWeek.length, overdue, unassigned };
+    // Active Plans from GET inspection-plans/summary once it answers. Due / overdue / unassigned stay counted here:
+    // they also include open inspections, which the plan summary does not.
+    return { active: this.screens.planSummary()?.active ?? plans.length, dueWeek: dueWeek.length + plannedWeek.length, overdue, unassigned };
   });
 
   constructor() {
@@ -103,6 +109,8 @@ export class PlansSchedulesPage {
     this.api.inspections.load();
     this.api.types.load();
     this.api.checklists.load();
+    this.screens.loadPlanOptions();
+    this.screens.refreshPlanSummary();
     // Keep a plan selected: the first visible one once plans arrive or when the selection is removed.
     effect(() => {
       const rows = this.filtered();
@@ -196,6 +204,8 @@ export class PlansSchedulesPage {
   }
 
   private flash(message: string): void {
+    // Every flash follows a plan change (or its failure): re-read the tiles.
+    this.screens.refreshPlanSummary();
     // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
     pushToast(message);
   }

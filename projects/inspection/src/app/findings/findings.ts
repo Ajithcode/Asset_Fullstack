@@ -132,6 +132,7 @@ export class FindingsPage {
   }
 
   isOverdue(f: InspectionFinding): boolean {
+    if (typeof f.isOverdue === 'boolean') return f.isOverdue;
     return f.status !== 'Closed' && (f.status === 'Overdue' || (!!f.dueDate && f.dueDate.slice(0, 10) < this.today));
   }
 

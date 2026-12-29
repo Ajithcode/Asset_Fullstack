@@ -2,6 +2,7 @@ import { Component, OnInit, inject, input, output, signal } from '@angular/core'
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { InspectionScreensApi } from '../shared/inspection-screens-api';
 import { InspectionPlan } from '../shared/inspection.models';
 
 const FREQUENCIES = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Annually'];
@@ -69,19 +70,25 @@ const FREQUENCIES = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Annually'];
 })
 export class PlanFormDrawer implements OnInit {
   readonly api = inject(InspectionApi);
+  private readonly screens = inject(InspectionScreensApi);
   readonly plan = input<InspectionPlan | null>(null);
   readonly people = input<string[]>([]);
   readonly saved = output<InspectionPlan>();
   readonly closed = output<void>();
 
   readonly icons = { X };
-  readonly frequencies = FREQUENCIES;
+  /** Frequencies from GET inspection-plans/form-options (the values the plan API stores); built-in list until it answers. */
+  get frequencies(): string[] {
+    const opts = this.screens.planOptions()?.frequencies;
+    return opts?.length ? opts : FREQUENCIES;
+  }
   readonly saving = signal(false);
   readonly error = signal<string | null>(null);
 
   form: Partial<InspectionPlan> = {};
 
   ngOnInit(): void {
+    this.screens.loadPlanOptions();
     const p = this.plan();
     this.form = p
       ? { ...p, nextDueDate: p.nextDueDate ? p.nextDueDate.slice(0, 10) : null }
@@ -120,7 +127,7 @@ export class PlanFormDrawer implements OnInit {
     const t = this.api.types.items().find((x) => x.inspectionTypeName === name);
     if (!t) return;
     if (!this.form.category) this.form.category = t.category;
-    if (!this.form.id && t.defaultFrequency && FREQUENCIES.includes(t.defaultFrequency)) this.form.frequency = t.defaultFrequency;
+    if (!this.form.id && t.defaultFrequency && this.frequencies.includes(t.defaultFrequency)) this.form.frequency = t.defaultFrequency;
     if (!this.form.checklistCode && t.defaultChecklistCode) {
       this.form.checklistCode = t.defaultChecklistCode;
       this.form.checklistName = t.defaultChecklistName;

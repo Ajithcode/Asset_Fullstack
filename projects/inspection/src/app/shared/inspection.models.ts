@@ -234,6 +234,215 @@ export interface InspectionFinding extends InspectionAudit {
   stampName?: string;
   stampedAt?: string | null;
   signRemarks?: string;
+  // Editable since the 21-screen contract (a partial PUT keeps what is left out).
+  /** 'Critical' | 'High' | 'Medium' | 'Low'; follows the severity's rule unless chosen. */
+  priority?: string;
+  location?: string;
+  actionPriority?: string;
+  actionTargetDate?: string | null;
+  // Read-only, computed by the server on every finding response.
+  inspectionTitle?: string;
+  inspectionTypeName?: string;
+  planCode?: string;
+  planName?: string;
+  siteName?: string;
+  /** 'Critical' | 'Major' | 'Minor' | 'Trivial' (`severity` keeps the screen words Critical/High/Medium/Low). */
+  severityLevel?: string;
+  displayStatus?: string;
+  /** 'Open' | 'In Progress' | 'Resolved' */
+  defectStatus?: string;
+  isOverdue?: boolean;
+  /** Uploaded/linked evidence plus older file-name-only entries. */
+  evidenceItems?: FindingEvidence[];
+  evidenceCount?: number;
+  photoCount?: number;
+  videoCount?: number;
+  evidenceBytes?: number;
+  hasCorrectiveAction?: boolean;
+  /** 'Initiated' | 'In Progress' | 'Completed' | 'Verified' | '' */
+  actionStatus?: string;
+  /** 'Open' | 'In Progress' | 'Completed' */
+  actionStatusLabel?: string;
+  actionCreatedAt?: string | null;
+  actionStartedAt?: string | null;
+  actionCompletedAt?: string | null;
+  actionRemarks?: FindingActivity[];
+  verifications?: FindingVerification[];
+  closedAt?: string | null;
+}
+
+/** One evidence file of a finding (GET /api/inspection-findings/{id}/evidence). */
+export interface FindingEvidence {
+  evidenceId: string;
+  fileName: string;
+  url: string;
+  /** 'Photo' | 'Video' */
+  mediaType: string;
+  contentType: string;
+  sizeBytes: number;
+  /** 'Finding' | 'Verification' */
+  stage: string;
+  capturedAt: string | null;
+  capturedBy: string;
+  captureDevice: string;
+  location: string;
+  caption: string;
+  uploadedAt: string | null;
+  uploadedBy: string;
+}
+
+/** Capture details sent with an evidence upload / edit. */
+export interface FindingEvidenceInfo {
+  stage?: string;
+  capturedAt?: string | null;
+  capturedBy?: string;
+  captureDevice?: string;
+  location?: string;
+  caption?: string;
+}
+
+export interface FindingVerification {
+  /** 'Verified' | 'NotVerified' | 'Partial' */
+  result: string;
+  verifiedBy: string;
+  verifiedAt: string;
+  remarks: string;
+  evidenceIds: string[];
+  recordedAt: string;
+  recordedBy: string;
+}
+
+/** GET /{id}/history: activity, remarks and verifications, newest first. */
+export interface FindingHistoryEntry {
+  at: string;
+  by: string;
+  /** 'Activity' | 'Remark' | 'Verification' */
+  kind: string;
+  text: string;
+}
+
+export interface FindingCount {
+  name: string;
+  count: number;
+  percent: number;
+}
+
+/** GET /api/inspection-findings/summary (whole tenant; the header site/date scope is not applied). */
+export interface FindingScreenSummary {
+  defects: { total: number; open: number; inProgress: number; pendingVerification: number; resolved: number; overdue: number };
+  bySeverity: FindingCount[];
+  byPriority: FindingCount[];
+  evidence: {
+    totalFindings: number;
+    withEvidence: number;
+    withEvidencePercent: number;
+    photos: number;
+    videos: number;
+    averageFileBytes: number;
+    totalBytes: number;
+  };
+  correctiveActions: {
+    totalFindings: number;
+    withAction: number;
+    open: number;
+    inProgress: number;
+    completed: number;
+    averageClosureDays: number | null;
+    onTimeClosurePercent: number;
+  };
+  verification: {
+    totalFindings: number;
+    actionsCompleted: number;
+    pendingVerification: number;
+    verifiedClosed: number;
+    verificationRate: number;
+    averageVerificationDays: number | null;
+  };
+}
+
+export interface FindingSeverityLevel {
+  level: string;
+  rank: number;
+  description: string;
+  defaultPriority: string;
+  dueInDays: number;
+  colour: string;
+  aliases: string[];
+}
+
+export interface FindingPriorityLevel {
+  priority: string;
+  rank: number;
+  responseTime: string;
+  colour: string;
+}
+
+/** GET /api/inspection-findings/severity-matrix */
+export interface FindingSeverityMatrix {
+  levels: FindingSeverityLevel[];
+  priorities: FindingPriorityLevel[];
+  bySeverity: FindingCount[];
+  cells: { severity: string; priority: string; count: number }[];
+}
+
+/** GET /api/inspection-findings/form-options */
+export interface FindingFormOptions {
+  inspections: { inspectionCode: string; title: string; assetCode: string; assetName: string; location: string }[];
+  severities: string[];
+  priorities: string[];
+  owners: string[];
+  assignees: string[];
+  actionTypes: string[];
+  findingsWithoutAction: { id: string; findingCode: string; title: string; severity: string; assetCode: string; assetName: string; inspectionCode: string }[];
+  verificationResults: { value: string; label: string }[];
+  statuses: string[];
+  captureDevices: string[];
+  evidenceExtensions: string[];
+  maxEvidenceBytes: number;
+}
+
+/** One row of a bulk-update / bulk-verify response. */
+export interface FindingBulkResult {
+  id: string;
+  succeeded: boolean;
+  error: string | null;
+  finding: InspectionFinding | null;
+}
+
+/** /api/severities — code SEV-001 (severity master). */
+export interface SeverityMaster extends InspectionAudit {
+  severityCode: string;
+  severityName: string;
+  score: number;
+  colourIndicator: string;
+  resolutionSla: string;
+  escalationLevel: string;
+  isActive: boolean;
+}
+
+/** /api/defects — defect master. */
+export interface DefectMaster extends InspectionAudit {
+  defectCode: string;
+  defectName: string;
+  defectCategory: string;
+  description: string;
+  severity: string;
+  riskRating: string;
+  recommendedCorrectiveAction: string;
+  defaultResolutionPeriod: string;
+  isActive: boolean;
+}
+
+/** /api/failure-reasons — failure reason master. */
+export interface FailureReasonMaster extends InspectionAudit {
+  failureReasonCode: string;
+  failureReasonName: string;
+  failureCategory: string;
+  severity: string;
+  isCorrectiveActionRequired: boolean;
+  isEscalationRequired: boolean;
+  defaultResponsibleTeam: string;
+  isActive: boolean;
 }
 
 export interface CalibrationPoint {

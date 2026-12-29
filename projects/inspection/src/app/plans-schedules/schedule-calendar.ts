@@ -1,17 +1,30 @@
-import { Component, computed, effect, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, ChevronLeft, ChevronRight, User } from 'lucide-angular';
 import { Inspection } from '../shared/inspection.models';
 import { fmtDate, fmtTime, isoDay, pillClass } from '../shared/insp-utils';
+import { CalendarEntry, InspectionScreensApi } from '../shared/inspection-screens-api';
 
 type View = 'Month' | 'Week' | 'List';
+
+/** What a calendar row shows: an inspection, or a plan occurrence from GET inspection-plans/calendar. */
+interface CalItem {
+  id: string;
+  title: string;
+  inspectionCode: string;
+  assignedTo: string;
+  planCode: string;
+  planName: string;
+}
 
 interface CalEvent {
   day: string;
   status: string;
   cls: string;
   time: string;
-  insp: Inspection;
+  insp: CalItem;
+  /** A plan occurrence no inspection exists for yet (no execution link). */
+  plan: boolean;
 }
 
 interface Cell {
@@ -41,6 +54,11 @@ export class ScheduleCalendar {
   readonly inspections = input<Inspection[]>([]);
   readonly loading = input(false);
 
+  private readonly screens = inject(InspectionScreensApi);
+  /** Plan occurrences per month key (yyyy-MM) from GET inspection-plans/calendar; inspections come from the input list. */
+  private readonly planEntries = signal<Record<string, CalendarEntry[]>>({});
+  private readonly requestedMonths = new Set<string>();
+
   readonly icons = { ChevronLeft, ChevronRight, User };
   readonly pillClass = pillClass;
   readonly weekHeads = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -58,17 +76,34 @@ export class ScheduleCalendar {
   readonly selectedDay = signal<string>(this.today);
   private positioned = false;
 
-  readonly events = computed<CalEvent[]>(() =>
-    this.inspections()
-      .map((i) => {
+  readonly events = computed<CalEvent[]>(() => {
+    const fromInspections = this.inspections()
+      .map((i): CalEvent | null => {
         const day = this.dayOf(i);
         if (!day) return null;
         const status = this.displayStatus(i, day);
-        return { day, status, cls: CLASS[status] ?? 'ev--other', time: this.timeOf(i), insp: i };
+        return { day, status, cls: CLASS[status] ?? 'ev--other', time: this.timeOf(i), insp: i, plan: false };
       })
-      .filter((e): e is CalEvent => !!e)
-      .sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time))
-  );
+      .filter((e): e is CalEvent => !!e);
+    const fromPlans = Object.values(this.planEntries())
+      .flat()
+      .map((e): CalEvent => ({
+        day: e.date,
+        status: e.state,
+        cls: CLASS[e.state] ?? 'ev--other',
+        time: '',
+        insp: {
+          id: `plan:${e.planCode ?? e.title}:${e.date}`,
+          title: e.title,
+          inspectionCode: '',
+          assignedTo: e.assignedTo ?? '',
+          planCode: e.planCode ?? '',
+          planName: e.planName ?? ''
+        },
+        plan: true
+      }));
+    return [...fromInspections, ...fromPlans].sort((a, b) => (a.day + a.time).localeCompare(b.day + b.time));
+  });
 
   private readonly byDay = computed(() => {
     const map = new Map<string, CalEvent[]>();
@@ -110,6 +145,13 @@ export class ScheduleCalendar {
   });
 
   constructor() {
+    // Plan occurrences for the month on screen (and the selected day's month in week view).
+    effect(() => {
+      const c = this.cursor();
+      const sel = parseDay(this.selectedDay());
+      this.loadPlanMonth(c.getFullYear(), c.getMonth() + 1);
+      this.loadPlanMonth(sel.getFullYear(), sel.getMonth() + 1);
+    });
     // Start at the current month; if it has no inspections, jump to the month of the nearest one.
     effect(() => {
       const events = this.events();
@@ -162,6 +204,20 @@ export class ScheduleCalendar {
     const d = parseDay(day);
     this.cursor.set(new Date(d.getFullYear(), d.getMonth(), 1));
     this.selectedDay.set(day);
+  }
+
+  /** GET inspection-plans/calendar once per month; keeps only plan occurrences (inspections are already listed). */
+  private loadPlanMonth(year: number, month: number): void {
+    const key = `${year}-${String(month).padStart(2, '0')}`;
+    if (this.requestedMonths.has(key)) return;
+    this.requestedMonths.add(key);
+    this.screens.calendar(year, month).subscribe({
+      next: (cal) => {
+        const plans = cal.days.flatMap((d) => d.entries).filter((e) => e.source === 'Plan');
+        this.planEntries.update((m) => ({ ...m, [key]: plans }));
+      },
+      error: () => this.requestedMonths.delete(key)
+    });
   }
 
   private cell(d: Date, month: number): Cell {

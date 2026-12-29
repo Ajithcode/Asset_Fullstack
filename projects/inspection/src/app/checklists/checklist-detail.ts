@@ -23,6 +23,8 @@ import {
   X
 } from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { InspectionScreensApi } from '../shared/inspection-screens-api';
+import { switchMap } from 'rxjs';
 import { Checklist, ChecklistSection, ChecklistTaskItem, InspectionTask } from '../shared/inspection.models';
 import { fmtDate, pillClass } from '../shared/insp-utils';
 import {
@@ -57,8 +59,15 @@ export class ChecklistDetail {
   readonly pillClass = pillClass;
   readonly fmtDate = fmtDate;
   readonly checklistIcon = checklistIcon;
-  readonly modules = MODULES;
-  readonly scoringMethods = SCORING_METHODS;
+  private readonly screens = inject(InspectionScreensApi);
+
+  // Picker values from GET checklists/form-options; built-in lists until it answers.
+  get modules(): string[] {
+    return this.screens.checklistOptions()?.modules ?? MODULES;
+  }
+  get scoringMethods(): string[] {
+    return this.screens.checklistOptions()?.scorings ?? SCORING_METHODS;
+  }
 
   /** Asks the page to select another checklist ('' = pick the first one). */
   readonly selectId = output<string>();
@@ -259,15 +268,19 @@ export class ChecklistDetail {
       return;
     }
     this.renumber();
-    const record: Checklist = {
-      ...this.draft,
-      status: publish ? 'Published' : this.draft.status || 'Draft',
-      effectiveDate: publish && !this.draft.effectiveDate ? new Date().toISOString().slice(0, 10) : this.draft.effectiveDate
-    };
+    // Save the draft's edits first (PUT keeps it a draft); publishing is then POST checklists/{id}/publish, which checks
+    // there is a section with a task and sets the published date / user and the effective date when none is set.
+    const record: Checklist = { ...this.draft, status: this.draft.status || 'Draft' };
     this.busy = true;
-    this.api.checklists.save(record).subscribe({
+    const store = this.api.checklists;
+    const request = publish
+      ? store.save(record).pipe(switchMap((saved) => this.screens.publishChecklist(saved.id)))
+      : store.save(record);
+    request.subscribe({
       next: (saved) => {
         this.busy = false;
+        if (publish) store.items.update((rows) => rows.map((r) => (r.id === saved.id ? saved : r)));
+        this.screens.refreshChecklistSummary();
         this.notify.emit(publish ? `${saved.templateName} v${saved.versionLabel} published.` : 'Checklist saved.');
       },
       error: (e) => {
