@@ -54,6 +54,10 @@ function parseCsv(text: string): string[][] {
 interface VendorForm { name: string; category: string; type: string; contact: string; phone: string; email: string; location: string; status: VendorStatus; }
 interface AmcForm { vendorId: string; assetGroup: string; start: string; end: string; value: number | null; coverage: string[]; }
 
+/** Stands in while the vendor list is empty (api mode), so the template never reads a property of undefined. */
+const NO_AMC: AmcContract = { id: '', vendorId: '', assetGroup: '–', system: '–', start: '', end: '', value: 0, coverage: [] };
+const NO_VENDOR: Vendor = { id: '', name: '–', category: '', type: '', contact: '', phone: '', email: '', location: '', status: 'Active', openWorkOrders: 0, sla: 0, avgResponse: 0 };
+
 @Component({
   selector: 'mnt-vendor-amc',
   standalone: true,
@@ -117,7 +121,7 @@ export class VendorAmcPage {
     return this.filteredVendors().slice((page - 1) * VENDOR_PAGE, page * VENDOR_PAGE);
   });
 
-  readonly selectedVendor = computed(() => this.vendors().find((v) => v.id === this.selectedVendorId()) ?? this.vendors()[0]);
+  readonly selectedVendor = computed(() => this.vendors().find((v) => v.id === this.selectedVendorId()) ?? this.vendors()[0] ?? NO_VENDOR);
 
   // ===== AMC contracts =====
   readonly amcPage = signal(1);
@@ -128,7 +132,7 @@ export class VendorAmcPage {
     const page = Math.min(this.amcPage(), this.amcPages());
     return this.scopedContracts().slice((page - 1) * AMC_PAGE, page * AMC_PAGE);
   });
-  readonly selectedAmc = computed(() => this.scopedContracts().find((c) => c.id === this.selectedAmcId()) ?? this.scopedContracts()[0] ?? this.contracts()[0]);
+  readonly selectedAmc = computed(() => this.scopedContracts().find((c) => c.id === this.selectedAmcId()) ?? this.scopedContracts()[0] ?? this.contracts()[0] ?? NO_AMC);
 
   readonly timeline = computed<TimelineStep[]>(() => {
     const c = this.selectedAmc();

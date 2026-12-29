@@ -65,7 +65,7 @@ export class ComplianceInspectionPage {
   readonly inspections = signal<Inspection[]>(CI_UPCOMING.map((i) => ({ ...i, checklist: i.checklist.map((c) => ({ ...c })) })));
   /** Inspections added on this page (counted into Total / Pending) */
   readonly added = signal(0);
-  readonly selectedId = signal(CI_UPCOMING[0].id);
+  readonly selectedId = signal(CI_UPCOMING[0]?.id ?? '');
   readonly settings = signal<ComplianceSettings>({ ...CI_DEFAULT_SETTINGS });
 
   readonly settingsOpen = signal(false);
@@ -80,7 +80,7 @@ export class ComplianceInspectionPage {
     [...this.inspections()].sort((a, b) => a.due.localeCompare(b.due)).map((i) => ({ ...i, status: this.statusOf(i) }))
   );
   readonly selected = computed(() => this.inspections().find((i) => i.id === this.selectedId()) ?? this.inspections()[0]);
-  readonly passed = computed(() => this.selected().checklist.filter((c) => c.result === 'Pass').length);
+  readonly passed = computed(() => this.selected()?.checklist.filter((c) => c.result === 'Pass').length ?? 0);
 
   readonly counts = computed(() => {
     const total = CI_BASE.total + this.added();

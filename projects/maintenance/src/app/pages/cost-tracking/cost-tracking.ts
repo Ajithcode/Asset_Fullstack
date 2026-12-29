@@ -72,7 +72,7 @@ export class CostTrackingPage {
   private readonly ytdShare = computed(() => this.total() / (sum(this.categories.map((c) => sum(this.scope().monthly[c.key]))) || 1));
 
   readonly kpis = computed<Kpi[]>(() => {
-    const t = (k: CostCategoryKey) => this.totals().find((x) => x.key === k)!;
+    const t = (k: CostCategoryKey) => this.totals().find((x) => x.key === k) ?? { cost: 0, prev: 0 }; // categories are empty in api mode
     const delta = (cur: number, prev: number) => (prev ? ((cur - prev) / prev) * 100 : 0);
     const make = (label: string, cur: number, prev: number, icon: LucideIconData, tone: Kpi['tone'], note = ''): Kpi => {
       const d = delta(cur, prev);
@@ -96,9 +96,9 @@ export class CostTrackingPage {
     return [...bars, { name: 'Total Cost', values: totalLine, color: '#6d28d9', type: 'line' as const }];
   });
   // Stack order bottom → top as in the design
-  protected readonly trendLegend = (['corrective', 'preventive', 'amc', 'other'] as CostCategoryKey[]).map(
-    (k) => this.categories.find((c) => c.key === k)!
-  );
+  protected readonly trendLegend = (['corrective', 'preventive', 'amc', 'other'] as CostCategoryKey[])
+    .map((k) => this.categories.find((c) => c.key === k))
+    .filter((c): c is NonNullable<typeof c> => !!c); // categories are empty in api mode
 
   readonly slices = computed<ChartSlice[]>(() => this.totals().map((t) => ({ name: t.name, value: t.cost, color: t.color })));
 
@@ -115,15 +115,15 @@ export class CostTrackingPage {
 
   readonly insights = computed(() => {
     const d = this.totalPrev() ? ((this.total() - this.totalPrev()) / this.totalPrev()) * 100 : 0;
-    const prev = this.totals().find((t) => t.key === 'preventive')!;
-    const amc = this.totals().find((t) => t.key === 'amc')!;
+    const prev = this.totals().find((t) => t.key === 'preventive') ?? { cost: 0 };
+    const amc = this.totals().find((t) => t.key === 'amc') ?? { cost: 0 };
     const top = [...this.byAssetType()].filter((a) => a.icon !== 'others').sort((a, b) => b.cost - a.cost)[0];
     const months = this.period().to - this.period().from + 1;
     const budget = (this.settings().amcBudget * months) / COST_MONTHS.length;
     return [
       `Total maintenance cost is ${num(Math.abs(d), 1)}% ${d <= 0 ? 'lower' : 'higher'} than previous period.`,
       `Preventive maintenance accounts for ${pct(this.share(prev.cost))} of total cost.`,
-      `${top.name} assets contribute the highest cost (${inr(top.cost)}).`,
+      top ? `${top.name} assets contribute the highest cost (${inr(top.cost)}).` : 'No cost recorded yet.',
       amc.cost <= budget
         ? `AMC costs are within the ${months === COST_MONTHS.length ? 'annual' : 'pro-rata'} budget (${inr(budget)}).`
         : `AMC costs exceed the ${months === COST_MONTHS.length ? 'annual' : 'pro-rata'} budget (${inr(budget)}) by ${inr(amc.cost - budget)}.`

@@ -24,6 +24,9 @@ const emptyRca = (): RcaRecord => ({
   causes: { Man: [], Machine: [], Method: [], Material: [], Environment: [] }
 });
 
+/** Stands in while the code list is empty (api mode), so the template never reads a property of undefined. */
+const NO_CODE: FailureCode = { code: '', description: '–', category: '', severity: 'Low', status: 'Active', count: 0 };
+
 @Component({
   selector: 'mnt-failure-codes-rca',
   standalone: true,
@@ -66,7 +69,7 @@ export class FailureCodesRcaPage {
       (!this.severityFilter() || c.severity === this.severityFilter()));
   });
 
-  readonly selected = computed(() => this.codes().find((c) => c.code === this.selectedCode()) ?? this.codes()[0]);
+  readonly selected = computed(() => this.codes().find((c) => c.code === this.selectedCode()) ?? this.codes()[0] ?? NO_CODE);
   readonly selectedRca = computed(() => this.rca()[this.selected().code] ?? emptyRca());
   readonly thumbIcon = computed(() => KIND_ICONS[this.selectedRca().assetKind]);
   readonly codeActions = computed(() => this.actions().filter((a) => a.code === this.selected().code));
