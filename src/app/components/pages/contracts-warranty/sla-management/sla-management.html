@@ -56,7 +56,7 @@
             <tbody>@for (e of escalation; track e[0]) { <tr><td>{{ e[0] }}</td><td>{{ e[1] }}</td><td>{{ e[2] }}</td></tr> }</tbody></table></div>
         }
         @case ('reports') {
-          <div class="cards3"><div class="panel"><small class="muted">SLAs listed</small><strong>{{ rows().length }}</strong></div><div class="panel"><small class="muted">Avg. compliance</small><strong>96.7%</strong></div><div class="panel"><small class="muted">Breaches (YTD)</small><strong>12</strong></div></div>
+          <div class="cards3"><div class="panel"><small class="muted">SLAs listed</small><strong>{{ rows().length }}</strong></div><div class="panel"><small class="muted">Avg. compliance</small><strong>{{ mock ? '96.7%' : '—' }}</strong></div><div class="panel"><small class="muted">Breaches (YTD)</small><strong>{{ mock ? 12 : '—' }}</strong></div></div>
         }
         @default {
           @if (view() === 'list') {
@@ -101,6 +101,7 @@
       </div>
     </div>
 
+    @if (sel()) {
     <aside class="side">
       <div class="panel">
         <div class="dhead">
@@ -152,6 +153,7 @@
         }
       </div>
     </aside>
+    }
   </div>
   @if (toast()) { <div class="toast">{{ toast() }}</div> }
 </section>

@@ -11,7 +11,7 @@ import { SLAS, Sla, ESCALATION, slaClass } from '../cw.data';
 type Tab = 'register' | 'definitions' | 'bycontract' | 'trends' | 'escalation' | 'reports';
 type SubTab = 'details' | 'targets' | 'escalation' | 'performance' | 'history';
 
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, isMockMode } from 'shared-ui';
 @Component({
   selector: 'app-sla-management',
   standalone: true,
@@ -20,6 +20,8 @@ import { SiteScopeService, siteIdOf } from 'shared-ui';
   styleUrls: ['../cw.css']
 })
 export class SlaManagement {
+  /** Sample figures show only in mock mode; api mode has no backend data for this page yet. */
+  readonly mock = isMockMode();
   readonly I = { Handshake, Plus, Copy, Upload, Download, Settings, Pencil, EllipsisVertical, List, LayoutGrid, Search, ChevronLeft, ChevronRight, Target, Network, Layers, Timer, Wrench, CircleCheck, CircleAlert, CircleX, ShieldCheck };
   readonly cls = slaClass;
   readonly rowIcons = [Handshake, Settings, Headset, CalendarDays, Wrench, RefreshCw, ShieldCheck, ChartColumn];

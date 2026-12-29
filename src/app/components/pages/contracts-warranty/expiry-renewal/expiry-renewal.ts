@@ -1,19 +1,23 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
+import { forkJoin } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import {
   LucideAngularModule, CalendarDays, Clock, RefreshCw, CircleCheck, Plus, Mail, Download, Settings, Pencil, EllipsisVertical, List, LayoutGrid,
   Search, ChevronLeft, ChevronRight, FileText, History, CalendarClock
 } from 'lucide-angular';
 import { EXPIRY, ExpiryRow, RENEWAL_HISTORY, AUTO_RULES, AutoRule, RenewalStatus, inr, daysClass, renewalClass } from '../cw.data';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { DateScopeService, SiteScopeService, isMockMode, siteIdOf } from 'shared-ui';
+import { ContractDto, ContractsApi, assetIndex, contractsError } from '../contracts.api';
+import { toExpiry } from '../contract-view';
+import { ContractForm } from '../contract-form/contract-form';
 
 type Tab = 'expiring' | 'pipeline' | 'history' | 'rules' | 'calendar';
 
 @Component({
   selector: 'app-expiry-renewal',
   standalone: true,
-  imports: [FormsModule, RouterLink, LucideAngularModule],
+  imports: [FormsModule, RouterLink, LucideAngularModule, ContractForm],
   templateUrl: './expiry-renewal.html',
   styleUrls: ['../cw.css', '../cw2.css']
 })
@@ -21,6 +25,17 @@ export class ExpiryRenewal {
   readonly I = { CalendarDays, Clock, RefreshCw, CircleCheck, Plus, Mail, Download, Settings, Pencil, EllipsisVertical, List, LayoutGrid, Search, ChevronLeft, ChevronRight, FileText, CalendarClock };
   readonly inr = inr; readonly daysCls = daysClass; readonly renCls = renewalClass;
   readonly rows = signal<ExpiryRow[]>(EXPIRY);
+  /**
+   * Api mode: active contracts ending (or due back) within the next 365 days, from GET /api/asset-contracts/expiring.
+   * Renewal tracking and auto-renew rules are not stored by the backend; a renewal is a new contract cloned from this one.
+   */
+  readonly api = !isMockMode();
+  private readonly router = inject(Router);
+  private readonly contractsApi = inject(ContractsApi);
+  private readonly records = signal<Map<string, ContractDto>>(new Map());
+  readonly loading = signal(false);
+  /** Contract being renewed (clone form). */
+  readonly renewing = signal<ContractDto | null>(null);
   /** Site chosen in the header; rows naming no known site stay visible. */
   private readonly siteScope = inject(SiteScopeService);
   readonly siteRows = computed(() => this.rows().filter((r) => !siteIdOf(r.location) || this.siteScope.matches(r.location)));
@@ -30,6 +45,30 @@ export class ExpiryRenewal {
   get history() { return this.scopedHistory(); }
   readonly rules = signal<AutoRule[]>(AUTO_RULES);
   readonly stages: RenewalStatus[] = ['Not Initiated', 'Pending', 'Planned', 'In Renewal'];
+
+  constructor() {
+    if (this.api) this.load();
+  }
+
+  load(): void {
+    this.loading.set(true);
+    forkJoin({ list: this.contractsApi.expiring(365), assets: this.contractsApi.assets() }).subscribe({
+      next: ({ list, assets }) => {
+        const idx = assetIndex(assets);
+        this.records.set(new Map(list.map((c) => [c.id, c])));
+        this.rows.set(list.map((c) => toExpiry(c, idx)));
+        this.loading.set(false);
+      },
+      error: (err) => { this.loading.set(false); this.act(contractsError(err, 'Expiring contracts could not be loaded.')); }
+    });
+  }
+  openContract(id: string) { this.router.navigate(['/contracts-warranty/contract-details'], { queryParams: { id } }); }
+  /** Renewal: a new contract prefilled from the selected one (POST /api/asset-contracts). */
+  renew(id: string) {
+    const c = this.records().get(id);
+    if (c) this.renewing.set(c);
+  }
+  renewed(c: ContractDto) { this.renewing.set(null); this.act(`Renewal ${c.contractNumber} created.`); this.load(); }
 
   readonly tabs: { key: Tab; label: string; icon: typeof FileText }[] = [
     { key: 'expiring', label: 'Expiring Contracts', icon: List }, { key: 'pipeline', label: 'Renewal Pipeline', icon: RefreshCw },
@@ -80,7 +119,7 @@ export class ExpiryRenewal {
   readonly calendar = computed(() => {
     const m = new Map<string, ExpiryRow[]>();
     [...this.siteRows()].sort((a, b) => a.days - b.days).forEach((r) => {
-      const k = new Date(2026, 10, 30 + r.days).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+      const k = new Date(Date.now() + r.days * 86_400_000).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
       m.set(k, [...(m.get(k) ?? []), r]);
     });
     return [...m.entries()].map(([month, items]) => ({ month, items }));

@@ -26,6 +26,7 @@
   <div class="layout cons-layout auto">
     <div class="lcol">
       @if (tab() === 'overview' || tab() === 'trends') {
+        @if (mock) {
         <div class="charts">
           @if (tab() === 'overview') {
             <div class="panel chart">
@@ -59,6 +60,9 @@
             </div>
           }
         </div>
+        } @else {
+        <div class="panel empty">No contract consumption data is recorded by the backend yet.</div>
+        }
       }
 
       <div class="panel grow">
@@ -126,6 +130,7 @@
       </div>
     </div>
 
+    @if (sel()) {
     <aside class="side multi">
       <div class="panel">
         <div class="phead"><h3><lucide-icon [img]="I.FileText" [size]="18" /> Contract Summary</h3></div>
@@ -141,6 +146,7 @@
         <ul class="alr">@for (a of alerts; track a.text) { <li [class]="a.tone" (click)="act(a.text)"><lucide-icon [img]="alertIcon(a.tone)" [size]="18" /><span>{{ a.text }}</span><lucide-icon [img]="I.ChevronRight" [size]="16" /></li> }</ul>
       </div>
     </aside>
+    }
   </div>
 
   @if (toast()) { <div class="toast">{{ toast() }}</div> }

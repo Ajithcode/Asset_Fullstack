@@ -7,10 +7,10 @@
       <div><h1>Warranty Management</h1><p>Track, manage and optimize asset warranties, coverage, claims and renewals.</p></div>
     </div>
     <div class="actions">
-      <button class="btn primary" (click)="act('Add Warranty')"><lucide-icon [img]="I.Plus" [size]="16" /> Add Warranty</button>
+      <button class="btn primary" (click)="api ? openNew() : act('Add Warranty')"><lucide-icon [img]="I.Plus" [size]="16" /> Add Warranty</button>
       <button class="btn" (click)="act('Import started')"><lucide-icon [img]="I.Upload" [size]="16" /> Import</button>
       <button class="btn" (click)="act('Export started')"><lucide-icon [img]="I.Download" [size]="16" /> Export</button>
-      <button class="btn" (click)="act('Settings')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
+      <button class="btn" (click)="api ? settingsOpen.set(true) : act('Settings')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
     </div>
   </header>
 
@@ -40,7 +40,7 @@
     <div class="panel">
       <div class="toolbar">
         <label class="search"><lucide-icon [img]="I.Search" [size]="16" /><input type="search" placeholder="Search by asset, warranty no., manufacturer..." [ngModel]="search()" (ngModelChange)="filter(search, $event)" /></label>
-        <select [ngModel]="status()" (ngModelChange)="filter(status, $event)"><option value="">Warranty Status: All</option><option>Active</option><option>Expiring</option><option>Expired</option></select>
+        <select [ngModel]="status()" (ngModelChange)="filter(status, $event)"><option value="">Warranty Status: All</option><option>Active</option><option>Expiring</option><option>Expired</option>@if (api) { <option>Draft</option><option>Terminated</option> }</select>
         <select [ngModel]="category()" (ngModelChange)="filter(category, $event)"><option value="">Asset Category: All</option>@for (c of categories; track c) { <option>{{ c }}</option> }</select>
         <select [ngModel]="manufacturer()" (ngModelChange)="filter(manufacturer, $event)"><option value="">Manufacturer: All</option>@for (c of manufacturers; track c) { <option>{{ c }}</option> }</select>
         <select [ngModel]="location()" (ngModelChange)="filter(location, $event)"><option value="">Location: All</option>@for (c of locations; track c) { <option>{{ c }}</option> }</select>
@@ -66,9 +66,9 @@
                   <td>{{ w.start }} – {{ w.end }}<br /><span class="muted">({{ w.months }} Months)</span></td>
                   <td><span [class]="'st ' + cls(w.status)">{{ w.status }}</span></td>
                   <td>{{ w.end }}</td>
-                  <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="act('Edit ' + w.warrantyNo)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib" (click)="act('More actions')" aria-label="More"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
+                  <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="api ? edit(w.id) : act('Edit ' + w.warrantyNo)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib" (click)="api ? viewContract(w.id) : act('More actions')" [attr.aria-label]="api ? 'Open contract' : 'More'"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
                 </tr>
-              } @empty { <tr><td colspan="10" class="empty">No warranties match the filters.</td></tr> }
+              } @empty { <tr><td colspan="10" class="empty">{{ loading() ? 'Loading warranties…' : 'No warranties match the filters.' }}</td></tr> }
             </tbody>
           </table>
         </div>
@@ -97,6 +97,7 @@
       </div>
     </div>
 
+    @if (sel()) {
     <aside class="side">
       <div class="panel">
         <div class="dhead">
@@ -106,7 +107,7 @@
         </div>
         <div class="tabs sub">
           <button [class.on]="sub() === 'details'" (click)="sub.set('details')">Warranty Details</button>
-          <button [class.on]="sub() === 'claims'" (click)="sub.set('claims')">Claims ({{ sel().claims }})</button>
+          <button [class.on]="sub() === 'claims'" (click)="sub.set('claims')">Claims{{ api ? '' : ' (' + sel().claims + ')' }}</button>
           <button [class.on]="sub() === 'history'" (click)="sub.set('history')">Service History</button>
           <button [class.on]="sub() === 'documents'" (click)="sub.set('documents')">Documents</button>
         </div>
@@ -121,12 +122,17 @@
                 <dt>Warranty Period</dt><dd>{{ sel().start }} – {{ sel().end }} ({{ sel().months }} Months)</dd>
                 <dt>Remaining Period</dt><dd><span [class]="'pill ' + (sel().status === 'Expired' ? 'bad' : '')">{{ sel().remaining }}</span></dd>
                 <dt>Service Provider</dt><dd>{{ sel().provider }}</dd>
+                @if (api) {
+                  <dt>Covered Assets</dt><dd>{{ selRecord()?.assetIds?.length ?? 0 }}</dd>
+                  <dt>Status</dt><dd>{{ sel().status }}</dd>
+                } @else {
                 <dt>SLA / Response</dt><dd>{{ sel().sla }}</dd>
+                }
               </dl>
             }
-            @case ('claims') { <p class="muted">{{ sel().claims }} claim(s) recorded against {{ sel().warrantyNo }}.</p> }
-            @case ('history') { <p class="muted">No warranty service visits recorded in the last 12 months.</p> }
-            @case ('documents') { <p class="muted">Warranty certificate, invoice and service terms are attached to this record.</p> }
+            @case ('claims') { <p class="muted">{{ api ? 'Warranty claims are not recorded by the backend yet.' : sel().claims + ' claim(s) recorded against ' + sel().warrantyNo + '.' }}</p> }
+            @case ('history') { <p class="muted">{{ api ? 'No service history is recorded for this warranty.' : 'No warranty service visits recorded in the last 12 months.' }}</p> }
+            @case ('documents') { <p class="muted">{{ api ? 'No documents are attached to this warranty.' : 'Warranty certificate, invoice and service terms are attached to this record.' }}</p> }
           }
         </div>
       </div>
@@ -135,7 +141,7 @@
         <h3><lucide-icon [img]="I.FileText" [size]="18" /> Linked Contract</h3>
         <div class="row2">
           <dl><dt>Contract No.</dt><dd>{{ sel().contractNo }}</dd><dt>Contract Type</dt><dd>{{ sel().contractType }}</dd></dl>
-          <button class="btn sm" (click)="viewContract()">View Contract</button>
+          <button class="btn sm" (click)="viewContract(sel().id)">View Contract</button>
         </div>
       </div>
 
@@ -143,11 +149,24 @@
         <h3><lucide-icon [img]="I.CalendarClock" [size]="18" /> Next Renewal</h3>
         <div class="row2">
           <dl><dt>Renewal Due</dt><dd>{{ sel().renewalDue }}</dd><dt>Recommended Action</dt><dd>{{ sel().action }}</dd></dl>
+          @if (api) {
+            @if (selRecord(); as r) {
+              <div class="actions" style="flex-wrap:wrap">
+                @if (r.status === 'Draft') { <button class="btn primary sm" (click)="activate(r)">Activate</button> }
+                @if (r.status !== 'Terminated') { <button class="btn sm" (click)="edit(r.id)">Edit</button><button class="btn sm" (click)="terminating.set(r)">Terminate</button> }
+              </div>
+            }
+          } @else {
           <button class="btn primary sm" (click)="act('Renewal created for ' + sel().warrantyNo)"><lucide-icon [img]="I.RefreshCw" [size]="15" /> Create Renewal</button>
+          }
         </div>
       </div>
     </aside>
+    }
   </div>
   }
   @if (toast()) { <div class="toast">{{ toast() }}</div> }
+  @if (formOpen()) { <app-contract-form [contract]="editing()" defaultType="Warranty" (saved)="saved($event)" (closed)="formOpen.set(false)" /> }
+  @if (terminating(); as t) { <app-terminate-dialog [contract]="t" (done)="terminated($event)" (closed)="terminating.set(null)" /> }
+  @if (settingsOpen()) { <app-contract-settings (closed)="settingsOpen.set(false)" /> }
 </section>

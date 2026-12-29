@@ -5,7 +5,8 @@ import { SAMPLE_PEOPLE, SAMPLE_SITES, SAMPLE_VENDORS, mockOnly, sampleDay, shell
  * Every list goes through mockOnly(), so api mode shows empty states. Amounts are INR.
  */
 
-export type WStatus = 'Active' | 'Expiring' | 'Expired';
+/** Draft / Terminated come from the Contracts service (api mode); the sample data only uses the first three. */
+export type WStatus = 'Active' | 'Expiring' | 'Expired' | 'Draft' | 'Terminated';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYMS = 86_400_000;
@@ -91,7 +92,7 @@ export const AMCS: Amc[] = mockOnly(() => {
 
 export const LINKED_ASSETS = mockOnly(() => shellAssets(['chl', 'ahu', 'ac']).slice(0, 5).map((a) => ({ id: a.tag, name: a.name, location: `${a.siteName} – ${a.zone}`, status: a.status })), []);
 
-export const statusClass = (s: string) => (s === 'Active' ? 'ok' : s === 'Expiring' ? 'warn' : 'bad');
+export const statusClass = (s: string) => (s === 'Active' ? 'ok' : s === 'Expiring' || s === 'Draft' ? 'warn' : 'bad');
 export const inr = (n: number) => 'INR ' + n.toLocaleString('en-IN');
 
 export interface Vendor {
@@ -146,7 +147,7 @@ export const SLAS: Sla[] = mockOnly(() => SLA_SPECS.map(([name, scope, response,
     assetType: amc.assetType, location: amc.location, hours: '24 × 7', coverage: 'Onsite Support (India)', contract: amc.no,
   };
 }), []);
-export const ESCALATION = [['L1', '30 min', 'Service Engineer'], ['L2', '60 min', 'Service Manager'], ['L3', '2 hours', 'Operations Head']];
+export const ESCALATION = mockOnly(() => [['L1', '30 min', 'Service Engineer'], ['L2', '60 min', 'Service Manager'], ['L3', '2 hours', 'Operations Head']], []);
 export const perfClass = (p: number) => (p >= 90 ? 'ok' : 'warn');
 export const slaClass = (s: string) => (s === 'Compliant' ? 'ok' : s === 'At Risk' ? 'warn' : 'bad');
 
@@ -220,9 +221,9 @@ export const CLAIMS: Claim[] = mockOnly(() => CLAIM_SPECS.map(([wi, type, status
   };
 }), []);
 export const CLAIM_STEPS = ['Raised', 'Under Review', 'Vendor Action', 'Verification', 'Closed'];
-export const CLAIM_DOCS = [
+export const CLAIM_DOCS = mockOnly(() => [
   { name: 'Claim_Request_Form.pdf', size: '285 KB', img: false }, { name: 'Vendor_Inspection_Report.pdf', size: '1.2 MB', img: false }, { name: 'Failure_Photo.jpg', size: '620 KB', img: true }
-];
+], []);
 export const claimStClass = (s: string) => (s === 'Approved' ? 'ok' : s === 'Rejected' ? 'bad' : s === 'Closed' ? 'neutral' : 'warn');
 
 /* ---------- Contract Consumption ---------- */
@@ -238,12 +239,12 @@ export const CONS: ConsRow[] = mockOnly(() => AMCS.slice(0, 5).map((a, i) => {
   } as ConsRow;
 }), []);
 export const utilPct = (r: { entitlement: number; consumed: number }) => Math.round((r.consumed / r.entitlement) * 1000) / 10;
-export const CONS_SERVICES = [
+export const CONS_SERVICES = mockOnly(() => [
   { label: 'Preventive Maint.', pct: 41.0, color: '#5b21b6' }, { label: 'Corrective Maint.', pct: 28.4, color: '#1d7ee8' }, { label: 'Onsite Support', pct: 12.3, color: '#1e9a55' },
   { label: 'Spare Parts', pct: 10.6, color: '#f5a623' }, { label: 'Others', pct: 7.7, color: '#d4d0de' }
-];
+], []);
 export const CONS_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-export const CONS_CUM = [135, 270, 405, 540, 675, 810, 945, 1080, 1215, 1350, 1485, 1620];
+export const CONS_CUM = mockOnly(() => [135, 270, 405, 540, 675, 810, 945, 1080, 1215, 1350, 1485, 1620], []);
 export const CONS_ALERTS = mockOnly(() => {
   const risk = CONS.find((c) => c.status === 'At Risk') ?? CONS[0];
   const ok = CONS.find((c) => c.status === 'On Track') ?? CONS[0];
@@ -262,19 +263,19 @@ export const PERF_KPIS = [
   { label: 'Contract Breaches', value: '3', delta: '↓ -62%', good: true, tone: 'red' }, { label: 'Cost Utilization', value: '87.3%', delta: '', good: true, tone: 'purple' }
 ];
 export const PERF_MONTHS = CONS_MONTHS;
-export const PERF_SLA = [92.2, 92.8, 93.4, 94.0, 94.6, 95.0, 95.5, 95.9, 96.2, 96.6, 96.9, 97.2];
-export const PERF_RES = [91.5, 92.4, 93.2, 93.6, 94.4, 95.0, 95.2, 95.8, 96.0, 96.4, 96.6, 96.9];
-export const PERF_BY_SERVICE = [
+export const PERF_SLA = mockOnly(() => [92.2, 92.8, 93.4, 94.0, 94.6, 95.0, 95.5, 95.9, 96.2, 96.6, 96.9, 97.2], []);
+export const PERF_RES = mockOnly(() => [91.5, 92.4, 93.2, 93.6, 94.4, 95.0, 95.2, 95.8, 96.0, 96.4, 96.6, 96.9], []);
+export const PERF_BY_SERVICE = mockOnly(() => [
   { label: 'Preventive Maintenance', pct: 98.9 }, { label: 'Corrective Maintenance', pct: 95.8 }, { label: 'Onsite Support', pct: 94.7 }, { label: 'Spare Parts', pct: 92.1 }, { label: 'Remote Support', pct: 97.6 }
-];
+], []);
 export const PERF_VENDORS = mockOnly(() => VENDORS.map((v, i) => ({ n: i + 1, name: v.name, sla: Math.round((v.perf + 2.7 - i * 0.9) * 10) / 10, mttr: Math.round((3.2 + i * 0.9) * 10) / 10, wo: String(1240 - i * 260), rating: Math.round((4.9 - i * 0.2) * 10) / 10 })), []);
 /** Quarterly maintenance-contract cost in INR lakh, and utilisation %. */
-export const PERF_COST = [{ q: 'Q1', cost: 42, util: 76 }, { q: 'Q2', cost: 46, util: 82 }, { q: 'Q3', cost: 48, util: 86 }, { q: 'Q4', cost: 51, util: 92 }];
+export const PERF_COST = mockOnly(() => [{ q: 'Q1', cost: 42, util: 76 }, { q: 'Q2', cost: 46, util: 82 }, { q: 'Q3', cost: 48, util: 86 }, { q: 'Q4', cost: 51, util: 92 }], []);
 
 // ---- Expiry & Renewal ----
 export type RenewalStatus = 'In Renewal' | 'Pending' | 'Planned' | 'Not Initiated';
 export interface ExpiryRow {
-  id: string; no: string; type: 'AMC' | 'Warranty' | 'Service Contract'; asset: string; vendor: string; start: string; end: string;
+  id: string; no: string; type: 'AMC' | 'Warranty' | 'Service Contract' | 'Lease' | 'Rental' | 'Loan' | 'Insurance'; asset: string; vendor: string; start: string; end: string;
   days: number; renewal: RenewalStatus; autoRenew: boolean; value: number; location: string;
 }
 const EXP_RENEWALS: RenewalStatus[] = ['In Renewal', 'Pending', 'Planned', 'Not Initiated'];
@@ -302,9 +303,9 @@ export const RENEWAL_HISTORY = mockOnly(() => AMCS.slice(0, 5).map((a, i) => ({
   oldEnd: off(-365 + i * 20 - 5), newEnd: a.end, value: round5k(a.value * 0.95), by: SAMPLE_PEOPLE[i % 2 ? 2 : 0].name, date: off(-380 + i * 20),
 })), []);
 export interface AutoRule { id: string; name: string; scope: string; notice: string; term: string; cap: string; active: boolean; }
-export const AUTO_RULES: AutoRule[] = [
+export const AUTO_RULES: AutoRule[] = mockOnly(() => [
   { id: 'r1', name: 'AMC – Standard Auto-Renew', scope: 'All AMC contracts', notice: '60 days before expiry', term: '12 months', cap: 'Up to 5% uplift', active: true },
   { id: 'r2', name: 'Service Contract – Auto-Renew', scope: 'Service contracts < INR 2,00,000', notice: '45 days before expiry', term: '12 months', cap: 'Up to 3% uplift', active: true },
   { id: 'r3', name: 'Critical Assets – Manual Review', scope: 'Criticality: High', notice: '90 days before expiry', term: 'Manual', cap: 'No auto-approval', active: false },
   { id: 'r4', name: 'Warranty – Extension Alert', scope: 'All warranties', notice: '30 days before expiry', term: 'Alert only', cap: '—', active: true }
-];
+], []);

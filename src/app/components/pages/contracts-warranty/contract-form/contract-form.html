@@ -1,0 +1,87 @@
+<div class="cf-backdrop" (click)="closed.emit()"></div>
+<div class="cf" role="dialog" aria-modal="true" [attr.aria-label]="editing ? 'Edit contract' : 'New contract'">
+  <header class="cf-head">
+    <h2>{{ editing ? 'Edit ' + contract!.contractNumber : clone ? 'Clone Contract' : 'New Contract' }}</h2>
+    <button class="cf-x" (click)="closed.emit()" aria-label="Close"><lucide-icon [img]="X" [size]="18" /></button>
+  </header>
+
+  <div class="cf-body">
+    @if (error()) { <div class="cf-err">{{ error() }}</div> }
+    <div class="cf-grid">
+      <label>Contract Type *
+        <select [(ngModel)]="f.contractType" [disabled]="editing && types().length <= 1">@for (t of types(); track t) { <option [value]="t">{{ t === 'Service' ? 'Service Contract' : t }}</option> }</select>
+        @if (errors()['contractType']) { <small class="bad">{{ errors()['contractType'] }}</small> }
+      </label>
+      <label>Direction
+        <select [(ngModel)]="f.direction">@for (d of directions(); track d) { <option [value]="d">{{ d === 'In' ? 'In – asset comes from the counterparty' : 'Out – we provide the asset' }}</option> }</select>
+      </label>
+      <label class="wide">Title *
+        <input [(ngModel)]="f.title" maxlength="200" />
+        @if (errors()['title']) { <small class="bad">{{ errors()['title'] }}</small> }
+      </label>
+      <label>Counterparty (Vendor / Provider) *
+        <input [(ngModel)]="f.counterparty" />
+        @if (errors()['counterparty']) { <small class="bad">{{ errors()['counterparty'] }}</small> }
+      </label>
+      <label>Counterparty Reference <input [(ngModel)]="f.counterpartyReference" /></label>
+      <label>Start Date *
+        <input type="date" [(ngModel)]="f.startDate" />
+        @if (errors()['startDate']) { <small class="bad">{{ errors()['startDate'] }}</small> }
+      </label>
+      <label>End Date
+        <input type="date" [(ngModel)]="f.endDate" />
+        @if (errors()['endDate']) { <small class="bad">{{ errors()['endDate'] }}</small> }
+      </label>
+      @if (returnable) {
+        <label>Return Due Date
+          <input type="date" [(ngModel)]="f.returnDueDate" />
+          <small class="muted">Defaults to the end date when empty.</small>
+          @if (errors()['returnDueDate']) { <small class="bad">{{ errors()['returnDueDate'] }}</small> }
+        </label>
+        <label>Return Location <input [(ngModel)]="f.returnLocation" /></label>
+      }
+      <label>Legal Owner <input [(ngModel)]="f.legalOwner" placeholder="e.g. the lessor" /></label>
+      <label>Cost Center
+        <select [(ngModel)]="f.costCenterCode"><option value="">— None —</option>@for (c of costCenters(); track c.code) { <option [value]="c.code">{{ c.code }} – {{ c.name }}</option> }</select>
+      </label>
+      <label>Value
+        <input type="number" min="0" step="0.01" [(ngModel)]="f.value" />
+        @if (errors()['value']) { <small class="bad">{{ errors()['value'] }}</small> }
+      </label>
+      <label>Currency <input [(ngModel)]="f.currency" maxlength="10" /></label>
+      <label>Billing Frequency
+        <select [(ngModel)]="f.billingFrequency"><option value="">— None —</option>@for (b of billing; track b) { <option [value]="b">{{ b }}</option> }
+          @if (f.billingFrequency && !billing.includes(f.billingFrequency)) { <option [value]="f.billingFrequency">{{ f.billingFrequency }}</option> }</select>
+      </label>
+      <label>Notice Period (Days)
+        <input type="number" min="0" step="1" [(ngModel)]="f.noticeDays" />
+        @if (errors()['noticeDays']) { <small class="bad">{{ errors()['noticeDays'] }}</small> }
+      </label>
+      <label>ERP Reference <input [(ngModel)]="f.erpReference" /></label>
+
+      <div class="wide">
+        <span class="cf-lbl">Covered Assets *</span>
+        <div class="cf-chips">@for (id of f.assetIds; track id) { <span class="cf-chip">{{ assetLabel(id) }} <button (click)="removeAsset(id)" [attr.aria-label]="'Remove ' + id">×</button></span> }</div>
+        <input type="search" placeholder="Search assets by tag or name…" [ngModel]="assetQuery()" (ngModelChange)="assetQuery.set($event)" />
+        @if (assetQuery()) {
+          <ul class="cf-pick">@for (a of assetMatches(); track a.regId) { <li (click)="addAsset(a)">{{ a.tag }} – {{ a.name }} <span class="muted">{{ a.site }}</span></li> } @empty { <li class="muted">No matching assets.</li> }</ul>
+        }
+        @if (errors()['assetIds']) { <small class="bad">{{ errors()['assetIds'] }}</small> }
+      </div>
+
+      <div class="wide">
+        <span class="cf-lbl">Allowed Sites <span class="muted">(none selected: any site)</span></span>
+        <div class="cf-sites">@for (s of sites(); track s.id) { <label class="cf-check"><input type="checkbox" [checked]="f.allowedSiteIds.includes(s.id)" (change)="toggleSite(s.id)" /> {{ s.name }}</label> }
+          @for (id of f.allowedSiteIds; track id) { @if (!siteKnown(id)) { <label class="cf-check"><input type="checkbox" checked (change)="toggleSite(id)" /> {{ id }}</label> } }</div>
+      </div>
+
+      <label class="wide">Terms / Coverage <textarea rows="3" [(ngModel)]="f.terms"></textarea></label>
+      @if (!editing) { <label class="cf-check wide"><input type="checkbox" [(ngModel)]="f.activate" /> Activate now (otherwise saved as Draft; activation is reported to the ERP)</label> }
+    </div>
+  </div>
+
+  <footer class="cf-foot">
+    <button class="btn" (click)="closed.emit()" [disabled]="saving()">Cancel</button>
+    <button class="btn primary" (click)="save()" [disabled]="saving()">{{ saving() ? 'Saving…' : editing ? 'Save Changes' : 'Create Contract' }}</button>
+  </footer>
+</div>

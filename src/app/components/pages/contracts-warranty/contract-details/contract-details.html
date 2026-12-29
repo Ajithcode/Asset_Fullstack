@@ -1,6 +1,193 @@
 <section class="cw">
   <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/contracts-warranty">Contracts &amp; Warranty</a><span>›</span><strong>Contract Details</strong></nav>
 
+  @if (api) {
+    @if (contract(); as k) {
+      <header class="head">
+        <div class="title">
+          <span class="badge"><lucide-icon [img]="I.FileText" [size]="26" /></span>
+          <div><h1>Contract Details</h1><p>Contract terms, covered assets, value and renewal dates.</p></div>
+        </div>
+        <div class="actions">
+          <button class="btn" (click)="back()"><lucide-icon [img]="I.ArrowLeft" [size]="16" /> Back to List</button>
+          @if (k.status === 'Draft') { <button class="btn primary" (click)="activate()"><lucide-icon [img]="I.CircleCheck" [size]="16" /> Activate</button> }
+          @if (k.status !== 'Terminated') { <button class="btn" (click)="edit()"><lucide-icon [img]="I.Pencil" [size]="16" /> Edit</button> }
+          <button class="btn" (click)="clone()"><lucide-icon [img]="I.Copy" [size]="16" /> Clone</button>
+          @if (k.status !== 'Terminated') { <button class="btn" (click)="terminating.set(true)"><lucide-icon [img]="I.TriangleAlert" [size]="16" /> Terminate</button> }
+        </div>
+      </header>
+
+      <div class="panel chead">
+        <div class="photo"><lucide-icon [img]="k.contractType === 'Warranty' ? I.ShieldCheck : I.Wrench" [size]="30" /></div>
+        <div class="meta">
+          <h2>{{ k.contractNumber }} – {{ k.title }} <span [class]="'st ' + cls(status())">{{ status() }}</span></h2>
+          <dl>
+            <dt>Counterparty</dt><dd>: {{ k.counterparty }}</dd>
+            <dt>Contract Type</dt><dd>: {{ typeLabel(k.contractType) }} ({{ k.direction === 'In' ? 'Inbound' : 'Outbound' }})</dd>
+            <dt>Contract Period</dt><dd>: {{ fmt(k.startDate) }} – {{ k.endDate ? fmt(k.endDate) : 'Open-ended' }}@if (months()) { ({{ months() }} Months)}</dd>
+          </dl>
+        </div>
+        <div class="chips">
+          <div class="chip"><lucide-icon class="ic" [img]="I.Box" [size]="26" /><div><small>Covered Assets</small><strong>{{ k.assetIds.length }}</strong></div></div>
+          <div class="chip"><lucide-icon class="ic" [img]="I.Database" [size]="26" /><div><small>Contract Value</small><strong>{{ money(k.value, k.currency) }}</strong>@if (k.billingFrequency) {<span class="u">{{ k.billingFrequency }}</span>}</div></div>
+          <div class="chip"><lucide-icon class="ic" [img]="I.CalendarDays" [size]="26" /><div><small>Remaining</small><strong>{{ remaining(k) }}</strong></div></div>
+        </div>
+      </div>
+
+      <div class="tabs top">
+        @for (t of apiTabs; track t.key) {
+          <button [class.on]="apiTab() === t.key" (click)="apiTab.set(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}@if (t.key === 'assets') { ({{ k.assetIds.length }})}</button>
+        }
+      </div>
+
+      @switch (apiTab()) {
+        @case ('overview') {
+          <div class="ov">
+            <div class="col">
+              <div class="panel card a-info">
+                <h3><lucide-icon [img]="I.FileText" [size]="18" /> Contract Information</h3>
+                <dl>
+                  <dt>Contract No.</dt><dd>{{ k.contractNumber }}</dd><dt>Title</dt><dd>{{ k.title }}</dd>
+                  <dt>Counterparty</dt><dd>{{ k.counterparty }}</dd><dt>Counterparty Ref.</dt><dd>{{ k.counterpartyReference || '—' }}</dd>
+                  <dt>Contract Type</dt><dd>{{ typeLabel(k.contractType) }}</dd><dt>Direction</dt><dd>{{ k.direction }}</dd>
+                  <dt>Legal Owner</dt><dd>{{ k.legalOwner || '—' }}</dd><dt>ERP Reference</dt><dd>{{ k.erpReference || '—' }}</dd>
+                  <dt>Status</dt><dd><span [class]="'st ' + cls(status())">{{ status() }}</span></dd>
+                </dl>
+              </div>
+              <div class="panel card a-dates">
+                <h3><lucide-icon [img]="I.Calendar" [size]="18" /> Key Dates</h3>
+                <dl>
+                  <dt>Start Date</dt><dd>{{ fmt(k.startDate) }}</dd><dt>End Date</dt><dd>{{ k.endDate ? fmt(k.endDate) : 'Open-ended' }}</dd>
+                  <dt>Remaining Period</dt><dd><span class="pill">{{ remaining(k) }}</span></dd>
+                  @if (k.returnDueDate) { <dt>Return Due</dt><dd>{{ fmt(k.returnDueDate) }}@if (k.returnLocation) { · {{ k.returnLocation }}}</dd> }
+                  <dt>Renewal Due</dt><dd>{{ renewalDue(k) }}</dd>
+                  <dt>Created</dt><dd>{{ k.createdAt ? fmt(k.createdAt) : '—' }}@if (k.createdBy) { · {{ k.createdBy }}}</dd>
+                </dl>
+              </div>
+            </div>
+            <div class="col">
+              <div class="panel card a-fin">
+                <h3><lucide-icon [img]="I.Database" [size]="18" /> Financial Summary</h3>
+                <dl>
+                  <dt>Contract Value</dt><dd>{{ money(k.value, k.currency) }}</dd><dt>Currency</dt><dd>{{ k.currency || '—' }}</dd>
+                  <dt>Billing</dt><dd>{{ k.billingFrequency || '—' }}</dd>
+                  <dt>Cost Center</dt><dd>{{ k.costCenterCode || '—' }}@if (costCenterName()) { · {{ costCenterName() }}}</dd>
+                </dl>
+              </div>
+              @if (k.status === 'Terminated') {
+                <div class="panel card">
+                  <h3><lucide-icon [img]="I.TriangleAlert" [size]="18" /> Termination</h3>
+                  <dl>
+                    <dt>Terminated On</dt><dd>{{ k.terminatedAt ? fmt(k.terminatedAt) : '—' }}</dd><dt>By</dt><dd>{{ k.terminatedBy || '—' }}</dd>
+                    <dt>Reason</dt><dd>{{ k.terminationReason || '—' }}</dd>
+                  </dl>
+                </div>
+              }
+            </div>
+            <div class="col">
+              <div class="panel card a-assets">
+                <h3><lucide-icon [img]="I.Box" [size]="18" /> Covered Assets ({{ k.assetIds.length }}) <button class="link" (click)="apiTab.set('assets')">View All</button></h3>
+                <div class="table-wrap"><table>
+                  <thead><tr><th>#</th><th>Asset</th><th>Name</th><th>Site</th></tr></thead>
+                  <tbody>@for (a of covered().slice(0, 5); track a.regId; let i = $index) { <tr><td>{{ i + 1 }}</td><td>{{ a.tag }}</td><td>{{ a.name }}</td><td>{{ a.site || '—' }}</td></tr> }</tbody>
+                </table></div>
+              </div>
+            </div>
+          </div>
+        }
+        @case ('assets') {
+          <div class="panel card"><h3>Covered Assets</h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>#</th><th>Asset Tag</th><th>Asset Name</th><th>Category</th><th>Site</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                @for (a of covered(); track a.regId; let i = $index) {
+                  <tr [class.sel]="finAsset()?.regId === a.regId"><td>{{ i + 1 }}</td><td>{{ a.tag }}</td><td>{{ a.name }}</td><td>{{ a.category || '—' }}</td><td>{{ a.site || '—' }}</td>
+                    <td>@if (a.status) { <span class="st ok">{{ a.status }}</span> } @else { — }</td>
+                    <td><button class="btn sm" (click)="openFinancials(a)">Financials</button></td></tr>
+                } @empty { <tr><td colspan="7" class="empty">No assets on this contract.</td></tr> }
+              </tbody>
+            </table></div>
+          </div>
+          @if (finAsset(); as fa) {
+            <div class="panel card">
+              <h3><lucide-icon [img]="I.Building2" [size]="18" /> Financials · {{ fa.tag }} – {{ fa.name }} <button class="link" (click)="closeFinancials()">Close</button></h3>
+              @if (finError()) { <p class="muted" style="color:#b91c1c">{{ finError() }}</p> }
+              @if (fin(); as f) {
+                @if (finForm(); as ff) {
+                  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-width:640px;font-size:13px">
+                    <label>Legal Owner<br /><input style="width:100%" [(ngModel)]="ff.legalOwner" maxlength="200" /></label>
+                    <label>Cost Center<br /><select style="width:100%" [(ngModel)]="ff.costCenterCode">
+                      <option value="">— None —</option>
+                      @for (cc of costCenters(); track cc.code) { <option [value]="cc.code" [disabled]="!cc.isActive">{{ cc.code }} – {{ cc.name }}</option> }
+                    </select></label>
+                    <label>Effective Date<br /><input style="width:100%" type="date" [(ngModel)]="ff.effectiveDate" /><small class="muted">Empty: today.</small></label>
+                    <label>Reason *<br /><input style="width:100%" [(ngModel)]="ff.reason" maxlength="500" /></label>
+                  </div>
+                  <p><button class="btn primary sm" [disabled]="finSaving()" (click)="saveFinancials()">{{ finSaving() ? 'Saving…' : 'Save' }}</button> <button class="btn sm" (click)="finForm.set(null)">Cancel</button></p>
+                } @else {
+                  <dl><dt>Legal Owner</dt><dd>{{ f.legalOwner || '—' }}</dd><dt>Cost Center</dt><dd>{{ f.costCenterCode || '—' }}@if (f.costCenterName) { · {{ f.costCenterName }}}</dd></dl>
+                  <p><button class="btn sm" (click)="editFinancials()"><lucide-icon [img]="I.Pencil" [size]="14" /> Change</button></p>
+                }
+                <h4 style="margin:12px 0 6px">Change History</h4>
+                <div class="table-wrap"><table>
+                  <thead><tr><th>Changed</th><th>By</th><th>Field</th><th>From</th><th>To</th><th>Effective</th><th>Reason</th></tr></thead>
+                  <tbody>
+                    @for (h of f.history; track $index) {
+                      <tr><td>{{ fmt(h.at) }}</td><td>{{ h.by || '—' }}</td><td>{{ fieldLabel(h.field) }}</td><td>{{ h.from || '—' }}</td><td>{{ h.to || '—' }}</td><td>{{ fmt(h.effectiveDate) }}</td><td>{{ h.reason || '—' }}</td></tr>
+                    } @empty { <tr><td colspan="7" class="empty">No changes recorded.</td></tr> }
+                  </tbody>
+                </table></div>
+              } @else if (!finError()) { <p class="muted">Loading…</p> }
+            </div>
+          }
+        }
+        @case ('terms') {
+          <div class="panel card"><h3><lucide-icon [img]="I.ShieldCheck" [size]="18" /> Terms &amp; Conditions</h3>
+            @if (k.terms) { <p style="white-space:pre-wrap;font-size:13px;line-height:1.5;margin:0">{{ k.terms }}</p> }
+            @else { <div class="empty">No terms recorded on this contract.</div> }
+          </div>
+        }
+        @case ('renewal') {
+          <div class="panel card"><h3><lucide-icon [img]="I.CalendarClock" [size]="18" /> Renewal &amp; Expiry</h3>
+            <dl>
+              <dt>Expiry Date</dt><dd>{{ k.endDate ? fmt(k.endDate) : 'Open-ended' }}</dd>
+              <dt>Days Left</dt><dd>{{ daysLeft() === null ? '—' : daysLeft() }}</dd>
+              <dt>Notice Period</dt><dd>{{ k.noticeDays !== null ? k.noticeDays + ' Days' : '—' }}</dd>
+              <dt>Renewal Due</dt><dd>{{ renewalDue(k) }}</dd>
+            </dl>
+            <p class="muted">A renewal is a new contract: Clone copies this one's terms and assets into a new Draft.</p>
+            <p><button class="btn primary sm" (click)="clone()">Create Renewal</button></p>
+          </div>
+        }
+      }
+
+      @if (formOpen()) { <app-contract-form [contract]="contract()" [clone]="cloning()" [defaultType]="k.contractType" (saved)="saved($event)" (closed)="formOpen.set(false)" /> }
+      @if (terminating()) { <app-terminate-dialog [contract]="k" (done)="terminated($event)" (closed)="terminating.set(false)" /> }
+    } @else {
+      <header class="head">
+        <div class="title">
+          <span class="badge"><lucide-icon [img]="I.FileText" [size]="26" /></span>
+          <div><h1>Contract Details</h1><p>Pick a contract to see its details.</p></div>
+        </div>
+      </header>
+      @if (notFound()) {
+        <div class="panel card"><div class="empty">The contract could not be found. <a routerLink="/contracts-warranty/contract-details">Show all contracts</a></div></div>
+      } @else {
+        <div class="panel">
+          <div class="toolbar"><label class="search"><lucide-icon [img]="I.Search" [size]="16" /><input placeholder="Search contract no., title, counterparty or type" [ngModel]="pickQuery()" (ngModelChange)="pickQuery.set($event)" /></label></div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Contract No.</th><th>Title</th><th>Type</th><th>Counterparty</th><th>Start</th><th>End</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (x of picked(); track x.id) {
+                <tr style="cursor:pointer" (click)="open(x.id)"><td>{{ x.contractNumber }}</td><td>{{ x.title }}</td><td>{{ typeLabel(x.contractType) }}</td><td>{{ x.counterparty }}</td><td>{{ fmt(x.startDate) }}</td><td>{{ x.endDate ? fmt(x.endDate) : '—' }}</td><td><span [class]="'st ' + cls(statusOf(x))">{{ statusOf(x) }}</span></td></tr>
+              } @empty { <tr><td colspan="7" class="empty">{{ loading() ? 'Loading contracts…' : 'No contracts found.' }}</td></tr> }
+            </tbody>
+          </table></div>
+        </div>
+      }
+    }
+  } @else {
+
   <header class="head">
     <div class="title">
       <span class="badge"><lucide-icon [img]="I.FileText" [size]="26" /></span>
@@ -140,6 +327,7 @@
         <dl><dt>Expiry Date</dt><dd>{{ c.end }}</dd><dt>Renewal Due</dt><dd>{{ c.end }}</dd><dt>Auto-Renew</dt><dd>No</dd><dt>Notice Period</dt><dd>90 Days</dd></dl>
         <p><button class="btn primary sm" (click)="act('Renewal created')">Create Renewal</button></p></div>
     }
+  }
   }
   @if (toast()) { <div class="toast">{{ toast() }}</div> }
 </section>

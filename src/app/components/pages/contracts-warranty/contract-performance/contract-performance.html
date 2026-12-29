@@ -23,6 +23,7 @@
     @for (t of tabs; track t.key) { <button [class.on]="tab() === t.key" (click)="tab.set(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}</button> }
   </div>
 
+  @if (mock) {
   <div class="pgrid">
     @if (has('sla')) {
       <div class="panel chart" [style.--s]="span('sla')">
@@ -101,8 +102,12 @@
       </div>
     }
   </div>
+  } @else {
+  <div class="panel empty">No contract performance data is recorded by the backend yet.</div>
+  }
 
   @if (tab() === 'overview' || tab() === 'trends') {
+    @if (mock) {
     <div class="ins">
       <lucide-icon [img]="I.Lightbulb" [size]="30" /><strong>Key Insights</strong>
       <div class="g"><lucide-icon [img]="I.CircleCheck" [size]="26" /><span>SLA compliance at 96.2%<br />(↑ +2.8% vs. previous period)</span></div>
@@ -110,6 +115,9 @@
       <div><lucide-icon [img]="I.TrendingUp" [size]="26" /><span>On-time preventive maintenance<br />at 98.7%</span></div>
       <div class="r"><lucide-icon [img]="I.TriangleAlert" [size]="26" /><span>3 contract breaches<br />(↓ -62% vs. previous period)</span></div>
     </div>
+    } @else {
+    <div class="panel empty">No insights yet.</div>
+    }
   }
 
   @if (toast()) { <div class="toast">{{ toast() }}</div> }
