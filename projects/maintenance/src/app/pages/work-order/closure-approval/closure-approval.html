@@ -1,4 +1,7 @@
 <div class="page">
+  @if (apiMode) {
+  <mnt-closure-queue />
+  } @else {
   <div class="seg view-switch" role="tablist" aria-label="Work order">
     <button type="button" role="tab" [class.on]="view() === 'closure'" [attr.aria-selected]="view() === 'closure'" (click)="view.set('closure')">WO-0004 · Closure</button>
     <button type="button" role="tab" [class.on]="view() === 'review'" [attr.aria-selected]="view() === 'review'" (click)="view.set('review')">WO-0012 · Approval Review</button>
@@ -231,6 +234,7 @@
   <div [hidden]="view() !== 'review'">
     <mnt-approval-review />
   </div>
+  }
 </div>
 
 <mk-toast />

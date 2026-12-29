@@ -1,9 +1,11 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SiteScopeService } from 'shared-ui';
+import { SiteScopeService, isMockMode } from 'shared-ui';
+import { apiErrorMessage } from '../../shared/maintenance-api';
+import { VendorAmcApi, amcFromApi, amcToApi, vendorsFromContracts } from './vendor-amc.api';
 import {
   Bell, Box, Building2, ChartColumn, ChevronRight, CircleCheck, Clock, Database, Download, FileText, Funnel, Handshake, Mail, Plus, RefreshCw,
-  Search, Settings, Star, TriangleAlert, Upload, Users, Wrench, X, LucideAngularModule
+  Search, Settings, Star, Trash2, TriangleAlert, Upload, Users, Wrench, X, LucideAngularModule
 } from 'lucide-angular';
 import { Kpi, MkKpis, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, inr, dateLabel, downloadCsv, nextId, num, toneOf } from '../../kit';
 import {
@@ -68,9 +70,15 @@ const NO_VENDOR: Vendor = { id: '', name: '–', category: '', type: '', contact
 export class VendorAmcPage {
   private readonly toast = inject(Toast);
   private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(VendorAmcApi);
+  /**
+   * api mode: contracts come from the Maintenance service (/api/vendor-amc). It keeps no vendor record and no contract value,
+   * so vendors are the vendor names on the contracts and values show as "—".
+   */
+  protected readonly apiMode = !isMockMode();
 
   protected readonly icons = {
-    Plus, Upload, Download, Users, Search, Funnel, Box, Building2, FileText, Wrench, Star, ChartColumn, Bell, TriangleAlert, ChevronRight,
+    Trash2, Plus, Upload, Download, Users, Search, Funnel, Box, Building2, FileText, Wrench, Star, ChartColumn, Bell, TriangleAlert, ChevronRight,
     CircleCheck, Mail, Settings, X, RefreshCw
   };
   protected readonly pageIcon = Handshake;
@@ -88,7 +96,43 @@ export class VendorAmcPage {
   readonly contracts = signal<AmcContract[]>(CONTRACTS.map((c) => ({ ...c, coverage: [...c.coverage] })));
   readonly selectedVendorId = signal('VEN-001');
   readonly selectedAmcId = signal('AMC-00126');
-  readonly remindersSent = signal(REMINDERS_SENT);
+  readonly remindersSent = signal(this.apiMode ? 0 : REMINDERS_SENT);
+  readonly saving = signal(false);
+
+  constructor() {
+    if (!this.apiMode) return;
+    this.api.store.load();
+    effect(() => {
+      const contracts = this.api.store.items().map(amcFromApi);
+      this.contracts.set(contracts);
+      this.vendors.set(vendorsFromContracts(contracts));
+    });
+    effect(() => {
+      const err = this.api.store.error();
+      if (err) this.toast.show(`Could not load AMC contracts: ${err}`);
+    });
+  }
+
+  /** Saves a contract to the Maintenance service (POST without apiId, else PUT). */
+  private persist(c: AmcContract, done: (saved: AmcContract) => void): void {
+    this.saving.set(true);
+    this.api.store.save(amcToApi(c)).subscribe({
+      next: (dto) => { this.saving.set(false); done(amcFromApi(dto)); },
+      error: (e) => { this.saving.set(false); this.toast.show(`Could not save ${c.id}: ${apiErrorMessage(e)}`); }
+    });
+  }
+
+  /** DELETE /api/vendor-amc/{id} */
+  deleteAmc(c: AmcContract): void {
+    if (!c.apiId || !confirm(`Delete AMC ${c.id}?`)) return;
+    this.api.store.remove(c.apiId).subscribe({
+      next: () => this.toast.show(`${c.id} deleted`),
+      error: (e) => this.toast.show(`Could not delete ${c.id}: ${apiErrorMessage(e)}`)
+    });
+  }
+
+  /** Vendor names for the AMC form (api mode: free text with these suggestions) */
+  readonly vendorNames = computed(() => this.vendors().map((v) => v.name));
 
   // ===== Vendor list =====
   readonly search = signal('');
@@ -173,7 +217,7 @@ export class VendorAmcPage {
       { label: 'Active AMCs', value: num(live.length), icon: FileText, tone: 'green' },
       { label: `Expiring (≤ ${EXPIRY_WINDOW_DAYS} Days)`, value: num(this.expiring().length), icon: Clock, tone: 'amber' },
       { label: 'Expired', value: num(this.scopedContracts().length - live.length), icon: TriangleAlert, tone: 'red' },
-      { label: 'AMC Value (Annual)', value: inr(live.reduce((t, c) => t + c.value, 0)), icon: Database, tone: 'blue' }
+      { label: 'AMC Value (Annual)', value: this.apiMode ? '—' : inr(live.reduce((t, c) => t + c.value, 0)), icon: Database, tone: 'blue' }
     ];
   });
 
@@ -210,6 +254,14 @@ export class VendorAmcPage {
     event?.stopPropagation();
     const end = parseIso(c.end);
     end.setFullYear(end.getFullYear() + 1);
+    if (this.apiMode) {
+      if (!c.apiId || !c.end) return;
+      this.persist({ ...c, end: toIso(end) }, (saved) => {
+        this.selectedAmcId.set(saved.id);
+        this.toast.show(`${saved.id} renewed until ${dateLabel(end)}`);
+      });
+      return;
+    }
     this.contracts.update((list) => list.map((x) => (x.id === c.id ? { ...x, end: toIso(end) } : x)));
     this.selectedAmcId.set(c.id);
     this.toast.show(`${c.id} renewed until ${dateLabel(end)}`);
@@ -236,7 +288,8 @@ export class VendorAmcPage {
   }
 
   private blankAmc(): AmcForm {
-    return { vendorId: this.selectedVendorId(), assetGroup: '', start: toIso(TODAY), end: '', value: null, coverage: COVERAGE_OPTIONS.slice(0, 2) };
+    const vendorId = this.apiMode ? (this.vendors().find((v) => v.id === this.selectedVendorId())?.name ?? '') : this.selectedVendorId();
+    return { vendorId, assetGroup: '', start: toIso(TODAY), end: '', value: null, coverage: COVERAGE_OPTIONS.slice(0, 2) };
   }
 
   get emailInvalid(): boolean {
@@ -289,11 +342,20 @@ export class VendorAmcPage {
   saveAmc(): void {
     this.submitted.set(true);
     const f = this.amcForm;
-    if (!f.vendorId || !f.assetGroup.trim() || !f.start || !f.end || this.endInvalid || !f.value || f.value <= 0) return;
+    // The Maintenance service stores no contract value, so it is only asked for in mock mode
+    if (!f.vendorId.trim() || !f.assetGroup.trim() || !f.start || !f.end || this.endInvalid || (!this.apiMode && (!f.value || f.value <= 0))) return;
     const contract: AmcContract = {
-      id: nextId(this.contracts().map((c) => c.id), 'AMC-', 5), vendorId: f.vendorId, assetGroup: f.assetGroup.trim(), system: f.assetGroup.trim(),
-      start: f.start, end: f.end, value: f.value, coverage: [...f.coverage]
+      id: nextId(this.contracts().map((c) => c.id), 'AMC-', 5), vendorId: f.vendorId.trim(), assetGroup: f.assetGroup.trim(), system: f.assetGroup.trim(),
+      start: f.start, end: f.end, value: f.value ?? 0, coverage: [...f.coverage]
     };
+    if (this.apiMode) {
+      this.persist(contract, (saved) => {
+        this.selectedAmcId.set(saved.id);
+        this.close();
+        this.toast.show(`${saved.id} created for ${saved.vendorId}`);
+      });
+      return;
+    }
     this.contracts.update((list) => [...list, contract]);
     this.selectedAmcId.set(contract.id);
     this.setAmcPage(this.amcPages());

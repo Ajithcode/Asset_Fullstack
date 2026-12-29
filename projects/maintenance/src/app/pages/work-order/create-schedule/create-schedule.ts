@@ -1,4 +1,10 @@
-import { Component, ElementRef, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, signal } from '@angular/core';
+import { isMockMode } from 'shared-ui';
+import { ApiAssets } from '../../../shared/api-assets';
+import { CatalogAsset } from '../../../shared/asset-catalog';
+import { day, today, woStatus } from '../../../shared/derive';
+import { MaintenanceApi, apiErrorMessage, nextCode } from '../../../shared/maintenance-api';
+import { WorkOrder } from '../../../shared/maintenance.models';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import {
@@ -42,6 +48,25 @@ const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), 
 const monday = (d: Date) => addDays(d, -((d.getDay() + 6) % 7));
 const shortDate = (d: Date) => `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const isoOrNull = (local: string) => {
+  const d = parse(local);
+  return d ? d.toISOString() : null;
+};
+/** Api mode: a registered asset (Asset service) in the shape the asset card shows; fields the list does not carry show '—'. */
+const toAssetInfo = (a: CatalogAsset): AssetInfo => ({
+  id: a.tag, code: a.tag, name: `${a.name} (${a.tag})`, type: a.type || '—', model: a.model || '—', serial: a.serial || '—', manufacturer: a.manufacturer || '—',
+  warranty: '—', condition: '—', health: 0, location: [a.site, a.building, a.area].filter(Boolean).join(' › '), runtime: '—', lastMaintenance: '—',
+  lastMaintenanceNote: '', nextPm: '—', icon: 'ahu'
+});
+/** Page WO type → Maintenance service workType / category. */
+const API_TYPE: Record<string, { workType: string; category: string }> = {
+  'Corrective (Breakdown)': { workType: 'Corrective', category: 'Breakdown' },
+  Preventive: { workType: 'Preventive', category: 'Routine' },
+  Predictive: { workType: 'Predictive', category: 'Routine' },
+  Inspection: { workType: 'Inspection', category: 'Statutory' },
+  Emergency: { workType: 'Corrective', category: 'Emergency' }
+};
+const BLANK_CLOSURE: Closure = { notes: '', actualStart: '', actualEnd: '', finalStatus: 'Completed', attachment: '', approval: 'Pending' };
 
 @Component({
   selector: 'mnt-create-schedule',
@@ -54,6 +79,16 @@ export class CreateSchedulePage {
   private readonly toast = inject(Toast);
   private readonly router = inject(Router);
   private readonly host = inject(ElementRef<HTMLElement>);
+
+  constructor() {
+    if (!this.apiMode) return;
+    this.api.workOrders.load();
+    this.apiAssets.ensureLoaded();
+    // Number the first draft once the existing work orders are known
+    effect(() => {
+      if (this.api.workOrders.loaded() && !this.draft().no) this.draft.update((d) => ({ ...d, no: this.nextNo(), createdAt: `${today()}` }));
+    });
+  }
 
   readonly crumbs = [
     { label: 'Maintenance', link: '/maintenance' },
@@ -79,7 +114,15 @@ export class CreateSchedulePage {
   readonly approvers = APPROVERS;
   readonly finalStatuses = FINAL_STATUSES;
   readonly approvalStates = APPROVAL_STATES;
-  readonly assets = ASSETS;
+  /** Api mode: work orders are read from and created in the Maintenance service (/api/work-orders). */
+  protected readonly apiMode = !isMockMode();
+  private readonly api = inject(MaintenanceApi);
+  private readonly apiAssets = inject(ApiAssets);
+  /** Mock mode: the sample register; api mode: the Asset service's registered assets. */
+  private readonly assetList = computed<AssetInfo[]>(() => (this.apiMode ? this.apiAssets.items().map(toAssetInfo) : ASSETS));
+  get assets(): AssetInfo[] {
+    return this.assetList();
+  }
   readonly technicians = TECHNICIANS;
   readonly partCatalog = PART_CATALOG;
   readonly calHours = CAL_HOURS;
@@ -91,13 +134,14 @@ export class CreateSchedulePage {
   readonly highlight = signal('');
 
   /** The draft work order; both views read and write this one signal */
-  readonly draft = signal<DraftWo>(clone(SEED_DRAFT));
-  readonly tasks = signal<TaskRow[]>(clone(SEED_TASKS));
-  readonly parts = signal<PartRow[]>(clone(SEED_PARTS));
-  readonly closure = signal<Closure>(clone(SEED_CLOSURE));
+  readonly draft = signal<DraftWo>(this.apiMode ? { ...clone(BLANK_DRAFT), no: '', createdAt: '' } : clone(SEED_DRAFT));
+  readonly tasks = signal<TaskRow[]>(this.apiMode ? [] : clone(SEED_TASKS));
+  readonly parts = signal<PartRow[]>(this.apiMode ? [] : clone(SEED_PARTS));
+  readonly closure = signal<Closure>(clone(this.apiMode ? BLANK_CLOSURE : SEED_CLOSURE));
   readonly created = signal<CreatedWo[]>([]);
   /** Snapshot restored by Cancel (seed values, or the last saved draft) */
-  private saved = { draft: clone(SEED_DRAFT), tasks: clone(SEED_TASKS), parts: clone(SEED_PARTS), closure: clone(SEED_CLOSURE) };
+  private saved = { draft: clone(this.draft()), tasks: clone(this.tasks()), parts: clone(this.parts()), closure: clone(this.closure()) };
+  readonly saving = signal(false);
 
   readonly submitted = signal(false);
   readonly newTask = signal<{ task: string; type: TaskRow['type']; hours: number }>({ task: '', type: 'Task', hours: 1 });
@@ -108,7 +152,7 @@ export class CreateSchedulePage {
   readonly addTech = signal('');
 
   // ===== Derived values =====
-  readonly asset = computed<AssetInfo | null>(() => ASSETS.find((a) => a.id === this.draft().assetId) ?? null);
+  readonly asset = computed<AssetInfo | null>(() => this.assetList().find((a) => a.id === this.draft().assetId) ?? null);
   readonly durationHours = computed(() => {
     const s = parse(this.draft().plannedStart);
     const e = parse(this.draft().plannedEnd);
@@ -161,6 +205,21 @@ export class CreateSchedulePage {
   readonly errorCount = computed(() => Object.keys(this.errors()).length);
 
   readonly kpis = computed<Kpi[]>(() => {
+    if (this.apiMode) {
+      const all = this.api.workOrders.items();
+      const by = (st: string) => all.filter((w) => w.status === st).length;
+      const done = all.filter((w) => w.status === 'Completed' || w.status === 'Closed');
+      const onTime = done.filter((w) => { const due = day(w.dueDate ?? w.scheduledDate); const end = day(w.actualEndDate); return !due || (!!end && end <= due); }).length;
+      return [
+        { label: 'Total Work Orders', value: num(all.length), icon: ClipboardList, tone: 'purple' },
+        { label: 'Open', value: num(by('Open')), icon: Wrench, tone: 'blue' },
+        { label: 'Scheduled', value: num(by('Scheduled')), icon: CalendarDays, tone: 'green' },
+        { label: 'In Progress', value: num(by('In Progress')), icon: CirclePlay, tone: 'amber' },
+        { label: 'Completed', value: num(done.length), icon: CircleCheck, tone: 'green' },
+        { label: 'Overdue', value: num(all.filter((w) => w.status !== 'Closed' && woStatus(w) === 'Overdue').length), icon: CircleX, tone: 'red' },
+        { label: 'On-Time Closure', value: done.length ? `${Math.round((onTime / done.length) * 100)}%` : '—', icon: ChartColumn, tone: 'blue' }
+      ];
+    }
     const n = this.created().length;
     return [
       { label: 'Total Work Orders', value: num(KPI_BASE.total + n), icon: ClipboardList, tone: 'purple' },
@@ -204,8 +263,13 @@ export class CreateSchedulePage {
   /** Seed events, work orders created this session and the draft (marked) */
   readonly calEvents = computed<{ ev: CalEvent; draft: boolean }[]>(() => {
     const d = this.draft();
-    const list = CAL_EVENTS.map((ev) => ({ ev, draft: false }));
-    for (const w of this.created()) list.push({ ev: { no: w.no, title: w.title, start: w.plannedStart, end: w.plannedEnd, tone: 'amber' }, draft: false });
+    const list = this.apiMode
+      ? this.api.workOrders
+          .items()
+          .filter((w) => w.plannedStartDate && w.plannedEndDate)
+          .map((w) => ({ ev: { no: w.workOrderId, title: w.title, start: toLocal(new Date(w.plannedStartDate!)), end: toLocal(new Date(w.plannedEndDate!)), tone: (w.workType === 'Preventive' ? 'blue' : 'green') as CalEvent['tone'] }, draft: false }))
+      : CAL_EVENTS.map((ev) => ({ ev, draft: false }));
+    if (!this.apiMode) for (const w of this.created()) list.push({ ev: { no: w.no, title: w.title, start: w.plannedStart, end: w.plannedEnd, tone: 'amber' }, draft: false });
     if (this.durationHours() > 0) list.push({ ev: { no: d.no, title: d.title || 'New work order', start: d.plannedStart, end: d.plannedEnd, tone: 'purple' }, draft: true });
     return list;
   });
@@ -294,7 +358,7 @@ export class CreateSchedulePage {
     if (date && time) this.set(key, `${date}T${time}`);
   }
   setAsset(id: string): void {
-    const a = ASSETS.find((x) => x.id === id);
+    const a = this.assetList().find((x) => x.id === id);
     this.draft.update((d) => ({ ...d, assetId: id, location: a ? a.location : d.location }));
   }
   toggleIn(key: 'safety' | 'approvals' | 'additional', item: string): void {
@@ -423,6 +487,7 @@ export class CreateSchedulePage {
       this.toast.show(`Please complete the required fields (${this.errorCount()} missing)`);
       return;
     }
+    if (this.apiMode) return this.createInApi(mode);
     const d = this.draft();
     const at = dateTimeLabel();
     const wo: CreatedWo = {
@@ -433,8 +498,66 @@ export class CreateSchedulePage {
     this.toast.show(`${wo.no} created and ${mode === 'approve' ? 'approved' : 'scheduled'}`);
     this.startNew();
   }
+  /** Api mode: POST /api/work-orders with the draft, tasks, parts and crew; the saved order joins the shared list. */
+  private createInApi(mode: 'schedule' | 'approve'): void {
+    const d = this.draft();
+    const taken = this.api.workOrders.items().map((w) => w.workOrderId);
+    const no = d.no.trim() && !taken.includes(d.no.trim()) ? d.no.trim() : this.nextNo();
+    const type = API_TYPE[d.type] ?? { workType: 'Corrective', category: 'Routine' };
+    const hours = this.durationHours();
+    const crew = [d.technician, ...d.additional].filter(Boolean);
+    const notes = [
+      `Discipline: ${d.category}`, d.workType && `Work type: ${d.workType}`, d.service && `Service: ${d.service}`,
+      d.recurrence !== 'No Recurrence' && `Recurrence: every ${d.recurEvery} ${d.recurUnit} until ${d.recurEnd || 'open'}`,
+      d.safety.length && `Safety: ${d.safety.join(', ')}`, `Risk: ${d.risk}`, d.approvals.length && `Approvals: ${d.approvals.join(', ')}`,
+      mode === 'approve' && 'Approved on creation'
+    ].filter(Boolean).join('\n');
+    const body: Partial<WorkOrder> = {
+      workOrderId: no,
+      title: d.title.trim(),
+      assetId: d.assetId,
+      assetName: this.asset()?.name.replace(/ \([^)]*\)$/, '') ?? d.assetId,
+      workType: type.workType,
+      category: type.category,
+      priority: d.priority,
+      status: d.status === 'Draft' ? 'Scheduled' : d.status,
+      source: d.source,
+      site: d.location || null,
+      dueDate: isoOrNull(d.dueBy),
+      scheduledDate: isoOrNull(d.plannedStart),
+      plannedStartDate: isoOrNull(d.plannedStart),
+      plannedEndDate: isoOrNull(d.plannedEnd),
+      estimatedHours: hours > 0 ? Math.round(hours * 100) / 100 : null,
+      assignedTechnician: d.technician || null,
+      team: d.team || null,
+      vendor: d.vendor && d.vendor !== 'None' ? d.vendor : null,
+      description: d.description.trim() || null,
+      notes,
+      progress: 0,
+      tasks: this.tasks().map((t) => ({ title: t.task, isDone: t.done })),
+      parts: this.parts().map((p) => ({ partNumber: p.code, partName: p.description, quantity: p.qty, unitCost: p.unitCost })),
+      labour: crew.map((name) => ({ technician: name, role: TECHNICIANS.find((t) => t.name === name)?.role ?? null, hours: hours > 0 ? hours : 0, hourlyRate: d.laborRate })),
+      additionalCost: (d.toolsCost || 0) + (d.vendorFee || 0)
+    };
+    this.saving.set(true);
+    this.api.workOrders.save(body).subscribe({
+      next: (saved) => {
+        this.saving.set(false);
+        this.toast.show(`${saved.workOrderId} created and ${mode === 'approve' ? 'approved' : 'scheduled'}`);
+        this.startNew();
+      },
+      error: (e: unknown) => {
+        this.saving.set(false);
+        this.toast.show(apiErrorMessage(e));
+      }
+    });
+  }
+  /** Next WO-YYYY-NNN number after the work orders in the Maintenance service. */
+  private nextNo(): string {
+    return nextCode('WO', this.api.workOrders.items().map((w) => w.workOrderId));
+  }
   private startNew(): void {
-    const no = nextId([this.draft().no, ...this.created().map((w) => w.no)], 'WO-', 4);
+    const no = this.apiMode ? this.nextNo() : nextId([this.draft().no, ...this.created().map((w) => w.no)], 'WO-', 4);
     const draft: DraftWo = { ...clone(BLANK_DRAFT), no, createdAt: `${dateTimeLabel()} by Demo Admin` };
     this.draft.set(draft);
     this.tasks.set([]);

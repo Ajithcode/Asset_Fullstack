@@ -8,6 +8,8 @@ import {
 } from 'lucide-angular';
 import { MkCard, MkToast, MkWoHeader, Toast, WO_BASE, WorkOrderStore, inr, dateTimeLabel, downloadCsv, initials, pct } from '../../../kit';
 import { ApprovalReviewView } from './approval-review';
+import { ClosureQueue } from './closure-queue';
+import { isMockMode } from 'shared-ui';
 import {
   CLOSED_AT, CLOSURE_DOCS, CLOSURE_FORM, CLOSURE_HISTORY, ClosureForm, DocFile, FINAL_REMARKS, HistoryEvent, WORKFLOW_PEOPLE, WORKFLOW_SEED_TIMES,
   WORK_OUTCOMES, fileSize
@@ -19,11 +21,13 @@ type ClosureState = 'pending' | 'closed' | 'reopened';
 @Component({
   selector: 'mnt-closure-approval',
   standalone: true,
-  imports: [FormsModule, RouterLink, LucideAngularModule, MkWoHeader, MkCard, MkToast, ApprovalReviewView],
+  imports: [FormsModule, RouterLink, LucideAngularModule, MkWoHeader, MkCard, MkToast, ApprovalReviewView, ClosureQueue],
   templateUrl: './closure-approval.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', './closure-approval.css']
 })
 export class ClosureApprovalPage {
+  /** Api mode: the closure queue of completed work orders from the Maintenance service replaces the sample WO-0004 / WO-0012 views. */
+  protected readonly apiMode = !isMockMode();
   readonly wo = inject(WorkOrderStore);
   private readonly toast = inject(Toast);
 

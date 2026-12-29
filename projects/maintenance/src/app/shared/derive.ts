@@ -85,7 +85,8 @@ export function monthlySeries<T>(
 
 // ---------------------------------------------------------------- work orders
 
-const WO_DONE = ['Completed', 'Cancelled'];
+/** Same finished set as the Maintenance service (MaintenanceStatusEndpoints.FinishedStatuses). */
+const WO_DONE = ['Completed', 'Closed', 'Cancelled', 'Canceled', 'Rejected'];
 
 export function woDue(w: WorkOrder): string {
   return day(w.dueDate ?? w.scheduledDate);

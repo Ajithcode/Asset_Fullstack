@@ -122,6 +122,10 @@
       <div class="insight-box"><mk-insights [items]="insights()" /></div>
     </mk-card>
   </div>
+
+  @if (live) {
+    <mnt-record-table title="Downtime Records" addLabel="Add Downtime Record" [icon]="icons.Timer" [store]="downtimeStore" [fields]="downtimeFields" />
+  }
 </div>
 
 @if (logOpen()) {
@@ -135,10 +139,17 @@
     <div class="drawer-body">
       <label class="field">
         <span class="field-label">Asset / Equipment <span class="req">*</span></span>
-        <select class="control" [(ngModel)]="log.asset" [class.invalid]="!!logErrors.asset">
-          <option value="">Select asset</option>
-          @for (a of assets; track a) { <option [value]="a">{{ a }}</option> }
-        </select>
+        @if (live) {
+          <div class="form-grid">
+            <input class="control" [(ngModel)]="log.assetId" placeholder="Asset ID, e.g. AST-0001" [class.invalid]="!!logErrors.asset" aria-label="Asset ID" />
+            <input class="control" [(ngModel)]="log.asset" placeholder="Asset name" aria-label="Asset name" />
+          </div>
+        } @else {
+          <select class="control" [(ngModel)]="log.asset" [class.invalid]="!!logErrors.asset">
+            <option value="">Select asset</option>
+            @for (a of assets; track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+        }
         @if (logErrors.asset) { <span class="field-error">{{ logErrors.asset }}</span> }
       </label>
       <div class="form-grid">
@@ -168,7 +179,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="logOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveLog()">Log Downtime</button>
+      <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveLog()">Log Downtime</button>
     </div>
   </aside>
 }

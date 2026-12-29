@@ -16,7 +16,7 @@
     <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="17" />Settings</button>
   </mk-page-head>
 
-  <mk-kpis [items]="kpis" />
+  <mk-kpis [items]="kpis()" />
 
   <div class="row" style="grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 0.9fr)">
     <mk-card title="Reliability & Availability Trend" [icon]="icons.ChartLine">
@@ -42,7 +42,7 @@
         <button type="button" role="tab" [class.on]="rankMode() === 'bottom'" (click)="rankMode.set('bottom')">Needs Attention</button>
       </div>
       <table class="tbl tbl-compact rank">
-        <thead><tr><th>Asset / Equipment</th><th class="num">Reliability</th><th class="num">MTBF (h)</th></tr></thead>
+        <thead><tr><th>Asset / Equipment</th><th class="num">{{ live ? 'Uptime' : 'Reliability' }}</th><th class="num">MTBF (h)</th></tr></thead>
         <tbody>
           @for (a of ranked(); track a.id) {
             <tr>
@@ -92,6 +92,9 @@
     </mk-card>
   </div>
 
+  @if (live) {
+    <mnt-record-table title="Performance Metrics" addLabel="Add Metrics" [icon]="icons.ClipboardCheck" [store]="perfStore" [fields]="perfFields" />
+  } @else {
   <mk-card title="Asset Performance Details" [icon]="icons.ClipboardCheck" [note]="'(' + filtered().length + ' of ' + assets().length + ')'">
     <div card-actions class="inline">
       <div class="search search--sm">
@@ -145,6 +148,7 @@
       </table>
     </div>
   </mk-card>
+  }
 </div>
 
 @if (settingsOpen()) {

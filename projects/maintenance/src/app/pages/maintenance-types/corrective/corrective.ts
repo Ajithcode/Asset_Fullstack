@@ -1,4 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { isMockMode } from 'shared-ui';
+import { TypeRecords } from '../../../shared/type-records';
+import { WorkOrder } from '../../../shared/maintenance.models';
 import { FormsModule } from '@angular/forms';
 import {
   Box, CalendarDays, ChevronRight, CircleCheck, CircleAlert, Clock, FileText, Flag, LucideAngularModule, Plus, Save, Settings, Target,
@@ -18,12 +21,17 @@ type Tab = (typeof TABS)[number];
 @Component({
   selector: 'mnt-corrective',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, MtAssetPanel, MtAttachments, MtApproval, MtHistory],
+  imports: [FormsModule, TypeRecords, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, MtAssetPanel, MtAttachments, MtApproval, MtHistory],
   templateUrl: './corrective.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', './mt-common.css', './corrective.css']
 })
 export class CorrectivePage {
   private readonly toast = inject(Toast);
+
+  /** Api mode: the live records of this type (Maintenance service) above the type settings. */
+  protected readonly apiMode = !isMockMode();
+  protected readonly recordFilter = (w: WorkOrder) => w.workType === 'Corrective' && w.category !== 'Breakdown' && w.category !== 'Emergency';
+  protected readonly recordSeed: Partial<WorkOrder> = { workType: 'Corrective', category: 'Routine' };
 
   readonly crumbs = [...TYPE_CRUMBS, { label: 'Corrective' }];
   readonly tabs = TABS;

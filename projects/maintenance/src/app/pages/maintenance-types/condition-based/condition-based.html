@@ -15,6 +15,7 @@
       }
     </span>
   </mk-page-head>
+  @if (apiMode) { <app-mnt-type-records kind="cbm" title="Condition Monitoring Rules" /> }
 
   <nav class="utabs" role="tablist">
     @for (t of tabs; track t.id) {

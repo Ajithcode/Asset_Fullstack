@@ -1,6 +1,9 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { isMockMode } from 'shared-ui';
+import { apiErrorMessage } from '../../../shared/maintenance-api';
+import { SparePartApi, catalogFromApi, catalogToApi } from './spare-parts-tools.api';
 import {
   Barcode, CalendarDays, ChartColumn, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck, Cog, Ellipsis, FileText, Flame, Hammer, History, Info,
   Layers, Link, LucideAngularModule, MapPin, MessageSquare, Minus, Package, Plus, Printer, RotateCcw, Save, ScanBarcode, Search, Share2,
@@ -51,6 +54,13 @@ function csvCells(line: string): string[] {
 })
 export class SparePartsToolsPage {
   private readonly toast = inject(Toast);
+  private readonly parts = inject(SparePartApi);
+  /**
+   * api mode: the catalog (Add Item, scan, stock and unit cost) is the Maintenance service's spare parts (/api/spare-parts);
+   * adding or editing an item also saves it to that catalog. The work order's own lines are not stored by the API.
+   */
+  protected readonly apiMode = !isMockMode();
+  readonly saving = signal(false);
 
   readonly wo = WO;
   readonly crumbs = [
@@ -64,7 +74,34 @@ export class SparePartsToolsPage {
   readonly stockStatuses: StockStatus[] = ['In Stock', 'Low Stock', 'Out of Stock'];
   readonly reservations: Reservation[] = ['Reserved', 'Not Reserved'];
   readonly returnStatuses: ReturnStatus[] = ['N/A', 'Pending', 'Returned'];
-  readonly catalog = CATALOG;
+  readonly catalog = signal<CatalogItem[]>(CATALOG);
+
+  constructor() {
+    if (!this.apiMode) return;
+    this.parts.store.load();
+    effect(() => this.catalog.set(this.parts.store.items().map(catalogFromApi)));
+    effect(() => {
+      const err = this.parts.store.error();
+      if (err) this.toast.show(`Could not load spare parts: ${err}`);
+    });
+  }
+
+  private catalogItem(code: string): CatalogItem | undefined {
+    const c = code.trim().toLowerCase();
+    return this.catalog().find((x) => x.code.toLowerCase() === c);
+  }
+
+  /** Catalog entry being edited in the drawer (api mode), for Delete from catalog */
+  readonly drawerCatalog = computed(() => (this.apiMode ? this.catalogItem(this.form().code) : undefined));
+
+  /** DELETE /api/spare-parts/{id}: removes the part from the catalog (work order lines stay). */
+  deleteFromCatalog(c: CatalogItem): void {
+    if (!c.apiId || !confirm(`Delete ${c.code} from the spare parts catalog?`)) return;
+    this.parts.store.remove(c.apiId).subscribe({
+      next: () => { this.drawer.set(false); this.log(`${c.code} deleted from the catalog.`); this.toast.show(`${c.code} deleted from the catalog`); },
+      error: (e) => this.toast.show(`Could not delete ${c.code}: ${apiErrorMessage(e)}`)
+    });
+  }
 
   // ===== State =====
   readonly tab = signal<Tab>('Parts');
@@ -272,7 +309,7 @@ export class SparePartsToolsPage {
     this.form.update((f) => ({ ...f, ...p }));
   }
   pickCatalog(code: string): void {
-    const c = CATALOG.find((x) => x.code === code);
+    const c = this.catalogItem(code);
     if (c) this.patchForm({ code: c.code, description: c.description, category: c.category, unitCost: c.unitCost, warehouse: c.warehouse });
   }
   readonly formErrors = computed(() => {
@@ -284,7 +321,8 @@ export class SparePartsToolsPage {
     if (!f.category) e['category'] = 'Category is required';
     if (!(Number(f.qtyPlanned) >= 1)) e['qtyPlanned'] = 'Qty must be at least 1';
     if (!(Number(f.unitCost) >= 0) || String(f.unitCost) === '') e['unitCost'] = 'Enter a unit cost';
-    if (!f.warehouse) e['warehouse'] = 'Warehouse is required';
+    // The API catalog has no warehouse, so it is only required in mock mode
+    if (!f.warehouse && !this.apiMode) e['warehouse'] = 'Warehouse is required';
     return e;
   });
   fe(k: string): string { return this.formTried() ? this.formErrors()[k] ?? '' : ''; }
@@ -295,6 +333,28 @@ export class SparePartsToolsPage {
     const code = f.code.trim().toUpperCase();
     const base = { description: f.description.trim(), category: f.category as ItemCategory, qtyPlanned: Math.round(Number(f.qtyPlanned)), unitCost: Number(f.unitCost), warehouse: f.warehouse };
     const editing = this.editing();
+    if (this.apiMode) {
+      // Save the part to the catalog first (POST new, PUT changed description / category / unit cost), then the line
+      const known = this.catalogItem(code);
+      const next: CatalogItem = known
+        ? { ...known, description: base.description, category: base.category, unitCost: base.unitCost }
+        : { code, description: base.description, category: base.category, stock: 0, min: 0, unit: 'pcs', unitCost: base.unitCost, warehouse: '', assetId: WO.asset || undefined, assetName: WO.assetName || undefined };
+      const changed = !known || known.description !== next.description || known.category !== next.category || known.unitCost !== next.unitCost;
+      const applyLine = (c: CatalogItem) => {
+        if (editing) this.patch(editing, { ...base, stock: c.stock, min: c.min });
+        else this.items.update((rows) => [...rows, this.newRow(code, base.qtyPlanned, base)]);
+        this.log(editing ? `${editing} updated.` : `${code} added to the work order.`);
+        this.toast.show(editing ? `${editing} updated` : `${code} added`);
+        this.drawer.set(false);
+      };
+      if (!changed) { applyLine(known!); return; }
+      this.saving.set(true);
+      this.parts.store.save(catalogToApi(next)).subscribe({
+        next: (dto) => { this.saving.set(false); applyLine(catalogFromApi(dto)); },
+        error: (e) => { this.saving.set(false); this.toast.show(`Could not save ${code} to the catalog: ${apiErrorMessage(e)}`); }
+      });
+      return;
+    }
     if (editing) {
       this.patch(editing, base);
       this.log(`${editing} updated.`);
@@ -307,10 +367,10 @@ export class SparePartsToolsPage {
     this.drawer.set(false);
   }
   private newRow(code: string, qty: number, over: Partial<PartItem> = {}): PartItem {
-    const c = CATALOG.find((x) => x.code === code);
+    const c = this.catalogItem(code);
     return {
       code, description: c?.description ?? '', category: c?.category ?? 'Spare Part', stock: c?.stock ?? 0, min: c?.min ?? 1, unit: c?.unit ?? 'pcs',
-      qtyPlanned: qty, qtyIssued: 0, unitCost: c?.unitCost ?? 0, warehouse: c?.warehouse ?? WAREHOUSES[0]!, reservation: 'Not Reserved',
+      qtyPlanned: qty, qtyIssued: 0, unitCost: c?.unitCost ?? 0, warehouse: c?.warehouse || (this.apiMode ? '' : WAREHOUSES[0]!), reservation: 'Not Reserved',
       returnStatus: 'N/A', ...over
     };
   }
@@ -323,7 +383,7 @@ export class SparePartsToolsPage {
     if (existing) {
       this.patch(code, { qtyPlanned: existing.qtyPlanned + 1 });
       this.toast.show(`${code}: planned qty increased to ${existing.qtyPlanned + 1}`);
-    } else if (CATALOG.some((c) => c.code === code)) {
+    } else if (this.catalogItem(code)) {
       this.items.update((rows) => [...rows, this.newRow(code, 1)]);
       this.log(`${code} added by barcode scan.`);
       this.toast.show(`${code} added`);

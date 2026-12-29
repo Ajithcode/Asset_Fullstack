@@ -4,8 +4,8 @@
     @if (view() === 'wo') {
       <button type="button" class="btn btn-outline" (click)="back()"><lucide-icon [img]="ChevronLeft" [size]="16" />Back</button>
       <button type="button" class="btn btn-accent-outline" (click)="saveDraft()"><lucide-icon [img]="Save" [size]="16" />Save as Draft</button>
-      <button type="button" class="btn btn-primary" (click)="create('schedule')"><lucide-icon [img]="CalendarCheck" [size]="16" />Create &amp; Schedule</button>
-      <button type="button" class="btn btn-primary btn-deep" (click)="create('approve')"><lucide-icon [img]="Check" [size]="16" />Create &amp; Approve</button>
+      <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="create('schedule')"><lucide-icon [img]="CalendarCheck" [size]="16" />Create &amp; Schedule</button>
+      <button type="button" class="btn btn-primary btn-deep" [disabled]="saving()" (click)="create('approve')"><lucide-icon [img]="Check" [size]="16" />Create &amp; Approve</button>
     } @else {
       <label class="field head-type">
         <span class="field-label">Work Order Type</span>
@@ -18,8 +18,8 @@
       </label>
       <button type="button" class="btn btn-outline" (click)="cancel()"><lucide-icon [img]="X" [size]="16" />Cancel</button>
       <button type="button" class="btn btn-accent-outline" (click)="saveDraft()"><lucide-icon [img]="Save" [size]="16" />Save</button>
-      <button type="button" class="btn btn-primary" (click)="create('schedule')"><lucide-icon [img]="Send" [size]="16" />Submit</button>
-      <button type="button" class="btn btn-approve" (click)="create('approve')"><lucide-icon [img]="Check" [size]="16" />Approve</button>
+      <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="create('schedule')"><lucide-icon [img]="Send" [size]="16" />Submit</button>
+      <button type="button" class="btn btn-approve" [disabled]="saving()" (click)="create('approve')"><lucide-icon [img]="Check" [size]="16" />Approve</button>
     }
   </mk-page-head>
 

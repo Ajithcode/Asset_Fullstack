@@ -1,5 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { isMockMode } from 'shared-ui';
+import { apiErrorMessage } from '../../shared/maintenance-api';
+import { MdmFailureCodeDto, MdmFailureCodes } from '../../shared/mdm-failure-codes';
 import {
   Activity, Calendar, ChartColumn, CircleCheck, ClipboardList, Clock, Cog, Download, Funnel, Layers, Leaf, List, LucideAngularModule,
   LucideIconData, Network, Package, Pencil, Plus, Search, Settings, TriangleAlert, User, Wrench, X, Zap
@@ -25,6 +28,16 @@ const emptyRca = (): RcaRecord => ({
 });
 
 /** Stands in while the code list is empty (api mode), so the template never reads a property of undefined. */
+/** MDM failure code -> page row. MDM severities include Critical; the page scale tops out at High. Failure counts are not tracked by the backend. */
+const fromMdm = (d: MdmFailureCodeDto): FailureCode => ({
+  code: d.code,
+  description: d.failureCodeName || d.description || d.code,
+  category: d.category,
+  severity: d.severity === 'Critical' || d.severity === 'High' ? 'High' : d.severity === 'Low' ? 'Low' : 'Medium',
+  status: d.status === 'Inactive' ? 'Inactive' : 'Active',
+  count: 0
+});
+
 const NO_CODE: FailureCode = { code: '', description: '–', category: '', severity: 'Low', status: 'Active', count: 0 };
 
 @Component({
@@ -36,10 +49,17 @@ const NO_CODE: FailureCode = { code: '', description: '–', category: '', sever
 })
 export class FailureCodesRcaPage {
   private readonly toast = inject(Toast);
+  private readonly mdm = inject(MdmFailureCodes);
+  /** Api mode: the code list comes from Master Data (/api/master-data/failure-codes); RCA / CAPA have no backend and stay empty. */
+  protected readonly apiMode = !isMockMode();
+  readonly saving = signal(false);
 
   protected readonly icons = { Plus, ClipboardList, Download, List, Search, Funnel, ChartColumn, Network, Wrench, Calendar, Pencil, X, CircleCheck };
   protected readonly crumbs = [{ label: 'Maintenance', link: '/maintenance' }, { label: 'Failure Codes / RCA' }];
-  protected readonly categories = CATEGORIES;
+  /** Page categories plus any extra ones the MDM codes use. */
+  protected get categories(): string[] {
+    return [...new Set([...CATEGORIES, ...this.codes().map((c) => c.category).filter(Boolean)])];
+  }
   protected readonly severities = SEVERITIES;
   protected readonly methods = RCA_METHODS;
   protected readonly rcaStatuses = RCA_STATUSES;
@@ -54,6 +74,21 @@ export class FailureCodesRcaPage {
   readonly rca = signal<Record<string, RcaRecord>>(structuredClone(RCA));
   readonly actions = signal<CapaAction[]>(ACTIONS.map((a) => ({ ...a })));
   readonly selectedCode = signal('FC-101');
+
+  constructor() {
+    if (this.apiMode) this.loadCodes();
+  }
+
+  private loadCodes(): void {
+    this.mdm.list().subscribe({
+      next: (list) => {
+        const codes = (list ?? []).map(fromMdm);
+        this.codes.set(codes);
+        if (!codes.some((c) => c.code === this.selectedCode())) this.selectedCode.set(codes[0]?.code ?? '');
+      },
+      error: (err) => this.toast.show(`Could not load failure codes: ${apiErrorMessage(err)}`)
+    });
+  }
 
   // Failure code table filters
   readonly search = signal('');
@@ -78,10 +113,11 @@ export class FailureCodesRcaPage {
   readonly topCode = computed(() => [...this.codes()].sort((a, b) => b.count - a.count)[0]);
 
   readonly kpis = computed<Kpi[]>(() => [
-    { label: 'Total Failures', value: num(this.totalFailures()), icon: Layers, tone: 'purple', delta: HEADLINE.totalDelta, deltaGood: true, deltaNote: 'vs. prior period' },
-    { label: 'RCA Completed', value: num(HEADLINE.rcaCompleted), suffix: `(${pct((HEADLINE.rcaCompleted / this.totalFailures()) * 100)})`, icon: CircleCheck, tone: 'green' },
-    { label: 'Avg. Time to RCA', value: HEADLINE.avgTimeToRca, icon: Clock, tone: 'amber', delta: HEADLINE.avgTimeDelta, deltaGood: true },
-    { label: 'Repeat Failures', value: num(HEADLINE.repeatFailures), icon: TriangleAlert, tone: 'red', delta: HEADLINE.repeatDelta, deltaGood: true },
+    // Api mode: failure counts / RCA timings have no backend, so the sample deltas are not shown.
+    { label: 'Total Failures', value: num(this.totalFailures()), icon: Layers, tone: 'purple', ...(this.apiMode ? {} : { delta: HEADLINE.totalDelta, deltaGood: true, deltaNote: 'vs. prior period' }) },
+    { label: 'RCA Completed', value: num(HEADLINE.rcaCompleted), suffix: `(${pct((HEADLINE.rcaCompleted / (this.totalFailures() || 1)) * 100)})`, icon: CircleCheck, tone: 'green' },
+    { label: 'Avg. Time to RCA', value: this.apiMode ? '—' : HEADLINE.avgTimeToRca, icon: Clock, tone: 'amber', ...(this.apiMode ? {} : { delta: HEADLINE.avgTimeDelta, deltaGood: true }) },
+    { label: 'Repeat Failures', value: num(HEADLINE.repeatFailures), icon: TriangleAlert, tone: 'red', ...(this.apiMode ? {} : { delta: HEADLINE.repeatDelta, deltaGood: true }) },
     { label: 'Top Failure Code', value: this.topCode()?.code ?? '—', sub: this.topCode() ? `(${this.topCode().description})` : '', icon: Wrench, tone: 'blue' }
   ]);
 
@@ -104,14 +140,14 @@ export class FailureCodesRcaPage {
   readonly insights = computed(() => {
     const c = this.selected();
     const r = this.selectedRca();
-    const share = (c.count / this.totalFailures()) * 100;
+    const share = (c.count / (this.totalFailures() || 1)) * 100;
     const prev = this.codeActions().find((a) => a.type === 'Preventive');
     const cause = r.rootCause.charAt(0).toLowerCase() + r.rootCause.slice(1);
     return [
       `${c.description} (${c.code}) accounts for ${pct(share)} of total failures.`,
       `Root cause: ${cause}.`,
       prev ? `Preventive action: ${prev.description.charAt(0).toLowerCase() + prev.description.slice(1)}.` : 'Preventive action: not yet defined.',
-      HEADLINE.expectedImpact
+      ...(this.apiMode ? [] : [HEADLINE.expectedImpact])
     ];
   });
 
@@ -200,6 +236,26 @@ export class FailureCodesRcaPage {
       return;
     }
     const code: FailureCode = { code: f.code.trim(), description: f.description.trim(), category: f.category, severity: f.severity, status: f.status, count: 0 };
+    if (this.apiMode) {
+      if (this.saving()) return;
+      this.saving.set(true);
+      this.mdm.create({ failureCodeName: code.description, code: code.code, category: code.category, severity: code.severity, description: code.description, status: code.status })
+        .subscribe({
+          next: (dto) => {
+            this.saving.set(false);
+            const saved = dto ? fromMdm(dto) : code;
+            this.codes.update((list) => [...list, saved]);
+            this.selectedCode.set(saved.code);
+            this.close();
+            this.toast.show(`Failure code ${saved.code} added`);
+          },
+          error: (err) => {
+            this.saving.set(false);
+            this.toast.show(`Could not add ${code.code}: ${apiErrorMessage(err)}`);
+          }
+        });
+      return;
+    }
     this.codes.update((list) => [...list, code]);
     this.rca.update((all) => ({ ...all, [code.code]: emptyRca() }));
     this.selectedCode.set(code.code);

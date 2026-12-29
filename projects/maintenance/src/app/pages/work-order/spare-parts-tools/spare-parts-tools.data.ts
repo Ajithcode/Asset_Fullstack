@@ -32,6 +32,11 @@ export interface CatalogItem {
   unit: string;
   unitCost: number;
   warehouse: string;
+  /** api mode: the Maintenance service spare part behind this catalog entry */
+  apiId?: string;
+  supplier?: string;
+  assetId?: string;
+  assetName?: string;
 }
 
 export interface HistoryEntry {
@@ -90,25 +95,25 @@ export const SEED_ITEMS: PartItem[] = mockOnly(() => [
   { code: 'TL-PULL-002', description: 'Bearing Puller – 3 Jaw (8")', category: 'Tool', stock: 1, min: 2, unit: 'no', qtyPlanned: 1, qtyIssued: 1, unitCost: 7000, warehouse: 'Tool Crib - Riverside', reservation: 'Reserved', returnStatus: 'Returned' }
 ], [] as PartItem[]);
 
-/** Items that can be added by Add Item or by scanning their code */
-export const CATALOG: CatalogItem[] = [
+/** Items that can be added by Add Item or by scanning their code (api mode: the spare parts of the Maintenance service instead) */
+export const CATALOG: CatalogItem[] = mockOnly(() => [
   ...SEED_ITEMS.map(({ code, description, category, stock, min, unit, unitCost, warehouse }) => ({ code, description, category, stock, min, unit, unitCost, warehouse })),
   { code: 'SP-ORG-110', description: 'O-Ring Kit – Viton (110 pcs)', category: 'Spare Part', stock: 12, min: 4, unit: 'kits', unitCost: 2100, warehouse: 'Main Store - Riverside' },
   { code: 'SP-CPL-028', description: 'Coupling Insert – Jaw Type (L-100)', category: 'Spare Part', stock: 0, min: 2, unit: 'pcs', unitCost: 3100, warehouse: 'Main Store - Riverside' },
   { code: 'SP-LUB-220', description: 'Bearing Grease – EP2 (400 g)', category: 'Spare Part', stock: 24, min: 6, unit: 'tubes', unitCost: 850, warehouse: 'Main Store - Riverside' },
   { code: 'TL-ALGN-005', description: 'Laser Shaft Alignment Kit', category: 'Tool', stock: 1, min: 1, unit: 'no', unitCost: 13000, warehouse: 'Tool Crib - Riverside' },
   { code: 'TL-VIB-003', description: 'Vibration Analyzer (Handheld)', category: 'Tool', stock: 2, min: 1, unit: 'nos', unitCost: 8400, warehouse: 'Tool Crib - Riverside' }
-];
+] as CatalogItem[], [] as CatalogItem[]);
 
 /** Stock per warehouse used by Check Availability */
-export const WAREHOUSE_STOCK: Record<string, Record<string, number>> = {
+export const WAREHOUSE_STOCK: Record<string, Record<string, number>> = mockOnly(() => ({
   'SP-IMP-001': { 'Main Store - Riverside': 4, 'Main Store - Bhiwandi': 2, 'Site Store - Bengaluru': 0 },
   'SP-SEAL-045': { 'Main Store - Riverside': 8, 'Main Store - Bhiwandi': 5, 'Site Store - Bengaluru': 1 },
   'SP-BRG-6207': { 'Main Store - Riverside': 2, 'Main Store - Bhiwandi': 6, 'Site Store - Bengaluru': 3 },
   'SP-GSK-003': { 'Main Store - Riverside': 15, 'Main Store - Bhiwandi': 4, 'Site Store - Bengaluru': 2 },
   'TL-TORQ-001': { 'Tool Crib - Riverside': 3, 'Main Store - Bhiwandi': 1 },
   'TL-PULL-002': { 'Tool Crib - Riverside': 1, 'Main Store - Bhiwandi': 2 }
-};
+}) as Record<string, Record<string, number>>, {});
 
 export const SEED_DOCS: DocItem[] = mockOnly(() => [
   { name: 'Asset_Datasheet.pdf', type: 'Datasheet', size: '1.2 MB', by: 'Isha Verma', at: at(-1, '16:40') },

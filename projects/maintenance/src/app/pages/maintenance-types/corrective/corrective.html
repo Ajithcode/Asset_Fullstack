@@ -6,6 +6,7 @@
     <button type="button" class="btn btn-accent-outline" (click)="createWorkOrder(true)"><lucide-icon [img]="Settings" [size]="17" />Create from Issue</button>
     <button type="button" class="btn btn-accent-outline" (click)="cancel()"><lucide-icon [img]="X" [size]="17" />Cancel</button>
   </mk-page-head>
+  @if (apiMode) { <app-mnt-type-records kind="wo" title="Corrective Work Orders" [filter]="recordFilter" [seed]="recordSeed" /> }
 
   <nav class="utabs" aria-label="Corrective maintenance sections">
     @for (t of tabs; track t) {

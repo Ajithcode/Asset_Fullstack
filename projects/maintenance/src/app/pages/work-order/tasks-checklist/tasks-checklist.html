@@ -144,11 +144,11 @@
                       <td class="w-check" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + t.id" [checked]="checked().has(t.id)" (change)="toggleCheck(t.id)" /></td>
                       <td><button type="button" class="link task-id" (click)="select(t)">{{ t.id }}</button></td>
                       <td><span class="strong">{{ t.name }}</span><span class="cell-sub">{{ t.description }}</span></td>
-                      <td class="center"><span class="pill" [class]="'pill pill--' + typePill(t.type)">{{ t.type }}</span></td>
+                      <td class="center">@if (t.type) { <span class="pill" [class]="'pill pill--' + typePill(t.type)">{{ t.type }}</span> } @else { — }</td>
                       <td>
                         <span class="inline nowrap">
                           <span class="thumb thumb--sm" [class]="'thumb thumb--sm' + (assetTone(t.assetType) ? ' thumb--' + assetTone(t.assetType) : '')"><lucide-icon [img]="assetIcon(t.assetType)" [size]="18" /></span>
-                          {{ t.assetType }}
+                          {{ t.assetType || '—' }}
                         </span>
                       </td>
                       <td class="center nowrap">{{ t.minutes }} min</td>
@@ -186,8 +186,8 @@
                     <div><div class="strong">{{ t.name }}</div><span class="cell-sub">{{ t.description }}</span></div>
                   </div>
                   <div class="between">
-                    <span [class]="'pill pill--' + typePill(t.type)">{{ t.type }}</span>
-                    <span class="muted">{{ t.assetType }} · {{ t.minutes }} min</span>
+                    @if (t.type) { <span [class]="'pill pill--' + typePill(t.type)">{{ t.type }}</span> } @else { <span class="muted">{{ t.asset }}</span> }
+                    <span class="muted">{{ t.assetType || '—' }} · {{ t.minutes }} min</span>
                   </div>
                 </article>
               } @empty {
@@ -234,7 +234,7 @@
               <div class="between"><span class="hero-id">{{ s.id }}</span><span [class]="'status status--' + statusTone(s.status)"><lucide-icon [img]="statusIcon(s.status)" [size]="15" />{{ s.status }}</span></div>
               <div class="strong">{{ s.name }}</div>
               <div class="hero-line"><b>Asset:</b> {{ s.asset }}</div>
-              <div class="hero-line"><b>Maintenance Type:</b> {{ s.type }}</div>
+              @if (!apiMode) { <div class="hero-line"><b>Maintenance Type:</b> {{ s.type }}</div> }
             </div>
           </div>
 
@@ -247,12 +247,15 @@
           @switch (detailTab()) {
             @case ('Details') {
               <div class="box facts-grid">
+                @if (!apiMode) {
                 <div class="dfact"><lucide-icon [img]="I.CalendarDays" [size]="22" /><div><b>Frequency</b><span>{{ s.frequency }}</span></div></div>
                 <div class="dfact"><lucide-icon [img]="I.CalendarDays" [size]="22" /><div><b>Next Due Date</b><span>{{ s.nextDue }}</span></div></div>
+                }
                 <div class="dfact"><lucide-icon [img]="I.Hourglass" [size]="22" /><div><b>Estimated Time</b><span>{{ s.minutes }} Minutes</span></div></div>
-                <div class="dfact"><lucide-icon [img]="I.UserRound" [size]="22" /><div><b>Assigned To</b><span>{{ s.assignee }}</span></div></div>
+                @if (!apiMode) { <div class="dfact"><lucide-icon [img]="I.UserRound" [size]="22" /><div><b>Assigned To</b><span>{{ s.assignee }}</span></div></div> }
                 <div class="dfact"><lucide-icon [img]="I.Wrench" [size]="22" /><div><b>Tools Required</b><span>{{ s.tools }}</span></div></div>
-                <div class="dfact"><lucide-icon [img]="I.CircleCheck" [size]="22" /><div><b>Priority</b><span [class]="'pill prio pill--' + (s.priority === 'High' ? 'red' : s.priority === 'Medium' ? 'amber' : 'green')">{{ s.priority }}</span></div></div>
+                @if (!apiMode) { <div class="dfact"><lucide-icon [img]="I.CircleCheck" [size]="22" /><div><b>Priority</b><span [class]="'pill prio pill--' + (s.priority === 'High' ? 'red' : s.priority === 'Medium' ? 'amber' : 'green')">{{ s.priority }}</span></div></div> }
+                @if (apiMode) { <div class="dfact"><lucide-icon [img]="I.Package" [size]="22" /><div><b>Asset ID</b><span>{{ s.assetId }}</span></div></div> }
               </div>
               <div class="box">
                 <h3 class="box-title"><lucide-icon [img]="I.FileText" [size]="20" />Description</h3>
@@ -261,16 +264,18 @@
               <div class="box">
                 <h3 class="box-title"><lucide-icon [img]="I.Link2" [size]="20" />Linked To</h3>
                 <div class="linked">
+                  @if (!apiMode) {
                   <div class="dfact"><lucide-icon [img]="I.ClipboardList" [size]="24" /><div><b>Work Order</b>
                     @if (s.workOrder === wo.header.no) { <button type="button" class="link" (click)="openWorkOrder()">{{ s.workOrder }}</button> } @else { <span>{{ s.workOrder }}</span> }
                   </div></div>
+                  }
                   <div class="dfact"><lucide-icon [img]="I.Package" [size]="24" /><div><b>Asset</b><span>{{ s.asset }}</span></div></div>
                 </div>
               </div>
             }
             @case ('Checklist') {
               <div class="box">
-                <div class="between"><span class="strong">{{ doneSteps(s) }} of {{ s.checklist.length }} steps done</span><span class="muted">Click a step to toggle</span></div>
+                <div class="between"><span class="strong">{{ doneSteps(s) }} of {{ s.checklist.length }} steps done</span><span class="muted">{{ apiMode ? 'Step ticks are not saved by the API' : 'Click a step to toggle' }}</span></div>
                 <div class="bar bar--green"><span [style.width.%]="s.checklist.length ? (doneSteps(s) / s.checklist.length) * 100 : 0"></span></div>
                 <ul class="checks checks--box steps">
                   @for (c of s.checklist; track $index; let i = $index) {
@@ -305,9 +310,9 @@
               <div class="box">
                 <dl class="kvs">
                   <dt>Tools Required</dt><dd>{{ s.tools }}</dd>
-                  <dt>Spare Parts</dt><dd>{{ s.spares }}</dd>
+                  @if (!apiMode) { <dt>Spare Parts</dt><dd>{{ s.spares }}</dd> }
                   <dt>Estimated Time</dt><dd>{{ s.minutes }} min</dd>
-                  <dt>Skill</dt><dd>{{ s.assetType }} technician</dd>
+                  @if (apiMode) { <dt>Safety Procedures</dt><dd>{{ s.safety?.length ? s.safety!.join('; ') : '—' }}</dd> } @else { <dt>Skill</dt><dd>{{ s.assetType }} technician</dd> }
                 </dl>
               </div>
               <div class="box"><div class="chips">@for (tool of s.tools.split(', '); track tool) { <span class="chip"><lucide-icon [img]="I.Wrench" [size]="13" />{{ tool }}</span> }</div></div>
@@ -587,6 +592,17 @@
         <label class="field span-2"><span class="field-label">Description</span>
           <textarea class="control" rows="3" [(ngModel)]="taskForm.description"></textarea>
         </label>
+        @if (apiMode) {
+        <label class="field"><span class="field-label">Asset ID <span class="req">*</span></span>
+          <input class="control" list="task-asset-tags" [class.invalid]="taskSubmitted && !taskForm.assetId.trim()" [(ngModel)]="taskForm.assetId" (ngModelChange)="onTaskAsset($event)" />
+          <datalist id="task-asset-tags">@for (a of assetPicker(); track a.tag) { <option [value]="a.tag">{{ a.name }}</option> }</datalist>
+          @if (taskSubmitted && !taskForm.assetId.trim()) { <span class="field-error">Asset ID is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Asset Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="taskSubmitted && !taskForm.asset.trim()" [(ngModel)]="taskForm.asset" />
+          @if (taskSubmitted && !taskForm.asset.trim()) { <span class="field-error">Asset name is required</span> }
+        </label>
+        } @else {
         <label class="field"><span class="field-label">Maintenance Type <span class="req">*</span></span>
           <select class="control" [class.invalid]="taskSubmitted && !taskForm.type" [(ngModel)]="taskForm.type">
             <option value="">Select</option>
@@ -608,10 +624,12 @@
           </select>
           @if (taskSubmitted && !taskForm.asset) { <span class="field-error">Select an asset</span> }
         </label>
+        }
         <label class="field"><span class="field-label">Estimated Time <span class="req">*</span></span>
           <span class="input-suffix"><input class="control" type="number" min="1" [class.invalid]="taskSubmitted && (!taskForm.minutes || taskForm.minutes <= 0)" [(ngModel)]="taskForm.minutes" /><span>min</span></span>
           @if (taskSubmitted && (!taskForm.minutes || taskForm.minutes <= 0)) { <span class="field-error">Enter the time in minutes</span> }
         </label>
+        @if (!apiMode) {
         <label class="field"><span class="field-label">Frequency</span>
           <select class="control" [(ngModel)]="taskForm.frequency">@for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }</select>
         </label>
@@ -621,14 +639,26 @@
         <label class="field"><span class="field-label">Assigned To</span>
           <select class="control" [(ngModel)]="taskForm.assignee">@for (t of technicians; track t) { <option [value]="t">{{ t }}</option> }</select>
         </label>
+        }
         <label class="field"><span class="field-label">Status</span>
           <select class="control" [(ngModel)]="taskForm.status">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
         </label>
+        @if (apiMode) {
+        <label class="field span-2"><span class="field-label">Checklist Steps (one per line)</span>
+          <textarea class="control" rows="5" [(ngModel)]="taskForm.steps"></textarea>
+        </label>
+        <label class="field span-2"><span class="field-label">Tools Required (comma separated)</span>
+          <input class="control" [(ngModel)]="taskForm.tools" />
+        </label>
+        <label class="field span-2"><span class="field-label">Safety Procedures (one per line)</span>
+          <textarea class="control" rows="3" [(ngModel)]="taskForm.safety"></textarea>
+        </label>
+        }
       </div>
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="resetTaskForm()">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveTask()">{{ taskDrawer() === 'edit' ? 'Save Task' : 'Create Task' }}</button>
+      <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveTask()">{{ taskDrawer() === 'edit' ? 'Save Task' : 'Create Task' }}</button>
     </div>
   </aside>
 }

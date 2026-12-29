@@ -1,5 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { isMockMode } from 'shared-ui';
+import { MntRecordsApi } from '../../../shared/mnt-records-api';
+import { MntRecordTable } from '../../../shared/mnt-record-table';
+import { COST_RECORD_FIELDS } from '../../../shared/mnt-record-fields';
 import {
   ArrowDown, ArrowUp, Boxes, ChartColumn, ChevronDown, Calculator, Check, Cog, Coins, EllipsisVertical, FileText, Layers, LucideAngularModule,
   LucideIconData, Package, Paperclip, Plus, Truck, Upload, Users, Wrench, X
@@ -40,13 +44,27 @@ const CATEGORY_ICONS: Record<string, LucideIconData> = { 'Service Cost': Truck, 
 @Component({
   selector: 'mnt-labor-cost',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkWoHeader, MkToast],
+  imports: [FormsModule, LucideAngularModule, MkWoHeader, MkToast, MntRecordTable],
   templateUrl: './labor-cost.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', './labor-cost.css']
 })
 export class LaborCostPage {
   readonly wo = inject(WorkOrderStore);
   private readonly toast = inject(Toast);
+  /** api mode: this work order's asset in /api/cost-tracking (list, add, edit, delete) */
+  protected readonly live = !isMockMode();
+  protected readonly costStore = inject(MntRecordsApi).costs;
+  protected readonly costFields = COST_RECORD_FIELDS;
+  /** A new cost line starts from this work order's figures */
+  readonly costDefaults = computed(() => ({
+    assetId: this.wo.header.asset,
+    assetName: this.wo.header.assetName,
+    laborCost: this.wo.laborTotal(),
+    sparePartsCost: this.wo.materialsCost(),
+    totalMaintenanceCost: this.wo.actualCost(),
+    budgetAllocation: this.wo.estimatedCost(),
+    costPerAsset: this.wo.actualCost()
+  }));
 
   readonly tab = signal<LocalTab>('Labor / Cost');
   readonly menu = signal<string | null>(null);

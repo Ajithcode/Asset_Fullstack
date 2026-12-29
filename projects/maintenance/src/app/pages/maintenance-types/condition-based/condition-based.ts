@@ -1,4 +1,6 @@
 import { sampleStamp } from 'shared-ui';
+import { isMockMode } from 'shared-ui';
+import { TypeRecords } from '../../../shared/type-records';
 import { Component, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -31,12 +33,15 @@ const PARAM_BY_KEY = Object.fromEntries(PARAMS.map((p) => [p.key, p])) as Record
 @Component({
   selector: 'mnt-condition-based',
   standalone: true,
-  imports: [FormsModule, NgTemplateOutlet, LucideAngularModule, MkPageHead, MkToast, MkInsights, TypeBasicInfo, CartesianChart],
+  imports: [FormsModule, TypeRecords, NgTemplateOutlet, LucideAngularModule, MkPageHead, MkToast, MkInsights, TypeBasicInfo, CartesianChart],
   templateUrl: './condition-based.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', './condition-based.css']
 })
 export class ConditionBasedPage {
   private readonly toast = inject(Toast);
+
+  /** Api mode: the live records of this type (Maintenance service) above the type settings. */
+  protected readonly apiMode = !isMockMode();
 
   readonly crumbs: Crumb[] = [
     { label: 'Maintenance', link: '/maintenance' },

@@ -1,6 +1,10 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { forkJoin } from 'rxjs';
+import { DateScopeService, isMockMode } from 'shared-ui';
+import { ApiAssets } from '../../shared/api-assets';
+import { apiErrorMessage } from '../../shared/maintenance-api';
+import { MeterReadingApi, MeterReadingDto, meterFromLatest, seriesOf, unitOf } from './meter-management.api';
 import {
   AirVent, CalendarDays, CircleCheck, Cog, Download, Droplet, Funnel, Gauge, LucideAngularModule, LucideIconData, Package,
   Plus, Search, Snowflake, TrendingUp, TriangleAlert, Truck, Upload, Wrench, X, Zap
@@ -29,6 +33,10 @@ const ASSET_ICONS: Record<AssetIcon, LucideIconData> = {
 const TASK_ICONS: Record<MeterTask['icon'], LucideIconData> = { wrench: Wrench, filter: Funnel, droplet: Droplet, cog: Cog };
 
 const fmtDate = (iso: string) => dateLabel(new Date(`${iso}T00:00:00`));
+/** Row key: asset + meter in api mode, the asset in mock mode */
+const keyOf = (m: Pick<Meter, 'key' | 'asset'>) => m.key ?? m.asset;
+/** readAt for a chosen day: now for today, else local noon (the API refuses future times) */
+const readAtOf = (day: string) => (day === TODAY ? new Date().toISOString() : new Date(`${day}T12:00:00`).toISOString());
 const shortDate = (iso: string) => fmtDate(iso).slice(0, 6);
 
 @Component({
@@ -42,6 +50,17 @@ export class MeterManagementPage {
   private readonly toast = inject(Toast);
   /** Date range chosen in the header: meter readings taken in it (the page's own range also applies). */
   private readonly dateScope = inject(DateScopeService);
+  private readonly readingsApi = inject(MeterReadingApi);
+  private readonly assets = inject(ApiAssets);
+  /**
+   * api mode: meters are the latest readings of the registered assets (GET /api/meter-readings/latest), the chart is the
+   * selected meter's history (GET /api/meter-readings) and new readings are POSTed. The API has no meter record, usage
+   * rules or meter tasks, so "Used for" and the task list stay empty and a meter exists once it has a reading.
+   */
+  protected readonly apiMode = !isMockMode();
+  protected readonly keyOf = keyOf;
+  readonly loadingMeters = signal(false);
+  readonly saving = signal(false);
 
   readonly crumbs = [{ label: 'Maintenance', link: '/maintenance' }, { label: 'Meter Management' }];
   readonly types = METER_TYPES;
@@ -52,6 +71,53 @@ export class MeterManagementPage {
   readonly meters = signal<Meter[]>(SEED_METERS.map((m) => ({ ...m, series: [...m.series] })));
   readonly tasks = signal<MeterTask[]>(SEED_TASKS);
   readonly selectedAsset = signal('AST-0004');
+
+  constructor() {
+    if (!this.apiMode) return;
+    this.selectedAsset.set('');
+    this.assets.ensureLoaded();
+    effect(() => {
+      const tags = this.assets.items().map((a) => a.tag);
+      if (tags.length) this.loadLatest(tags);
+    });
+  }
+
+  /** GET /latest for the registered assets (in batches of 500, the server's limit). */
+  private loadLatest(tags: string[]): void {
+    const batches: string[][] = [];
+    for (let i = 0; i < tags.length; i += 500) batches.push(tags.slice(i, i + 500));
+    this.loadingMeters.set(true);
+    forkJoin(batches.map((b) => this.readingsApi.latest(b))).subscribe({
+      next: (rows) => {
+        const names = new Map(this.assets.items().map((a) => [a.tag, a.name]));
+        const meters = rows.flat().map(meterFromLatest).map((m) => ({ ...m, assetName: names.get(m.asset) ?? m.assetName }));
+        this.meters.set(meters);
+        this.loadingMeters.set(false);
+        const first = meters[0];
+        if (first && !meters.some((m) => keyOf(m) === this.selectedAsset())) this.select(first);
+      },
+      error: (e) => {
+        this.loadingMeters.set(false);
+        this.toast.show(`Could not load meters: ${apiErrorMessage(e)}`);
+      }
+    });
+  }
+
+  /** GET ?assetId&meter: the selected meter's history fills the chart and the last-reading fields. */
+  private loadHistory(m: Meter): void {
+    this.readingsApi.readings(m.asset, m.meterName).subscribe({
+      next: (rows) => this.applyHistory(keyOf(m), rows),
+      error: (e) => this.toast.show(`Could not load readings for ${m.asset}: ${apiErrorMessage(e)}`)
+    });
+  }
+
+  private applyHistory(key: string, rows: MeterReadingDto[]): void {
+    const series = seriesOf(rows);
+    if (!series.length) return;
+    const last = series[series.length - 1];
+    const prev = series[series.length - 2] ?? last;
+    this.meters.update((list) => list.map((x) => (keyOf(x) === key ? { ...x, series, current: last.value, lastReading: prev.value, lastDate: prev.date } : x)));
+  }
 
   // List filters
   readonly query = signal('');
@@ -83,7 +149,7 @@ export class MeterManagementPage {
     );
   });
 
-  readonly selected = computed(() => this.meters().find((m) => m.asset === this.selectedAsset()) ?? null);
+  readonly selected = computed(() => this.meters().find((m) => keyOf(m) === this.selectedAsset()) ?? null);
 
   /** Readings in the chosen window: `rangeDays` days back from the latest reading */
   readonly window = computed(() => {
@@ -165,6 +231,7 @@ export class MeterManagementPage {
   protected readonly toneOf = toneOf;
   protected readonly num = num;
   protected readonly fmtDate = fmtDate;
+  protected readonly todayIso = TODAY;
 
   unit(m: Pick<Meter, 'type'>): string {
     return METER_TYPES.find((t) => t.type === m.type)?.unit ?? '';
@@ -185,9 +252,10 @@ export class MeterManagementPage {
   }
 
   select(m: Meter): void {
-    this.selectedAsset.set(m.asset);
+    this.selectedAsset.set(keyOf(m));
     this.readingValue = null;
     this.readingError = '';
+    if (this.apiMode) this.loadHistory(m);
   }
 
   setRange(days: number): void {
@@ -222,17 +290,38 @@ export class MeterManagementPage {
       this.readingError = 'Select the reading date.';
       return;
     }
-    this.applyReading(m.asset, value, this.readingDate);
+    if (this.readingDate > TODAY) {
+      this.readingError = 'The reading date cannot be in the future.';
+      return;
+    }
+    if (this.apiMode) {
+      this.saving.set(true);
+      this.readingsApi.add({ assetId: m.asset, assetName: m.assetName, meter: m.meterName, value, unit: unitOf(m.type), readAt: readAtOf(this.readingDate) }).subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.readingValue = null;
+          this.readingError = '';
+          this.loadHistory(m);
+          this.toast.show(`Reading ${this.reading(m, value)} recorded for ${m.asset}.`);
+        },
+        error: (e) => {
+          this.saving.set(false);
+          this.readingError = apiErrorMessage(e);
+        }
+      });
+      return;
+    }
+    this.applyReading(keyOf(m), value, this.readingDate);
     this.readingValue = null;
     this.readingError = '';
     this.toast.show(`Reading ${this.reading(m, value)} recorded for ${m.asset}.`);
   }
 
   /** Sets the current reading and records it in the series (replacing a reading on the same day) */
-  private applyReading(asset: string, value: number, date: string): void {
+  private applyReading(key: string, value: number, date: string): void {
     this.meters.update((list) =>
       list.map((m) => {
-        if (m.asset !== asset) return m;
+        if (keyOf(m) !== key) return m;
         const series = m.series.filter((p) => p.date !== date);
         series.push({ date, value });
         series.sort((a, b) => a.date.localeCompare(b.date));
@@ -248,6 +337,7 @@ export class MeterManagementPage {
     file.text().then((text) => {
       let applied = 0;
       let skipped = 0;
+      const posts: ReturnType<MeterReadingApi['add']>[] = [];
       for (const line of text.split(/\r?\n/)) {
         const [meter, raw] = line.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
         const value = Number(raw);
@@ -257,8 +347,21 @@ export class MeterManagementPage {
           skipped++;
           continue;
         }
-        this.applyReading(m.asset, value, TODAY);
+        if (this.apiMode) posts.push(this.readingsApi.add({ assetId: m.asset, assetName: m.assetName, meter: m.meterName, value, unit: unitOf(m.type), readAt: readAtOf(TODAY) }));
+        else this.applyReading(keyOf(m), value, TODAY);
         applied++;
+      }
+      if (this.apiMode && posts.length) {
+        forkJoin(posts).subscribe({
+          next: () => {
+            this.toast.show(`Imported ${applied} reading${applied === 1 ? '' : 's'}${skipped ? `, ${skipped} skipped` : ''}.`);
+            const tags = this.assets.items().map((a) => a.tag);
+            if (tags.length) this.loadLatest(tags);
+          },
+          error: (e) => this.toast.show(`Import stopped: ${apiErrorMessage(e)}`)
+        });
+        input.value = '';
+        return;
       }
       this.toast.show(`Imported ${applied} reading${applied === 1 ? '' : 's'}${skipped ? `, ${skipped} skipped` : ''}.`);
       input.value = '';
@@ -291,14 +394,46 @@ export class MeterManagementPage {
   }
 
   get assetTaken(): boolean {
-    return this.meters().some((m) => m.asset.toLowerCase() === this.form.asset.trim().toLowerCase());
+    const asset = this.form.asset.trim().toLowerCase();
+    // api mode: an asset can have several meters, so only the same asset + meter name is taken
+    return this.meters().some((m) => m.asset.toLowerCase() === asset && (!this.apiMode || m.meterName.toLowerCase() === this.form.meterName.trim().toLowerCase()));
   }
+
+  /** api mode: typing a registered asset tag fills the asset name */
+  onAssetTag(tag: string): void {
+    this.form.asset = tag;
+    const a = this.assets.find(tag);
+    if (a && !this.form.assetName.trim()) this.form.assetName = a.name;
+  }
+
+  readonly assetOptions = this.assets.items;
 
   saveMeter(): void {
     this.submitted = true;
     const f = this.form;
     if (!f.asset.trim() || this.assetTaken || !f.assetName.trim() || !f.meterName.trim() || f.current === null || f.current < 0) return;
     const current = Number(f.current);
+    if (this.apiMode) {
+      // The API has no meter record: the meter is created by its first reading
+      const assetId = f.asset.trim();
+      const meterName = f.meterName.trim();
+      this.saving.set(true);
+      this.readingsApi.add({ assetId, assetName: f.assetName.trim(), meter: meterName, value: current, unit: unitOf(f.type), readAt: readAtOf(TODAY) }).subscribe({
+        next: (r) => {
+          this.saving.set(false);
+          const meter = { ...meterFromLatest(r), type: f.type, assetName: f.assetName.trim() };
+          this.meters.update((list) => [meter, ...list.filter((x) => keyOf(x) !== keyOf(meter))]);
+          this.select(meter);
+          this.drawerOpen.set(false);
+          this.toast.show(`Meter ${meterName} added to ${assetId}.`);
+        },
+        error: (e) => {
+          this.saving.set(false);
+          this.toast.show(`Could not add the meter: ${apiErrorMessage(e)}`);
+        }
+      });
+      return;
+    }
     const rate = Number(f.dailyRate) || 0;
     const meter: Meter = {
       asset: f.asset.trim().toUpperCase(),

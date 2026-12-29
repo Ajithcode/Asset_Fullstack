@@ -6,6 +6,7 @@
     <button type="button" class="btn btn-accent-outline" (click)="activateResponse()"><lucide-icon [img]="Users" [size]="17" />Activate Response</button>
     <button type="button" class="btn btn-accent-outline" (click)="cancel()"><lucide-icon [img]="X" [size]="17" />Cancel</button>
   </mk-page-head>
+  @if (apiMode) { <app-mnt-type-records kind="wo" title="Emergency Work Orders" [filter]="recordFilter" [seed]="recordSeed" /> }
 
   <nav class="utabs" aria-label="Emergency maintenance sections">
     @for (t of tabs; track t) {

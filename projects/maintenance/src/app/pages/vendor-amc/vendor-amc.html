@@ -1,10 +1,13 @@
 <div class="mk">
   <mk-page-head [crumbs]="crumbs" title="Vendor / AMC Management" [icon]="pageIcon"
     subtitle="Manage service vendors, AMC contracts, service performance, and renewals.">
-    <button type="button" class="btn btn-primary" (click)="open('vendor')"><lucide-icon [img]="icons.Plus" [size]="18" />Add Vendor</button>
+    <!-- api mode: the Maintenance service has no vendor record (vendors are kept in Master Data > AMC Vendors), so vendors can't be added or imported here -->
+    @if (!apiMode) { <button type="button" class="btn btn-primary" (click)="open('vendor')"><lucide-icon [img]="icons.Plus" [size]="18" />Add Vendor</button> }
     <button type="button" class="btn btn-accent-outline" (click)="open('amc')"><lucide-icon [img]="icons.Plus" [size]="18" />Create AMC</button>
-    <button type="button" class="btn btn-accent-outline" (click)="fileInput.click()"><lucide-icon [img]="icons.Upload" [size]="18" />Import</button>
-    <input #fileInput type="file" accept=".csv,text/csv" hidden (change)="importCsv(fileInput)" />
+    @if (!apiMode) {
+      <button type="button" class="btn btn-accent-outline" (click)="fileInput.click()"><lucide-icon [img]="icons.Upload" [size]="18" />Import</button>
+      <input #fileInput type="file" accept=".csv,text/csv" hidden (change)="importCsv(fileInput)" />
+    }
     <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
   </mk-page-head>
 
@@ -88,9 +91,11 @@
         </dl>
         <ul class="stats">
           <li><lucide-icon [img]="icons.FileText" [size]="22" />Active AMCs: {{ activeAmcs(selectedVendor().id) }}</li>
-          <li><lucide-icon [img]="icons.Wrench" [size]="22" />Open Work Orders: {{ selectedVendor().openWorkOrders }}</li>
-          <li><lucide-icon [img]="icons.Star" [size]="22" />SLA Compliance: {{ selectedVendor().sla }}%</li>
-          <li><lucide-icon [img]="icons.ChartColumn" [size]="22" />Avg. Response Time: {{ num(selectedVendor().avgResponse, 1) }} hrs</li>
+          @if (!apiMode) {
+            <li><lucide-icon [img]="icons.Wrench" [size]="22" />Open Work Orders: {{ selectedVendor().openWorkOrders }}</li>
+            <li><lucide-icon [img]="icons.Star" [size]="22" />SLA Compliance: {{ selectedVendor().sla }}%</li>
+            <li><lucide-icon [img]="icons.ChartColumn" [size]="22" />Avg. Response Time: {{ num(selectedVendor().avgResponse, 1) }} hrs</li>
+          }
         </ul>
       </div>
     </section>
@@ -109,7 +114,7 @@
                 <td class="strong nowrap">{{ c.id }}</td>
                 <td>{{ c.assetGroup }}<span class="cell-sub">{{ vendorName()[c.vendorId] }}</span></td>
                 <td class="nowrap">{{ periodLabel(c) }}</td>
-                <td class="num">{{ num(c.value) }}</td>
+                <td class="num">{{ apiMode ? '—' : num(c.value) }}</td>
                 <td><span [class]="'status status--' + toneOf(amcStatus(c))"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ amcStatus(c) }}</span></td>
               </tr>
             }
@@ -133,8 +138,11 @@
         @if (amcStatus(selectedAmc()) !== 'Active') {
           <button type="button" class="btn btn-sm btn-accent-outline" (click)="renew(selectedAmc())"><lucide-icon [img]="icons.RefreshCw" [size]="14" />Renew</button>
         }
+        @if (apiMode && selectedAmc().apiId) {
+          <button type="button" class="icon-btn" (click)="deleteAmc(selectedAmc())" [attr.aria-label]="'Delete ' + selectedAmc().id"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+        }
       </div>
-      <p class="card-sub">{{ selectedAmc().assetGroup }} · {{ vendorName()[selectedAmc().vendorId] }} · {{ inr(selectedAmc().value) }} / year</p>
+      <p class="card-sub">{{ selectedAmc().assetGroup }} · {{ vendorName()[selectedAmc().vendorId] }}@if (!apiMode) { · {{ inr(selectedAmc().value) }} / year }</p>
       <mk-timeline [steps]="timeline()" />
       <div class="elapsed">
         <div class="bar"><span [style.width.%]="elapsedPct()"></span></div>
@@ -223,10 +231,15 @@
       <div class="drawer-body">
         <div class="form-grid">
           <label class="field span-2"><span class="field-label">Vendor <span class="req">*</span></span>
-            <select class="control" [class.invalid]="submitted() && !amcForm.vendorId" [(ngModel)]="amcForm.vendorId">
-              <option value="">Select vendor</option>
-              @for (v of vendors(); track v.id) { <option [value]="v.id">{{ v.name }} ({{ v.category }})</option> }
-            </select>
+            @if (apiMode) {
+              <input class="control" list="amc-vendor-names" placeholder="Vendor name" [class.invalid]="submitted() && !amcForm.vendorId.trim()" [(ngModel)]="amcForm.vendorId" />
+              <datalist id="amc-vendor-names">@for (n of vendorNames(); track n) { <option [value]="n"></option> }</datalist>
+            } @else {
+              <select class="control" [class.invalid]="submitted() && !amcForm.vendorId" [(ngModel)]="amcForm.vendorId">
+                <option value="">Select vendor</option>
+                @for (v of vendors(); track v.id) { <option [value]="v.id">{{ v.name }} ({{ v.category }})</option> }
+              </select>
+            }
             @if (submitted() && !amcForm.vendorId) { <span class="field-error">Vendor is required</span> }
           </label>
           <label class="field span-2"><span class="field-label">Asset / Asset Group <span class="req">*</span></span>
@@ -242,10 +255,12 @@
             @if (submitted() && !amcForm.end) { <span class="field-error">End date is required</span> }
             @else if (submitted() && endInvalid) { <span class="field-error">End date must be after the start date</span> }
           </label>
-          <label class="field span-2"><span class="field-label">Annual Value (INR) <span class="req">*</span></span>
-            <input type="number" min="0" class="control" [class.invalid]="submitted() && !(amcForm.value && amcForm.value > 0)" [(ngModel)]="amcForm.value" />
-            @if (submitted() && !(amcForm.value && amcForm.value > 0)) { <span class="field-error">Enter a value greater than 0</span> }
-          </label>
+          @if (!apiMode) {
+            <label class="field span-2"><span class="field-label">Annual Value (INR) <span class="req">*</span></span>
+              <input type="number" min="0" class="control" [class.invalid]="submitted() && !(amcForm.value && amcForm.value > 0)" [(ngModel)]="amcForm.value" />
+              @if (submitted() && !(amcForm.value && amcForm.value > 0)) { <span class="field-error">Enter a value greater than 0</span> }
+            </label>
+          }
           <div class="field span-2"><span class="field-label">Coverage</span>
             @for (item of coverageOptions; track item) {
               <label class="check"><input type="checkbox" [checked]="amcForm.coverage.includes(item)" (change)="toggleCoverage(item)" />{{ item }}</label>
@@ -253,7 +268,7 @@
           </div>
         </div>
       </div>
-      <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button><button type="button" class="btn btn-primary" (click)="saveAmc()">Save</button></div>
+      <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button><button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveAmc()">Save</button></div>
     }
   </aside>
 }

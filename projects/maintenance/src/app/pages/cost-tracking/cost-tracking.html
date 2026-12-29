@@ -54,7 +54,7 @@
   </div>
 
   <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr) minmax(0, 0.95fr)">
-    <mk-card title="Cost by Asset Type" [icon]="icons.LayoutGrid">
+    <mk-card [title]="live ? 'Top Assets by Cost' : 'Cost by Asset Type'" [icon]="icons.LayoutGrid">
       <div class="asset-bars">
         @for (a of byAssetType(); track a.name) {
           <div class="asset-bar">
@@ -84,6 +84,10 @@
       <div class="insight-box"><mk-insights [items]="insights()" /></div>
     </mk-card>
   </div>
+
+  @if (live) {
+    <mnt-record-table title="Cost Records" addLabel="Add Cost Record" [icon]="icons.Database" [store]="costStore" [fields]="costFields" />
+  }
 </div>
 
 @if (settingsOpen()) {

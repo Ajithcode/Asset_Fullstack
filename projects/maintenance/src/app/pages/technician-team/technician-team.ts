@@ -1,9 +1,12 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SiteScopeService } from 'shared-ui';
+import { forkJoin } from 'rxjs';
+import { SiteScopeService, isMockMode } from 'shared-ui';
+import { apiErrorMessage } from '../../shared/maintenance-api';
+import { TechnicianApi, technicianFromApi, technicianToApi } from './technician-team.api';
 import {
   Award, CalendarDays, ChartColumn, ChevronLeft, ChevronRight, CircleCheck, Clock, Coffee, Download, Funnel, Lightbulb, LucideAngularModule, Plus,
-  Search, Trash2, Upload, User, UserRound, Users, Wrench, X
+  Pencil, Search, Trash2, Upload, User, UserRound, Users, Wrench, X
 } from 'lucide-angular';
 import { ChartSlice, DonutChart, Kpi, MkInsights, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, downloadCsv, initials, nextId, num } from '../../kit';
 import {
@@ -68,9 +71,13 @@ const NO_TECH: Technician = { id: '', name: '–', team: '', skillCodes: '', ski
 export class TechnicianTeamPage {
   private readonly toast = inject(Toast);
   private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(TechnicianApi);
+  /** api mode: technicians come from the Maintenance service (/api/technicians); teams and the schedule stay on the page. */
+  protected readonly apiMode = !isMockMode();
+  protected readonly loading = this.api.store.loading;
 
   protected readonly icons = {
-    Plus, Upload, Download, User, UserRound, Users, Search, Funnel, Wrench, Award, CalendarDays, ChevronLeft, ChevronRight, ChartColumn, Lightbulb,
+    Pencil, Plus, Upload, Download, User, UserRound, Users, Search, Funnel, Wrench, Award, CalendarDays, ChevronLeft, ChevronRight, ChartColumn, Lightbulb,
     CircleCheck, X, Trash2
   };
   protected readonly pageIcon = Users;
@@ -88,6 +95,16 @@ export class TechnicianTeamPage {
   readonly teams = signal<Team[]>(TEAMS.map((t) => ({ ...t })));
   readonly assignments = signal<Assignment[]>(ASSIGNMENTS.map((a) => ({ ...a })));
   readonly selectedId = signal('TECH-001');
+
+  constructor() {
+    if (!this.apiMode) return;
+    this.api.store.load();
+    effect(() => this.technicians.set(this.api.store.items().map(technicianFromApi)));
+    effect(() => {
+      const err = this.api.store.error();
+      if (err) this.toast.show(`Could not load technicians: ${err}`);
+    });
+  }
 
   /** Technicians in the header's site scope */
   private readonly scoped = computed(() => this.technicians().filter((t) => this.siteScope.matches(t.siteName)));
@@ -234,23 +251,43 @@ export class TechnicianTeamPage {
     }
     this.assignments.update((list) => [...list, { techId: p.tech.id, date: p.day.iso, wo: this.assignForm.wo.trim(), task: this.assignForm.task.trim() }]);
     // A job for today puts an available technician on assignment
-    if (p.day.iso === TODAY_ISO && p.tech.availability === 'Available') this.setAvailability(p.tech.id, 'On Assignment');
+    const busyNow = p.day.iso === TODAY_ISO && p.tech.availability === 'Available';
+    const wo = this.assignForm.wo.trim();
+    if (this.apiMode) this.syncTasks(p.tech.id, (tasks) => [...tasks.filter((w) => w !== wo), wo], busyNow ? 'On Assignment' : undefined);
+    else if (busyNow) this.setAvailability(p.tech.id, 'On Assignment');
     this.toast.show(`${this.assignForm.wo} assigned to ${p.tech.name} on ${p.day.weekday} ${p.day.label}`);
     this.pending.set(null);
   }
 
   removeAssignment(a: Assignment): void {
     this.assignments.update((list) => list.filter((x) => x.wo !== a.wo));
+    if (this.apiMode) this.syncTasks(a.techId, (tasks) => tasks.filter((w) => w !== a.wo));
     this.toast.show(`${a.wo} unassigned`);
   }
 
+  /** api mode: the technician's assigned work orders (assignedTasks) follow the schedule; the day itself is not stored by the API. */
+  private syncTasks(techId: string, change: (tasks: string[]) => string[], availability?: Availability): void {
+    const t = this.technicians().find((x) => x.id === techId);
+    if (!t?.apiId) return;
+    const next = availability ? { availability, nextAvailable: defaultNextAvailable(availability) } : {};
+    this.persist({ ...t, ...next, assignedTasks: change(t.assignedTasks ?? []) }, () => undefined);
+  }
+
   private setAvailability(id: string, availability: Availability): void {
+    const t = this.technicians().find((x) => x.id === id);
+    if (this.apiMode && t?.apiId) {
+      this.persist({ ...t, availability, nextAvailable: defaultNextAvailable(availability) }, () => undefined);
+      return;
+    }
     this.technicians.update((list) => list.map((t) => (t.id === id ? { ...t, availability, nextAvailable: defaultNextAvailable(availability) } : t)));
   }
 
   // ===== Drawers =====
   readonly drawer = signal<'tech' | 'team' | null>(null);
   readonly submitted = signal(false);
+  /** Technician being edited (api mode); null when adding */
+  readonly editing = signal<Technician | null>(null);
+  readonly saving = signal(false);
   techForm: TechForm = this.blankTech();
   teamForm: TeamForm = this.blankTeam();
 
@@ -264,6 +301,7 @@ export class TechnicianTeamPage {
 
   open(kind: 'tech' | 'team'): void {
     this.submitted.set(false);
+    this.editing.set(null);
     if (kind === 'tech') this.techForm = this.blankTech();
     else this.teamForm = this.blankTeam();
     this.drawer.set(kind);
@@ -271,6 +309,35 @@ export class TechnicianTeamPage {
 
   close(): void {
     this.drawer.set(null);
+    this.editing.set(null);
+  }
+
+  /** Edit the selected technician (api mode): PUT /api/technicians/{id} */
+  editTech(t: Technician): void {
+    if (!t.apiId) return;
+    this.submitted.set(false);
+    this.techForm = { id: t.id, name: t.name, team: t.team, skills: t.skills.join(', '), certifications: t.certifications.join(', '), availability: t.availability };
+    this.editing.set(t);
+    this.drawer.set('tech');
+  }
+
+  /** DELETE /api/technicians/{id} */
+  deleteTech(t: Technician): void {
+    if (!t.apiId || !confirm(`Delete technician ${t.name} (${t.id})?`)) return;
+    this.api.store.remove(t.apiId).subscribe({
+      next: () => this.toast.show(`Technician ${t.name} deleted`),
+      error: (e) => this.toast.show(`Could not delete ${t.name}: ${apiErrorMessage(e)}`)
+    });
+  }
+
+  /** Saves a technician to the Maintenance service, keeping the stored asset link. */
+  private persist(t: Technician, done: (saved: Technician) => void): void {
+    const prev = t.apiId ? this.api.store.byId(t.apiId) : undefined;
+    this.saving.set(true);
+    this.api.store.save(technicianToApi(t, prev)).subscribe({
+      next: (dto) => { this.saving.set(false); done(technicianFromApi(dto)); },
+      error: (e) => { this.saving.set(false); this.toast.show(`Could not save ${t.name}: ${apiErrorMessage(e)}`); }
+    });
   }
 
   /** Cancel resets the form to its initial values and closes the drawer */
@@ -293,8 +360,10 @@ export class TechnicianTeamPage {
     this.submitted.set(true);
     const f = this.techForm;
     const skills = splitList(f.skills);
-    if (!f.name.trim() || !f.team || !skills.length) return;
-    if (this.technicians().some((t) => t.id === f.id.trim())) {
+    const editing = this.editing();
+    // The Maintenance service keeps no team, so a team is only required in mock mode; the API needs an ID
+    if (!f.name.trim() || (!this.apiMode && !f.team) || !skills.length || (this.apiMode && !f.id.trim())) return;
+    if (this.technicians().some((t) => t.id === f.id.trim() && t.apiId !== editing?.apiId)) {
       this.toast.show(`${f.id} already exists`);
       return;
     }
@@ -302,6 +371,15 @@ export class TechnicianTeamPage {
       id: f.id.trim(), name: f.name.trim(), team: f.team, skillCodes: skills.slice(0, 2).join(', '), skills,
       certifications: splitList(f.certifications), availability: f.availability, nextAvailable: defaultNextAvailable(f.availability)
     };
+    if (this.apiMode) {
+      if (editing) Object.assign(tech, { apiId: editing.apiId, assignedTasks: editing.assignedTasks, team: editing.team });
+      this.persist(tech, (saved) => {
+        this.selectedId.set(saved.id);
+        this.close();
+        this.toast.show(editing ? `Technician ${saved.name} updated` : `Technician ${saved.name} added`);
+      });
+      return;
+    }
     this.technicians.update((list) => [...list, tech]);
     this.selectedId.set(tech.id);
     this.close();
@@ -345,6 +423,14 @@ export class TechnicianTeamPage {
           certifications: teamProfile(team).certifications, availability, nextAvailable: defaultNextAvailable(availability)
         };
       });
+      if (this.apiMode && added.length) {
+        forkJoin(added.map((t) => this.api.store.save(technicianToApi(t)))).subscribe({
+          next: (saved) => this.toast.show(`${saved.length} technician${saved.length > 1 ? 's' : ''} imported`),
+          error: (e) => this.toast.show(`Import stopped: ${apiErrorMessage(e)}`)
+        });
+        input.value = '';
+        return;
+      }
       this.technicians.update((list) => [...list, ...added]);
       this.toast.show(added.length ? `${added.length} technician${added.length > 1 ? 's' : ''} imported` : 'No technician rows found (needs a "Technician Name" column)');
       input.value = '';

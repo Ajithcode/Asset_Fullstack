@@ -1,4 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { isMockMode } from 'shared-ui';
+import { TypeRecords } from '../../../shared/type-records';
+import { WorkOrder } from '../../../shared/maintenance.models';
 import { FormsModule } from '@angular/forms';
 import {
   Bell, Box, CalendarDays, ChartColumn, ChartLine, CircleAlert, CircleCheck, Clock, FileText, LucideAngularModule, Package, Plus, RefreshCw,
@@ -20,12 +23,17 @@ type Tab = (typeof TABS)[number];
 @Component({
   selector: 'mnt-breakdown',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, MtAssetPanel, MtAttachments, MtApproval, MtHistory],
+  imports: [FormsModule, TypeRecords, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, MtAssetPanel, MtAttachments, MtApproval, MtHistory],
   templateUrl: './breakdown.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../corrective/mt-common.css', './breakdown.css']
 })
 export class BreakdownPage {
   private readonly toast = inject(Toast);
+
+  /** Api mode: the live records of this type (Maintenance service) above the type settings. */
+  protected readonly apiMode = !isMockMode();
+  protected readonly recordFilter = (w: WorkOrder) => w.category === 'Breakdown';
+  protected readonly recordSeed: Partial<WorkOrder> = { workType: 'Corrective', category: 'Breakdown', priority: 'High' };
 
   readonly crumbs = [...TYPE_CRUMBS, { label: 'Breakdown' }];
   readonly tabs = TABS;

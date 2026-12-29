@@ -89,13 +89,19 @@
 
     <!-- Profile -->
     <section class="card">
-      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.User" [size]="20" />Technician Profile</h2></div>
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.User" [size]="20" />Technician Profile</h2>
+        @if (apiMode && selected().apiId) {
+          <span class="grow"></span>
+          <button type="button" class="icon-btn" (click)="editTech(selected())" [attr.aria-label]="'Edit ' + selected().name"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+          <button type="button" class="icon-btn" (click)="deleteTech(selected())" [attr.aria-label]="'Delete ' + selected().name"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+        }
+      </div>
       <div class="profile">
         <span class="avatar avatar--lg">{{ initials(selected().name) }}</span>
         <div class="profile-id">
           <strong>{{ selected().name }}</strong>
           <span>ID: {{ selected().id }}</span>
-          <span>Team: {{ selected().team }}</span>
+          @if (selected().team) { <span>Team: {{ selected().team }}</span> }
           <span class="inline">Status:
             <span [class]="'status status--' + (statusOf(selected()) === 'Active' ? 'green' : 'amber')"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ statusOf(selected()) }}</span>
           </span>
@@ -113,6 +119,12 @@
         <h3><lucide-icon [img]="icons.CalendarDays" [size]="18" />Availability</h3>
         <span>{{ selected().availability === 'On Leave' ? 'On leave · Back: ' : 'Next Available: ' }}{{ selected().nextAvailable }}</span>
       </div>
+      @if (apiMode) {
+        <div class="profile-block">
+          <h3><lucide-icon [img]="icons.CalendarDays" [size]="18" />Assigned Work Orders</h3>
+          <div class="chips">@for (w of selected().assignedTasks ?? []; track w) { <span class="chip">{{ w }}</span> } @empty { <span class="muted">None assigned</span> }</div>
+        </div>
+      }
     </section>
   </div>
 
@@ -230,10 +242,13 @@
   <div class="backdrop" (click)="close()"></div>
   <aside class="drawer" role="dialog" aria-modal="true">
     @if (drawer() === 'tech') {
-      <div class="drawer-head"><h2 class="grow">Add Technician</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
+      <div class="drawer-head"><h2 class="grow">{{ editing() ? 'Edit Technician' : 'Add Technician' }}</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
       <div class="drawer-body">
         <div class="form-grid">
-          <label class="field"><span class="field-label">Technician ID</span><input class="control" [(ngModel)]="techForm.id" /></label>
+          <label class="field"><span class="field-label">Technician ID @if (apiMode) { <span class="req">*</span> }</span>
+            <input class="control" [class.invalid]="apiMode && submitted() && !techForm.id.trim()" [(ngModel)]="techForm.id" />
+            @if (apiMode && submitted() && !techForm.id.trim()) { <span class="field-error">Technician ID is required</span> }
+          </label>
           <label class="field"><span class="field-label">Availability</span>
             <select class="control" [(ngModel)]="techForm.availability">@for (a of availabilities; track a) { <option [value]="a">{{ a }}</option> }</select>
           </label>
@@ -241,12 +256,12 @@
             <input class="control" [class.invalid]="submitted() && !techForm.name.trim()" [(ngModel)]="techForm.name" />
             @if (submitted() && !techForm.name.trim()) { <span class="field-error">Name is required</span> }
           </label>
-          <label class="field span-2"><span class="field-label">Team <span class="req">*</span></span>
-            <select class="control" [class.invalid]="submitted() && !techForm.team" [ngModel]="techForm.team" (ngModelChange)="onTeamChange($event)">
+          <label class="field span-2"><span class="field-label">Team @if (!apiMode) { <span class="req">*</span> }</span>
+            <select class="control" [class.invalid]="!apiMode && submitted() && !techForm.team" [ngModel]="techForm.team" (ngModelChange)="onTeamChange($event)">
               <option value="">Select team</option>
               @for (t of teams(); track t.key) { <option [value]="t.key">{{ t.name }}</option> }
             </select>
-            @if (submitted() && !techForm.team) { <span class="field-error">Team is required</span> }
+            @if (!apiMode && submitted() && !techForm.team) { <span class="field-error">Team is required</span> }
           </label>
           <label class="field span-2"><span class="field-label">Skills <span class="req">*</span></span>
             <input class="control" [class.invalid]="submitted() && !techForm.skills.trim()" [(ngModel)]="techForm.skills" placeholder="Comma separated, e.g. HVAC, Chiller" />
@@ -257,7 +272,7 @@
           </label>
         </div>
       </div>
-      <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button><button type="button" class="btn btn-primary" (click)="saveTech()">Save</button></div>
+      <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button><button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveTech()">Save</button></div>
     } @else {
       <div class="drawer-head"><h2 class="grow">Create Team</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
       <div class="drawer-body">
