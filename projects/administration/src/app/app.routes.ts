@@ -40,6 +40,10 @@ export const routes: Routes = [
     loadComponent: () => import('./checklist-templates/checklist-templates').then((m) => m.ChecklistTemplatesPage)
   },
   {
+    path: 'custody-policies',
+    loadComponent: () => import('./custody-policies/custody-policies').then((m) => m.CustodyPoliciesPage)
+  },
+  {
     path: 'system-configuration',
     loadComponent: () => import('./system-configuration/system-configuration').then((m) => m.SystemConfigurationPage)
   },

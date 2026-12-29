@@ -39,6 +39,7 @@ export const ADMINISTRATION_MENU: AdminModule[] = [
   { label: 'Notification Templates', slug: 'notification-templates', description: 'Email, SMS and in-app message templates.' },
   { label: 'Numbering Sequence', slug: 'numbering-sequence', description: 'Prefixes and running numbers for records.' },
   { label: 'Checklist Templates', slug: 'checklist-templates', description: 'Reusable checklists for inspections and tasks.' },
+  { label: 'Movement & Custody Policies', slug: 'custody-policies', description: 'Movement, custody, check-out, reservation and location freshness rules.' },
   { label: 'System Configuration', slug: 'system-configuration', description: 'General system settings and defaults.' },
   { label: 'Integration & API', slug: 'integration-api', description: 'Connected systems, API keys and webhooks.' },
   { label: 'Data Import / Export', slug: 'data-import-export', description: 'Bulk import and export of system data.' },

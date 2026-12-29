@@ -1,0 +1,358 @@
+<nav class="crumbs">
+  <a routerLink="/administration">Administration</a>
+  <lucide-icon [img]="icons.ChevronRight" [size]="14"></lucide-icon>
+  <strong>Movement &amp; Custody Policies</strong>
+</nav>
+
+<header class="page-head">
+  <div class="page-head__icon"><lucide-icon [img]="icons.ShieldCheck" [size]="24"></lucide-icon></div>
+  <div class="page-head__text">
+    <h1>Movement &amp; Custody Policies</h1>
+    <p>Movement, custody, check-out, reservation and location freshness rules for the company, a site, an asset category or one asset. The most specific level wins, field by field.</p>
+  </div>
+</header>
+
+<section class="stats">
+  <div class="stat">
+    <div class="stat__icon"><lucide-icon [img]="icons.ShieldCheck" [size]="24"></lucide-icon></div>
+    <div class="stat__body">
+      <span class="stat__label">Policies</span>
+      <span class="stat__value">{{ policies.length }}</span>
+      <span class="stat__hint">Across {{ options.policyTypes.length }} policy types</span>
+    </div>
+  </div>
+  <div class="stat">
+    <div class="stat__icon" data-tone="green"><lucide-icon [img]="icons.ShieldCheck" [size]="24"></lucide-icon></div>
+    <div class="stat__body">
+      <span class="stat__label">Active</span>
+      <span class="stat__value">{{ activeCount }}</span>
+      <span class="stat__hint">{{ policies.length - activeCount }} inactive</span>
+    </div>
+  </div>
+  <div class="stat">
+    <div class="stat__icon" data-tone="blue"><lucide-icon [img]="icons.Layers" [size]="24"></lucide-icon></div>
+    <div class="stat__body">
+      <span class="stat__label">Overrides</span>
+      <span class="stat__value">{{ overrideCount }}</span>
+      <span class="stat__hint">Site, category or asset level</span>
+    </div>
+  </div>
+  <div class="stat">
+    <div class="stat__icon" data-tone="orange"><lucide-icon [img]="icons.Calendar" [size]="24"></lucide-icon></div>
+    <div class="stat__body">
+      <span class="stat__label">Ending in 30 days</span>
+      <span class="stat__value" [attr.data-tone]="endingSoonCount ? 'orange' : null">{{ endingSoonCount }}</span>
+      <span class="stat__hint">Active policies with an end date</span>
+    </div>
+  </div>
+</section>
+
+<nav class="tabs cp-tabs">
+  <button type="button" [class.active]="tab === 'policies'" (click)="tab = 'policies'">Policies</button>
+  <button type="button" [class.active]="tab === 'effective'" (click)="tab = 'effective'">Effective Policy</button>
+</nav>
+
+@if (tab === 'policies') {
+  <div class="toolbar">
+    <button type="button" class="btn btn--primary" (click)="create()" [disabled]="!options.policyTypes.length">
+      <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon> Create Policy
+    </button>
+    <button type="button" class="btn" (click)="reload()"><lucide-icon [img]="icons.RefreshCw" [size]="16"></lucide-icon> Refresh</button>
+    <span class="toolbar__spacer"></span>
+    <label class="search">
+      <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+      <input [(ngModel)]="search" placeholder="Search policies..." aria-label="Search policies" />
+    </label>
+    <select class="select" [(ngModel)]="typeFilter" aria-label="Policy type filter">
+      <option value="">All Types</option>
+      @for (t of options.policyTypes; track t) { <option [value]="t">{{ t }}</option> }
+    </select>
+    <select class="select" [(ngModel)]="levelFilter" aria-label="Scope level filter">
+      <option value="">All Levels</option>
+      @for (l of options.scopeLevels; track l) { <option [value]="l">{{ l }}</option> }
+    </select>
+    <select class="select" [(ngModel)]="statusFilter" aria-label="Status filter">
+      <option value="">All Statuses</option>
+      @for (s of options.statuses; track s) { <option [value]="s">{{ s }}</option> }
+    </select>
+  </div>
+
+  <div class="ws ws--no-list" [class.ws--with-drawer]="!!draft">
+    <section class="panel">
+      <div class="panel__head">
+        <h2>Policies ({{ filtered.length }})</h2>
+        @if (hasFilters) { <button type="button" class="btn btn--link" (click)="clearFilters()">Clear</button> }
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr><th>Policy</th><th>Type</th><th>Scope</th><th>Rules set</th><th>Effective</th><th>Status</th><th>Updated</th><th></th></tr>
+          </thead>
+          <tbody>
+            @if (loading) {
+              <tr><td colspan="8" class="empty">Loading policies…</td></tr>
+            } @else if (loadError) {
+              <tr><td colspan="8" class="empty">{{ loadError }} <button type="button" class="btn btn--link" (click)="reload()">Try again</button></td></tr>
+            } @else {
+              @for (p of filtered; track p.policyId) {
+                <tr [class.cp-row--open]="draft?.policyId === p.policyId">
+                  <td>
+                    <b>{{ p.policyName }}</b>
+                    @if (p.description) { <div class="muted cp-desc">{{ p.description }}</div> }
+                  </td>
+                  <td>{{ p.policyType }}</td>
+                  <td>{{ scopeLabel(p.scopeLevel, p.scopeName) }}</td>
+                  <td>{{ ruleCount(p) }}</td>
+                  <td>{{ period(p) }}</td>
+                  <td><span class="pill" [attr.data-tone]="state(p).tone">{{ state(p).label }}</span></td>
+                  <td>{{ p.updatedAt || p.createdAt ? formatDate((p.updatedAt || p.createdAt)!) : '—' }}<div class="muted">{{ p.updatedBy || p.createdBy }}</div></td>
+                  <td class="cp-actions">
+                    <button type="button" class="icon-btn icon-btn--bare" title="Edit" [disabled]="opening" (click)="edit(p)"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button>
+                    <button type="button" class="icon-btn icon-btn--bare" title="Delete" (click)="askDelete(p)"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="empty">{{ policies.length ? 'No policies match these filters.' : 'No policies yet. Movement & Custody uses its built-in defaults until you create one.' }}</td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    @if (draft; as d) {
+      <aside class="drawer">
+        <div class="drawer__head">
+          <h2>{{ d.policyId ? 'Edit Policy' : 'Create Policy' }}</h2>
+          <button type="button" class="icon-btn icon-btn--bare" title="Close" (click)="close()"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+        </div>
+
+        <div class="field" [class.invalid]="err('policyName')">
+          <label for="cp-name">Policy Name <span class="req">*</span></label>
+          <input id="cp-name" maxlength="150" [(ngModel)]="d.policyName" placeholder="e.g. Plant A check-out limits" />
+          @if (err('policyName'); as e) { <small>{{ e }}</small> }
+        </div>
+
+        <div class="grid2">
+          <div class="field" [class.invalid]="err('policyType')">
+            <label for="cp-type">Policy Type <span class="req">*</span></label>
+            <select id="cp-type" [(ngModel)]="d.policyType">
+              @for (t of options.policyTypes; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+            @if (err('policyType'); as e) { <small>{{ e }}</small> }
+          </div>
+          <div class="field">
+            <label for="cp-status">Status</label>
+            <select id="cp-status" [(ngModel)]="d.status">
+              @for (s of options.statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </div>
+          <div class="field">
+            <label for="cp-level">Applies To</label>
+            <select id="cp-level" [(ngModel)]="d.scopeLevel" (ngModelChange)="levelChanged(d)">
+              @for (l of options.scopeLevels; track l) { <option [value]="l">{{ l }}</option> }
+            </select>
+          </div>
+          @if (d.scopeLevel !== 'Company') {
+            <div class="field" [class.invalid]="err('scopeId')">
+              <label for="cp-scope">{{ d.scopeLevel }} <span class="req">*</span></label>
+              <select id="cp-scope" [ngModel]="d.scopeId" (ngModelChange)="pickScope(d, $event)">
+                <option value="">Select {{ d.scopeLevel }}</option>
+                @if (d.scopeId && !hasScopeChoice(d)) { <option [value]="d.scopeId">{{ d.scopeName || d.scopeId }}</option> }
+                @for (o of scopeChoices(d.scopeLevel); track o.id) { <option [value]="o.id">{{ o.name }}</option> }
+              </select>
+              @if (err('scopeId'); as e) { <small>{{ e }}</small> }
+            </div>
+          }
+          <div class="field">
+            <label for="cp-from">Effective From</label>
+            <input id="cp-from" type="date" [(ngModel)]="d.effectiveFrom" />
+          </div>
+          <div class="field" [class.invalid]="err('effectiveTo')">
+            <label for="cp-to">Effective To</label>
+            <input id="cp-to" type="date" [(ngModel)]="d.effectiveTo" />
+            @if (err('effectiveTo'); as e) { <small>{{ e }}</small> } @else { <small>Leave empty for no end date.</small> }
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="cp-desc">Description</label>
+          <textarea id="cp-desc" [(ngModel)]="d.description"></textarea>
+        </div>
+
+        <h3 class="cp-sub">{{ d.policyType }} Rules</h3>
+        <p class="muted cp-note">Leave a rule empty (Inherit) to take it from a less specific policy or the built-in default.</p>
+
+        @for (key of ruleFields(d.policyType); track key) {
+          @switch (fields[key].kind) {
+            @case ('bool') {
+              <div class="field">
+                <label [for]="'cp-' + key">{{ fields[key].label }}</label>
+                <select [id]="'cp-' + key" [ngModel]="boolValue($any(d.rules)[key])" (ngModelChange)="setBool(d, key, $event)">
+                  <option value="">Inherit</option>
+                  <option value="yes">Yes</option>
+                  <option value="no">No</option>
+                </select>
+                @if (fields[key].hint) { <small>{{ fields[key].hint }}</small> }
+              </div>
+            }
+            @case ('custodians') {
+              <div class="field">
+                <span>{{ fields[key].label }}</span>
+                <div class="checks">
+                  @for (t of custodianTypes; track t) {
+                    <label><input type="checkbox" [ngModel]="hasCustodian(d, t)" (ngModelChange)="toggleCustodian(d, t, $event)" /> {{ t }}</label>
+                  }
+                </div>
+                @if (fields[key].hint) { <small>{{ fields[key].hint }}</small> }
+              </div>
+            }
+            @case ('movementTypes') {
+              <div class="field">
+                <label for="cp-mt">{{ fields[key].label }}</label>
+                <div class="cp-inline">
+                  <input id="cp-mt" list="cp-mt-list" [(ngModel)]="movementTypeInput" (keydown.enter)="$event.preventDefault(); addMovementType(d)" placeholder="Type or pick, then Add" />
+                  <button type="button" class="btn btn--sm" (click)="addMovementType(d)">Add</button>
+                </div>
+                <datalist id="cp-mt-list">
+                  @for (m of movementTypes; track m) { <option [value]="m"></option> }
+                </datalist>
+                @if (d.rules.allowedMovementTypes?.length) {
+                  <div class="chips">
+                    @for (m of d.rules.allowedMovementTypes; track m) {
+                      <span class="chip">{{ m }} <button type="button" [attr.aria-label]="'Remove ' + m" (click)="removeMovementType(d, m)">×</button></span>
+                    }
+                  </div>
+                }
+                @if (fields[key].hint) { <small>{{ fields[key].hint }}</small> }
+              </div>
+            }
+            @case ('approvals') {
+              <div class="field" [class.invalid]="err('approvalLevels')">
+                <span>{{ fields[key].label }}</span>
+                @for (a of d.rules.approvalLevels ?? []; track $index; let i = $index) {
+                  <div class="cp-approval">
+                    <div class="cp-approval__head">
+                      <b>Level {{ i + 1 }}</b>
+                      <button type="button" class="icon-btn icon-btn--bare" title="Remove level" (click)="removeApproval(d, i)"><lucide-icon [img]="icons.Trash2" [size]="14"></lucide-icon></button>
+                    </div>
+                    <input [(ngModel)]="a.role" placeholder="Role, e.g. Site Manager" aria-label="Approver role" />
+                    <div class="grid2">
+                      <input type="number" min="0" [ngModel]="a.requiredWhenHoursOver" (ngModelChange)="approvalNum(a, 'requiredWhenHoursOver', $event)" placeholder="Only if hours over" aria-label="Required when hours over" />
+                      <input type="number" min="0" step="1" [ngModel]="a.requiredWhenAssetsOver" (ngModelChange)="approvalNum(a, 'requiredWhenAssetsOver', $event)" placeholder="Only if assets over" aria-label="Required when assets over" />
+                    </div>
+                    <label class="cp-check"><input type="checkbox" [(ngModel)]="a.optional" /> Optional</label>
+                  </div>
+                } @empty {
+                  <small>No approval levels set here (inherited).</small>
+                }
+                <button type="button" class="btn btn--sm cp-add" (click)="addApproval(d)"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon> Add level</button>
+                @if (err('approvalLevels'); as e) { <small>{{ e }}</small> }
+              </div>
+            }
+            @default {
+              <div class="field" [class.invalid]="err(key)">
+                <label [for]="'cp-' + key">{{ fields[key].label }}</label>
+                <input [id]="'cp-' + key" type="number" [attr.min]="fields[key].min === 'zero' ? 0 : null" [attr.step]="fields[key].kind === 'int' ? 1 : 'any'"
+                  [ngModel]="numValue(d, key)" (ngModelChange)="setNum(d, key, $event)" placeholder="Inherit" />
+                @if (err(key); as e) { <small>{{ e }}</small> }
+              </div>
+            }
+          }
+        }
+
+        <div class="drawer__foot">
+          <button type="button" class="btn" (click)="close()">Cancel</button>
+          <button type="button" class="btn btn--primary" [disabled]="saving" (click)="save()">{{ saving ? 'Saving…' : d.policyId ? 'Save' : 'Create' }}</button>
+        </div>
+      </aside>
+    }
+  </div>
+}
+
+@if (tab === 'effective') {
+  <section class="panel">
+    <div class="panel__head"><h2>Effective Policy</h2></div>
+    <p class="muted cp-note">See the rules that apply to a site, category or asset once the company, site, category and asset policies are merged. For an asset, its site and category are read from its registration.</p>
+    <div class="cp-resolve">
+      <div class="field">
+        <label for="cp-r-type">Policy Type</label>
+        <select id="cp-r-type" [(ngModel)]="resolveType">
+          @for (t of options.policyTypes; track t) { <option [value]="t">{{ t }}</option> }
+        </select>
+      </div>
+      <div class="field">
+        <label for="cp-r-site">Site</label>
+        <select id="cp-r-site" [(ngModel)]="resolveSite">
+          <option value="">Any / not set</option>
+          @for (s of sites; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
+        </select>
+      </div>
+      <div class="field">
+        <label for="cp-r-cat">Category</label>
+        <select id="cp-r-cat" [(ngModel)]="resolveCategory">
+          <option value="">Any / not set</option>
+          @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+        </select>
+      </div>
+      <div class="field">
+        <label for="cp-r-asset">Asset</label>
+        <select id="cp-r-asset" [(ngModel)]="resolveAsset">
+          <option value="">None</option>
+          @for (a of assets; track a.id) { <option [value]="a.id">{{ a.name }}</option> }
+        </select>
+      </div>
+      <div class="field">
+        <label for="cp-r-at">As of</label>
+        <input id="cp-r-at" type="date" [(ngModel)]="resolveAt" />
+      </div>
+      <button type="button" class="btn btn--primary cp-resolve__go" [disabled]="resolving" (click)="runResolve()">
+        <lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon> {{ resolving ? 'Resolving…' : 'Show Effective Policy' }}
+      </button>
+    </div>
+
+    @if (resolved; as r) {
+      <div class="cp-resolved-meta">
+        <span>Type <b>{{ r.policyType }}</b></span>
+        <span>Site <b>{{ siteName(r.siteId) || '—' }}</b></span>
+        <span>Category <b>{{ r.category || '—' }}</b></span>
+        @if (r.assetId) { <span>Asset <b>{{ r.assetId }}</b></span> }
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Rule</th><th>Effective Value</th><th>Set By</th></tr></thead>
+          <tbody>
+            @for (key of ruleFields(r.policyType); track key) {
+              <tr>
+                <td>{{ fields[key].label }}</td>
+                <td>@if (resolvedValue(r, key); as v) { <b>{{ v }}</b> } @else { <span class="muted">Not set (built-in default)</span> }</td>
+                <td>{{ resolvedSource(r, key) || '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <h3 class="cp-sub">Policies applied (least specific first)</h3>
+      @if (r.applied.length) {
+        <div class="chips">
+          @for (s of r.applied; track s.policyId) { <span class="chip">{{ s.policyName }} · {{ s.scopeLevel }}</span> }
+        </div>
+      } @else {
+        <p class="muted">No active policy matches; Movement &amp; Custody uses its built-in defaults.</p>
+      }
+    }
+  </section>
+}
+
+@if (confirmDelete; as p) {
+  <div class="overlay" (click)="confirmDelete = null">
+    <div class="confirm" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <h2>Delete policy?</h2>
+      <p>"{{ p.policyName }}" ({{ p.policyType }}, {{ scopeLabel(p.scopeLevel, p.scopeName) }}) will stop applying. Its history is kept.</p>
+      <div class="confirm__actions">
+        <button type="button" class="btn" (click)="confirmDelete = null">Cancel</button>
+        <button type="button" class="btn btn--danger" (click)="confirmRemove()">Delete</button>
+      </div>
+    </div>
+  </div>
+}
