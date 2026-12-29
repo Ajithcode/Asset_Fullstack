@@ -5,6 +5,8 @@ using A360.Repository.Repositories;
 using A360.Repository.Sequences;
 using A360.Repository.Settings;
 using A360.Security;
+using A360.ReportAnalytics.Api.Analytics.Pages;
+using A360.ReportAnalytics.Api.DataExport;
 using A360.ReportAnalytics.Api.Scheduling;
 
 namespace A360.ReportAnalytics.Api.IoC;
@@ -74,6 +76,23 @@ public static class ReportAnalyticsServiceCollectionExtensions
         services.AddScoped<AssetPerformanceViewRepository>();
         services.AddScoped<IAssetPerformanceViewRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetPerformanceViewRepository>());
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetPerformanceViewRepository>());
+
+        // Analytics pages hold no state; what a request reads lives in its AnalyticsPageContext.
+        services.AddSingleton<InventoryAnalyticsPage>();
+        services.AddSingleton<FinancialAnalyticsPage>();
+        services.AddSingleton<ComplianceAnalyticsPage>();
+        services.AddSingleton<IoTUtilizationAnalyticsPage>();
+        services.AddSingleton<PredictiveAnalyticsPage>();
+        services.AddSingleton<KpiDashboardPage>();
+        services.AddScoped<IAnalyticsSourceRepository, AnalyticsSourceRepository>();
+        services.AddScoped<KpiDefinitionRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<KpiDefinitionRepository>());
+        services.AddScoped<KpiBoardRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<KpiBoardRepository>());
+        services.AddScoped<DataExportRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<DataExportRepository>());
+        services.AddScoped<ExportRunner>();
+        services.AddHostedService<ExportScheduleWorker>();
 
         services.AddHostedService<MongoIndexHostedService>();
 

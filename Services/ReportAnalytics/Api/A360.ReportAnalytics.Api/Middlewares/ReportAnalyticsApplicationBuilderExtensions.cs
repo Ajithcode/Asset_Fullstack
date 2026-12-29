@@ -1,4 +1,5 @@
 using A360.Repository.Activity;
+using A360.ReportAnalytics.Api.Analytics.Pages;
 using A360.ReportAnalytics.Api.Endpoints;
 using A360.Security;
 
@@ -32,7 +33,18 @@ public static class ReportAnalyticsApplicationBuilderExtensions
         app.MapMaintenanceAnalyticsEndpoints();
         app.MapInspectionAnalyticsEndpoints();
         app.MapProductionAnalyticsEndpoints();
+        app.MapNewAnalyticsPages();
 
         return app;
+    }
+
+    /// <summary>Inventory, Financial, Compliance, IoT / Utilization, Predictive Analytics, KPI Dashboard and Data Export / API.</summary>
+    internal static void MapNewAnalyticsPages(this WebApplication app)
+    {
+        app.MapAnalyticsPages(
+            app.Services.GetRequiredService<InventoryAnalyticsPage>(), app.Services.GetRequiredService<FinancialAnalyticsPage>(), app.Services.GetRequiredService<ComplianceAnalyticsPage>(),
+            app.Services.GetRequiredService<IoTUtilizationAnalyticsPage>(), app.Services.GetRequiredService<PredictiveAnalyticsPage>(), app.Services.GetRequiredService<KpiDashboardPage>());
+        app.MapKpiDashboardEndpoints();
+        app.MapDataExportEndpoints();
     }
 }
