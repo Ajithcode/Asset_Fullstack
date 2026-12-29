@@ -84,7 +84,7 @@ export class ConditionBasedPage {
   woDraft: WoRule = this.blankWoRule();
   readonly exportOpen = signal(false);
 
-  readonly tiles = computed(() => TILES.map((t) => ({ ...t, param: PARAM_BY_KEY[t.key], value: this.live()[t.key], bad: this.breaches().some((b) => b.rule.param === t.key) })));
+  readonly tiles = computed(() => TILES.filter((t) => PARAM_BY_KEY[t.key]).map((t) => ({ ...t, param: PARAM_BY_KEY[t.key], value: this.live()[t.key], bad: this.breaches().some((b) => b.rule.param === t.key) })));
 
   /** Rules whose condition holds for the current live readings */
   readonly breaches = computed<Breach[]>(() =>

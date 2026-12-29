@@ -54,6 +54,9 @@ function parseCsv(text: string): string[][] {
 interface VendorForm { name: string; category: string; type: string; contact: string; phone: string; email: string; location: string; status: VendorStatus; }
 interface AmcForm { vendorId: string; assetGroup: string; start: string; end: string; value: number | null; coverage: string[]; }
 
+/** Stands in while the vendor list is empty (api mode), so the template never reads a property of undefined. */
+const NO_VENDOR: Vendor = { id: '', name: '–', category: '', type: '', contact: '', phone: '', email: '', location: '', status: 'Active', openWorkOrders: 0, sla: 0, avgResponse: 0 };
+
 @Component({
   selector: 'mnt-vendor-amc',
   standalone: true,
@@ -117,7 +120,7 @@ export class VendorAmcPage {
     return this.filteredVendors().slice((page - 1) * VENDOR_PAGE, page * VENDOR_PAGE);
   });
 
-  readonly selectedVendor = computed(() => this.vendors().find((v) => v.id === this.selectedVendorId()) ?? this.vendors()[0]);
+  readonly selectedVendor = computed(() => this.vendors().find((v) => v.id === this.selectedVendorId()) ?? this.vendors()[0] ?? NO_VENDOR);
 
   // ===== AMC contracts =====
   readonly amcPage = signal(1);

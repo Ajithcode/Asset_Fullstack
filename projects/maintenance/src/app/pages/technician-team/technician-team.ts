@@ -55,6 +55,9 @@ function parseCsv(text: string): string[][] {
 
 const splitList = (s: string) => s.split(/[,;|]/).map((x) => x.trim()).filter(Boolean);
 
+/** Stands in while the technician list is empty (api mode), so the template never reads a property of undefined. */
+const NO_TECH: Technician = { id: '', name: '–', team: '', skillCodes: '', skills: [], certifications: [], availability: 'Available', nextAvailable: '–' };
+
 @Component({
   selector: 'mnt-technician-team',
   standalone: true,
@@ -134,7 +137,7 @@ export class TechnicianTeamPage {
   });
   readonly pageNumbers = computed(() => Array.from({ length: this.pages() }, (_, i) => i + 1));
 
-  readonly selected = computed(() => this.technicians().find((t) => t.id === this.selectedId()) ?? this.technicians()[0]);
+  readonly selected = computed(() => this.technicians().find((t) => t.id === this.selectedId()) ?? this.technicians()[0] ?? NO_TECH);
 
   readonly memberCount = computed(() => {
     const counts: Record<string, number> = {};
