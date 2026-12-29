@@ -32,6 +32,17 @@ public static class DashboardApplicationBuilderExtensions
         app.MapNetworkStatusEndpoints();
         app.MapDashboardAssetEndpoints();
         app.MapMobileDashboardEndpoints();
+        app.MapExecutiveDashboardEndpoints();
+        app.MapAssetOverviewEndpoints();
+        app.MapMaintenanceOverviewEndpoints();
+        app.MapInspectionOverviewEndpoints();
+        app.MapComplianceOverviewEndpoints();
+        app.MapFinancialOverviewEndpoints();
+        app.MapIotTrackingEndpoints();
+        app.MapAlertsNotificationsEndpoints();
+        app.MapKpisInsightsEndpoints();
+        app.MapReportsOverviewEndpoints();
+        app.MapMyTasksEndpoints();
 
         return app;
     }

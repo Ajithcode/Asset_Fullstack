@@ -146,6 +146,8 @@ public static class WipOperationsServiceCollectionExtensions
         services.AddScoped<DeviceEventService>();
         services.AddScoped<WipMonitorService>();
         services.AddScoped<A360.Wip.Api.Endpoints.WipKpiCalculator>();
+        services.AddScoped<WipDashboardSites>();
+        services.AddScoped<WipDashboardService>();
         services.AddHostedService<WipMonitorHostedService>();
 
         // Ports to modules that do not expose the needed API yet (see the implementations' notes).

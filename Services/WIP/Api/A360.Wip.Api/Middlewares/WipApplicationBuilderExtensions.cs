@@ -71,6 +71,7 @@ public static class WipApplicationBuilderExtensions
         app.MapJobCostingEndpoints();
         app.MapAssetLinkEndpoints();
         app.MapIssueDelayEndpoints();
+        app.MapWipDashboardEndpoints();
 
         return app;
     }
