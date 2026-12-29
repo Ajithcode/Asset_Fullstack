@@ -23,7 +23,11 @@
   <div class="layout">
     <!-- ===== Checklist cards ===== -->
     <div class="card">
-      <div class="card-head"><h2>Checklists</h2></div>
+      <div class="card-head"><h2>Checklists</h2>
+        @if (screens.checklistSummary(); as s) {
+          <span class="muted">{{ s.total }} total · {{ s.active }} published · {{ s.draft }} draft · {{ s.archived }} archived</span>
+        }
+      </div>
       <div class="filters col">
         <label class="search">
           <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
@@ -95,9 +99,11 @@
             @for (t of api.types.items(); track t.id) { <option [value]="t.id">{{ t.inspectionTypeName }}</option> }
           </select></label>
         <label class="field"><span class="field-label">Applicable assets (category)</span>
-          <input class="control" [(ngModel)]="f.assetCategory" placeholder="e.g. Production Equipment" /></label>
+          <input class="control" [(ngModel)]="f.assetCategory" list="cl-asset-categories" placeholder="e.g. Production Equipment" />
+          <datalist id="cl-asset-categories">@for (v of assetCategories; track v) { <option [value]="v"></option> }</datalist></label>
         <label class="field"><span class="field-label">Asset type</span>
-          <input class="control" [(ngModel)]="f.assetType" placeholder="e.g. CNC Machine" /></label>
+          <input class="control" [(ngModel)]="f.assetType" list="cl-asset-types" placeholder="e.g. CNC Machine" />
+          <datalist id="cl-asset-types">@for (v of assetTypes; track v) { <option [value]="v"></option> }</datalist></label>
         <div class="field span-2"><span class="field-label">Modules <span class="req">*</span></span>
           <div class="mods">
             @for (m of modules; track m) {
@@ -111,7 +117,8 @@
             @for (s of scoringMethods; track s) { <option [value]="s">{{ s }}</option> }
           </select></label>
         <label class="field"><span class="field-label">Owner</span>
-          <input class="control" [(ngModel)]="f.owner" placeholder="e.g. Safety Team" /></label>
+          <input class="control" [(ngModel)]="f.owner" list="cl-owners" placeholder="e.g. Safety Team" />
+          <datalist id="cl-owners">@for (v of owners; track v) { <option [value]="v"></option> }</datalist></label>
       </div>
       <div class="note">The checklist is created as Draft v1.0. Add sections and tasks, then publish it.</div>
     </div>

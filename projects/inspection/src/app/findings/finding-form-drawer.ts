@@ -1,11 +1,13 @@
-import { Component, OnInit, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { AuthService } from 'shared-ui';
-import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { of, switchMap, tap } from 'rxjs';
+import { FindingScreenApi, InspectionApi, apiErrorMessage } from '../shared/inspection-api';
 import { InspectionFinding } from '../shared/inspection.models';
 
 const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
+const EVIDENCE_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.mp4', '.mov'];
 
 /** Side drawer to raise a new finding or edit an existing one. */
 @Component({
@@ -26,14 +28,20 @@ const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
           <label class="field"><span class="field-label">Inspection</span>
             <select class="control" [ngModel]="form.inspectionCode" (ngModelChange)="pickInspection($event)">
               <option value="">Not linked</option>
-              @for (i of api.inspections.items(); track i.id) { <option [value]="i.inspectionCode">{{ i.inspectionCode }} — {{ i.title }}</option> }
+              @for (i of inspections(); track i.inspectionCode) { <option [value]="i.inspectionCode">{{ i.inspectionCode }} — {{ i.title }}</option> }
               @if (form.inspectionCode && !hasInspection(form.inspectionCode)) { <option [value]="form.inspectionCode">{{ form.inspectionCode }}</option> }
             </select></label>
           <label class="field"><span class="field-label">Severity <span class="req">*</span></span>
             <select class="control" [(ngModel)]="form.severity">
               <option value="" disabled>Select Severity</option>
-              @for (s of severities; track s) { <option [value]="s">{{ s }}</option> }
+              @for (s of severities(); track s) { <option [value]="s">{{ s }}</option> }
             </select></label>
+          <label class="field"><span class="field-label">Priority</span>
+            <select class="control" [(ngModel)]="form.priority">
+              <option value="">From severity</option>
+              @for (p of priorities(); track p) { <option [value]="p">{{ p }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Location</span><input class="control" [(ngModel)]="form.location" placeholder="e.g. Plant 2 – Line A" /></label>
           <label class="field"><span class="field-label">Asset code</span><input class="control" [(ngModel)]="form.assetCode" placeholder="e.g. CNC-00123" /></label>
           <label class="field"><span class="field-label">Asset name</span><input class="control" [(ngModel)]="form.assetName" /></label>
           <label class="field span-2"><span class="field-label">Source task</span><input class="control" [(ngModel)]="form.sourceTask" placeholder="Checklist task that raised the finding" /></label>
@@ -54,8 +62,8 @@ const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
             </select></label>
           <label class="field"><span class="field-label">Work order</span><input class="control" [(ngModel)]="form.workOrder" placeholder="e.g. WO-00847" /></label>
           <label class="field span-2"><span class="field-label">Evidence</span>
-            <input class="control" type="file" accept="image/*" multiple (change)="addFiles($event)" />
-            <span class="field-hint">{{ form.evidence?.length || 0 }} item(s) attached. Images are stored with the finding.</span></label>
+            <input class="control" type="file" [accept]="accept()" multiple (change)="addFiles($event)" />
+            <span class="field-hint">{{ (finding()?.evidenceCount ?? 0) + pending().length }} item(s); {{ pending().length }} new file(s) upload when the finding is saved (photos/videos up to 100 MB).</span></label>
         </div>
       </div>
       <div class="drawer-foot">
@@ -68,6 +76,7 @@ const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
 })
 export class FindingFormDrawer implements OnInit {
   readonly api = inject(InspectionApi);
+  private readonly screen = inject(FindingScreenApi);
   private readonly auth = inject(AuthService);
   readonly finding = input<InspectionFinding | null>(null);
   readonly people = input<string[]>([]);
@@ -75,12 +84,21 @@ export class FindingFormDrawer implements OnInit {
   readonly closed = output<void>();
 
   readonly icons = { X };
-  readonly severities = SEVERITIES;
+  /** Picker values from GET /form-options (fallbacks until it answers). */
+  readonly severities = computed(() => this.screen.options()?.severities ?? SEVERITIES);
+  readonly priorities = computed(() => this.screen.options()?.priorities ?? SEVERITIES);
+  readonly inspections = computed(
+    () => this.screen.options()?.inspections ?? this.api.inspections.items().map((i) => ({ inspectionCode: i.inspectionCode, title: i.title, assetCode: i.assetCode, assetName: i.assetName, location: i.location }))
+  );
+  readonly accept = computed(() => (this.screen.options()?.evidenceExtensions ?? EVIDENCE_EXT).join(','));
+  /** Files picked in the drawer; uploaded (multipart POST /{id}/evidence) after the finding is saved. */
+  readonly pending = signal<File[]>([]);
   readonly saving = signal(false);
   readonly error = signal<string | null>(null);
   form: Partial<InspectionFinding> = {};
 
   ngOnInit(): void {
+    this.screen.loadOptions();
     const f = this.finding();
     this.form = f
       ? { ...f, dueDate: f.dueDate ? f.dueDate.slice(0, 10) : null, evidence: [...(f.evidence ?? [])] }
@@ -91,6 +109,8 @@ export class FindingFormDrawer implements OnInit {
           assetName: '',
           sourceTask: '',
           severity: '',
+          priority: '',
+          location: '',
           owner: '',
           dueDate: null,
           recordedValue: '',
@@ -108,32 +128,33 @@ export class FindingFormDrawer implements OnInit {
   }
 
   withCurrent(name: string | undefined): string[] {
-    const list = this.people();
+    const list = [...new Set([...this.people(), ...(this.screen.options()?.owners ?? [])])].sort();
     return name && !list.includes(name) ? [name, ...list] : list;
   }
 
   hasInspection(code: string): boolean {
-    return this.api.inspections.items().some((i) => i.inspectionCode === code);
+    return this.inspections().some((i) => i.inspectionCode === code);
   }
 
   /** Linking an inspection copies its asset when the asset fields are still empty. */
   pickInspection(code: string): void {
     this.form.inspectionCode = code;
-    const i = this.api.inspections.items().find((x) => x.inspectionCode === code);
+    const i = this.inspections().find((x) => x.inspectionCode === code);
     if (i && !this.form.assetCode) {
       this.form.assetCode = i.assetCode;
       this.form.assetName = i.assetName;
     }
-    if (i && !this.form.owner) this.form.owner = i.assignedTo;
+    if (i && !this.form.location) this.form.location = i.location;
+    const full = this.api.inspections.items().find((x) => x.inspectionCode === code);
+    if (full && !this.form.owner) this.form.owner = full.assignedTo;
   }
 
   addFiles(ev: Event): void {
-    const files = Array.from((ev.target as HTMLInputElement).files ?? []);
-    for (const file of files) {
-      const reader = new FileReader();
-      reader.onload = () => (this.form.evidence = [...(this.form.evidence ?? []), String(reader.result)]);
-      reader.readAsDataURL(file);
-    }
+    const input = ev.target as HTMLInputElement;
+    const allowed = this.accept().toLowerCase().split(',');
+    const files = Array.from(input.files ?? []).filter((file) => allowed.includes(file.name.slice(file.name.lastIndexOf('.')).toLowerCase()));
+    if (files.length < (input.files?.length ?? 0)) this.error.set(`Only ${allowed.join(', ')} files can be attached.`);
+    this.pending.update((p) => [...p, ...files].slice(0, 10));
   }
 
   save(): void {
@@ -144,20 +165,33 @@ export class FindingFormDrawer implements OnInit {
     this.error.set(null);
     this.saving.set(true);
     const by = this.auth.getUser()?.userName || this.auth.getUserEmail() || 'Unknown user';
-    const record: Partial<InspectionFinding> = { ...f, title: f.title.trim(), dueDate: f.dueDate || null };
+    const record: Partial<InspectionFinding> = { ...f, title: f.title.trim(), dueDate: f.dueDate || null, priority: f.priority || undefined };
     record.activity = [
       ...(f.activity ?? []),
       { at: new Date().toISOString(), by, text: f.id ? 'Finding details updated' : 'Finding raised' }
     ];
-    this.api.findings.save(record).subscribe({
-      next: (saved) => {
-        this.saving.set(false);
-        this.saved.emit(saved);
-      },
-      error: (e) => {
-        this.saving.set(false);
-        this.error.set(apiErrorMessage(e));
-      }
-    });
+    const files = this.pending();
+    this.api.findings
+      .save(record)
+      .pipe(
+        tap((saved) => {
+          // a retry after a failed upload updates this finding instead of raising it again
+          this.form = { ...this.form, id: saved.id, findingCode: saved.findingCode };
+        }),
+        switchMap((saved) =>
+          files.length ? this.screen.uploadEvidence(saved.id, files, { stage: 'Finding', captureDevice: 'Web', capturedBy: by }) : of(saved)
+        )
+      )
+      .subscribe({
+        next: (saved) => {
+          this.saving.set(false);
+          this.pending.set([]);
+          this.saved.emit(saved);
+        },
+        error: (e) => {
+          this.saving.set(false);
+          this.error.set(apiErrorMessage(e));
+        }
+      });
   }
 }

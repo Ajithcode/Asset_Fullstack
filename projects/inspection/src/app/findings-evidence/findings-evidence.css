@@ -62,3 +62,6 @@
 @media (max-width: 1500px) { .kpis-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1200px) { .ev-split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .kpis-6 { grid-template-columns: minmax(0, 1fr); } .ev-left .filters { flex-wrap: wrap; } }
+.lightbox { flex-direction: column; gap: 12px; }
+.ev-edit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 10px 12px; border-radius: 10px; background: #fff; max-width: 90vw; }
+.ev-edit .control { min-width: 220px; }

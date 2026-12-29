@@ -27,6 +27,7 @@ import { AuthService, pushToast } from 'shared-ui';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
 import { Checklist, Inspection, InspectionFinding, InspectionResponse } from '../shared/inspection.models';
 import { fmtDateTime, fmtTime, isoDay, pillClass } from '../shared/insp-utils';
+import { AssetInspectionStatus, InspectionScreensApi } from '../shared/inspection-screens-api';
 import { ExecTask, TaskRef, evaluateReading, isImage } from './exec-task';
 
 interface SectionView {
@@ -48,6 +49,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 })
 export class ExecutionPage {
   private readonly api = inject(InspectionApi);
+  private readonly screens = inject(InspectionScreensApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -91,6 +93,9 @@ export class ExecutionPage {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private resave = false;
   readonly now = signal(Date.now());
+  /** GET inspection-status for the selected inspection's asset: last inspection, overdue ones, open findings, calibration. */
+  readonly assetStatus = signal<AssetInspectionStatus | null>(null);
+  private statusFor = '';
 
   constructor() {
     for (const s of [this.inspections, this.findingsStore, this.api.tasks, this.api.checklists]) s.load();
@@ -99,6 +104,11 @@ export class ExecutionPage {
       const sel = this.selected();
       if (sel && sel.id !== untracked(this.workSig)?.id) untracked(() => this.adopt(sel));
       if (!sel) untracked(() => this.workSig.set(null));
+    });
+
+    effect(() => {
+      const code = this.selected()?.assetCode?.trim() ?? '';
+      untracked(() => this.loadAssetStatus(code));
     });
 
     const tick = setInterval(() => !this.paused && this.now.set(Date.now()), 1000);
@@ -394,5 +404,25 @@ export class ExecutionPage {
   private flash(msg: string): void {
     // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
     pushToast(msg);
+  }
+
+  /** Reads the asset's inspection status once per asset code (cleared for location inspections). */
+  private loadAssetStatus(code: string): void {
+    if (code === this.statusFor) return;
+    this.statusFor = code;
+    this.assetStatus.set(null);
+    if (!code) return;
+    this.screens.inspectionStatus([code]).subscribe({
+      next: (rows) => {
+        if (this.statusFor === code) this.assetStatus.set(rows.find((r) => r.assetId.toLowerCase() === code.toLowerCase()) ?? null);
+      },
+      error: () => undefined
+    });
+  }
+
+  /** Calibration line for the asset card: how many instruments are valid. */
+  calibrationLabel(s: AssetInspectionStatus): string {
+    const valid = s.calibration.filter((c) => c.valid).length;
+    return `${valid} of ${s.calibration.length} instrument${s.calibration.length === 1 ? '' : 's'} calibrated`;
   }
 }

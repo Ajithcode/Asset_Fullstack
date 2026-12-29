@@ -10,7 +10,7 @@
     </div>
     <div class="head-actions">
       <button type="button" class="btn btn-primary" (click)="startVerification()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>Start Verification</button>
-      <button type="button" class="btn btn-accent-outline" (click)="bulkVerify()"><lucide-icon [img]="icons.Layers" [size]="17"></lucide-icon>Bulk Verify</button>
+      <button type="button" class="btn btn-accent-outline" [disabled]="saving()" (click)="bulkVerify()"><lucide-icon [img]="icons.Layers" [size]="17"></lucide-icon>Bulk Verify</button>
       <button type="button" class="btn btn-accent-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
       <button type="button" class="btn btn-accent-outline" (click)="flash('Verification settings are managed by your administrator.')"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Settings</button>
     </div>
@@ -80,7 +80,7 @@
                   <td>{{ f.title }}</td>
                   <td>{{ f.correctiveAction || '—' }}</td>
                   <td>
-                    <span class="vpill" [class.vpill--done]="f.status === 'Closed'">{{ f.status === 'Closed' ? 'Closed' : 'Pending Verification' }}</span>
+                    <span class="vpill" [class.vpill--done]="f.status === 'Closed'">{{ f.status === 'Closed' ? 'Closed' : f.displayStatus || 'Pending Verification' }}</span>
                   </td>
                   <td class="nowrap"><span class="avatar">{{ initials(assigneeOf(f)) }}</span>{{ shortName(assigneeOf(f)) }}</td>
                   <td><button type="button" class="icon-btn eye" aria-label="View finding" (click)="view(f); $event.stopPropagation()"><lucide-icon [img]="icons.Eye" [size]="18"></lucide-icon></button></td>
@@ -138,6 +138,8 @@
               <dl class="kv">
                 <dt>Action</dt><dd>{{ s.correctiveAction || '—' }}</dd>
                 <dt>Assigned To</dt><dd>{{ assigneeOf(s) || '—' }}</dd>
+                <dt>Action Status</dt><dd>{{ s.actionStatusLabel || '—' }}</dd>
+                <dt>Completed</dt><dd>{{ fmtDateTime(s.actionCompletedAt) || '—' }}</dd>
                 <dt>Work Order</dt><dd>{{ s.workOrder || '—' }} {{ s.workOrderStatus }}</dd>
               </dl>
             }
@@ -145,7 +147,7 @@
               <h3 class="section-title">History</h3>
               <ul class="hist">
                 @for (a of selectedActivity(); track $index) {
-                  <li><span class="strong">{{ a.text }}</span><span class="muted">{{ a.by }} · {{ fmtDateTime(a.at) }}</span></li>
+                  <li><span class="strong">{{ a.text }}</span><span class="muted">{{ a.kind }} · {{ a.by }} · {{ fmtDateTime(a.at) }}</span></li>
                 }
               </ul>
               @if (!selectedActivity().length) { <div class="empty">No activity recorded.</div> }
@@ -153,7 +155,8 @@
             @default {
               <h3 class="section-title">Verification Details</h3>
               @if (!canVerify()) {
-                <div class="note">This finding is {{ s.status }}.@if (s.verifierName) { Verified by {{ s.verifierName }} on {{ fmtDateTime(s.verifierSignedAt) }}. }</div>
+                @let lastV = s.verifications?.at(-1);
+                <div class="note">This finding is {{ s.status }}.@if (lastV) { {{ resultLabel(lastV.result) }} by {{ lastV.verifiedBy }} on {{ fmtDateTime(lastV.verifiedAt) }}. }</div>
               }
               <fieldset class="fv-form" [disabled]="!canVerify()">
                 <div class="vf-grid">
@@ -187,8 +190,8 @@
                     }
                     <label class="thumb thumb--add">
                       <lucide-icon [img]="icons.Upload" [size]="22"></lucide-icon>
-                      <span>Add Photo / Video</span>
-                      <input type="file" accept="image/*,video/*" multiple hidden (change)="addEvidence($event)" />
+                      <span>{{ uploading() ? 'Uploading...' : 'Add Photo / Video' }}</span>
+                      <input type="file" accept=".jpg,.jpeg,.png,.webp,.mp4,.mov" multiple hidden [disabled]="uploading()" (change)="addEvidence($event)" />
                     </label>
                   </div>
                 </div>

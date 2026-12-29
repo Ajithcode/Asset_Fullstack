@@ -5,15 +5,22 @@ import {
   LucideAngularModule, CalendarDays, Check, CheckCircle, ChevronLeft, ChevronRight, CircleCheck, Clock, ClipboardCheck, Download, Eye,
   FileText, Info, Layers, Plus, Search, Settings, ShieldCheck, Upload, Wrench, X
 } from 'lucide-angular';
-import { AuthService } from 'shared-ui';
 import { DateScopeService, SiteScopeService } from 'shared-ui';
-import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
-import { InspectionFinding } from '../shared/inspection.models';
+import { FindingScreenApi, InspectionApi, apiErrorMessage, bulkMessage, pastIso } from '../shared/inspection-api';
+import { FindingEvidence, InspectionFinding } from '../shared/inspection.models';
+import { findingHistory } from '../findings/finding-history';
 import { Pager, downloadCsv, fmtDate, fmtDateTime, initials, isoDay } from '../shared/insp-utils';
 
 type ListTab = 'pending' | 'closed' | 'history';
 type PanelTab = 'Details' | 'Corrective Action' | 'Verification' | 'History';
 type Outcome = 'verified' | 'not' | 'partial';
+/** POST /verify `result` per outcome. */
+const RESULT: Record<Outcome, string> = { verified: 'Verified', not: 'NotVerified', partial: 'Partial' };
+
+/** Waiting for verification: action completed / Pending Verification, not closed. */
+function awaitingVerification(f: InspectionFinding): boolean {
+  return f.status !== 'Closed' && (f.status === 'Pending Verification' || f.actionStatus === 'Completed');
+}
 
 /** Inspection Findings - Verification: verify corrective actions and close (or reopen) findings. */
 @Component({
@@ -24,12 +31,12 @@ type Outcome = 'verified' | 'not' | 'partial';
 })
 export class FindingVerificationPage {
   private readonly api = inject(InspectionApi);
+  private readonly screen = inject(FindingScreenApi);
   /** Site chosen in the header */
   private readonly siteScope = inject(SiteScopeService);
 
   /** Date range chosen in the header: findings raised in it. */
   private readonly dateScope = inject(DateScopeService);
-  private readonly auth = inject(AuthService);
   readonly icons = {
     CalendarDays, Check, CheckCircle, ChevronLeft, ChevronRight, CircleCheck, Clock, ClipboardCheck, Download, Eye, FileText, Info,
     Layers, Plus, Search, Settings, ShieldCheck, Upload, Wrench, X
@@ -63,12 +70,22 @@ export class FindingVerificationPage {
   verifiedBy = '';
   verifiedAt = this.nowLocal();
   remarks = '';
+  /** Evidence ids uploaded (stage Verification) for the verification being recorded. */
   readonly addedEvidence = signal<string[]>([]);
+  readonly uploading = signal(false);
 
-  readonly pending = computed(() => this.scoped().filter((f) => f.status === 'Pending Verification'));
+  readonly pending = computed(() => this.scoped().filter(awaitingVerification));
   readonly closedList = computed(() => this.scoped().filter((f) => f.status === 'Closed'));
 
   readonly kpis = computed(() => {
+    // Server tiles (GET /summary) while the header is unscoped; otherwise count the scoped list.
+    const server = this.screen.summary()?.verification;
+    if (server) {
+      return {
+        total: server.totalFindings, done: server.actionsCompleted, pend: server.pendingVerification, closed: server.verifiedClosed,
+        rate: Math.round(server.verificationRate * 10) / 10, avg: Math.round((server.averageVerificationDays ?? 0) * 10) / 10
+      };
+    }
     const all = this.scoped();
     const closed = all.filter((f) => f.status === 'Closed').length;
     const pend = this.pending().length;
@@ -76,8 +93,8 @@ export class FindingVerificationPage {
     const total = all.length;
     const times: number[] = [];
     for (const f of all) {
-      const sub = [...(f.activity ?? [])].reverse().find((a) => /submitted for verification/i.test(a.text));
-      if (f.verifierSignedAt && sub) times.push((Date.parse(f.verifierSignedAt) - Date.parse(sub.at)) / 86400000);
+      const last = f.verifications?.at(-1);
+      if (last && f.actionCompletedAt) times.push((Date.parse(last.verifiedAt) - Date.parse(f.actionCompletedAt)) / 86400000);
     }
     const avg = times.filter((t) => t >= 0 && isFinite(t));
     return {
@@ -91,7 +108,7 @@ export class FindingVerificationPage {
   });
 
   readonly assignees = computed(() => {
-    const s = new Set<string>();
+    const s = new Set<string>(this.screen.options()?.assignees ?? []);
     this.findings.items().forEach((f) => (f.assignedTo || f.owner) && s.add(f.assignedTo || f.owner));
     return [...s].sort();
   });
@@ -117,18 +134,32 @@ export class FindingVerificationPage {
     return this.pager.slice(all);
   });
 
+  /** Verification records of the scoped findings (server `verifications`), newest first. */
   readonly history = computed(() =>
     this.scoped()
-      .flatMap((f) => (f.activity ?? []).filter((a) => /verif|reopen|sent back|closed/i.test(a.text)).map((a) => ({ ...a, code: f.findingCode })))
+      .flatMap((f) =>
+        (f.verifications ?? []).map((v) => ({
+          code: f.findingCode,
+          at: v.verifiedAt,
+          by: v.verifiedBy,
+          text: `${this.resultLabel(v.result)}${v.remarks ? `. ${v.remarks}` : ''}`
+        }))
+      )
       .sort((a, b) => b.at.localeCompare(a.at))
   );
 
   readonly selected = computed(() => this.scoped().find((f) => f.id === this.selectedId()) ?? null);
-  readonly selectedActivity = computed(() => [...(this.selected()?.activity ?? [])].sort((a, b) => b.at.localeCompare(a.at)));
-  readonly canVerify = computed(() => this.selected()?.status === 'Pending Verification');
+  /** GET /{id}/history for the History tab. */
+  readonly selectedActivity = findingHistory(() => this.selected(), (m) => this.flash(m)).entries;
+  readonly canVerify = computed(() => {
+    const f = this.selected();
+    return !!f && awaitingVerification(f);
+  });
 
   constructor() {
     this.api.findings.load();
+    this.screen.loadSummary();
+    this.screen.loadOptions();
     // a new header site resets paging and the bulk selection
     effect(() => {
       this.siteScope.selected();
@@ -143,6 +174,10 @@ export class FindingVerificationPage {
       const id = this.selectedId();
       if (this.tab() !== 'history' && rows.length && (!id || !rows.some((f) => f.id === id))) this.select(rows[0]!);
     });
+  }
+
+  resultLabel(result: string): string {
+    return this.screen.options()?.verificationResults.find((r) => r.value === result)?.label ?? result;
   }
 
   assigneeOf(f: InspectionFinding): string {
@@ -205,11 +240,11 @@ export class FindingVerificationPage {
   }
 
   currentUser(): string {
-    return this.auth.getUser()?.userName || this.auth.getUserEmail() || '';
+    return this.screen.currentUser();
   }
 
   verifiers(): string[] {
-    const s = new Set<string>(this.assignees());
+    const s = new Set<string>([...this.assignees(), ...(this.screen.options()?.owners ?? [])]);
     const me = this.currentUser();
     if (me) s.add(me);
     if (this.verifiedBy) s.add(this.verifiedBy);
@@ -243,58 +278,75 @@ export class FindingVerificationPage {
   }
 
   thumbs(f: InspectionFinding): { name: string; url: string | null; video: boolean }[] {
-    return [...(f.evidence ?? []), ...this.addedEvidence()].map((e) => ({
-      name: e,
-      url: /^(https?:|data:|\/|assets\/)/.test(e) && !/\.(mp4|mov|webm)$/i.test(e) ? e : null,
-      video: /\.(mp4|mov|webm)$/i.test(e)
+    return (f.evidenceItems ?? []).map((e: FindingEvidence) => ({
+      name: e.caption || e.fileName,
+      url: e.mediaType !== 'Video' && /^(https?:|data:|\/|assets\/)/.test(e.url) ? e.url : null,
+      video: e.mediaType === 'Video'
     }));
   }
 
+  /** Uploads after-action evidence (stage Verification); its ids go with the verification. */
   addEvidence(ev: Event): void {
     const input = ev.target as HTMLInputElement;
-    const names = Array.from(input.files ?? []).map((f) => f.name);
-    if (names.length) this.addedEvidence.update((a) => [...a, ...names]);
+    const files = Array.from(input.files ?? []).slice(0, 10);
     input.value = '';
+    const f = this.selected();
+    if (!f || !files.length) return;
+    const before = new Set((f.evidenceItems ?? []).map((e) => e.evidenceId));
+    this.uploading.set(true);
+    this.screen
+      .uploadEvidence(f.id, files, { stage: 'Verification', captureDevice: 'Web', capturedBy: this.verifiedBy || this.currentUser() })
+      .subscribe({
+        next: (saved) => {
+          this.uploading.set(false);
+          const added = (saved.evidenceItems ?? []).filter((e) => !before.has(e.evidenceId)).map((e) => e.evidenceId);
+          this.addedEvidence.update((a) => [...a, ...added]);
+          this.flash(`${files.length} file(s) uploaded.`);
+        },
+        error: (e) => {
+          this.uploading.set(false);
+          this.flash(apiErrorMessage(e));
+        }
+      });
   }
 
+  /** POST /{id}/verify */
   submit(): void {
     const f = this.selected();
     if (!f || !this.canVerify()) return;
     const o = this.outcome();
     if (o !== 'verified' && !this.remarks.trim()) return this.flash('Add remarks explaining why the finding is not fully verified.');
-    this.apply(f, o, this.verifiedBy || this.currentUser(), this.verifiedAt, this.remarks.trim(), this.addedEvidence(), (msg) => {
-      this.flash(msg);
-      this.remarks = '';
-      this.addedEvidence.set([]);
-    });
+    const by = this.verifiedBy || this.currentUser();
+    if (!by) return this.flash('Choose who verified the action.');
+    this.saving.set(true);
+    this.screen
+      .verify(f.id, { result: RESULT[o], verifiedBy: by, verifiedAt: pastIso(this.verifiedAt), remarks: this.remarks.trim(), evidenceIds: this.addedEvidence() })
+      .subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.remarks = '';
+          this.addedEvidence.set([]);
+          this.flash(o === 'verified' ? `${f.findingCode} verified and closed.` : `${f.findingCode} sent back for further action.`);
+        },
+        error: (e) => {
+          this.saving.set(false);
+          this.flash(apiErrorMessage(e));
+        }
+      });
   }
 
+  /** POST /bulk-verify (Verified, by the signed-in user, now). */
   bulkVerify(): void {
     const targets = this.pending().filter((f) => this.checked().has(f.id));
     if (!targets.length) return this.flash('Select pending findings to verify.');
     const by = this.currentUser();
-    targets.forEach((f) => this.apply(f, 'verified', by, this.nowLocal(), '', [], () => undefined));
-    this.checked.set(new Set());
-    this.flash(`${targets.length} finding(s) verified and closed.`);
-  }
-
-  private apply(f: InspectionFinding, o: Outcome, by: string, at: string, remarks: string, extra: string[], done: (msg: string) => void): void {
-    const iso = at ? new Date(at).toISOString() : new Date().toISOString();
-    const label = o === 'verified' ? 'Verified and closed' : o === 'not' ? 'Not verified, finding reopened' : 'Partially verified, more action required';
-    const text = remarks ? `${label}. ${remarks}` : label;
-    const record: InspectionFinding = {
-      ...f,
-      evidence: extra.length ? [...(f.evidence ?? []), ...extra] : f.evidence,
-      activity: [...(f.activity ?? []), { at: new Date().toISOString(), by: this.currentUser() || by || 'Unknown user', text }],
-      ...(o === 'verified'
-        ? { status: 'Closed', workflowStep: 'Closed', verifierName: by, verifierSignedAt: iso, signRemarks: remarks || f.signRemarks }
-        : { status: o === 'not' ? 'Open' : 'In Progress', workflowStep: o === 'not' ? 'Open' : 'Action' })
-    };
+    if (!by) return this.flash('Sign in again to record a verifier.');
     this.saving.set(true);
-    this.api.findings.save(record).subscribe({
-      next: () => {
+    this.screen.bulkVerify({ ids: targets.map((f) => f.id), result: 'Verified', verifiedBy: by, verifiedAt: new Date().toISOString() }).subscribe({
+      next: (rows) => {
         this.saving.set(false);
-        done(o === 'verified' ? `${f.findingCode} verified and closed.` : `${f.findingCode} sent back for further action.`);
+        this.checked.set(new Set());
+        this.flash(bulkMessage(rows, 'verified and closed', (id) => this.api.findings.byId(id)?.findingCode ?? id));
       },
       error: (e) => {
         this.saving.set(false);

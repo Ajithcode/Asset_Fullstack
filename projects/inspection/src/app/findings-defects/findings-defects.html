@@ -13,7 +13,7 @@
       <button type="button" class="btn btn-primary" (click)="drawerOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Add Finding / Defect</button>
       <button type="button" class="btn btn-accent-outline" (click)="bulkResolve()"><lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon>Bulk Update</button>
       <button type="button" class="btn btn-accent-outline" (click)="export()"><lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>Export</button>
-      <button type="button" class="btn btn-accent-outline" (click)="flash('Settings are managed by your administrator.')"><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Settings</button>
+      <button type="button" class="btn btn-accent-outline" (click)="settingsOpen.set(true)"><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Settings</button>
     </div>
   </header>
 
@@ -141,13 +141,14 @@
                 </div>
               </div>
 
-              <div class="lbl ev-title">Evidence ({{ s.evidence.length || 0 }})</div>
+              <div class="lbl ev-title">Evidence ({{ s.evidenceCount ?? selectedEvidence().length }})</div>
               <div class="evidence">
-                @for (e of s.evidence.slice(0, 2); track $index) {
-                  @if (isImage(e)) { <img class="thumb" [src]="e" alt="Evidence {{ $index + 1 }}" /> }
-                  @else { <div class="thumb tile"><lucide-icon [img]="icons.Image" [size]="20"></lucide-icon><span>{{ e.length > 18 ? e.slice(0, 16) + '…' : e }}</span></div> }
+                @for (e of selectedEvidence().slice(0, 2); track e.evidenceId) {
+                  @if (isImage(e)) { <img class="thumb" [src]="e.url" [alt]="e.caption || e.fileName" /> }
+                  @else { <div class="thumb tile" [title]="e.fileName"><lucide-icon [img]="icons.Image" [size]="20"></lucide-icon><span>{{ e.fileName.length > 18 ? e.fileName.slice(0, 16) + '…' : e.fileName }}</span></div> }
                 }
-                <button type="button" class="thumb add" (click)="drawerOpen.set(true)"><lucide-icon [img]="icons.Upload" [size]="24"></lucide-icon>Add Photo / File</button>
+                <label class="thumb add" [class.is-busy]="uploading()"><lucide-icon [img]="icons.Upload" [size]="24"></lucide-icon>{{ uploading() ? 'Uploading...' : 'Add Photo / File' }}
+                  <input type="file" accept=".jpg,.jpeg,.png,.webp,.mp4,.mov" multiple hidden [disabled]="uploading()" (change)="uploadEvidence($event)" /></label>
               </div>
 
               <div class="lbl ev-title">Description / Remarks</div>
@@ -158,14 +159,15 @@
               <div class="dd-grid">
                 <div><div class="lbl">Work Order</div><div class="val">{{ s.workOrder || '—' }}</div></div>
                 <div><div class="lbl">Work Order Status</div><div class="val">{{ s.workOrderStatus || '—' }}</div></div>
-                <div><div class="lbl">Workflow Step</div><div class="val">{{ s.workflowStep || '—' }}</div></div>
+                <div><div class="lbl">Action Status</div><div class="val">{{ s.actionStatusLabel || s.workflowStep || '—' }}</div></div>
+                <div><div class="lbl">Target Date</div><div class="val">{{ fmtDate(s.actionTargetDate || s.dueDate) || '—' }}</div></div>
                 <div><div class="lbl">Assigned To</div><div class="val">{{ s.assignedTo || s.owner || '—' }}</div></div>
               </div>
             }
             @case ('history') {
               <ul class="hist">
                 @for (a of selectedHistory(); track $index) {
-                  <li><span class="dot"></span><div><div>{{ a.text }}</div><div class="sub">{{ a.by }} · {{ fmtDateTime(a.at) }}</div></div></li>
+                  <li><span class="dot"></span><div><div>{{ a.text }}</div><div class="sub">{{ a.kind }} · {{ a.by }} · {{ fmtDateTime(a.at) }}</div></div></li>
                 } @empty { <li class="muted">No activity recorded.</li> }
               </ul>
             }
@@ -179,6 +181,12 @@
 
   @if (drawerOpen()) {
     <app-insp-finding-form-drawer [finding]="null" [people]="people()" (saved)="onSaved($event)" (closed)="drawerOpen.set(false)"></app-insp-finding-form-drawer>
+  }
+  @if (bulkOpen()) {
+    <app-insp-bulk-update-dialog [ids]="checkedList()" (done)="onBulkDone($event)" (closed)="bulkOpen.set(false)"></app-insp-bulk-update-dialog>
+  }
+  @if (settingsOpen()) {
+    <app-insp-master-dialog heading="Defect and Failure Reason Settings" [masters]="defectMasters" (notify)="flash($event)" (closed)="settingsOpen.set(false)"></app-insp-master-dialog>
   }
   @if (toast(); as t) { <div class="toast">{{ t }}</div> }
 </section>

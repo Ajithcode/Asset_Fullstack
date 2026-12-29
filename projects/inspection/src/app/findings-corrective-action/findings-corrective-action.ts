@@ -31,41 +31,59 @@ import {
   X
 } from 'lucide-angular';
 import { DateScopeService, SiteScopeService } from 'shared-ui';
-import { InspectionApi } from '../shared/inspection-api';
-import { InspectionFinding } from '../shared/inspection.models';
+import { CorrectiveActionRequest, FindingScreenApi, InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { FindingEvidence, InspectionFinding } from '../shared/inspection.models';
 import { downloadCsv, fmtDate, fmtDateTime, initials, isoDay } from '../shared/insp-utils';
-import { defectPriority } from '../findings-defects/findings-defects';
+import { BulkUpdateDialog } from '../findings/bulk-update-dialog';
+import { findingHistory } from '../findings/finding-history';
 
 type ListTab = 'findings' | 'actions' | 'tracker';
 type PanelTab = 'details' | 'action' | 'progress' | 'history';
 type ActionStatus = 'Open' | 'In Progress' | 'Completed';
 
+/** Action stages; `status` is what POST /corrective-action/status takes (Verified comes from verification). */
 const STAGES = [
-  { label: 'Initiated', status: 'Open', step: 'Open' },
-  { label: 'In Progress', status: 'In Progress', step: 'Action' },
-  { label: 'Completed', status: 'Pending Verification', step: 'Verify' },
-  { label: 'Verified', status: 'Closed', step: 'Closed' }
+  { label: 'Initiated', status: 'Open' },
+  { label: 'In Progress', status: 'In Progress' },
+  { label: 'Completed', status: 'Completed' },
+  { label: 'Verified', status: '' }
 ] as const;
+const STAGE_OF: Record<string, number> = { Initiated: 0, 'In Progress': 1, Completed: 2, Verified: 3 };
+const ACTION_TYPES = ['Repair / Replace', 'Adjust / Calibrate', 'Clean / Lubricate', 'Inspect / Test', 'Training', 'Procedure Update', 'Other'];
 
-/** Stage index 0-3 of a finding's corrective action. */
+/** Stage index 0-3 of a finding's corrective action (server `actionStatus`, else derived from the status). */
 export function actionStage(f: InspectionFinding): number {
+  if (f.actionStatus && f.actionStatus in STAGE_OF) return STAGE_OF[f.actionStatus]!;
   return f.status === 'Closed' ? 3 : f.status === 'Pending Verification' ? 2 : f.status === 'In Progress' ? 1 : 0;
 }
 
 export function actionStatus(f: InspectionFinding): ActionStatus {
+  const l = f.actionStatusLabel;
+  if (l === 'Open' || l === 'In Progress' || l === 'Completed') return l;
   const s = actionStage(f);
   return s >= 2 ? 'Completed' : s === 1 ? 'In Progress' : 'Open';
+}
+
+/** Action priority (server), else the finding's priority. */
+export function actionPriority(f: InspectionFinding): string {
+  return f.actionPriority || f.priority || '';
+}
+
+/** Target date of the action, else the finding's due date. */
+export function actionTarget(f: InspectionFinding): string | null {
+  return f.actionTargetDate || f.dueDate || null;
 }
 
 /** Inspection Findings – Corrective Action: define, assign, track and close corrective actions. */
 @Component({
   selector: 'app-insp-findings-corrective-action',
-  imports: [FormsModule, RouterLink, LucideAngularModule],
+  imports: [FormsModule, RouterLink, LucideAngularModule, BulkUpdateDialog],
   templateUrl: './findings-corrective-action.html',
   styleUrls: ['../shared/insp-page.css', './findings-corrective-action.css']
 })
 export class FindingCorrectiveActionPage {
   private readonly api = inject(InspectionApi);
+  private readonly screen = inject(FindingScreenApi);
   /** Site chosen in the header */
   private readonly siteScope = inject(SiteScopeService);
 
@@ -78,13 +96,15 @@ export class FindingCorrectiveActionPage {
   readonly fmtDate = fmtDate;
   readonly fmtDateTime = fmtDateTime;
   readonly initials = initials;
-  readonly defectPriority = defectPriority;
+  readonly actionPriority = actionPriority;
+  readonly actionTarget = actionTarget;
   readonly actionStatus = actionStatus;
   readonly actionStage = actionStage;
   readonly stages = STAGES;
   readonly today = isoDay(new Date());
-  readonly actionTypes = ['Repair / Replace', 'Inspect / Test', 'Clean / Maintain', 'Calibrate / Adjust', 'Other'];
-  readonly priorities = ['High', 'Medium', 'Low'];
+  /** Picker values from GET /form-options. */
+  readonly actionTypes = computed(() => this.screen.options()?.actionTypes ?? ACTION_TYPES);
+  readonly priorities = computed(() => this.screen.options()?.priorities ?? ['Critical', 'High', 'Medium', 'Low']);
   readonly pageSizes = [5, 8, 10, 25];
   readonly tabs: { id: ListTab; label: string; icon: typeof List }[] = [
     { id: 'findings', label: 'Findings', icon: List },
@@ -113,6 +133,8 @@ export class FindingCorrectiveActionPage {
   readonly menuOpen = signal(false);
   readonly modalOpen = signal(false);
   readonly remarkOpen = signal(false);
+  readonly bulkOpen = signal(false);
+  readonly saving = signal(false);
   readonly toast = signal<string | null>(null);
   private toastTimer?: ReturnType<typeof setTimeout>;
   remark = '';
@@ -122,10 +144,12 @@ export class FindingCorrectiveActionPage {
   newDesc = '';
   newAssignee = '';
   newDate = '';
-  newType = this.actionTypes[0]!;
+  newType = ACTION_TYPES[0]!;
 
   constructor() {
     this.api.findings.load();
+    this.screen.loadOptions();
+    this.screen.loadSummary();
     // a new header site resets paging and the bulk selection
     effect(() => {
       this.siteScope.selected();
@@ -156,21 +180,31 @@ export class FindingCorrectiveActionPage {
   }
 
   priorityClass(p: string): string {
-    return p === 'High' ? 'pr pr--high' : p === 'Medium' ? 'pr pr--med' : 'pr pr--low';
+    return p === 'High' || p === 'Critical' ? 'pr pr--high' : p === 'Medium' ? 'pr pr--med' : 'pr pr--low';
   }
 
   isOverdue(f: InspectionFinding): boolean {
-    return f.status !== 'Closed' && !!f.dueDate && f.dueDate.slice(0, 10) < this.today;
+    const t = actionTarget(f);
+    if (actionStage(f) < 2 && t) return t.slice(0, 10) < this.today;
+    return typeof f.isOverdue === 'boolean' ? f.isOverdue && actionStage(f) < 2 : false;
   }
 
-  readonly withAction = computed(() => this.scoped().filter((f) => !!f.correctiveAction));
+  readonly withAction = computed(() => this.scoped().filter((f) => f.hasCorrectiveAction ?? !!f.correctiveAction));
 
   readonly kpis = computed(() => {
+    // Server tiles (GET /summary) while the header is unscoped; otherwise count the scoped list.
+    const server = this.screen.summary()?.correctiveActions;
+    if (server) {
+      return {
+        total: server.totalFindings, open: server.open, progress: server.inProgress, completed: server.completed,
+        avg: (server.averageClosureDays ?? 0).toFixed(1), onTime: server.onTimeClosurePercent.toFixed(1)
+      };
+    }
     const acts = this.withAction();
     const st = (s: ActionStatus) => acts.filter((f) => actionStatus(f) === s).length;
-    const done = acts.filter((f) => f.status === 'Closed' && f.createdAt && f.updatedAt);
-    const days = done.map((f) => (Date.parse(f.updatedAt!) - Date.parse(f.createdAt!)) / 86400000).filter((d) => d >= 0);
-    const onTime = done.filter((f) => f.dueDate && f.updatedAt!.slice(0, 10) <= f.dueDate.slice(0, 10)).length;
+    const done = acts.filter((f) => f.actionCompletedAt && (f.actionCreatedAt || f.createdAt));
+    const days = done.map((f) => (Date.parse(f.actionCompletedAt!) - Date.parse((f.actionCreatedAt || f.createdAt)!)) / 86400000).filter((d) => d >= 0);
+    const onTime = done.filter((f) => actionTarget(f) && f.actionCompletedAt!.slice(0, 10) <= actionTarget(f)!.slice(0, 10)).length;
     return {
       total: this.scoped().length,
       open: st('Open'),
@@ -189,7 +223,7 @@ export class FindingCorrectiveActionPage {
     const pr = this.priority();
     return this.base().filter((f) => {
       if (st && actionStatus(f) !== st) return false;
-      if (pr && defectPriority(f) !== pr) return false;
+      if (pr && actionPriority(f) !== pr) return false;
       if (!q) return true;
       return [f.findingCode, f.title, f.assetCode, f.assetName, f.correctiveAction, this.assignee(f)].some((x) => (x ?? '').toLowerCase().includes(q));
     });
@@ -231,25 +265,29 @@ export class FindingCorrectiveActionPage {
 
   readonly selected = computed(() => this.scoped().find((f) => f.id === this.selectedId()) ?? null);
   readonly allChecked = computed(() => this.rows().length > 0 && this.rows().every((f) => this.checked().has(f.id)));
-  readonly history = computed(() => [...(this.selected()?.activity ?? [])].sort((a, b) => b.at.localeCompare(a.at)));
+  /** GET /{id}/history for the History tab. */
+  readonly history = findingHistory(() => this.selected(), (m) => this.flash(m)).entries;
+  readonly selectedEvidence = computed<FindingEvidence[]>(() => this.selected()?.evidenceItems ?? []);
   readonly people = computed(() => {
-    const s = new Set<string>();
+    const s = new Set<string>(this.screen.options()?.assignees ?? []);
     this.findings.items().forEach((f) => { if (f.owner) s.add(f.owner); if (f.assignedTo) s.add(f.assignedTo); });
     return [...s].sort();
   });
-  readonly withoutAction = computed(() => this.findings.items().filter((f) => !f.correctiveAction && f.status !== 'Closed'));
+  /** Open findings with no action yet (GET /form-options), for the Add Corrective Action modal. */
+  readonly withoutAction = computed(() => {
+    const server = this.screen.options()?.findingsWithoutAction;
+    if (server) return server.map((o) => ({ id: o.id, findingCode: o.findingCode, title: o.title }));
+    return this.findings.items().filter((f) => !(f.hasCorrectiveAction ?? !!f.correctiveAction) && f.status !== 'Closed');
+  });
 
-  /** Date shown under a step: creation for the first, last update for the current stage. */
+  /** Date shown under a step, from the action's own timestamps. */
   stepDate(f: InspectionFinding, i: number): string {
-    const cur = actionStage(f);
-    if (i === 0) return f.createdAt ? fmtDate(f.createdAt).replace(/ \d{4}$/, '') : '';
-    return i === cur && f.updatedAt ? fmtDate(f.updatedAt).replace(/ \d{4}$/, '') : '';
+    const at = [f.actionCreatedAt, f.actionStartedAt, f.actionCompletedAt, f.closedAt][i];
+    return at ? fmtDate(at).replace(/ \d{4}$/, '') : '';
   }
 
   actionTypeOf(f: InspectionFinding): string {
-    if (f.actionType) return f.actionType;
-    const t = (f.correctiveAction ?? '').toLowerCase();
-    return /replace|repair|fix/.test(t) ? this.actionTypes[0]! : /inspect|test|verify/.test(t) ? this.actionTypes[1]! : /clean|lubric|service/.test(t) ? this.actionTypes[2]! : /calibrat|adjust|tighten/.test(t) ? this.actionTypes[3]! : this.actionTypes[4]!;
+    return f.actionType || '';
   }
 
   setTab(t: ListTab): void {
@@ -298,24 +336,39 @@ export class FindingCorrectiveActionPage {
     this.remarkOpen.set(false);
   }
 
-  private log(f: InspectionFinding, text: string): InspectionFinding['activity'] {
-    return [...(f.activity ?? []), { at: new Date().toISOString(), by: 'You', text }];
+  private done(msg: string, after?: () => void): { next: () => void; error: (e: unknown) => void } {
+    this.saving.set(true);
+    return {
+      next: () => {
+        this.saving.set(false);
+        after?.();
+        this.flash(msg);
+      },
+      error: (e) => {
+        this.saving.set(false);
+        this.flash(apiErrorMessage(e));
+      }
+    };
   }
 
-  /** Edits to the selected action's fields. */
-  update(f: InspectionFinding, patch: Partial<InspectionFinding>, note: string): void {
-    this.findings.save({ id: f.id, ...patch, activity: this.log(f, note) }).subscribe();
+  /** PUT /{id}/corrective-action: edits to the selected action's fields. */
+  update(f: InspectionFinding, body: CorrectiveActionRequest, note: string): void {
+    if (!(f.hasCorrectiveAction ?? !!f.correctiveAction)) return this.flash('Add a corrective action to this finding first.');
+    this.screen.updateAction(f.id, body).subscribe(this.done(`${f.findingCode}: ${note}.`));
   }
 
   setPriority(f: InspectionFinding, p: string): void {
-    this.update(f, { severity: p }, `Priority changed to ${p}`);
+    this.update(f, { priority: p }, `priority changed to ${p}`);
   }
 
+  /** POST /{id}/corrective-action/status; Verified is set by verification. */
   setStage(f: InspectionFinding, i: number): void {
-    const s = STAGES[i]!;
-    this.update(f, { status: s.status, workflowStep: s.step }, `Action status changed to ${s.label}`);
     this.menuOpen.set(false);
-    this.flash(`${f.findingCode} → ${s.label}.`);
+    const s = STAGES[i]!;
+    if (!(f.hasCorrectiveAction ?? !!f.correctiveAction)) return this.flash('Add a corrective action to this finding first.');
+    if (i === actionStage(f)) return;
+    if (!s.status) return this.flash('Actions are verified on the Findings – Verification page.');
+    this.screen.setActionStatus(f.id, s.status).subscribe(this.done(`${f.findingCode} → ${s.label}.`));
   }
 
   advance(f: InspectionFinding): void {
@@ -324,60 +377,85 @@ export class FindingCorrectiveActionPage {
     this.setStage(f, cur + 1);
   }
 
-  bulkUpdate(): void {
-    const ids = [...this.checked()];
-    if (!ids.length) return this.flash('Select actions with the checkboxes first.');
-    ids.forEach((id) => {
-      const f = this.findings.items().find((x) => x.id === id);
-      if (f && actionStage(f) < 3) this.setStage(f, actionStage(f) + 1);
-    });
-    this.checked.set(new Set());
-    this.flash(`${ids.length} action(s) advanced.`);
+  /** DELETE /{id}/corrective-action (not once Completed or Verified). */
+  removeAction(f: InspectionFinding): void {
+    this.menuOpen.set(false);
+    this.screen.deleteAction(f.id).subscribe(this.done(`Corrective action removed from ${f.findingCode}.`));
   }
 
+  checkedList(): string[] {
+    return [...this.checked()];
+  }
+
+  /** POST /bulk-update for the checked findings. */
+  bulkUpdate(): void {
+    if (!this.checked().size) return this.flash('Select actions with the checkboxes first.');
+    this.bulkOpen.set(true);
+  }
+
+  onBulkDone(message: string): void {
+    this.bulkOpen.set(false);
+    this.checked.set(new Set());
+    this.flash(message);
+  }
+
+  /** POST /{id}/remarks */
   addRemark(f: InspectionFinding): void {
     const t = this.remark.trim();
     if (!t) return;
-    this.update(f, {}, `Remark: ${t}`);
-    this.remark = '';
-    this.remarkOpen.set(false);
-    this.flash('Remark added.');
+    this.screen.addRemark(f.id, t).subscribe(
+      this.done('Remark added.', () => {
+        this.remark = '';
+        this.remarkOpen.set(false);
+      })
+    );
   }
 
+  /** Multipart POST /{id}/evidence */
   addEvidence(f: InspectionFinding, ev: Event): void {
-    const files = Array.from((ev.target as HTMLInputElement).files ?? []);
-    for (const file of files) {
-      const r = new FileReader();
-      r.onload = () => this.update(f, { evidence: [...(this.findings.items().find((x) => x.id === f.id)?.evidence ?? []), String(r.result)] }, `Evidence added: ${file.name}`);
-      r.readAsDataURL(file);
-    }
-    (ev.target as HTMLInputElement).value = '';
-    if (files.length) this.flash(`${files.length} file(s) attached.`);
+    const input = ev.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length) return;
+    this.screen
+      .uploadEvidence(f.id, files.slice(0, 10), { stage: 'Finding', captureDevice: 'Web', capturedBy: this.screen.currentUser() })
+      .subscribe(this.done(`${Math.min(files.length, 10)} file(s) attached.`));
+  }
+
+  isImage(e: FindingEvidence): boolean {
+    return e.mediaType !== 'Video' && /^(https?:|data:image|\/)/i.test(e.url);
   }
 
   openModal(): void {
+    this.screen.loadOptions(true);
     this.newFinding = this.withoutAction()[0]?.id ?? '';
     this.newDesc = '';
     this.newAssignee = '';
     this.newDate = '';
-    this.newType = this.actionTypes[0]!;
+    this.newType = this.actionTypes()[0] ?? '';
     this.modalOpen.set(true);
   }
 
+  /** POST /{id}/corrective-action */
   saveNew(): void {
-    const f = this.findings.items().find((x) => x.id === this.newFinding);
+    const id = this.newFinding || this.withoutAction()[0]?.id;
+    const f = this.withoutAction().find((x) => x.id === id);
     if (!f) return this.flash('Pick a finding.');
     if (!this.newDesc.trim()) return this.flash('Action description is required.');
-    this.update(f, {
-      correctiveAction: this.newDesc.trim(),
-      actionType: this.newType,
-      assignedTo: this.newAssignee || f.assignedTo,
-      dueDate: this.newDate || f.dueDate
-    }, 'Corrective action defined');
-    this.modalOpen.set(false);
-    this.selectedId.set(f.id);
-    this.setTab('actions');
-    this.flash(`Corrective action added to ${f.findingCode}.`);
+    this.screen
+      .addAction(f.id, {
+        description: this.newDesc.trim(),
+        actionType: this.newType || undefined,
+        assignedTo: this.newAssignee || undefined,
+        targetDate: this.newDate || undefined
+      })
+      .subscribe(
+        this.done(`Corrective action added to ${f.findingCode}.`, () => {
+          this.modalOpen.set(false);
+          this.selectedId.set(f.id);
+          this.setTab('actions');
+        })
+      );
   }
 
   export(): void {
@@ -386,8 +464,8 @@ export class FindingCorrectiveActionPage {
       Finding: f.title,
       'Corrective Action': f.correctiveAction,
       'Assigned To': this.assignee(f),
-      Priority: defectPriority(f),
-      'Target Date': f.dueDate ?? '',
+      Priority: actionPriority(f),
+      'Target Date': actionTarget(f) ?? '',
       Status: actionStatus(f)
     }));
     if (!rows.length) return this.flash('Nothing to export.');

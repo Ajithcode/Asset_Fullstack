@@ -34,6 +34,7 @@ import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
 import { InspectionFinding } from '../shared/inspection.models';
 import { Pager, downloadCsv, fmtDateTime, initials, pillClass } from '../shared/insp-utils';
 import { StampSeal } from '../signatures-stamps/stamp-seal';
+import { findingHistory } from '../findings/finding-history';
 import { printElement } from '../checklists/checklist-utils';
 
 type SignState = 'Signed' | 'Partial' | 'Pending';
@@ -156,6 +157,8 @@ export class FindingSignoffPage implements OnInit {
   });
 
   readonly selected = computed(() => this.store.items().find((f) => f.id === this.selectedId()) ?? this.filtered().at(0) ?? null);
+  /** GET /api/inspection-findings/{id}/history for the History tab. */
+  readonly history = findingHistory(() => this.selected(), (m) => this.flash(m)).entries;
 
   readonly allChecked = computed(() => {
     const page = this.pager.slice(this.filtered());

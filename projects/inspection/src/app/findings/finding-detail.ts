@@ -2,10 +2,12 @@ import { Component, computed, inject, input, output, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, Check, Ellipsis, ExternalLink, Image, Info, X } from 'lucide-angular';
+import { Observable, of, switchMap } from 'rxjs';
 import { AuthService } from 'shared-ui';
-import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
-import { InspectionFinding } from '../shared/inspection.models';
+import { FindingScreenApi, InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { FindingEvidence, InspectionFinding } from '../shared/inspection.models';
 import { fmtDate, fmtDateTime, initials, isoDay, pillClass } from '../shared/insp-utils';
+import { findingHistory } from './finding-history';
 
 type Tab = 'Overview' | 'Actions' | 'Activity';
 
@@ -24,6 +26,7 @@ const WO_STATUSES = ['Not Created', 'Open', 'In Progress', 'On Hold', 'Completed
 })
 export class FindingDetail {
   private readonly api = inject(InspectionApi);
+  private readonly screen = inject(FindingScreenApi);
   private readonly auth = inject(AuthService);
 
   readonly finding = input.required<InspectionFinding>();
@@ -59,20 +62,28 @@ export class FindingDetail {
   readonly advanceLabel = computed(() => ADVANCE_LABEL[this.stepIndex()] ?? '');
   readonly overdue = computed(() => {
     const f = this.finding();
+    if (typeof f.isOverdue === 'boolean') return f.isOverdue;
     return f.status !== 'Closed' && !!f.dueDate && f.dueDate.slice(0, 10) < isoDay(new Date());
   });
-  readonly activity = computed(() => [...(this.finding().activity ?? [])].sort((a, b) => b.at.localeCompare(a.at)));
+  /** GET /{id}/history (activity, remarks, verifications). */
+  readonly activity = findingHistory(() => this.finding(), (m) => this.notify.emit(m)).entries;
+  readonly allEvidence = computed<FindingEvidence[]>(() => this.finding().evidenceItems ?? []);
   readonly evidence = computed(() => {
-    const all = this.finding().evidence ?? [];
+    const all = this.allEvidence();
     return this.showAllEvidence() ? all : all.slice(0, 2);
   });
 
-  isImage(src: string): boolean {
-    return src.startsWith('data:image') || /^https?:\/\//i.test(src);
+  hasAction(f: InspectionFinding): boolean {
+    return f.hasCorrectiveAction ?? !!f.correctiveAction?.trim();
   }
 
-  evidenceLabel(src: string): string {
-    return src.length > 28 ? `${src.slice(0, 26)}…` : src;
+  isImage(e: FindingEvidence): boolean {
+    return e.mediaType !== 'Video' && /^(https?:|data:image|\/)/i.test(e.url);
+  }
+
+  evidenceLabel(e: FindingEvidence): string {
+    const n = e.caption || e.fileName;
+    return n.length > 28 ? `${n.slice(0, 26)}…` : n;
   }
 
   setTab(t: Tab): void {
@@ -98,27 +109,41 @@ export class FindingDetail {
     return true;
   }
 
+  /**
+   * Next step through the workflow routes: corrective-action status (In Progress, Completed = Pending Verification)
+   * and POST /verify for closing. Without an action, starting work is a plain status change.
+   */
   advance(): void {
     const f = this.finding();
     const i = this.stepIndex();
     if (i >= WORKFLOW.length - 1) return;
     const next = WORKFLOW[i + 1]!;
-    if (next === 'Verify' && !f.correctiveAction?.trim()) {
+    if (next === 'Verify' && !this.hasAction(f)) {
       this.notify.emit('Record the corrective action before submitting for verification.');
       this.setTab('Actions');
       return;
     }
-    const text =
-      next === 'Action' ? 'Corrective action started' : next === 'Verify' ? 'Submitted for verification' : 'Verified and closed';
-    this.update({ workflowStep: next, status: STATUS_FOR[next]! }, text, `Finding moved to ${next}.`);
+    if (next === 'Closed') {
+      const by = this.screen.currentUser();
+      if (!by) return this.notify.emit('Sign in again to record a verifier.');
+      return this.run(this.screen.verify(f.id, { result: 'Verified', verifiedBy: by, verifiedAt: new Date().toISOString() }), 'Finding verified and closed.');
+    }
+    if (this.hasAction(f)) {
+      return this.run(this.screen.setActionStatus(f.id, next === 'Action' ? 'In Progress' : 'Completed'), `Finding moved to ${next}.`);
+    }
+    this.update({ workflowStep: next, status: STATUS_FOR[next]! }, 'Corrective action started', `Finding moved to ${next}.`);
   }
 
   stepBack(): void {
+    const f = this.finding();
     const i = this.stepIndex();
     if (i <= 0) return;
     const prev = WORKFLOW[i - 1]!;
     const closed = WORKFLOW[i] === 'Closed';
     const step = closed ? 'Action' : prev;
+    if (!closed && this.hasAction(f)) {
+      return this.run(this.screen.setActionStatus(f.id, step === 'Action' ? 'In Progress' : 'Open', 'Sent back'), `Finding sent back to ${step}.`);
+    }
     this.update(
       { workflowStep: step, status: STATUS_FOR[step]! },
       closed ? 'Finding reopened' : `Sent back to ${step}`,
@@ -140,25 +165,49 @@ export class FindingDetail {
     );
   }
 
+  /**
+   * Corrective action through POST/PUT /{id}/corrective-action; the finding's own due date and work-order status
+   * are saved on the finding afterwards when they changed.
+   */
   saveAction(): void {
+    const f = this.finding();
     const a = this.actionForm;
-    this.update(
-      {
-        correctiveAction: a.correctiveAction.trim(),
-        assignedTo: a.assignedTo,
-        dueDate: a.dueDate || null,
-        workOrder: a.workOrder.trim(),
-        workOrderStatus: a.workOrderStatus
-      },
-      'Corrective action updated',
+    const description = a.correctiveAction.trim();
+    if (!description) return this.notify.emit('Describe the corrective action.');
+    const body = { description, assignedTo: a.assignedTo, workOrder: a.workOrder.trim() };
+    const action$ = this.hasAction(f) ? this.screen.updateAction(f.id, body) : this.screen.addAction(f.id, body);
+    const dueChanged = (a.dueDate || null) !== (f.dueDate ? f.dueDate.slice(0, 10) : null);
+    const woChanged = a.workOrderStatus !== (f.workOrderStatus ?? '');
+    this.run(
+      action$.pipe(
+        switchMap((saved) =>
+          dueChanged || woChanged ? this.api.findings.save({ ...saved, dueDate: a.dueDate || null, workOrderStatus: a.workOrderStatus }) : of(saved)
+        )
+      ),
       'Corrective action saved.'
     );
   }
 
+  /** POST /{id}/remarks */
   addComment(): void {
     const text = this.comment.trim();
     if (!text) return;
-    this.update({}, text, 'Comment added.', () => (this.comment = ''));
+    this.run(this.screen.addRemark(this.finding().id, text), 'Comment added.', () => (this.comment = ''));
+  }
+
+  private run(call: Observable<unknown>, message: string, done?: () => void): void {
+    this.saving.set(true);
+    call.subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.notify.emit(message);
+        done?.();
+      },
+      error: (e) => {
+        this.saving.set(false);
+        this.notify.emit(apiErrorMessage(e));
+      }
+    });
   }
 
   private update(changes: Partial<InspectionFinding>, activityText: string, message: string, done?: () => void): void {

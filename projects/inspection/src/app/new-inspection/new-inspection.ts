@@ -15,6 +15,7 @@ import {
   X
 } from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { InspectionScreensApi, mergeValues } from '../shared/inspection-screens-api';
 import { Checklist, Inspection, InspectionResponse, InspectionTask, SignOffStep } from '../shared/inspection.models';
 import { fmtDate, pillClass } from '../shared/insp-utils';
 
@@ -80,14 +81,33 @@ function shortType(name: string): string {
 })
 export class NewInspectionPage {
   private readonly api = inject(InspectionApi);
+  private readonly screens = inject(InspectionScreensApi);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
   readonly icons = { ArrowLeft, ArrowRight, Check, ClipboardList, Lightbulb, Paperclip, Save, X };
   readonly steps = STEPS;
-  readonly priorities = ['Critical', 'High', 'Medium', 'Low'];
-  readonly triggers = ['Scheduled', 'Manual', 'Event'];
-  readonly categories = ['Internal', 'External', 'Regulatory', 'Third-party'];
+  // Picker values from GET inspections/form-options (the values the inspection API validates); built-in lists until it answers.
+  get priorities(): string[] {
+    return this.screens.inspectionOptions()?.priorities ?? ['Critical', 'High', 'Medium', 'Low'];
+  }
+  get triggers(): string[] {
+    return this.screens.inspectionOptions()?.triggers ?? ['Scheduled', 'Manual', 'Event-based'];
+  }
+  get categories(): string[] {
+    return this.screens.inspectionOptions()?.categories ?? ['Internal', 'External', 'Statutory', 'Third-party'];
+  }
+  get referenceStandards(): string[] {
+    return this.screens.inspectionOptions()?.referenceStandards ?? [];
+  }
+  /** Description limit the API enforces. */
+  get descriptionMax(): number {
+    return this.screens.inspectionOptions()?.descriptionMaxLength || 1000;
+  }
+  /** How the reference is generated, e.g. "INS-2026-NNNN (generated on save)". */
+  get referenceFormat(): string {
+    return this.screens.inspectionOptions()?.referenceFormat ?? '';
+  }
   readonly fmtDate = fmtDate;
   readonly pillClass = pillClass;
 
@@ -116,6 +136,7 @@ export class NewInspectionPage {
 
   constructor() {
     for (const s of [this.inspections, this.types, this.checklists, this.plans, this.api.tasks, this.api.signatures, this.api.calendars]) s.load();
+    this.screens.loadInspectionOptions();
 
     // Reopen a draft once the inspections have loaded
     effect(() => {
@@ -126,14 +147,17 @@ export class NewInspectionPage {
 
   // ===== Options built from loaded data =====
   readonly activeTypes = computed(() => this.types.items().filter((t) => t.isActive !== false));
-  readonly sites = computed(() => uniq([...this.inspections.items().map((i) => i.siteName), ...this.api.calendars.items().map((c) => c.siteName)]));
-  readonly departments = computed(() => uniq(this.inspections.items().map((i) => i.department)));
+  readonly sites = computed(() =>
+    uniq([...this.inspections.items().map((i) => i.siteName), ...this.api.calendars.items().map((c) => c.siteName), ...(this.screens.inspectionOptions()?.sites ?? [])])
+  );
+  readonly departments = computed(() => mergeValues(this.screens.inspectionOptions()?.departments ?? [], uniq(this.inspections.items().map((i) => i.department))));
   readonly teams = computed(() => uniq(this.inspections.items().map((i) => i.assignedTeam)));
   readonly people = computed(() =>
     uniq([
       ...this.inspections.items().map((i) => i.assignedTo),
       ...this.plans.items().map((p) => p.inspectorName),
-      ...this.api.signatures.items().map((s) => s.user)
+      ...this.api.signatures.items().map((s) => s.user),
+      ...(this.screens.inspectionOptions()?.assignees ?? [])
     ])
   );
   readonly taskByCode = computed(() => new Map(this.api.tasks.items().map((t) => [t.taskCode, t] as const)));

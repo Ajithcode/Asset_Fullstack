@@ -24,6 +24,7 @@ import {
   Wrench
 } from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
+import { InspectionScreensApi } from '../shared/inspection-screens-api';
 import { Inspection, InspectionFinding } from '../shared/inspection.models';
 import { OverviewCalendar, inspectionDay } from './overview-calendar';
 import { Pager, downloadCsv, fmtDate, fmtTime, initials, isoDay, pillClass } from '../shared/insp-utils';
@@ -49,6 +50,8 @@ function uniq(values: (string | null | undefined)[]): string[] {
 export class OverviewPage {
   private readonly api = inject(InspectionApi);
   private readonly router = inject(Router);
+  /** Server inspection summary (GET inspections/summary) — its dueToday feeds the Scheduled tile caption. */
+  readonly screens = inject(InspectionScreensApi);
 
   readonly icons = {
     Box, Calendar, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CirclePlay, ClipboardList, Download,
@@ -80,6 +83,7 @@ export class OverviewPage {
     this.inspections.load();
     this.findings.load();
     this.api.plans.load();
+    this.screens.refreshInspectionSummary();
   }
 
   /** Status shown in the register: scheduled inspections past their due date read as Overdue. */

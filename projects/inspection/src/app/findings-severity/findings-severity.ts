@@ -6,58 +6,47 @@ import {
   Funnel, Layers, LayoutGrid, ListChecks, Plus, Search, Settings, TriangleAlert, X
 } from 'lucide-angular';
 import { DateScopeService, SiteScopeService } from 'shared-ui';
-import { InspectionApi } from '../shared/inspection-api';
-import { InspectionFinding } from '../shared/inspection.models';
+import { FindingScreenApi, InspectionApi } from '../shared/inspection-api';
+import { FindingPriorityLevel, FindingSeverityLevel, InspectionFinding } from '../shared/inspection.models';
 import { Pager, downloadCsv, fmtDate, isoDay, pillClass } from '../shared/insp-utils';
 import { FindingFormDrawer } from '../findings/finding-form-drawer';
+import { BulkUpdateDialog } from '../findings/bulk-update-dialog';
+import { MasterDialog, severityMasters } from '../findings/master-dialog';
 
 export type SevLevel = 'Critical' | 'Major' | 'Minor' | 'Trivial';
-export type PriLevel = 'High' | 'Medium' | 'Low';
+export type PriLevel = 'Critical' | 'High' | 'Medium' | 'Low';
 export const SEV_LEVELS: SevLevel[] = ['Critical', 'Major', 'Minor', 'Trivial'];
-export const PRI_LEVELS: PriLevel[] = ['High', 'Medium', 'Low'];
+export const PRI_LEVELS: PriLevel[] = ['Critical', 'High', 'Medium', 'Low'];
 
-/** Model severity (Critical/High/Medium/Low) to display level. */
+/** Model severity (Critical/High/Medium/Low) to display level; used only when the server's `severityLevel` is missing. */
 export function sevLevel(s: string | null | undefined): SevLevel {
   switch (s) {
     case 'Critical': return 'Critical';
-    case 'High': return 'Major';
-    case 'Medium': return 'Minor';
+    case 'Major': case 'High': return 'Major';
+    case 'Minor': case 'Medium': return 'Minor';
     default: return 'Trivial';
   }
 }
 
-/** Action priority derived from severity level. */
-export function priorityOf(level: SevLevel): PriLevel {
-  return level === 'Critical' || level === 'Major' ? 'High' : level === 'Minor' ? 'Medium' : 'Low';
+/** Severity level of a finding (server value first). */
+export function levelOf(f: InspectionFinding): SevLevel {
+  return sevLevel(f.severityLevel || f.severity);
 }
 
-export const SEV_INFO: { level: SevLevel; desc: string; example: string }[] = [
-  { level: 'Critical', desc: 'Safety risk, regulatory non-compliance, or immediate operational impact (stop work).', example: 'Major leak, electrical hazard, fire safety breach' },
-  { level: 'Major', desc: 'Significant issue affecting performance, reliability, or compliance (needs fix).', example: 'Equipment degradation, protection not working' },
-  { level: 'Minor', desc: 'Low to moderate issue, limited impact, can be scheduled.', example: 'Wear and tear, minor adjustment needed' },
-  { level: 'Trivial', desc: 'Cosmetic or non-operational issue, no immediate risk.', example: 'Paint damage, label missing' }
-];
-export const PRI_INFO: { level: PriLevel; desc: string; timeframe: string }[] = [
-  { level: 'High', desc: 'Act immediately; resolve within 24 hours.', timeframe: '≤ 24 hrs' },
-  { level: 'Medium', desc: 'Plan and resolve within 3 days.', timeframe: '≤ 3 days' },
-  { level: 'Low', desc: 'Schedule within 7 days or the next maintenance window.', timeframe: '≤ 7 days' }
-];
-/** Severity x Priority -> action timeframe. */
-export const MATRIX: Record<SevLevel, string[]> = {
-  Critical: ['Immediate Action', '≤ 24 hrs', '≤ 48 hrs'],
-  Major: ['≤ 24 hrs', '≤ 3 days', '≤ 5 days'],
-  Minor: ['≤ 3 days', '≤ 5 days', '≤ 7 days'],
-  Trivial: ['≤ 5 days', '≤ 5 days', 'Planned']
-};
+/** Priority of a finding: the server's (follows the severity rule unless chosen). */
+export function findingPriority(f: InspectionFinding): string {
+  return f.priority || '';
+}
 
 @Component({
   selector: 'app-insp-findings-severity',
-  imports: [FormsModule, RouterLink, LucideAngularModule, FindingFormDrawer],
+  imports: [FormsModule, RouterLink, LucideAngularModule, FindingFormDrawer, BulkUpdateDialog, MasterDialog],
   templateUrl: './findings-severity.html',
   styleUrls: ['../shared/insp-page.css', './findings-severity.css']
 })
 export class FindingSeverityPage {
   private readonly api = inject(InspectionApi);
+  private readonly screen = inject(FindingScreenApi);
   /** Site chosen in the header */
   private readonly siteScope = inject(SiteScopeService);
 
@@ -70,13 +59,10 @@ export class FindingSeverityPage {
   readonly fmtDate = fmtDate;
   readonly pillClass = pillClass;
   readonly sevLevels = SEV_LEVELS;
-  readonly priLevels = PRI_LEVELS;
-  readonly sevInfo = SEV_INFO;
-  readonly priInfo = PRI_INFO;
-  readonly matrix = MATRIX;
-  readonly sevLevel = sevLevel;
-  readonly priorityOf = (f: InspectionFinding) => priorityOf(sevLevel(f.severity));
+  readonly levelOf = levelOf;
+  readonly priorityOf = findingPriority;
   readonly pager = new Pager(8);
+  readonly severityMasters = severityMasters(this.api);
 
   readonly findings = this.api.findings;
   /** Findings at the site chosen in the header */
@@ -89,8 +75,15 @@ export class FindingSeverityPage {
   readonly priority = signal('');
   readonly page = signal(1);
   readonly drawerOpen = signal(false);
+  readonly bulkOpen = signal(false);
+  readonly settingsOpen = signal(false);
   readonly toast = signal<string | null>(null);
   private toastTimer?: ReturnType<typeof setTimeout>;
+
+  /** Severity levels and priority rules from GET /severity-matrix. */
+  readonly levels = computed<FindingSeverityLevel[]>(() => this.screen.matrix()?.levels ?? []);
+  readonly priorities = computed<FindingPriorityLevel[]>(() => this.screen.matrix()?.priorities ?? []);
+  readonly priLevels = computed(() => (this.priorities().length ? this.priorities().map((p) => p.priority) : PRI_LEVELS));
 
   readonly people = computed(() => {
     const names = new Set<string>();
@@ -99,20 +92,26 @@ export class FindingSeverityPage {
   });
 
   readonly counts = computed(() => {
+    const server = this.screen.unscoped() ? this.screen.matrix()?.bySeverity : null;
     const items = this.scoped();
     const total = items.length;
     return SEV_LEVELS.map((level) => {
-      const count = items.filter((f) => sevLevel(f.severity) === level).length;
+      const s = server?.find((c) => c.name === level);
+      if (s) return { level, count: s.count, pct: s.percent };
+      const count = items.filter((f) => levelOf(f) === level).length;
       return { level, count, pct: total ? Math.round((count / total) * 1000) / 10 : 0 };
     });
   });
 
-  /** Counts per severity level x priority for the matrix tab. */
+  /** Findings per severity level x priority: the server's cells while the header is unscoped, else the scoped list. */
   readonly grid = computed(() => {
+    const cells = this.screen.unscoped() ? this.screen.matrix()?.cells : null;
     const items = this.scoped();
     return SEV_LEVELS.map((level) => ({
       level,
-      cells: PRI_LEVELS.map((p) => items.filter((f) => sevLevel(f.severity) === level && priorityOf(level) === p).length)
+      cells: this.priLevels().map((p) =>
+        cells ? (cells.find((c) => c.severity === level && c.priority === p)?.count ?? 0) : items.filter((f) => levelOf(f) === level && f.priority === p).length
+      )
     }));
   });
 
@@ -121,11 +120,10 @@ export class FindingSeverityPage {
     const sev = this.severity();
     const pri = this.priority();
     return this.scoped().filter((f) => {
-      const lvl = sevLevel(f.severity);
-      if (sev && lvl !== sev) return false;
-      if (pri && priorityOf(lvl) !== pri) return false;
+      if (sev && levelOf(f) !== sev) return false;
+      if (pri && f.priority !== pri) return false;
       if (!q) return true;
-      return [f.findingCode, f.title, f.assetCode, f.assetName, f.inspectionCode, f.sourceTask].some((v) => (v ?? '').toLowerCase().includes(q));
+      return [f.findingCode, f.title, f.assetCode, f.assetName, f.inspectionCode, f.sourceTask, f.location].some((v) => (v ?? '').toLowerCase().includes(q));
     });
   });
 
@@ -139,6 +137,7 @@ export class FindingSeverityPage {
 
   constructor() {
     this.api.findings.load();
+    this.screen.loadMatrix(true);
     // a new header site resets paging and the bulk selection
     effect(() => {
       this.siteScope.selected();
@@ -186,12 +185,14 @@ export class FindingSeverityPage {
     });
   }
 
-  priorityOf2(level: SevLevel): string {
-    return priorityOf(level).toLowerCase();
+  /** Priority pill class (the page styles High/Medium/Low; Critical shares the High colour). */
+  priClass(p: string | null | undefined): string {
+    const k = (p || '').toLowerCase();
+    return 'pri pri--' + (k === 'critical' ? 'high' : k);
   }
 
-  priorityIdx(level: SevLevel): number {
-    return PRI_LEVELS.indexOf(priorityOf(level));
+  responseTime(priority: string): string {
+    return this.priorities().find((p) => p.priority === priority)?.responseTime ?? '';
   }
 
   sevClass(level: string): string {
@@ -199,16 +200,29 @@ export class FindingSeverityPage {
   }
 
   bulkUpdate(): void {
-    this.flash(this.selectedIds().size ? `${this.selectedIds().size} finding(s) selected for bulk update.` : 'Select findings to bulk update.');
+    if (!this.selectedIds().size) return this.flash('Select findings to bulk update.');
+    this.bulkOpen.set(true);
   }
 
+  onBulkDone(message: string): void {
+    this.bulkOpen.set(false);
+    this.selectedIds.set(new Set());
+    this.screen.loadMatrix(true);
+    this.flash(message);
+  }
+
+  /** Severity master (/api/severities). */
   openSettings(): void {
-    this.sidePanel.set(true);
-    this.flash('Severity and priority rules are shown in the side panel.');
+    this.settingsOpen.set(true);
+  }
+
+  selectedList(): string[] {
+    return [...this.selectedIds()];
   }
 
   onSaved(f: InspectionFinding): void {
     this.drawerOpen.set(false);
+    this.screen.loadMatrix(true);
     this.flash(`Finding ${f.findingCode || f.title} saved.`);
   }
 
@@ -218,8 +232,8 @@ export class FindingSeverityPage {
       Inspection: f.inspectionCode,
       Asset: f.assetCode,
       Finding: f.title,
-      Severity: sevLevel(f.severity),
-      Priority: priorityOf(sevLevel(f.severity)),
+      Severity: levelOf(f),
+      Priority: f.priority ?? '',
       Status: f.status ?? '',
       'Due Date': f.dueDate ?? ''
     }));

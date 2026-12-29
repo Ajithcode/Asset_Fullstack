@@ -22,7 +22,7 @@
   <div class="kpis">
     <button type="button" class="kpi" [class.kpi-on]="status() === 'Scheduled'" (click)="showStatus('Scheduled')">
       <span class="kpi-ic"><lucide-icon [img]="icons.CalendarDays" [size]="24"></lucide-icon></span>
-      <span class="kpi-body"><span class="kpi-label">Scheduled</span><strong class="kpi-value">{{ kpi().scheduled }}</strong></span>
+      <span class="kpi-body"><span class="kpi-label">Scheduled</span><strong class="kpi-value">{{ kpi().scheduled }}</strong>@if (screens.inspectionSummary(); as sum) {<span class="muted">{{ sum.dueToday }} due today</span>}</span>
     </button>
     <button type="button" class="kpi" [class.kpi-on]="status() === 'In Progress'" (click)="showStatus('In Progress')">
       <span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.CirclePlay" [size]="24"></lucide-icon></span>

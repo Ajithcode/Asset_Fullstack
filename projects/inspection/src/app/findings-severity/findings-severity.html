@@ -21,7 +21,7 @@
   <div class="kpis fs-kpis">
     <div class="kpi">
       <span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ClipboardList" [size]="24"></lucide-icon></span>
-      <span class="kpi-body"><span class="kpi-label">Total Findings</span><span class="kpi-value">{{ findings.items().length }}</span></span>
+      <span class="kpi-body"><span class="kpi-label">Total Findings</span><span class="kpi-value">{{ scoped().length }}</span></span>
     </div>
     @for (c of counts(); track c.level) {
       <div class="kpi" [class]="'kpi fs-tile fs-tile--' + c.level.toLowerCase()">
@@ -55,7 +55,7 @@
             </select>
             <select class="control sel" [ngModel]="priority()" (ngModelChange)="setFilter('priority', $event)" aria-label="Priority">
               <option value="">All Priority</option>
-              @for (p of priLevels; track p) { <option [value]="p">{{ p }}</option> }
+              @for (p of priLevels(); track p) { <option [value]="p">{{ p }}</option> }
             </select>
           </div>
 
@@ -74,8 +74,8 @@
                     <td class="nowrap strong">{{ f.findingCode || '—' }}</td>
                     <td><div>{{ f.inspectionCode }}</div><div class="muted">({{ f.assetName || f.assetCode }})</div></td>
                     <td>{{ f.title }}</td>
-                    <td><span [class]="sevClass(sevLevel(f.severity))">{{ sevLevel(f.severity) }}</span></td>
-                    <td><span [class]="'pri pri--' + priorityOf(f).toLowerCase()">{{ priorityOf(f) }}</span></td>
+                    <td><span [class]="sevClass(levelOf(f))">{{ levelOf(f) }}</span></td>
+                    <td>@if (f.priority) { <span [class]="priClass(f.priority)">{{ f.priority }}</span> } @else { — }</td>
                     <td><span [class]="pillClass(f.status)">{{ f.status }}</span></td>
                     <td class="nowrap">{{ fmtDate(f.dueDate) || '—' }}</td>
                   </tr>
@@ -100,9 +100,9 @@
         }
         @case ('matrix') {
           <div class="fs-pane fs-grow">
-            <p class="muted">Number of findings per severity level and derived priority.</p>
+            <p class="muted">Number of findings per severity level and priority.</p>
             <table class="table">
-              <thead><tr><th>Severity</th>@for (p of priLevels; track p) { <th>{{ p }}</th> }</tr></thead>
+              <thead><tr><th>Severity</th>@for (p of priLevels(); track p) { <th>{{ p }}</th> }</tr></thead>
               <tbody>
                 @for (r of grid(); track r.level) {
                   <tr><td><span [class]="sevClass(r.level)">{{ r.level }}</span></td>@for (c of r.cells; track $index) { <td class="strong">{{ c }}</td> }</tr>
@@ -113,15 +113,21 @@
         }
         @case ('rules') {
           <div class="fs-pane fs-grow">
-            <p class="muted">Priority is derived automatically from the severity level.</p>
+            <p class="muted">A new finding takes the default priority and due date of its severity level, unless another priority is chosen.</p>
             <table class="table">
-              <thead><tr><th>Severity</th><th>Priority</th><th>Default timeframe</th></tr></thead>
+              <thead><tr><th>Severity</th><th>Default priority</th><th>Due within</th><th>Response time</th></tr></thead>
               <tbody>
-                @for (s of sevLevels; track s) {
-                  <tr><td><span [class]="sevClass(s)">{{ s }}</span></td><td><span [class]="'pri pri--' + priorityOf2(s)">{{ priorityOf2(s) }}</span></td><td>{{ matrix[s][priorityIdx(s)] }}</td></tr>
+                @for (l of levels(); track l.level) {
+                  <tr>
+                    <td><span [class]="sevClass(l.level)">{{ l.level }}</span></td>
+                    <td><span [class]="priClass(l.defaultPriority)">{{ l.defaultPriority }}</span></td>
+                    <td>≤ {{ l.dueInDays }} day{{ l.dueInDays === 1 ? '' : 's' }}</td>
+                    <td>{{ responseTime(l.defaultPriority) || '—' }}</td>
+                  </tr>
                 }
               </tbody>
             </table>
+            @if (!levels().length) { <div class="empty">Loading priority rules...</div> }
           </div>
         }
       }
@@ -140,19 +146,19 @@
         <div class="fs-info">
           @if (sideTab() === 'sev') {
             <table class="table fs-small">
-              <thead><tr><th>Level</th><th>Description</th><th>Example</th></tr></thead>
+              <thead><tr><th>Level</th><th>Description</th><th>Also called</th></tr></thead>
               <tbody>
-                @for (s of sevInfo; track s.level) {
-                  <tr><td><span [class]="sevClass(s.level)">{{ s.level }}</span></td><td>{{ s.desc }}</td><td>{{ s.example }}</td></tr>
+                @for (s of levels(); track s.level) {
+                  <tr><td><span [class]="sevClass(s.level)">{{ s.level }}</span></td><td>{{ s.description }}</td><td>{{ s.aliases.join(', ') || '—' }}</td></tr>
                 }
               </tbody>
             </table>
           } @else {
             <table class="table fs-small">
-              <thead><tr><th>Level</th><th>Description</th><th>Timeframe</th></tr></thead>
+              <thead><tr><th>Level</th><th>Response time</th></tr></thead>
               <tbody>
-                @for (p of priInfo; track p.level) {
-                  <tr><td><span [class]="'pri pri--' + p.level.toLowerCase()">{{ p.level }}</span></td><td>{{ p.desc }}</td><td>{{ p.timeframe }}</td></tr>
+                @for (p of priorities(); track p.priority) {
+                  <tr><td><span [class]="priClass(p.priority)">{{ p.priority }}</span></td><td>{{ p.responseTime }}</td></tr>
                 }
               </tbody>
             </table>
@@ -161,14 +167,20 @@
         <h3 class="fs-mh">Severity vs. Priority Matrix</h3>
         <table class="fs-mx">
           <thead>
-            <tr><th rowspan="2">Severity</th><th colspan="3">Priority (Action Timeframe)</th></tr>
-            <tr><th class="h-high">High<br /><small>(≤ 24 hrs)</small></th><th class="h-med">Medium<br /><small>(≤ 3 days)</small></th><th class="h-low">Low<br /><small>(≤ 7 days)</small></th></tr>
+            <tr><th rowspan="2">Severity</th><th [attr.colspan]="priorities().length || 1">Priority (Response Time)</th></tr>
+            <tr>
+              @for (p of priorities(); track p.priority) {
+                <th [class]="p.priority === 'Critical' || p.priority === 'High' ? 'h-high' : p.priority === 'Medium' ? 'h-med' : 'h-low'">{{ p.priority }}<br /><small>({{ p.responseTime }})</small></th>
+              }
+            </tr>
           </thead>
           <tbody>
-            @for (s of sevLevels; track s) {
+            @for (l of levels(); track l.level) {
               <tr>
-                <td><span [class]="sevClass(s)">{{ s }}</span></td>
-                @for (c of matrix[s]; track $index) { <td [class]="'mx mx-' + s.toLowerCase() + $index">{{ c }}</td> }
+                <td><span [class]="sevClass(l.level)">{{ l.level }}</span></td>
+                @for (p of priorities(); track p.priority; let i = $index) {
+                  <td [class]="'mx mx-' + l.level.toLowerCase() + i">@if (p.priority === l.defaultPriority) { Default · ≤ {{ l.dueInDays }} d }</td>
+                }
               </tr>
             }
           </tbody>
@@ -179,6 +191,12 @@
 
   @if (drawerOpen()) {
     <app-insp-finding-form-drawer [finding]="null" [people]="people()" (saved)="onSaved($event)" (closed)="drawerOpen.set(false)"></app-insp-finding-form-drawer>
+  }
+  @if (bulkOpen()) {
+    <app-insp-bulk-update-dialog [ids]="selectedList()" (done)="onBulkDone($event)" (closed)="bulkOpen.set(false)"></app-insp-bulk-update-dialog>
+  }
+  @if (settingsOpen()) {
+    <app-insp-master-dialog heading="Severity Settings" [masters]="severityMasters" (notify)="flash($event)" (closed)="settingsOpen.set(false)"></app-insp-master-dialog>
   }
   @if (toast(); as t) { <div class="toast">{{ t }}</div> }
 </section>
