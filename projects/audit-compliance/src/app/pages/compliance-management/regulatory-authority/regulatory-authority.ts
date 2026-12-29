@@ -128,7 +128,7 @@ export class RegulatoryAuthorityPage {
   });
 
   /* ----- selection / detail ----- */
-  protected readonly selectedCode = signal<string>(AUTHORITIES[0]!.code);
+  protected readonly selectedCode = signal<string>(AUTHORITIES[0]?.code ?? '');
   protected readonly selected = computed(() => this.authorities().find((a) => a.code === this.selectedCode()) ?? this.authorities()[0] ?? null);
   protected readonly detailTab = signal<string>('overview');
   protected readonly detailTabs = computed<Cm1Tab<DetailTab>[]>(() => {

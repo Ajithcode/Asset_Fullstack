@@ -184,25 +184,30 @@ export class AssetBulk implements OnInit, OnDestroy {
   };
   readonly fields = FIELDS;
   /** Import types, templates, export choices and limits, from GET asset-import-export/options. */
-  options: ImportExportOptions | null = null;
+  private _options: ImportExportOptions | null = null;
+  get options(): ImportExportOptions | null {
+    return this._options;
+  }
+  set options(o: ImportExportOptions | null) {
+    this._options = o;
+    // Built once per load. They must NOT be getters that map() on every read: *ngFor then sees a new array each
+    // change-detection pass and recreates the [(ngModel)] inputs, which marks the view dirty again (endless loop, tab freezes).
+    this.exportTypeOptions = (o?.exportTypes ?? []).flatMap((x) => {
+      const type = (Object.keys(EXPORT_TYPE_API) as ExportType[]).find((k) => EXPORT_TYPE_API[k] === x.value);
+      return type ? [{ type, label: x.label }] : [];
+    });
+    this.fieldSetOptions = (o?.fieldSets ?? []).map((x) => ({ value: x.value.toLowerCase() as FieldSet, label: x.label }));
+    this.importTypeOptions = (o?.importTypes ?? []).map((x) => ({ value: x.value.toLowerCase() as ImportType, label: x.label }));
+  }
   get templates(): ImportTemplateOption[] {
     return this.options?.templates ?? [];
   }
   /** Export Type radios: the API values this page knows (EXPORT_TYPE_API), with the server's labels. */
-  get exportTypeOptions(): { type: ExportType; label: string }[] {
-    return (this.options?.exportTypes ?? []).flatMap((o) => {
-      const type = (Object.keys(EXPORT_TYPE_API) as ExportType[]).find((k) => EXPORT_TYPE_API[k] === o.value);
-      return type ? [{ type, label: o.label }] : [];
-    });
-  }
+  exportTypeOptions: { type: ExportType; label: string }[] = [];
   /** Select Fields choices; values are the API field sets in lower case (standard / all / custom). */
-  get fieldSetOptions(): { value: FieldSet; label: string }[] {
-    return (this.options?.fieldSets ?? []).map((o) => ({ value: o.value.toLowerCase() as FieldSet, label: o.label }));
-  }
+  fieldSetOptions: { value: FieldSet; label: string }[] = [];
   /** Import Type radios; values in lower case (create / update / upsert). */
-  get importTypeOptions(): { value: ImportType; label: string }[] {
-    return (this.options?.importTypes ?? []).map((o) => ({ value: o.value.toLowerCase() as ImportType, label: o.label }));
-  }
+  importTypeOptions: { value: ImportType; label: string }[] = [];
   /** Upload formats the server takes, e.g. "Microsoft Excel (.xlsx) or CSV (.csv)". */
   get fileFormatsText(): string {
     return (this.options?.fileFormats ?? []).map((o) => o.label).join(' or ');

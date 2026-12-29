@@ -125,6 +125,8 @@ export class NewServiceRequest implements OnDestroy {
   registration: AssetRegistrationDto | null = null;
   assetLoading = false;
   health: number | null = null;
+  // injected before `form`: blankForm() reads the signed-in user through it
+  private readonly auth = inject(AuthService);
   form: NewSrForm = this.blankForm();
   files: PendingFile[] = [];
   /** The asset's requests, newest first. */
@@ -146,7 +148,6 @@ export class NewServiceRequest implements OnDestroy {
   private readonly router = inject(Router);
   private readonly api = inject(ServiceRequestApiService);
   private readonly assets = inject(AssetDetailsService);
-  private readonly auth = inject(AuthService);
 
   constructor() {
     const destroyRef = inject(DestroyRef);

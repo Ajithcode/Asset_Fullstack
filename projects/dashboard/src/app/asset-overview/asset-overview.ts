@@ -555,7 +555,7 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     const max = Math.max(1, ...rows.map((r) => r.count));
     return rows.map((r, i) => {
       // icon and colour from the local catalogue when the name matches, else cycle through it
-      const local = CATEGORIES.find((c) => c.name.toLowerCase() === r.category.toLowerCase()) ?? CATEGORIES[i % CATEGORIES.length];
+      const local = CATEGORIES.find((c) => c.name.toLowerCase() === r.category.toLowerCase()) ?? CATEGORIES[i % CATEGORIES.length] ?? { color: '#94a3b8', icon: 'factory' };
       return {
         name: r.category, color: local.color, icon: local.icon, count: r.count,
         pct: Math.round(r.percent * 10) / 10, bar: (r.count / max) * 100, subCategories: r.subCategories ?? [],
