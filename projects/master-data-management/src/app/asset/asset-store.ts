@@ -20,7 +20,8 @@ export abstract class AssetStore<T extends { code: string; name?: string }, TDto
   ensureLoaded(): void {
     if (this.requested) return;
     this.requested = true;
-    this.load().subscribe({ error: () => (this.requested = false) });
+    // all() is read while a template renders; load() sets signals, so start it after the render pass (NG0600)
+    queueMicrotask(() => this.load().subscribe({ error: () => (this.requested = false) }));
   }
 
   /** Reloads the list; used by the store's own page when it opens. */
