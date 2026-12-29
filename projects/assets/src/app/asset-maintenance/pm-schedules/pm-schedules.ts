@@ -3,7 +3,6 @@ import { MaintenanceApiService } from '../maintenance-api.service';
 import { apiErrorMessage } from '../../services/asset-api';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   ArrowDown,
@@ -483,7 +482,8 @@ export class PmSchedules {
 
   // ===== Export & menus =====
 
-  export(): void {
+  async export(): Promise<void> {
+    const XLSX = await import('xlsx');
     this.menuOpen = '';
     const rows = this.rows
       .filter((s) => !this.checked.size || this.checked.has(s.id))

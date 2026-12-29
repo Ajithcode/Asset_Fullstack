@@ -2,7 +2,6 @@ import { Component, ElementRef, HostListener, OnDestroy, OnInit, inject } from '
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   AirVent,
@@ -943,8 +942,9 @@ export class NewassetAudit implements OnInit, OnDestroy {
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
+        const XLSX = await import('xlsx');
         const book = XLSX.read(reader.result, { type: 'array' });
         const rows = XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[book.SheetNames[0]], { header: 1, blankrows: false });
         const header = (rows[0] ?? []).map((c) => String(c ?? '').toLowerCase());

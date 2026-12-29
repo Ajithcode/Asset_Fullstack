@@ -1024,7 +1024,7 @@
 								{
 									"type": "anyScript",
 									"maximumWarning": "1MB",
-									"maximumError": "5MB"
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1151,8 +1151,7 @@
 								{
 									"type": "anyScript",
 									"maximumWarning": "1MB",
-									// TEMPORARY – split the assets module (docs/ASSETS-BUNDLE-SPLIT.md)
-									"maximumError": "8MB"
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",

@@ -3,7 +3,6 @@ import { Subscription } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import * as XLSX from 'xlsx';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import {
   LucideAngularModule,
@@ -1004,7 +1003,8 @@ export class AssetMaintenance implements OnDestroy {
     return { points, path, area, ticks };
   }
 
-  exportHistory(): void {
+  async exportHistory(): Promise<void> {
+    const XLSX = await import('xlsx');
     this.menuOpen = '';
     const rows = this.histRows
       .filter((w) => !this.histChecked.size || this.histChecked.has(w.id))
@@ -1098,7 +1098,8 @@ export class AssetMaintenance implements OnDestroy {
     });
   }
 
-  export(kind: 'xlsx' | 'csv' = 'xlsx'): void {
+  async export(kind: 'xlsx' | 'csv' = 'xlsx'): Promise<void> {
+    const XLSX = await import('xlsx');
     this.menuOpen = '';
     const rows = this.detailRows
       .filter((w) => !this.checked.size || this.checked.has(w.id))

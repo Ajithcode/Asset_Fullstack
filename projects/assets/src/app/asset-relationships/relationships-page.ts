@@ -4,7 +4,6 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { switchMap } from 'rxjs';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   ArrowLeftRight,
@@ -523,7 +522,8 @@ export class RelationshipsPage implements OnInit {
 
   // ===== Import / export =====
 
-  export(): void {
+  async export(): Promise<void> {
+    const XLSX = await import('xlsx');
     this.menuOpen = '';
     const data = this.rows.map((r) => ({
       'Relationship ID': r.code, 'Source Asset ID': r.source, 'Source Asset': r.sourceName, 'Relationship Type': r.type,
@@ -537,7 +537,8 @@ export class RelationshipsPage implements OnInit {
   }
 
   /** Import template: the column headers, plus the types the API accepts. */
-  downloadTemplate(): void {
+  async downloadTemplate(): Promise<void> {
+    const XLSX = await import('xlsx');
     this.menuOpen = '';
     const headers = ['Source Asset ID', 'Relationship Type', 'Target Asset ID', 'Direction', 'Status', 'Effective From', 'Effective To', 'Description', 'Reference', 'Remarks'];
     const book = XLSX.utils.book_new();
@@ -560,6 +561,7 @@ export class RelationshipsPage implements OnInit {
     input.value = '';
     this.menuOpen = '';
     if (!file) return;
+    const XLSX = await import('xlsx');
     const book = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
     const rows = XLSX.utils.sheet_to_json<Record<string, string>>(book.Sheets[book.SheetNames[0]], { defval: '', raw: false });
     const errors: string[] = [];
