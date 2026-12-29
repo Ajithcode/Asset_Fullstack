@@ -7,6 +7,8 @@
     <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="17" />Settings</button>
   </mk-page-head>
 
+  @if (live && kpis().length) { <mk-kpis [items]="kpis()" /> }
+
   <div class="row" style="grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr)">
     <!-- ===== Left: item list + master tabs ===== -->
     <section class="card list-card">
@@ -25,7 +27,7 @@
         <div class="toolbar">
           <label class="search">
             <lucide-icon [img]="icons.Search" [size]="16" />
-            <input type="search" placeholder="Search by item code, name or model..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search items" />
+            <input type="search" placeholder="Search by item code, name or model..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" (keydown.enter)="findByCode()" [title]="live ? 'Press Enter to open the item with exactly this code' : ''" aria-label="Search items" />
           </label>
           <button type="button" class="filter-btn" [class.on]="showMoreFilters()" (click)="showMoreFilters.set(!showMoreFilters())" aria-label="More filters" title="More filters">
             <lucide-icon [img]="icons.Funnel" [size]="18" />
@@ -127,6 +129,9 @@
               <button type="submit" class="btn btn-primary"><lucide-icon [img]="icons.Plus" [size]="16" />Add</button>
             </form>
             @if (masterError()) { <p class="field-error">{{ masterError() }}</p> }
+            @if (live && m.key === 'categories' && catSummary(); as cs) {
+              <p class="muted">{{ num(cs.total) }} categories · {{ num(cs.active) }} active · {{ num(cs.inactive) }} inactive · {{ num(cs.topLevel) }} top level</p>
+            }
             <div class="table-scroll">
               <table class="tbl">
                 <thead>
@@ -142,6 +147,7 @@
                       <td class="num">{{ num(masterCount(m.key, e.name).items) }}</td>
                       <td class="num" [class.c-warn]="masterCount(m.key, e.name).low > 0">{{ num(masterCount(m.key, e.name).low) }}</td>
                       <td class="right">
+                        @if (live && e.id) { <button type="button" class="icon-btn" (click)="openEntry(m.key, e)" [attr.aria-label]="'Edit ' + e.name" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="16" /></button> }
                         <button type="button" class="icon-btn" (click)="removeMaster(m.key, e.name)" [attr.aria-label]="'Remove ' + e.name" title="Remove"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
                       </td>
                     </tr>
@@ -285,6 +291,49 @@
                 </li>
               }
             </ul>
+          }
+          @case ('movements') {
+            @if (txSum(); as sum) {
+              <p class="muted tx-sum">All items, {{ whenLabelOf(sum.from) }} – {{ whenLabelOf(sum.to) }}: {{ num(sum.total) }} movements · received {{ inr(sum.receivedValue) }} · issued {{ inr(sum.issuedValue) }} · {{ num(sum.reversed) }} reversed</p>
+            }
+            <div class="toolbar">
+              <select class="select-sm" [ngModel]="txType()" (ngModelChange)="setTxFilter('type', $event)" aria-label="Movement type">
+                <option value="">All Types</option>
+                @for (t of txOpts()?.transactionTypes ?? []; track t) { <option [value]="t">{{ t }}</option> }
+                <option value="Reversal">Reversal</option>
+              </select>
+              <select class="select-sm" [ngModel]="txStatus()" (ngModelChange)="setTxFilter('status', $event)" aria-label="Movement status">
+                <option value="">All Status</option>
+                @for (st of txOpts()?.statuses ?? []; track st) { <option [value]="st">{{ st }}</option> }
+              </select>
+            </div>
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>Date</th><th>Movement</th><th>Type</th><th>Location</th><th class="num">Qty</th><th class="num">Value</th><th class="center">Status</th></tr></thead>
+                <tbody>
+                  @for (t of txPage()?.items ?? []; track t.id) {
+                    <tr class="clickable" (click)="openTx(t)">
+                      <td class="nowrap">{{ whenLabelOf(t.transactionDate) }}</td>
+                      <td class="strong">{{ t.transactionNumber }}@if (t.referenceNumber) { <span class="cell-sub">{{ t.referenceType }} {{ t.referenceNumber }}</span> }</td>
+                      <td>{{ t.transactionType }}</td>
+                      <td>{{ txPlace(t) }}</td>
+                      <td class="num" [class.c-good]="t.signedQuantity > 0" [class.c-bad]="t.signedQuantity < 0">{{ t.signedQuantity > 0 ? '+' : '' }}{{ num(t.signedQuantity || t.quantity) }} {{ t.uom }}</td>
+                      <td class="num">{{ inr(t.totalCost, 2) }}</td>
+                      <td class="center"><span class="pill" [class]="'pill pill--' + (t.status === 'Reversed' ? 'grey' : 'green')">{{ t.status }}</span></td>
+                    </tr>
+                  } @empty { <tr><td colspan="7" class="empty">No stock movements for this item.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+            @if ((txPage()?.total ?? 0) > txPageSize) {
+              <div class="pager">
+                <span>Page {{ txPageNo() }} of {{ txPageCount() }} · {{ num(txPage()?.total ?? 0) }} movements</span>
+                <div class="pages">
+                  <button type="button" (click)="txGoTo(txPageNo() - 1)" [disabled]="txPageNo() <= 1" aria-label="Previous page"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
+                  <button type="button" (click)="txGoTo(txPageNo() + 1)" [disabled]="txPageNo() >= txPageCount()" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+                </div>
+              </div>
+            }
           }
           @case ('documents') {
             <div class="table-scroll">
@@ -441,6 +490,145 @@
       <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
     </div>
   </aside>
+}
+
+<!-- ===== Stock movement detail (GET /transactions/{id}) with Reverse ===== -->
+@if (txSel(); as t) {
+  <div class="backdrop" (click)="txSel.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-label="Stock movement">
+    <div class="drawer-head">
+      <h2 class="grow">{{ t.transactionNumber }} – {{ t.transactionType }}</h2>
+      <button type="button" class="icon-btn" (click)="txSel.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <dl class="spec-list">
+        <dt>Date</dt><dd>{{ whenLabelOf(t.transactionDate) }}</dd>
+        <dt>Item</dt><dd>{{ t.itemCode }} – {{ t.itemName }}</dd>
+        <dt>Direction</dt><dd>{{ t.direction }}</dd>
+        <dt>Quantity</dt><dd>{{ num(t.quantity) }} {{ t.uom }}</dd>
+        <dt>Unit Cost</dt><dd>{{ inr(t.unitCost, 2) }}</dd>
+        <dt>Total Cost</dt><dd>{{ inr(t.totalCost, 2) }}</dd>
+        <dt>Location</dt><dd>{{ txPlace(t) }}</dd>
+        @if (t.batchNo) { <dt>Batch / Lot</dt><dd>{{ t.batchNo }}</dd> }
+        @if (t.referenceNumber) { <dt>Reference</dt><dd>{{ t.referenceType }} {{ t.referenceNumber }}</dd> }
+        @if (t.sourceModule) { <dt>Source</dt><dd>{{ t.sourceModule }}{{ t.externalReference ? ' · ' + t.externalReference : '' }}</dd> }
+        @if (t.supplier) { <dt>Supplier</dt><dd>{{ t.supplier }}</dd> }
+        @if (t.reason) { <dt>Reason</dt><dd>{{ t.reason }}</dd> }
+        @if (t.remarks) { <dt>Remarks</dt><dd>{{ t.remarks }}</dd> }
+        @if (t.balanceAfter !== null) { <dt>Balance After</dt><dd>{{ num(t.balanceAfter) }} {{ t.uom }}</dd> }
+        <dt>Status</dt><dd>{{ t.status }}</dd>
+        @if (t.reversedAt) { <dt>Reversed</dt><dd>{{ whenLabelOf(t.reversedAt) }}{{ t.reversedBy ? ' by ' + t.reversedBy : '' }}</dd> }
+        <dt>Posted By</dt><dd>{{ t.createdBy || '–' }}{{ t.createdAt ? ' · ' + whenLabelOf(t.createdAt) : '' }}</dd>
+      </dl>
+      @if (canReverse(t)) {
+        <div class="field">
+          <label class="field-label">Reason for reversal <span class="req">*</span></label>
+          <textarea class="control" rows="2" [(ngModel)]="txReason" placeholder="Why this movement is being undone"></textarea>
+          <span class="field-hint">Posts an opposite movement; the original is marked Reversed.</span>
+        </div>
+      }
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="txSel.set(null)">Close</button>
+      @if (canReverse(t)) { <button type="button" class="btn btn-danger" (click)="reverseTx()"><lucide-icon [img]="icons.Undo2" [size]="16" />Reverse</button> }
+    </div>
+  </aside>
+}
+
+<!-- ===== Edit a Categories / Units of Measure / Attributes / Item Groups entry ===== -->
+@if (entryOpen(); as o) {
+  @if (entryForm; as e) {
+    <div class="backdrop" (click)="entryOpen.set(null)"></div>
+    <aside class="drawer" role="dialog" [attr.aria-label]="o.title">
+      <div class="drawer-head">
+        <h2 class="grow">{{ o.title }}</h2>
+        <button type="button" class="icon-btn" (click)="entryOpen.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20" /></button>
+      </div>
+      <div class="drawer-body">
+        <div class="form-grid">
+          <div class="field"><label class="field-label">Code @if (o.key === 'uoms') { <span class="req">*</span> }</label><input class="control" [(ngModel)]="e.code" /></div>
+          <div class="field"><label class="field-label">Name <span class="req">*</span></label><input class="control" [(ngModel)]="e.name" /></div>
+          <div class="field">
+            <label class="field-label">Status</label>
+            <select class="control" [(ngModel)]="e.status">@for (st of entryOpts()?.statuses ?? []; track st) { <option [value]="st">{{ st }}</option> }</select>
+          </div>
+          @if (o.key === 'uoms') {
+            <div class="field">
+              <label class="field-label">UoM Type</label>
+              <select class="control" [(ngModel)]="e.uomType"><option value="">–</option>@for (u of entryOpts()?.uomTypes ?? []; track u) { <option [value]="u">{{ u }}</option> }</select>
+            </div>
+            <div class="field"><label class="field-label">Decimal Places</label><input class="control" type="number" min="0" max="6" [(ngModel)]="e.decimalPlaces" /></div>
+          }
+          @if (o.key === 'attributes') {
+            <div class="field">
+              <label class="field-label">Data Type</label>
+              <select class="control" [(ngModel)]="e.dataType">@for (d of entryOpts()?.attributeDataTypes ?? []; track d) { <option [value]="d">{{ d }}</option> }</select>
+            </div>
+            <div class="field"><label class="field-label">Unit</label><input class="control" [(ngModel)]="e.unit" placeholder="e.g. mm" /></div>
+            @if (e.dataType === 'Dropdown') {
+              <div class="field span-2"><label class="field-label">Options <span class="req">*</span></label><input class="control" [(ngModel)]="e.options" placeholder="Comma separated" /></div>
+            }
+            <label class="inline span-2"><input type="checkbox" [(ngModel)]="e.isRequired" /> Required on items</label>
+            <div class="field span-2">
+              <label class="field-label">Categories <span class="field-hint">(none = every category)</span></label>
+              <div class="chips">
+                @for (c of entryOpts()?.categories ?? []; track c) {
+                  <label class="inline chip"><input type="checkbox" [checked]="e.categories.includes(c)" (change)="toggleEntryCategory(c)" /> {{ c }}</label>
+                }
+              </div>
+            </div>
+          }
+          @if (o.key === 'categories') {
+            <div class="field">
+              <label class="field-label">Parent Category</label>
+              <select class="control" [(ngModel)]="e.parentCategoryId">@for (p of catOpts()?.parentCategories ?? []; track p.value) { <option [value]="p.value">{{ p.label }}</option> }</select>
+            </div>
+            <div class="field">
+              <label class="field-label">Default UoM</label>
+              <select class="control" [(ngModel)]="e.defaultUom"><option value="">–</option>@for (u of catOpts()?.units ?? []; track u) { <option [value]="u">{{ u }}</option> }</select>
+            </div>
+            <div class="field">
+              <label class="field-label">GL Account</label>
+              <input class="control" [(ngModel)]="e.glAccount" list="im-gl" />
+              <datalist id="im-gl">@for (g of catOpts()?.glAccounts ?? []; track g) { <option [value]="g"></option> }</datalist>
+            </div>
+            <label class="inline"><input type="checkbox" [(ngModel)]="e.trackBatch" /> Track batch</label>
+            <label class="inline"><input type="checkbox" [(ngModel)]="e.trackSerial" /> Track serial</label>
+            <label class="inline"><input type="checkbox" [(ngModel)]="e.lowStockAlerts" /> Low stock alerts</label>
+          }
+          <div class="field span-2"><label class="field-label">Description</label><textarea class="control" rows="2" [(ngModel)]="e.description"></textarea></div>
+        </div>
+        @if (o.key === 'categories') {
+          <h3 class="mini-title">Attributes</h3>
+          <div class="chips">
+            @for (a of masters.attributes(); track a.id) {
+              @if (a.id) {
+                <label class="inline chip" [title]="appliesToAll(a.id) ? 'Applies to every category' : ''">
+                  <input type="checkbox" [checked]="appliesToAll(a.id) || catAttrChecked.has(a.id)" [disabled]="appliesToAll(a.id)" (change)="toggleCatAttr(a.id)" /> {{ a.name }}
+                </label>
+              }
+            } @empty { <span class="muted">No attributes defined.</span> }
+          </div>
+          <h3 class="mini-title">Items in this category ({{ num(catItems()?.total ?? 0) }})</h3>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Item Code</th><th>Item Name</th><th class="num">Stock</th><th class="center">Status</th></tr></thead>
+              <tbody>
+                @for (i of catItems()?.items ?? []; track i.id) {
+                  <tr><td class="strong">{{ i.itemCode }}</td><td>{{ i.itemName }}</td><td class="num">{{ num(i.currentStock) }} {{ i.uom }}</td><td class="center">{{ i.displayStatus || i.status }}</td></tr>
+                } @empty { <tr><td colspan="4" class="empty">No items use this category.</td></tr> }
+              </tbody>
+            </table>
+          </div>
+        }
+        @if (entrySubmitted() && entryError()) { <p class="field-error">{{ entryError() }}</p> }
+      </div>
+      <div class="drawer-foot">
+        <button type="button" class="btn btn-outline" (click)="entryOpen.set(null)">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveEntryForm()">Save</button>
+      </div>
+    </aside>
+  }
 }
 
 <mk-toast />

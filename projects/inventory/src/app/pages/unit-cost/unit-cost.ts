@@ -7,7 +7,8 @@ import {
 import { ITEM_CATALOG, Kpi, MkKpis, MkPageHead, MkToast, Toast, inr, catalogItem, dateLabel, downloadCsv, itemIcon, num, sumBy } from '../../kit';
 import { CostHistory, CostRow, METHODS, METHOD_SHORT, OTHER_ITEMS, ROWS, ValuationMethod, WAREHOUSES } from './unit-cost.data';
 import { InventoryApi, LIVE, detailOf } from '../../api/inventory-api';
-import { costHistory, loadUnitCosts, openingStock, setCost } from './unit-cost.api';
+import { CATEGORY_OPTIONS, UnitCostDetail, UnitCostSummary, addCostEntry, costHistory, deleteCostEntry, exportUnitCosts, loadUnitCosts, openingStock, setCost, unitCostDetail, unitCostSummary } from './unit-cost.api';
+import { HttpClient } from '@angular/common/http';
 
 type DrawerKind = 'add' | 'settings';
 
@@ -38,6 +39,7 @@ interface ViewRow extends CostRow {
 export class UnitCostPage {
   private readonly toast = inject(Toast);
   private readonly api = inject(InventoryApi);
+  private readonly http = inject(HttpClient);
   private readonly costInput = viewChild<ElementRef<HTMLInputElement>>('costInput');
   private readonly detailsCard = viewChild<ElementRef<HTMLElement>>('detailsCard');
 
@@ -72,6 +74,16 @@ export class UnitCostPage {
     const rows = this.view();
     const withCost = this.withCost();
     const avg = (OTHER_ITEMS.costSum + sumBy(rows, (r) => r.unitCost)) / (withCost || 1);
+    const s = this.summary();
+    if (s) {
+      return [
+        { label: 'Total Items', value: num(s.items), icon: Box, tone: 'purple' },
+        { label: 'Items with Unit Cost', value: num(s.items - s.withoutCost), icon: Coins, tone: 'green' },
+        { label: 'Items without Unit Cost', value: num(s.withoutCost), icon: TriangleAlert, tone: 'red' },
+        { label: 'Average Unit Cost', value: inr(avg, 2), icon: ChartColumn, tone: 'purple' },
+        { label: 'Total Inventory Value', value: inr(s.totalValue), icon: Coins, tone: 'blue' }
+      ];
+    }
     return [
       { label: 'Total Items', value: num(OTHER_ITEMS.total + ITEM_CATALOG.length), icon: Box, tone: 'purple' },
       { label: 'Items with Unit Cost', value: num(withCost), icon: Coins, tone: 'green' },
@@ -86,7 +98,7 @@ export class UnitCostPage {
   protected readonly category = signal('All');
   protected readonly warehouse = signal('All');
   protected readonly page = signal(1);
-  protected readonly categories = computed(() => [...new Set(ITEM_CATALOG.map((i) => i.category))].sort());
+  protected readonly categories = computed(() => (LIVE ? [...CATEGORY_OPTIONS] : [...new Set(ITEM_CATALOG.map((i) => i.category))].sort()));
 
   protected readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -130,7 +142,14 @@ export class UnitCostPage {
 
   // ----- Selected item & details form -----
   private readonly selRow = computed<ViewRow | null>(() => this.view().find((r) => r.code === this.selectedCode()) ?? this.view()[0] ?? null);
-  private readonly liveHistory = detailOf<CostHistory[]>(this.api, this.selRow, (id) => costHistory(this.api, id), []);
+  /** The open item, keyed with the change counter so a saved change is read again */
+  private readonly selKey = computed(() => {
+    const id = this.selRow()?.id;
+    return { id: id ? `${id}#${this.costVersion()}` : undefined };
+  });
+  private readonly liveHistory = detailOf<CostHistory[]>(this.api, this.selKey, (key) => costHistory(this.api, key.split('#')[0]), []);
+  /** Previous cost and cost under each method (GET unit-cost/{itemId}) */
+  protected readonly liveDetail = detailOf<UnitCostDetail | null>(this.api, this.selKey, (key) => unitCostDetail(this.api, key.split('#')[0]), null);
   protected readonly sel = computed<ViewRow | null>(() => {
     const row = this.selRow();
     return LIVE && row && this.liveHistory().length ? { ...row, history: this.liveHistory() } : row;
@@ -140,16 +159,30 @@ export class UnitCostPage {
 
   constructor() {
     this.resetForm();
+    if (LIVE) void this.loadSummary();
+  }
+
+  /** Inventory Valuation totals counted by the service (GET unit-cost/summary); null until loaded or when not live */
+  protected readonly summary = signal<UnitCostSummary | null>(null);
+  /** Bumped after a change so the open item's history and detail are read again */
+  private readonly costVersion = signal(0);
+
+  private async loadSummary(): Promise<void> {
+    await this.api.read(async () => this.summary.set(await unitCostSummary(this.api)));
   }
 
   /** Reads the costs again after a change and shows the given item */
   private async reload(code = this.selectedCode()): Promise<void> {
     await loadUnitCosts(this.api);
     this.rows.set([...ROWS]);
+    this.costVersion.update((v) => v + 1);
+    void this.loadSummary();
     this.select(ROWS.some((r) => r.code === code) ? code : ROWS[0]?.code ?? '');
   }
 
   protected previousCost(r: ViewRow): number | null {
+    const d = this.liveDetail();
+    if (LIVE && d) return d.previousUnitCost || null;
     return r.history[1]?.cost ?? null;
   }
 
@@ -199,7 +232,10 @@ export class UnitCostPage {
     }
     if (LIVE) {
       void this.api.run(async () => {
-        const inUse = await setCost(this.api, r.id!, f.method, cost, f.date, 'Manual Update', f.remarks);
+        // A new cost is a history entry (POST .../history); a method-only change updates the item (PUT)
+        const inUse = costChanged
+          ? await addCostEntry(this.api, r.id!, f.method, cost, f.date, 'Manual Update', f.remarks)
+          : await setCost(this.api, r.id!, f.method, cost, f.date, 'Manual Update', f.remarks);
         await this.reload();
         if (!costChanged) return `${r.code} valuation method set to ${f.method}`;
         return inUse === cost ? `${r.code} unit cost updated to INR ${num(cost, 2)}`
@@ -217,6 +253,16 @@ export class UnitCostPage {
     );
     this.resetForm();
     this.toast.show(costChanged ? `${r.code} unit cost updated to INR ${num(cost, 2)}` : `${r.code} valuation method set to ${f.method}`);
+  }
+
+  /** DELETE unit-cost/{itemId}/history/{entryId}: removes a scheduled cost or the latest manual cost. */
+  protected deleteEntry(r: ViewRow, h: CostHistory): void {
+    if (!r.id || !h.id) return;
+    void this.api.run(async () => {
+      await deleteCostEntry(this.api, r.id!, h.id!);
+      await this.reload(r.code);
+      return `Cost entry of INR ${num(h.cost, 2)} (${this.dateOf(h.date)}) removed`;
+    });
   }
 
   protected lastUpdate(r: CostRow): string {
@@ -342,6 +388,10 @@ export class UnitCostPage {
   private readonly csvHeaders = ['Item Code', 'Item Name', 'Category', 'Valuation Method', 'Unit Cost (INR)', 'Current Stock', 'Inventory Value (INR)', 'Last Cost Update'];
 
   protected exportCsv(): void {
+    if (LIVE) {
+      void this.api.read(() => exportUnitCosts(this.http, { search: this.search().trim(), category: this.category() === 'All' ? '' : this.category() }));
+      return;
+    }
     downloadCsv('item-unit-cost', this.csvHeaders, this.filtered().map((r) => [r.code, r.name, r.category, r.method, r.unitCost.toFixed(2), r.stock, r.value.toFixed(2), this.lastUpdate(r)]));
   }
 

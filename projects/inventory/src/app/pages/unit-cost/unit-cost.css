@@ -30,3 +30,7 @@
 .val-total { display: inline-grid; grid-template-columns: auto auto auto; gap: 10px; margin-top: 12px; padding: 8px 14px; border-radius: 8px; background: #ede7ff; font-size: 14px; font-weight: 700; color: var(--mp-ink); }
 .by-method { margin-top: 16px; }
 .by-method .hbar-row { grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) minmax(2.75rem, auto); padding: 4px 0; }
+
+/* Cost of the item under each valuation method (GET unit-cost/{itemId}) */
+.uc-methods { margin-top: 12px; font-size: 13px; }
+.uc-methods .strong { font-weight: 700; }

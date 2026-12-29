@@ -11,6 +11,9 @@
     <!-- ===== Left: category table ===== -->
     <section class="card list-card">
       <h2 class="panel-title"><lucide-icon [img]="icons.List" [size]="24" />Item Categories ({{ categories().length }})</h2>
+      @if (listSummary(); as ls) {
+        <p class="muted cat-list-summary">{{ num(ls.active) }} active · {{ num(ls.inactive) }} inactive · {{ num(ls.topLevel) }} top level</p>
+      }
 
       <div class="toolbar">
         <label class="search">
@@ -172,11 +175,20 @@
             <div class="sub-card">
               <h3 class="mini-title"><lucide-icon [img]="icons.ChartLine" [size]="18" />Category Summary</h3>
               <dl class="sum-list">
-                <dt>Total Items</dt><dd>{{ num(draft.items) }}</dd>
-                <dt>Active Items</dt><dd>{{ num(draft.items - draft.inactiveItems) }}</dd>
-                <dt>Inactive Items</dt><dd>{{ num(draft.inactiveItems) }}</dd>
-                <dt class="row-bad">Min Stock Alerts</dt><dd class="row-bad">{{ num(draft.minStockAlerts) }}</dd>
-                <dt class="row-warn">Reorder Items</dt><dd class="row-warn">{{ num(draft.reorderItems) }}</dd>
+                @if (figures(); as f) {
+                  <dt>Total Items</dt><dd>{{ num(f.totalItems) }}</dd>
+                  <dt>Active Items</dt><dd>{{ num(f.activeItems) }}</dd>
+                  <dt>Inactive Items</dt><dd>{{ num(f.inactiveItems) }}</dd>
+                  <dt class="row-bad">Min Stock Alerts</dt><dd class="row-bad">{{ num(f.minStockAlerts) }}</dd>
+                  <dt class="row-warn">Reorder Items</dt><dd class="row-warn">{{ num(f.reorderItems) }}</dd>
+                  <dt>Stock Value</dt><dd>{{ num(f.stockValue) }}</dd>
+                } @else {
+                  <dt>Total Items</dt><dd>{{ num(draft.items) }}</dd>
+                  <dt>Active Items</dt><dd>{{ num(draft.items - draft.inactiveItems) }}</dd>
+                  <dt>Inactive Items</dt><dd>{{ num(draft.inactiveItems) }}</dd>
+                  <dt class="row-bad">Min Stock Alerts</dt><dd class="row-bad">{{ num(draft.minStockAlerts) }}</dd>
+                  <dt class="row-warn">Reorder Items</dt><dd class="row-warn">{{ num(draft.reorderItems) }}</dd>
+                }
               </dl>
             </div>
             <div class="sub-card">
@@ -242,6 +254,24 @@
               <span class="chip">{{ a }}<button type="button" (click)="removeAttribute(a)" [attr.aria-label]="'Remove ' + a"><lucide-icon [img]="icons.X" [size]="13" /></button></span>
             } @empty { <span class="muted">No attributes yet.</span> }
           </div>
+          @if (saved()?.id) {
+            <h3 class="mini-title attr-defs-title"><lucide-icon [img]="icons.Link" [size]="18" />Attribute Definitions</h3>
+            <div class="table-scroll">
+              <table class="tbl tbl-compact">
+                <thead><tr><th>Code</th><th>Name</th><th>Data Type</th><th>Required</th><th>Applies To</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                  @for (a of linkedAttributes(); track a.id) {
+                    <tr>
+                      <td class="strong">{{ a.code }}</td><td>{{ a.name }}{{ a.unit ? ' (' + a.unit + ')' : '' }}</td><td>{{ a.dataType }}</td>
+                      <td>{{ a.isRequired ? 'Yes' : 'No' }}</td><td>{{ a.allCategories ? 'All categories' : 'This category' }}</td>
+                      <td><span class="status" [class.status--green]="a.status !== 'Inactive'" [class.status--grey]="a.status === 'Inactive'">{{ a.status }}</span></td>
+                      <td>@if (!a.allCategories) { <button type="button" class="btn btn-sm btn-outline" [disabled]="attrSaving()" (click)="unlinkAttribute(a)">Unlink</button> }</td>
+                    </tr>
+                  } @empty { <tr><td colspan="7" class="empty">No attribute definitions apply to this category.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+          }
         }
         @case ('settings') {
           <div class="form-grid">

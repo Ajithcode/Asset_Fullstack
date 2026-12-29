@@ -1,6 +1,10 @@
 <div class="mk" (click)="menuFor.set(null)">
   <mk-page-head [crumbs]="crumbs" title="Integration with Work Orders (WO) & Work-in-Progress (WIP)" [icon]="icons.Link"
     subtitle="Seamless inventory integration to automate material reservation, issue, consumption and stock updates for Maintenance (WO) and Operations (WIP).">
+    @if (live) {
+      <button class="btn btn-outline" type="button" (click)="openPost()"><lucide-icon [img]="icons.Plus" [size]="18" />Post Transaction</button>
+      <button class="btn btn-outline" type="button" (click)="openNewRequest(false)"><lucide-icon [img]="icons.Plus" [size]="18" />New Material Request</button>
+    }
     <button class="btn btn-primary" type="button" (click)="syncNow()"><lucide-icon [img]="icons.RefreshCw" [size]="18" />Sync now</button>
     <button class="btn btn-accent-outline" type="button" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
   </mk-page-head>
@@ -32,6 +36,12 @@
       </span>
     </button>
   </section>
+  @if (summary(); as s) {
+    <p class="card-sub last30">
+      Last 30 days · {{ num(s.transactionsLast30Days) }} transactions · Issued {{ inr(s.issuedValueLast30Days, 2) }} · Consumed {{ inr(s.consumedValueLast30Days, 2) }}
+      · Returned {{ inr(s.returnedValueLast30Days, 2) }} · {{ num(s.openReservations) }} open reservations
+    </p>
+  }
 
   <!-- Integration flow -->
   <section class="card flow-card">
@@ -88,7 +98,7 @@
   <section>
     <div class="ftabs" role="tablist">
       @for (t of tabs; track t.id) {
-        <button class="ftab" type="button" role="tab" [class.active]="tab() === t.id" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">
+        <button class="ftab" type="button" role="tab" [class.active]="tab() === t.id" [attr.aria-selected]="tab() === t.id" (click)="selectTab(t.id)">
           {{ t.label }}
           @if (t.id === 'wo' && pendingCount().wo) { <span class="badge">{{ pendingCount().wo }}</span> }
           @if (t.id === 'wip' && pendingCount().wip) { <span class="badge">{{ pendingCount().wip }}</span> }
@@ -107,7 +117,7 @@
             </label>
             <select class="select-sm" aria-label="Transaction type" [ngModel]="typeFilter()" (ngModelChange)="setFilter(typeFilter, $event)">
               <option value="">All Transactions</option>
-              @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+              @for (t of types(); track t) { <option [value]="t">{{ t }}</option> }
             </select>
             <select class="select-sm" aria-label="Source" [ngModel]="sourceFilter()" (ngModelChange)="setFilter(sourceFilter, $event)">
               <option value="">All Sources (WO / WIP)</option>
@@ -163,6 +173,9 @@
                           }
                           @if (t.status !== 'Returned' && t.type !== 'Return (Unused)') {
                             <button type="button" role="menuitem" (click)="returnTxn(t)">Return to stock</button>
+                          }
+                          @if (live && t.kind === 'Held') {
+                            <button type="button" role="menuitem" (click)="discard(t)">Discard pending posting</button>
                           }
                         </div>
                       }
@@ -226,12 +239,92 @@
           </div>
         }
 
+        @case ('holds') {
+          <!-- Stock held for work orders / job orders (GET /api/inventory/reservations) -->
+          @if (holdSummary(); as hs) {
+            <div class="tiles" style="--tiles: 5; margin-bottom: 14px">
+              <div class="tile"><span class="tile-label">Open Holds</span><span class="tile-box">{{ num(hs.open) }}</span></div>
+              <div class="tile"><span class="tile-label">Overdue</span><span class="tile-box">{{ num(hs.overdue) }}</span></div>
+              <div class="tile"><span class="tile-label">Partially Issued</span><span class="tile-box">{{ num(hs.partiallyIssued) }}</span></div>
+              <div class="tile"><span class="tile-label">Issued (30 days)</span><span class="tile-box">{{ num(hs.issuedLast30Days) }}</span></div>
+              <div class="tile"><span class="tile-label">Open Quantity Value</span><span class="tile-box">{{ inr(hs.openQuantityValue, 2) }}</span></div>
+            </div>
+          }
+          <div class="toolbar">
+            <label class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search by hold no., item, reference or requester..." aria-label="Search stock holds"
+                [ngModel]="holdQuery().search" (ngModelChange)="setHoldQuery({ search: $event })" />
+            </label>
+            <select class="select-sm" aria-label="Hold status" [ngModel]="holdQuery().status" (ngModelChange)="setHoldQuery({ status: $event })">
+              <option value="">All Status</option>
+              @for (s of holdOptions()?.statuses ?? []; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <select class="select-sm" aria-label="Reference type" [ngModel]="holdQuery().referenceType" (ngModelChange)="setHoldQuery({ referenceType: $event })">
+              <option value="">All References</option>
+              @for (t of holdOptions()?.referenceTypes ?? []; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+            <label class="check"><input type="checkbox" [ngModel]="holdQuery().overdue" (ngModelChange)="setHoldQuery({ overdue: $event })" />Overdue only</label>
+            <button class="btn btn-sm btn-outline" type="button" (click)="openNewHold()"><lucide-icon [img]="icons.Plus" [size]="16" />New Hold</button>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Hold No.</th><th>Reference</th><th>Item</th><th>Warehouse</th><th class="num">Held</th><th class="num">Issued</th><th class="num">Released</th>
+                  <th class="num">Open</th><th>Required By</th><th class="center">Status</th><th class="center">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (h of holds(); track h.id) {
+                  <tr>
+                    <td class="nowrap strong">{{ h.reservationNumber }}</td>
+                    <td>{{ h.referenceType }}<span class="cell-sub">{{ h.referenceNumber || h.referenceId || '–' }}</span></td>
+                    <td>{{ h.itemName }}<span class="cell-sub">{{ h.itemCode }}</span></td>
+                    <td>{{ h.warehouseCode }}{{ h.binCode ? ' / ' + h.binCode : '' }}</td>
+                    <td class="num">{{ num(h.quantity) }} {{ h.uom }}</td>
+                    <td class="num">{{ num(h.quantityIssued) }}</td>
+                    <td class="num">{{ num(h.quantityReleased) }}</td>
+                    <td class="num">{{ num(h.quantityOpen) }}</td>
+                    <td class="nowrap" [class.t-bad]="h.overdue">{{ h.requiredBy ? dateText(h.requiredBy.slice(0, 10)) : '–' }}{{ h.overdue ? ' · Overdue' : '' }}</td>
+                    <td class="center"><span [class]="holdClass(h.status)">{{ h.status }}</span></td>
+                    <td class="center nowrap">
+                      <button class="icon-btn" type="button" title="View" (click)="viewHold(h)"><lucide-icon [img]="icons.Eye" [size]="16" /></button>
+                      @if (holdIsOpen(h)) {
+                        <button class="btn btn-sm btn-primary" type="button" (click)="openHoldAction(h, 'issue')">Issue</button>
+                        <button class="btn btn-sm btn-ghost" type="button" (click)="openHoldAction(h, 'release')">Release</button>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="11" class="empty">No stock holds match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span class="muted">{{ holdTotal() }} hold{{ holdTotal() === 1 ? '' : 's' }}</span>
+            <div class="pages">
+              <button type="button" [disabled]="holdQuery().page <= 1" (click)="goToHoldPage(holdQuery().page - 1)" aria-label="Previous page">‹</button>
+              <span class="muted">Page {{ holdQuery().page }} of {{ holdPageCount() }}</span>
+              <button type="button" [disabled]="holdQuery().page >= holdPageCount()" (click)="goToHoldPage(holdQuery().page + 1)" aria-label="Next page">›</button>
+            </div>
+          </div>
+        }
+
         @default {
           <!-- WO / WIP material requests -->
           @let list = tab() === 'wo' ? woRequests() : wipRequests();
-          <p class="card-sub req-sub">
-            Approving a request posts a {{ autoUpdates() ? 'live' : 'pending' }} Reservation or Issue transaction against the {{ tab() === 'wo' ? 'work order' : 'WIP job' }}.
-          </p>
+          <div class="req-head">
+            <p class="card-sub req-sub">
+              Approving a request posts a {{ autoUpdates() ? 'live' : 'pending' }} Reservation or Issue transaction against the {{ tab() === 'wo' ? 'work order' : 'WIP job' }}.
+            </p>
+            @if (live) {
+              <button class="btn btn-sm btn-outline" type="button" (click)="openNewRequest(true)">
+                <lucide-icon [img]="icons.Plus" [size]="16" />New {{ tab() === 'wo' ? 'WO' : 'WIP' }} Request
+              </button>
+            }
+          </div>
           <div class="table-scroll">
             <table class="tbl">
               <thead>
@@ -258,9 +351,20 @@
                       @if (r.status === 'Pending') {
                         <button class="btn btn-sm btn-primary" type="button" (click)="approve(r)">Approve</button>
                         <button class="btn btn-sm btn-ghost" type="button" (click)="reject(r)">Reject</button>
-                      } @else { <span class="muted">–</span> }
+                      } @else if (!live) { <span class="muted">–</span> }
+                      @if (live) {
+                        <button class="icon-btn" type="button" title="View" (click)="viewRequest(r)"><lucide-icon [img]="icons.Eye" [size]="16" /></button>
+                        @if (can(r, 'Edit')) {
+                          <button class="icon-btn" type="button" title="Edit" (click)="openEditRequest(r)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                        }
+                        @if (can(r, 'Delete')) {
+                          <button class="icon-btn" type="button" title="Delete" (click)="viewRequest(r, true)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                        }
+                      }
                     </td>
                   </tr>
+                } @empty {
+                  <tr><td colspan="11" class="empty">No {{ tab() === 'wo' ? 'WO' : 'WIP' }} material requests yet.</td></tr>
                 }
               </tbody>
             </table>
@@ -289,17 +393,278 @@
           <dt>Unit Cost</dt><dd>{{ inr(t.unitCost, 2) }}</dd>
           <dt>Total</dt><dd>{{ inr(t.qty * t.unitCost, 2) }}</dd>
           <dt>Posted By</dt><dd>{{ t.by }}</dd>
+          @if (t.number) { <dt>Number</dt><dd>{{ t.number }}</dd> }
+          @if (t.location) { <dt>Location</dt><dd>{{ t.location }}</dd> }
+          @if (t.requestNumber) { <dt>Material Request</dt><dd>{{ t.requestNumber }}</dd> }
+          @if (t.remarks) { <dt>Remarks</dt><dd>{{ t.remarks }}</dd> }
         </dl>
       </div>
       <div class="drawer-foot">
         @if (t.status !== 'Returned' && t.type !== 'Return (Unused)') {
           <button class="btn btn-outline" type="button" (click)="returnTxn(t)">Return to Stock</button>
         }
+        @if (live && t.kind === 'Held') {
+          <button class="btn btn-outline" type="button" (click)="discard(t)">Discard</button>
+        }
         @if (t.status === 'Pending' || t.status === 'Reserved') {
           <button class="btn btn-primary" type="button" (click)="complete(t)">Mark Completed</button>
         } @else {
           <button class="btn btn-primary" type="button" (click)="viewing.set(null)">Close</button>
         }
+      </div>
+    </aside>
+  }
+
+  @if (postForm(); as f) {
+    <div class="backdrop" (click)="postForm.set(null)"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Post transaction" (click)="$event.stopPropagation()">
+      <div class="drawer-head">
+        <h2 class="grow">Post Transaction</h2>
+        <button class="icon-btn" type="button" aria-label="Close" (click)="postForm.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+      </div>
+      <div class="drawer-body">
+        <p class="card-sub">Posts an issue, consumption or unused-material return directly against a work order or WIP job{{ autoUpdates() ? '' : ' (saved as Pending while auto stock updates are off)' }}.</p>
+        <div class="form-grid">
+          <label class="field"><span class="field-label">Source <span class="req">*</span></span>
+            <select class="control" [ngModel]="f.source" (ngModelChange)="patchPost({ source: $event })">
+              @for (s of options()?.sources ?? ['WO', 'WIP']; track s) { <option [value]="s">{{ s }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">{{ f.source === 'WO' ? 'WO No.' : 'WIP No.' }} <span class="req">*</span></span>
+            <input class="control" maxlength="60" [ngModel]="f.referenceNo" (ngModelChange)="patchPost({ referenceNo: $event })" [placeholder]="f.source === 'WO' ? 'e.g. WO-0032' : 'e.g. WIP-000352'" /></label>
+          <label class="field"><span class="field-label">Transaction Type <span class="req">*</span></span>
+            <select class="control" [ngModel]="f.transactionType" (ngModelChange)="patchPost({ transactionType: $event })">
+              @for (t of postTypes(); track t) { <option [value]="t">{{ t }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Date</span>
+            <input class="control" type="date" [ngModel]="f.transactionDate" (ngModelChange)="patchPost({ transactionDate: $event })" /></label>
+          <label class="field span-2"><span class="field-label">Item <span class="req">*</span></span>
+            <select class="control" [ngModel]="f.itemId" (ngModelChange)="patchPost({ itemId: $event })">
+              <option value="" disabled>Select item</option>
+              @for (o of options()?.items ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Quantity <span class="req">*</span></span>
+            <input class="control" type="number" min="0" step="any" [ngModel]="f.quantity" (ngModelChange)="patchPost({ quantity: $event })" /></label>
+          <label class="field"><span class="field-label">Warehouse</span>
+            <select class="control" [ngModel]="f.warehouseId" (ngModelChange)="patchPost({ warehouseId: $event })">
+              <option value="">{{ f.transactionType === 'Return (Unused)' ? 'Where the last issue came from' : 'Picked from stock' }}</option>
+              @for (o of options()?.warehouses ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+            </select></label>
+          <label class="field span-2"><span class="field-label">Posted By</span>
+            <input class="control" [ngModel]="f.postedBy" (ngModelChange)="patchPost({ postedBy: $event })" placeholder="Technician or work cell" /></label>
+          <label class="field span-2"><span class="field-label">Remarks</span>
+            <textarea class="control" [ngModel]="f.remarks" (ngModelChange)="patchPost({ remarks: $event })"></textarea></label>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button class="btn btn-outline" type="button" (click)="postForm.set(null)">Cancel</button>
+        <button class="btn btn-primary" type="button" (click)="savePost()">Post</button>
+      </div>
+    </aside>
+  }
+
+  @if (reqForm(); as r) {
+    <div class="backdrop" (click)="reqForm.set(null)"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Material request" (click)="$event.stopPropagation()">
+      <div class="drawer-head">
+        <h2 class="grow">{{ r.id ? 'Edit ' + r.number : 'New ' + (r.fromTab ? r.form.source + ' ' : '') + 'Material Request' }}</h2>
+        <button class="icon-btn" type="button" aria-label="Close" (click)="reqForm.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+      </div>
+      <div class="drawer-body">
+        <div class="form-grid">
+          <label class="field"><span class="field-label">Source <span class="req">*</span></span>
+            <select class="control" [ngModel]="r.form.source" (ngModelChange)="patchRequest({ source: $event })" [disabled]="r.fromTab || !!r.id">
+              @for (s of options()?.sources ?? ['WO', 'WIP']; track s) { <option [value]="s">{{ s }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">{{ r.form.source === 'WO' ? 'WO No.' : 'WIP No.' }} <span class="req">*</span></span>
+            <input class="control" maxlength="60" [ngModel]="r.form.referenceNo" (ngModelChange)="patchRequest({ referenceNo: $event })" /></label>
+          @if (r.form.source === 'WO') {
+            <label class="field span-2"><span class="field-label">Asset / Job</span>
+              <input class="control" maxlength="120" [ngModel]="r.form.assetJob" (ngModelChange)="patchRequest({ assetJob: $event })" /></label>
+          } @else {
+            <label class="field"><span class="field-label">Stage</span>
+              <input class="control" maxlength="120" [ngModel]="r.form.stage" (ngModelChange)="patchRequest({ stage: $event })" /></label>
+            <label class="field"><span class="field-label">Work Cell</span>
+              <input class="control" maxlength="120" [ngModel]="r.form.workCell" (ngModelChange)="patchRequest({ workCell: $event })" /></label>
+          }
+          <label class="field span-2"><span class="field-label">Item <span class="req">*</span></span>
+            <select class="control" [ngModel]="r.form.itemId" (ngModelChange)="patchRequest({ itemId: $event })">
+              <option value="" disabled>Select item</option>
+              @for (o of options()?.items ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Quantity <span class="req">*</span></span>
+            <input class="control" type="number" min="0" step="any" [ngModel]="r.form.quantity" (ngModelChange)="patchRequest({ quantity: $event })" /></label>
+          <label class="field"><span class="field-label">Posts As</span>
+            <select class="control" [ngModel]="r.form.postAs" (ngModelChange)="patchRequest({ postAs: $event })">
+              @for (p of options()?.postTypes ?? ['Issue', 'Reservation']; track p) { <option [value]="p">{{ p }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Warehouse</span>
+            <select class="control" [ngModel]="r.form.warehouseId" (ngModelChange)="patchRequest({ warehouseId: $event })">
+              <option value="">Picked from stock</option>
+              @for (o of options()?.warehouses ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Required By</span>
+            <input class="control" type="date" [ngModel]="r.form.requiredBy" (ngModelChange)="patchRequest({ requiredBy: $event })" /></label>
+          <label class="field span-2"><span class="field-label">Requested By</span>
+            <input class="control" maxlength="120" [ngModel]="r.form.requestedBy" (ngModelChange)="patchRequest({ requestedBy: $event })" /></label>
+          <label class="field span-2"><span class="field-label">Remarks</span>
+            <textarea class="control" maxlength="500" [ngModel]="r.form.remarks" (ngModelChange)="patchRequest({ remarks: $event })"></textarea></label>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button class="btn btn-outline" type="button" (click)="reqForm.set(null)">Cancel</button>
+        <button class="btn btn-primary" type="button" (click)="saveRequest()">{{ r.id ? 'Save' : 'Raise Request' }}</button>
+      </div>
+    </aside>
+  }
+
+  @if (reqViewing(); as r) {
+    <div class="backdrop" (click)="reqViewing.set(null)"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="drawer-head">
+        <h2 class="grow">{{ r.id }} · {{ r.ref }}</h2>
+        <button class="icon-btn" type="button" aria-label="Close" (click)="reqViewing.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+      </div>
+      <div class="drawer-body">
+        <span [class]="statusClass(r.status)" style="align-self:flex-start">{{ r.status }}</span>
+        <dl class="kvs">
+          <dt>Source</dt><dd>{{ r.source === 'WO' ? 'Work Order (Maintenance360)' : 'Work-in-Progress (Operations)' }}</dd>
+          <dt>{{ r.source === 'WO' ? 'Asset / Job' : 'Stage / Work Cell' }}</dt><dd>{{ r.context || '–' }}</dd>
+          <dt>Item</dt><dd>{{ r.code }} · {{ r.name }}</dd>
+          <dt>Quantity</dt><dd>{{ num(r.qty) }} {{ r.uom }}</dd>
+          <dt>Value</dt><dd>{{ inr(r.qty * r.unitCost, 2) }}</dd>
+          <dt>Posts As</dt><dd>{{ r.action }}</dd>
+          @if (r.warehouseId) { <dt>Warehouse</dt><dd>{{ optionLabel(options()?.warehouses, r.warehouseId) || r.warehouseId }}</dd> }
+          @if (r.requiredBy) { <dt>Required By</dt><dd>{{ dateText(r.requiredBy) }}</dd> }
+          <dt>Requested</dt><dd>{{ dateText(r.date) }}{{ r.requestedBy ? ' by ' + r.requestedBy : '' }}</dd>
+          @if (r.decidedBy) { <dt>Decided</dt><dd>{{ r.decidedAt ? dateText(r.decidedAt) + ' · ' : '' }}{{ r.decidedBy }}</dd> }
+          @if (r.decisionComment) { <dt>Comment</dt><dd>{{ r.decisionComment }}</dd> }
+          @if (r.postedAs) { <dt>Posted As</dt><dd>{{ r.postedAs }}{{ r.postingPending ? ' (pending)' : '' }}</dd> }
+          @if (r.remarks) { <dt>Remarks</dt><dd>{{ r.remarks }}</dd> }
+        </dl>
+        @if (confirmDelete()) {
+          <div class="confirm">
+            Delete {{ r.id }}?{{ r.postingPending ? ' Its pending posting is dropped too.' : '' }}
+            <button class="btn btn-sm btn-primary" type="button" (click)="removeRequest(r)">Delete</button>
+            <button class="btn btn-sm btn-ghost" type="button" (click)="confirmDelete.set(false)">Keep</button>
+          </div>
+        }
+      </div>
+      <div class="drawer-foot">
+        @if (can(r, 'Delete') && !confirmDelete()) {
+          <button class="btn btn-outline" type="button" (click)="confirmDelete.set(true)">Delete</button>
+        }
+        @if (can(r, 'Edit')) {
+          <button class="btn btn-outline" type="button" (click)="openEditRequest(r)">Edit</button>
+        }
+        <button class="btn btn-primary" type="button" (click)="reqViewing.set(null)">Close</button>
+      </div>
+    </aside>
+  }
+
+  @if (holdViewing(); as h) {
+    <div class="backdrop" (click)="holdViewing.set(null)"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="drawer-head">
+        <h2 class="grow">{{ h.reservationNumber }} · {{ h.referenceType }} {{ h.referenceNumber || h.referenceId }}</h2>
+        <button class="icon-btn" type="button" aria-label="Close" (click)="holdViewing.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+      </div>
+      <div class="drawer-body">
+        <span [class]="holdClass(h.status)" style="align-self:flex-start">{{ h.status }}{{ h.overdue ? ' · Overdue' : '' }}</span>
+        <dl class="kvs">
+          <dt>Item</dt><dd>{{ h.itemCode }} · {{ h.itemName }}</dd>
+          <dt>Warehouse</dt><dd>{{ h.warehouseCode }}{{ h.binCode ? ' / ' + h.binCode : '' }}</dd>
+          @if (h.batchNo) { <dt>Batch</dt><dd>{{ h.batchNo }}</dd> }
+          <dt>Held</dt><dd>{{ num(h.quantity) }} {{ h.uom }}</dd>
+          <dt>Issued</dt><dd>{{ num(h.quantityIssued) }} {{ h.uom }}</dd>
+          <dt>Released</dt><dd>{{ num(h.quantityReleased) }} {{ h.uom }}</dd>
+          <dt>Open</dt><dd>{{ num(h.quantityOpen) }} {{ h.uom }}</dd>
+          @if (h.requiredBy) { <dt>Required By</dt><dd>{{ dateText(h.requiredBy.slice(0, 10)) }}</dd> }
+          @if (h.requestedBy) { <dt>Requested By</dt><dd>{{ h.requestedBy }}</dd> }
+          @if (h.sourceModule) { <dt>Source Module</dt><dd>{{ h.sourceModule }}</dd> }
+          @if (h.createdAt) { <dt>Created</dt><dd>{{ dateText(h.createdAt.slice(0, 10)) }}{{ h.createdBy ? ' by ' + h.createdBy : '' }}</dd> }
+          @if (h.closedAt) { <dt>Closed</dt><dd>{{ dateText(h.closedAt.slice(0, 10)) }}</dd> }
+          @if (h.remarks) { <dt>Remarks</dt><dd>{{ h.remarks }}</dd> }
+        </dl>
+      </div>
+      <div class="drawer-foot">
+        @if (holdIsOpen(h)) {
+          <button class="btn btn-outline" type="button" (click)="openHoldAction(h, 'release')">Release</button>
+          <button class="btn btn-primary" type="button" (click)="openHoldAction(h, 'issue')">Issue</button>
+        } @else {
+          <button class="btn btn-primary" type="button" (click)="holdViewing.set(null)">Close</button>
+        }
+      </div>
+    </aside>
+  }
+
+  @if (holdForm(); as f) {
+    <div class="backdrop" (click)="holdForm.set(null)"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="New stock hold" (click)="$event.stopPropagation()">
+      <div class="drawer-head">
+        <h2 class="grow">New Stock Hold</h2>
+        <button class="icon-btn" type="button" aria-label="Close" (click)="holdForm.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+      </div>
+      <div class="drawer-body">
+        <p class="card-sub">Holds stock for a work order or job order so it cannot be issued elsewhere.</p>
+        <div class="form-grid">
+          <label class="field"><span class="field-label">Reference Type</span>
+            <select class="control" [ngModel]="f.referenceType" (ngModelChange)="patchHold({ referenceType: $event })">
+              @for (t of holdOptions()?.referenceTypes ?? []; track t) { <option [value]="t">{{ t }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Reference No.</span>
+            <input class="control" [ngModel]="f.referenceNumber" (ngModelChange)="patchHold({ referenceNumber: $event })" placeholder="e.g. WO-0032" /></label>
+          <label class="field span-2"><span class="field-label">Item <span class="req">*</span></span>
+            <select class="control" [ngModel]="f.itemId" (ngModelChange)="patchHold({ itemId: $event })">
+              <option value="" disabled>Select item</option>
+              @for (o of options()?.items ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Warehouse <span class="req">*</span></span>
+            <select class="control" [ngModel]="f.warehouseId" (ngModelChange)="patchHold({ warehouseId: $event })">
+              <option value="" disabled>Select warehouse</option>
+              @for (o of holdOptions()?.warehouses ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Quantity <span class="req">*</span></span>
+            <input class="control" type="number" min="0" step="any" [ngModel]="f.quantity" (ngModelChange)="patchHold({ quantity: $event })" /></label>
+          <label class="field"><span class="field-label">Batch No.</span>
+            <input class="control" [ngModel]="f.batchNo" (ngModelChange)="patchHold({ batchNo: $event })" placeholder="Required for batch-tracked items" /></label>
+          <label class="field"><span class="field-label">Required By</span>
+            <input class="control" type="date" [ngModel]="f.requiredBy" (ngModelChange)="patchHold({ requiredBy: $event })" /></label>
+          <label class="field span-2"><span class="field-label">Requested By</span>
+            <input class="control" [ngModel]="f.requestedBy" (ngModelChange)="patchHold({ requestedBy: $event })" /></label>
+          <label class="field span-2"><span class="field-label">Remarks</span>
+            <textarea class="control" [ngModel]="f.remarks" (ngModelChange)="patchHold({ remarks: $event })"></textarea></label>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button class="btn btn-outline" type="button" (click)="holdForm.set(null)">Cancel</button>
+        <button class="btn btn-primary" type="button" (click)="saveHold()">Hold Stock</button>
+      </div>
+    </aside>
+  }
+
+  @if (holdAction(); as a) {
+    <div class="backdrop" (click)="holdAction.set(null)"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="a.kind === 'issue' ? 'Issue from hold' : 'Release hold'" (click)="$event.stopPropagation()">
+      <div class="drawer-head">
+        <h2 class="grow">{{ a.kind === 'issue' ? 'Issue from' : 'Release' }} {{ a.hold.reservationNumber }}</h2>
+        <button class="icon-btn" type="button" aria-label="Close" (click)="holdAction.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+      </div>
+      <div class="drawer-body">
+        <p class="card-sub">
+          {{ num(a.hold.quantityOpen) }} {{ a.hold.uom }} of {{ a.hold.itemCode }} still held for {{ a.hold.referenceType }} {{ a.hold.referenceNumber || a.hold.referenceId }}.
+          {{ a.kind === 'issue' ? 'Issuing takes it out of stock for the work order / job.' : 'Releasing puts it back into free stock.' }}
+        </p>
+        <div class="form-grid">
+          <label class="field span-2"><span class="field-label">Quantity</span>
+            <input class="control" type="number" min="0" step="any" [max]="a.hold.quantityOpen" [ngModel]="a.quantity" (ngModelChange)="patchHoldAction({ quantity: $event })"
+              [placeholder]="'All open (' + num(a.hold.quantityOpen) + ')'" /></label>
+          <label class="field span-2"><span class="field-label">{{ a.kind === 'issue' ? 'Remarks' : 'Reason' }}</span>
+            <textarea class="control" [ngModel]="a.note" (ngModelChange)="patchHoldAction({ note: $event })"></textarea></label>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button class="btn btn-outline" type="button" (click)="holdAction.set(null)">Cancel</button>
+        <button class="btn btn-primary" type="button" (click)="confirmHoldAction()">{{ a.kind === 'issue' ? 'Issue' : 'Release' }}</button>
       </div>
     </aside>
   }

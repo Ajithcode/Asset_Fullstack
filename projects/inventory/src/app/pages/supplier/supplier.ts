@@ -10,7 +10,7 @@ import {
   CATEGORIES, CATEGORY_ITEMS, CURRENCIES, MONTHS, PAYMENT_TERMS, STATUSES, SUPPLIERS, Supplier, SupplierStatus, TODAY, contacts, performanceTrend, purchaseOrders
 } from './supplier.data';
 import { InventoryApi, LIVE, detailOf, refusedNote } from '../../api/inventory-api';
-import { NO_DETAIL, loadSuppliers, saveSupplier, supplierContacts, supplierDetail } from './supplier.api';
+import { NO_DETAIL, SupplierSummary, fetchSupplier, loadSuppliers, saveSupplier, supplierContacts, supplierDetail, supplierSummary } from './supplier.api';
 
 type DetailTab = 'overview' | 'contacts' | 'contracts' | 'items' | 'performance';
 type DrawerKind = 'supplier' | 'settings';
@@ -77,8 +77,29 @@ export class SupplierPage {
     }).length;
   });
 
+  constructor() {
+    if (LIVE) void this.loadSummary();
+  }
+
+  private async loadSummary(): Promise<void> {
+    await this.api.read(async () => this.summary.set(await supplierSummary(this.api)));
+  }
+
+  /** KPI figures counted by the service (GET suppliers/summary); null until loaded or when not live */
+  protected readonly summary = signal<SupplierSummary | null>(null);
+
   protected readonly kpis = computed<Kpi[]>(() => {
     const list = this.suppliers();
+    const s = this.summary();
+    if (s) {
+      return [
+        { label: 'Total Suppliers', value: num(s.totalSuppliers), icon: Users, tone: 'purple' },
+        { label: 'Active Suppliers', value: num(s.activeSuppliers), icon: CircleCheck, tone: 'green' },
+        { label: 'With Contract', value: num(s.withContract), icon: FileText, tone: 'amber' },
+        { label: `Contracts Expiring (Next ${this.expiryWindow()} Days)`, value: num(s.contractsExpiring), icon: Clock, tone: 'red' },
+        { label: 'Total Spend (YTD)', value: inr(s.totalSpendYtd), icon: Layers, tone: 'purple' }
+      ];
+    }
     return [
       { label: 'Total Suppliers', value: num(list.length), icon: Users, tone: 'purple' },
       { label: 'Active Suppliers', value: num(list.filter((s) => s.status === 'Active').length), icon: CircleCheck, tone: 'green' },
@@ -219,6 +240,7 @@ export class SupplierPage {
   /** Reads the suppliers again after a change, keeping (or moving) the selection */
   private async reload(code = this.selectedCode()): Promise<void> {
     await loadSuppliers(this.api);
+    void this.loadSummary();
     this.suppliers.set([...SUPPLIERS]);
     this.selectedCode.set(SUPPLIERS.some((s) => s.code === code) ? code : SUPPLIERS[0]?.code ?? '');
     this.goPage(this.page());
@@ -283,7 +305,20 @@ export class SupplierPage {
     this.drawer.set('supplier');
   }
 
+  /** Edit starts from the supplier as saved now (GET suppliers/{id}). */
   protected openEdit(s: Supplier): void {
+    if (LIVE && s.id) {
+      void this.api.read(async () => {
+        const fresh = { ...s, ...(await fetchSupplier(this.api, s.id!)) };
+        this.suppliers.update((list) => list.map((x) => (x.code === s.code ? fresh : x)));
+        this.fillEdit(fresh);
+      });
+      return;
+    }
+    this.fillEdit(s);
+  }
+
+  private fillEdit(s: Supplier): void {
     this.select(s);
     this.rowMenu.set(null);
     this.headMenu.set(false);

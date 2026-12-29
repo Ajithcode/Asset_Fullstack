@@ -1,4 +1,6 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
+import { Component, ElementRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Bell, ChartColumn, CircleCheck, Copy, Download, EllipsisVertical, Eye, Layers, LucideAngularModule, Package, Pencil, Plus, Search,
@@ -9,9 +11,13 @@ import {
 } from '../../kit';
 import { METHODS, ReorderItem, ReorderMethod, ReorderStatus, STATUSES, WAREHOUSES, buildReorderItems, reorderStatus } from './minimum-reorder-level.data';
 import { InventoryApi, LIVE } from '../../api/inventory-api';
-import { LIVE_LEVELS, LIVE_PREFS, importLevels, loadReorderLevels, saveLevel, warehouseIdOf } from './minimum-reorder-level.api';
+import {
+  LIVE_LEVELS, LIVE_PREFS, PR_STATUSES, PurchaseRequestDto, ReorderChartPointDto, ReorderSummaryDto, deletePurchaseRequest, downloadReorderExport, getLevel,
+  getPurchaseRequest, importLevels, listPurchaseRequests, loadReorderLevels, reorderChart, reorderSuggestions, reorderSummary, saveLevel, setPurchaseRequestStatus,
+  warehouseIdOf
+} from './minimum-reorder-level.api';
 
-type DrawerKind = 'add' | 'view' | 'settings';
+type DrawerKind = 'add' | 'view' | 'settings' | 'requests';
 
 interface LevelForm {
   min: number | null;
@@ -70,7 +76,7 @@ function levelErrors(f: LevelForm): Record<string, string> {
 @Component({
   selector: 'inv-minimum-reorder-level',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, CartesianChart],
+  imports: [DatePipe, FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, CartesianChart],
   templateUrl: './minimum-reorder-level.html',
   styleUrls: ['../../shared/mnt-base.css', '../../kit/kit.css', './minimum-reorder-level.css']
 })
@@ -78,6 +84,38 @@ export class MinimumReorderLevelPage {
   private readonly toast = inject(Toast);
   private readonly api = inject(InventoryApi);
   private readonly settingsCard = viewChild<ElementRef<HTMLElement>>('settingsCard');
+  private readonly http = inject(HttpClient);
+  protected readonly live = LIVE;
+
+  // ---- api mode: figures the service works out ----
+  /** GET minimum-reorder-level/summary */
+  private readonly apiSummary = signal<ReorderSummaryDto | null>(null);
+  /** GET minimum-reorder-level/suggestions, in the service's order (row ids) */
+  private readonly apiSuggestionIds = signal<string[]>([]);
+  /** GET minimum-reorder-level/chart for the list's filters and page */
+  private readonly chartPoints = signal<ReorderChartPointDto[]>([]);
+  /** Purchase Requests drawer (GET / PUT status / DELETE minimum-reorder-level/purchase-requests) */
+  protected readonly requests = signal<PurchaseRequestDto[]>([]);
+  protected readonly openRequest = signal<PurchaseRequestDto | null>(null);
+  protected readonly prStatuses = PR_STATUSES;
+
+  constructor() {
+    if (!LIVE) return;
+    void this.api.read(() => this.loadFigures());
+    // The chart follows the list's filters and page
+    effect(() => {
+      const f = { search: this.search().trim(), warehouseCode: this.warehouseFilter(), status: this.statusFilter(), category: this.categoryFilter() };
+      const page = Math.min(this.page(), this.pageCount());
+      const size = this.pageSize();
+      untracked(() => void this.api.read(async () => this.chartPoints.set(await reorderChart(this.api, f, page, size))));
+    });
+  }
+
+  private async loadFigures(): Promise<void> {
+    const [summary, suggestions] = await Promise.all([reorderSummary(this.api), reorderSuggestions(this.api)]);
+    this.apiSummary.set(summary);
+    this.apiSuggestionIds.set(suggestions.map((s) => s.id));
+  }
 
   protected readonly icons = {
     Layers, Plus, Copy, Download, Settings, Package, Search, Eye, Pencil, EllipsisVertical, TriangleAlert, Bell, CircleCheck, ShoppingCart,
@@ -125,12 +163,14 @@ export class MinimumReorderLevelPage {
   });
 
   protected readonly kpis = computed<Kpi[]>(() => {
-    const c = this.counts();
+    const s = this.apiSummary();
+    // api mode: the service's counts (Overstock rows count as adequate here)
+    const c = LIVE && s ? { 'Below Minimum': s.belowMinimum, 'At Reorder Level': s.atReorderLevel, Adequate: s.adequate + s.overstock } : this.counts();
     return [
       { label: 'Below Minimum Level', value: num(c['Below Minimum']), icon: TriangleAlert, tone: 'red' },
       { label: 'At Reorder Level', value: num(c['At Reorder Level']), icon: Bell, tone: 'amber' },
       { label: 'Adequate Stock', value: num(c.Adequate), icon: CircleCheck, tone: 'green' },
-      { label: 'Total Items', value: num(this.items().length), icon: Package, tone: 'purple' }
+      { label: 'Total Items', value: num(LIVE && s ? s.total : this.items().length), icon: Package, tone: 'purple' }
     ];
   });
 
@@ -162,9 +202,9 @@ export class MinimumReorderLevelPage {
 
   protected readonly selected = computed(() => this.items().find((r) => r.id === this.selectedId()) ?? null);
 
-  /** Items at or below their reorder level, below-minimum first */
+  /** Items at or below their reorder level, below-minimum first (api mode: GET minimum-reorder-level/suggestions) */
   protected readonly suggestions = computed(() =>
-    this.items()
+    LIVE ? this.apiSuggestionIds().map((id) => this.items().find((r) => r.levelId === id)).filter((r): r is ReorderItem => !!r) : this.items()
       .filter((r) => reorderStatus(r) !== 'Adequate')
       .sort((a, b) => Number(reorderStatus(b) === 'Below Minimum') - Number(reorderStatus(a) === 'Below Minimum') || a.id - b.id)
   );
@@ -173,8 +213,16 @@ export class MinimumReorderLevelPage {
 
   // Chart: the rows visible on the current page (at most 8)
   protected readonly chartRows = computed(() => this.paged().slice(0, 8));
-  protected readonly chartLabels = computed(() => this.chartRows().map((r) => r.code));
+  protected readonly chartLabels = computed(() => (LIVE ? this.chartPoints().slice(0, 8).map((p) => p.label) : this.chartRows().map((r) => r.code)));
   protected readonly chartSeries = computed<ChartSeries[]>(() => {
+    if (LIVE) {
+      const points = this.chartPoints().slice(0, 8);
+      return [
+        { name: 'Current Stock', type: 'bar', color: '#8b5cf6', values: points.map((p) => p.currentStock) },
+        { name: 'Reorder Level', type: 'line', dashed: true, color: RA_COLORS.orange, values: points.map((p) => p.reorderLevel) },
+        { name: 'Minimum Level', type: 'line', dashed: true, color: RA_COLORS.red, values: points.map((p) => p.minimumLevel) }
+      ];
+    }
     const rows = this.chartRows();
     return [
       { name: 'Current Stock', type: 'bar', color: '#8b5cf6', values: rows.map((r) => r.stock) },
@@ -235,7 +283,7 @@ export class MinimumReorderLevelPage {
   // ===== Reorder settings =====
   /** Reads the levels again after a change, keeping (or moving) the selection */
   private async reload(pick?: (r: ReorderItem) => boolean): Promise<void> {
-    await loadReorderLevels(this.api);
+    await Promise.all([loadReorderLevels(this.api), this.loadFigures()]);
     this.items.set([...LIVE_LEVELS]);
     const next = (pick && LIVE_LEVELS.find(pick)) ?? this.selected() ?? LIVE_LEVELS[0];
     if (next) this.select(next);
@@ -351,6 +399,53 @@ export class MinimumReorderLevelPage {
     this.viewing.set(r);
     this.menuFor.set(null);
     this.drawer.set('view');
+    // The row as saved now (GET minimum-reorder-level/{id})
+    if (LIVE && r.levelId) {
+      void this.api.read(async () => {
+        const fresh = { ...(await getLevel(this.api, r.levelId!)), id: r.id };
+        this.items.update((list) => list.map((x) => (x.id === r.id ? fresh : x)));
+        if (this.viewing()?.id === r.id) this.viewing.set(fresh);
+      });
+    }
+  }
+
+  // ===== Purchase requests (api mode) =====
+  protected openRequests(): void {
+    this.openRequest.set(null);
+    this.drawer.set('requests');
+    void this.api.read(async () => this.requests.set(await listPurchaseRequests(this.api)));
+  }
+
+  /** GET .../purchase-requests/{id}: the request with its lines. */
+  protected viewRequest(pr: PurchaseRequestDto): void {
+    void this.api.read(async () => this.openRequest.set(await getPurchaseRequest(this.api, pr.id)));
+  }
+
+  /** PUT .../purchase-requests/{id}/status; closing a request frees its rows for a new one. */
+  protected setRequestStatus(pr: PurchaseRequestDto, status: string): void {
+    if (!status || status === pr.status) return;
+    void this.api.run(async () => {
+      const saved = await setPurchaseRequestStatus(this.api, pr.id, status);
+      this.requests.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+      if (this.openRequest()?.id === saved.id) this.openRequest.set(saved);
+      await this.reload();
+      return `${saved.requestNumber} marked ${saved.status}.`;
+    });
+  }
+
+  /** DELETE .../purchase-requests/{id}: only while it is still Requested. */
+  protected removeRequest(pr: PurchaseRequestDto): void {
+    void this.api.run(async () => {
+      await deletePurchaseRequest(this.api, pr.id);
+      this.requests.update((list) => list.filter((x) => x.id !== pr.id));
+      if (this.openRequest()?.id === pr.id) this.openRequest.set(null);
+      await this.reload();
+      return `${pr.requestNumber} deleted.`;
+    });
+  }
+
+  protected requestTone(status: string): string {
+    return status === 'Received' ? 'green' : status === 'Cancelled' ? 'grey' : status === 'Requested' ? 'amber' : 'blue';
   }
 
   protected openSettings(): void {
@@ -421,6 +516,14 @@ export class MinimumReorderLevelPage {
 
   // ===== Import / export =====
   protected exportCsv(): void {
+    if (LIVE) {
+      // The service's CSV with the list's filters (re-importable)
+      void this.api.run(async () => {
+        await downloadReorderExport(this.http, { search: this.search().trim(), warehouseCode: this.warehouseFilter(), status: this.statusFilter(), category: this.categoryFilter() });
+        return 'Reorder levels exported.';
+      });
+      return;
+    }
     downloadCsv(
       'reorder-levels',
       CSV_HEADERS,

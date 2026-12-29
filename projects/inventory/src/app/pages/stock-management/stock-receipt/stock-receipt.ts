@@ -12,6 +12,7 @@ import {
   GRN_LIST, GrnRecord, PURCHASE_ORDERS, RECEIPT_HISTORY, RECEIPT_TYPES, ReceiptDoc, ReceiptLine, ReceiptRecord, SEED_DOC, SUPPLIERS, WORKFLOW
 } from './stock-receipt.data';
 import { InventoryApi, LIVE } from '../../../api/inventory-api';
+import { DocKpis, DocPanel } from '../doc-panel';
 import { advanceGrn, advanceReceipt, deleteReceipt, loadReceipts, postReceipt, saveReceipt } from './stock-receipt.api';
 
 type Tab = 'receipt' | 'history' | 'grn';
@@ -24,7 +25,7 @@ const clone = (d: ReceiptDoc): ReceiptDoc => ({ ...d, lines: d.lines.map((l) => 
 @Component({
   selector: 'inv-stock-receipt',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, QtyStepper, Lookup, ItemPicker, ScanBar, Attachments],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, QtyStepper, Lookup, ItemPicker, ScanBar, Attachments, DocPanel, DocKpis],
   templateUrl: './stock-receipt.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', './stock-doc.css', './stock-receipt.css']
 })
@@ -52,6 +53,18 @@ export class StockReceiptPage {
   protected readonly toneOf = toneOf;
 
   protected readonly tab = signal<Tab>('receipt');
+  /** api mode: the document panel and key figures read the Inventory service */
+  protected readonly live = LIVE;
+  /** Bumped after a change so the key figures are read again */
+  protected readonly kpiTick = signal(0);
+
+  /** After a step in the document panel (submit, reject, cancel, reverse, attach …): lists and figures are read again */
+  protected afterDocChange(): void {
+    void this.api.read(async () => {
+      await this.reload();
+      this.kpiTick.update((n) => n + 1);
+    });
+  }
 
   // ===== Receipt form =====
   /** Values the form returns to on Cancel (the document as it was opened) */

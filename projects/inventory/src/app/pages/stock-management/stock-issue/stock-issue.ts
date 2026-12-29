@@ -14,6 +14,7 @@ import {
   RETURN_CONDITIONS, ReturnRecord, SEED_DOC, SEED_STOCK, WORKFLOW
 } from './stock-issue.data';
 import { InventoryApi, LIVE } from '../../../api/inventory-api';
+import { DocKpis, DocPanel } from '../doc-panel';
 import { placeOf, stockAt } from '../../../api/stock-docs';
 import { deleteIssue, loadIssues, postIssue, returnIssued, saveIssue } from './stock-issue.api';
 
@@ -26,7 +27,7 @@ const stockKey = (bin: string, code: string) => `${bin}|${code}`;
 @Component({
   selector: 'inv-stock-issue',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, QtyStepper, Lookup, ItemPicker, ScanBar],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, QtyStepper, Lookup, ItemPicker, ScanBar, DocPanel, DocKpis],
   templateUrl: './stock-issue.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../stock-receipt/stock-doc.css', './stock-issue.css']
 })
@@ -58,6 +59,18 @@ export class StockIssuePage {
   protected readonly dateOf = isoLabel;
 
   protected readonly tab = signal<Tab>('issue');
+  /** api mode: the document panel and key figures read the Inventory service */
+  protected readonly live = LIVE;
+  /** Bumped after a change so the key figures are read again */
+  protected readonly kpiTick = signal(0);
+
+  /** After a step in the document panel (submit, approve, reject, cancel, reverse, attach …): lists and figures are read again */
+  protected afterDocChange(): void {
+    void this.api.read(async () => {
+      await this.reload();
+      this.kpiTick.update((n) => n + 1);
+    });
+  }
 
   /** Stock on hand per bin + item; posting an issue deducts, a return adds back */
   private readonly stock = signal<Record<string, number>>({ ...SEED_STOCK });

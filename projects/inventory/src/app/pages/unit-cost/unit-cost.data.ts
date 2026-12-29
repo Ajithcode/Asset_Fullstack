@@ -8,6 +8,11 @@ export interface CostHistory {
   /** ISO date yyyy-mm-dd */
   date: string;
   source: 'Manual Update' | 'Purchase (GRN)' | 'Import' | 'Initial Cost';
+  /** History entry id (api mode); with canDelete the entry can be removed */
+  id?: string | null;
+  canDelete?: boolean;
+  /** Applied, Scheduled or Superseded (api mode) */
+  status?: string;
 }
 
 export interface CostRow {

@@ -45,6 +45,7 @@
 .remarks { margin: 0; font-size: 13px; }
 .pricing { padding: 4px 0; }
 .drawer--wide { width: min(820px, 100vw); }
+.tx-sum { margin: 0; font-size: 12.5px; }
 
 @media (max-width: 1400px) {
   .detail-top, .detail-bottom { grid-template-columns: minmax(0, 1fr); }

@@ -22,8 +22,19 @@ export interface DocDto {
   department: string | null; project: string | null; requiredFrom: string | null; requiredTo: string | null; remarks: string | null; status: string;
   items: DocLineDto[]; summary: { totalItems: number; totalQuantity: number; totalValue: number };
   attachments: { id: string; fileName: string; url: string | null; sizeBytes: number | null }[];
-  history: { action: string; by: string | null; at: string }[];
+  history: { action: string; status?: string; by: string | null; at: string; comment?: string | null }[];
   createdAt: string | null; displayStatus: string; stage: number | null;
+  /** Buttons the document's state allows (StockManagementEndpoints.Actions): edit, delete, post, submit, approve, reject, cancel, verify, return, reverse, issue, release, attach */
+  allowedActions?: string[];
+}
+/** GET stock-management/{path}/summary (StockDocumentListSummary) */
+export interface DocSummaryDto { total: number; byStatus: Record<string, number>; postedValue: number; thisMonth: number }
+/** One row of GET stock-management/summary */
+export interface DocOverviewDto { screen: string; route: string; total: number; draft: number; pendingApproval: number }
+/** GET stock-management/availability (StockAvailabilityResponse) */
+export interface AvailabilityDto {
+  itemId: string; itemCode: string; itemName: string; uom: string; onHand: number; reserved: number; available: number;
+  requestedQty: number; balanceQty: number; status: 'Out of Stock' | 'Insufficient' | 'Sufficient' | string; onOrder: number;
 }
 export interface DocOptionsDto { nextNumber: string | null; projects: OptionDto[]; workOrders: OptionDto[]; people: OptionDto[] }
 interface OptionDto { value: string; label: string }
@@ -180,9 +191,35 @@ export async function saveDoc(api: InventoryApi, path: DocPath, id: string | und
   return id ? api.put<DocDto>(url(path, `/${id}`), body) : api.post<DocDto>(url(path), body);
 }
 
-/** A workflow button: post, submit, approve … */
-export function actOn(api: InventoryApi, path: DocPath, id: string, action: string): Promise<DocDto> {
-  return api.post<DocDto>(url(path, `/${id}/${action}`));
+/** A workflow button: post, submit, approve, reject, withdraw, cancel, reverse, release … `comment` goes as StockDocumentActionRequest. */
+export function actOn(api: InventoryApi, path: DocPath, id: string, action: string, comment?: string): Promise<DocDto> {
+  return api.post<DocDto>(url(path, `/${id}/${action}`), comment?.trim() ? { comment: comment.trim() } : {});
+}
+
+/** GET stock-management/{path}/{id}: the whole document as stored now (lines, files, workflow, allowed actions). */
+export function getDoc(api: InventoryApi, path: DocPath, id: string): Promise<DocDto> {
+  return api.get<DocDto>(url(path, `/${id}`));
+}
+
+/** GET stock-management/{path}/summary: counts by status, posted value and this month's documents (KPI cards). */
+export function docSummary(api: InventoryApi, path: DocPath): Promise<DocSummaryDto> {
+  return api.get<DocSummaryDto>(url(path, '/summary'));
+}
+
+/** GET stock-management/summary: totals, drafts and documents awaiting approval for each Stock Management screen. */
+export function stockOverview(api: InventoryApi): Promise<DocOverviewDto[]> {
+  return api.get<DocOverviewDto[]>('stock-management/summary');
+}
+
+/** GET stock-management/availability: on hand, reserved and available stock of an item at a place, against a quantity. */
+export function availability(api: InventoryApi, itemId: string, place: Place, quantity: number): Promise<AvailabilityDto> {
+  return api.get<AvailabilityDto>('stock-management/availability', { itemId, warehouseId: place.warehouseId, storeId: place.storeId, binId: place.binId, quantity });
+}
+
+/** Uploads a file to Media and adds it to a stored document (POST stock-management/{path}/{id}/attachments). */
+export async function attachFile(api: InventoryApi, path: DocPath, id: string, file: File): Promise<DocDto> {
+  const fileUrl = await api.upload(file);
+  return api.post<DocDto>(url(path, `/${id}/attachments`), { fileName: file.name, url: fileUrl, sizeBytes: file.size, contentType: file.type || null });
 }
 
 export function deleteDoc(api: InventoryApi, path: DocPath, id: string): Promise<unknown> {

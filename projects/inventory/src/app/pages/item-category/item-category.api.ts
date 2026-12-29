@@ -43,3 +43,26 @@ export async function categoryItems(api: InventoryApi, id: string): Promise<Assi
   const rows = await api.all<{ itemCode: string; itemName: string; uom: string; currentStock: number; reorderLevel: number; status: string }>(`item-categories/${id}/items`);
   return rows.map((i) => ({ code: i.itemCode, name: i.itemName, uom: i.uom, stock: i.currentStock, reorderLevel: i.reorderLevel, active: i.status !== 'Inactive' }));
 }
+
+/** GET item-categories/summary (ItemCategoryListSummary): counts for the list header. */
+export interface CategoryListSummary { total: number; active: number; inactive: number; topLevel: number }
+export function categorySummary(api: InventoryApi): Promise<CategoryListSummary> {
+  return api.get<CategoryListSummary>('item-categories/summary');
+}
+
+/** GET item-categories/{id} (ItemCategoryDetailResponse): the category's figures as saved now. */
+export interface CategoryFigures { totalItems: number; activeItems: number; inactiveItems: number; minStockAlerts: number; reorderItems: number; stockValue: number }
+export async function categoryFigures(api: InventoryApi, id: string): Promise<CategoryFigures> {
+  return (await api.get<{ summary: CategoryFigures }>(`item-categories/${id}`)).summary;
+}
+
+/** GET item-categories/{id}/attributes (CategoryAttributeResponse): attribute definitions used by the category's items. */
+export interface CategoryAttribute { id: string; code: string; name: string; dataType: string; unit: string | null; options: string[]; isRequired: boolean; allCategories: boolean; status: string }
+export function categoryAttributes(api: InventoryApi, id: string): Promise<CategoryAttribute[]> {
+  return api.get<CategoryAttribute[]>(`item-categories/${id}/attributes`);
+}
+
+/** PUT item-categories/{id}/attributes: the ids replace the category's linked attributes (all-category ones stay as they are). */
+export function setCategoryAttributes(api: InventoryApi, id: string, attributeIds: string[]): Promise<CategoryAttribute[]> {
+  return api.put<CategoryAttribute[]>(`item-categories/${id}/attributes`, { attributeIds });
+}

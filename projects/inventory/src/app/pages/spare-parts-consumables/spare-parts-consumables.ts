@@ -7,8 +7,7 @@ import {
 import { CartesianChart, MkPageHead, MkToast, RA_COLORS, Toast, inr, dateLabel, downloadCsv, nextId, num } from '../../kit';
 import { csvRecords, pageNumbers, readFileInput } from '../item-master/table-utils';
 import { InventoryApi, LIVE, detailOf, pickedFile, refusedNote } from '../../api/inventory-api';
-import { attachItemDoc } from '../item-master/item-master.api';
-import { LIVE_PARTS, LIVE_PRS, NEXT_CODE, loadSpareParts, partDetail, savePart } from './spare-parts-consumables.api';
+import { LIVE_PARTS, LIVE_PRS, NEXT_CODE, attachSparePartDoc, loadSpareParts, partDetail, savePart } from './spare-parts-consumables.api';
 import {
   CONSUMABLE_CATEGORIES, LOCATIONS, MONTHS, MONTH_YEARS, PAGE_TEXT, Part, PartType, PurchaseRequest, SEED_PRS, SPARE_CATEGORIES, SUPPLIERS, UOMS,
   buildParts, movementsFor, partIcon
@@ -298,7 +297,7 @@ export class SparePartsConsumablesPage {
       const file = pickedFile(event);
       if (!s || !file) return;
       void this.api.run(async () => {
-        await attachItemDoc(this.api, s.id!, file);
+        await attachSparePartDoc(this.api, s.id!, file);
         await this.reload();
         return `${file.name} attached`;
       });

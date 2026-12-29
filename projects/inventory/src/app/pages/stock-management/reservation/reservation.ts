@@ -8,8 +8,9 @@ import {
 import { Crumb, ITEM_CATALOG, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, Tone, catalogItem, dateTimeLabel, downloadCsv, itemIcon, nextId, num, sumBy } from '../../../kit';
 import { Attachment, DEPARTMENTS, FREE_STOCK, ON_ORDER, PROJECTS, RESERVATION, RSV_TYPES, RsvHeader, RsvLine, RsvStatus, WAREHOUSES, WorkflowStamps } from './reservation.data';
 import { InventoryApi, LIVE } from '../../../api/inventory-api';
-import { loadStock, openStored, placeOf, stockAt } from '../../../api/stock-docs';
-import { DayState, Reservation, actOnReservation, newReservationDoc, reservationCalendar, saveReservation } from './reservation.api';
+import { DocDto, loadStock, openStored, placeOf, stockAt } from '../../../api/stock-docs';
+import { DayState, Reservation, actOnReservation, newReservationDoc, reservationCalendar, reservationOf, saveReservation } from './reservation.api';
+import { DocKpis, DocPanel } from '../doc-panel';
 
 type HeaderField = 'date' | 'type' | 'from' | 'to' | 'requestedBy' | 'warehouse';
 type Errors = Partial<Record<HeaderField | 'items', string>>;
@@ -78,7 +79,7 @@ function parseCsv(text: string): string[][] {
 @Component({
   selector: 'inv-reservation',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkTimeline, MkToast],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkTimeline, MkToast, DocKpis, DocPanel],
   templateUrl: './reservation.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', './reservation.css'],
   host: { '(document:click)': 'menuOpen.set(false)' }
@@ -102,6 +103,10 @@ export class ReservationPage {
   // ---- Reservation state ----
   /** Server id of the reservation on the form, once saved (api mode) */
   private docId = RESERVATION.id;
+  /** Same id as a signal, for the document panel */
+  protected readonly panelId = signal(RESERVATION.id);
+  protected readonly live = LIVE;
+  protected readonly kpiTick = signal(0);
   protected form: RsvHeader = { ...RESERVATION.header };
   protected readonly items = signal<RsvLine[]>(RESERVATION.items.map((l) => ({ ...l })));
   protected readonly attachments = signal<Attachment[]>(RESERVATION.attachments.map((a) => ({ ...a })));
@@ -466,6 +471,15 @@ export class ReservationPage {
     this.toast.show('Changes discarded');
   }
 
+  /** After the document panel acted on the reservation: show the result, or start a new one once it is closed. */
+  protected afterDocChange(d: DocDto | null): void {
+    this.kpiTick.update((n) => n + 1);
+    void this.api.read(async () => {
+      this.show(d && !['Cancelled', 'Released', 'Reversed', 'Closed'].includes(d.status) ? reservationOf(d) : await newReservationDoc(this.api, this.defaultDays));
+      await loadStock(this.api);
+    });
+  }
+
   protected newReservation(): void {
     if (LIVE) {
       void this.api.run(async () => {
@@ -499,6 +513,7 @@ export class ReservationPage {
 
   private restore(s: Snapshot): void {
     this.docId = s.id;
+    this.panelId.set(s.id);
     this.form = { ...s.header };
     this.items.set(s.items.map((l) => ({ ...l })));
     this.attachments.set(s.attachments.map((a) => ({ ...a })));

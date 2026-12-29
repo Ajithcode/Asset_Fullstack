@@ -218,9 +218,20 @@
                   <tr>
                     <th><input type="checkbox" aria-label="Select serials on this page" [checked]="allPageChecked()" (change)="togglePageSerials()" /></th>
                     <th>#</th><th>Serial Number</th><th>Status</th><th>Location (Warehouse / Bin)</th><th>Linked To</th><th>Warranty Until</th>
+                    @if (live) { <th aria-label="Actions"></th> }
                   </tr>
                 </thead>
                 <tbody>
+                  @if (pendingSerialDelete(); as d) {
+                    <tr><td [attr.colspan]="live ? 8 : 7">
+                      <div class="confirm">
+                        Delete serial {{ d.serial }} ({{ d.status }}{{ d.linkedTo ? ', linked to ' + d.linkedTo : '' }})?
+                        <span class="grow"></span>
+                        <button type="button" class="btn btn-sm btn-danger" (click)="confirmDeleteSerial()">Delete</button>
+                        <button type="button" class="btn btn-sm btn-outline" (click)="pendingSerialDelete.set(null)">Keep</button>
+                      </div>
+                    </td></tr>
+                  }
                   @for (r of pagedSerials(); track r.s.serial) {
                     <tr [class.selected]="checkedSerials().has(r.s.serial)">
                       <td><input type="checkbox" [attr.aria-label]="'Select ' + r.s.serial" [checked]="checkedSerials().has(r.s.serial)" (change)="toggleSerial(r.s.serial)" /></td>
@@ -230,9 +241,12 @@
                       <td>{{ r.s.location || '--' }}</td>
                       <td>{{ r.s.linkedTo || '--' }}</td>
                       <td class="nowrap">{{ dateText(r.s.warranty) }}</td>
+                      @if (live) {
+                        <td><button type="button" class="icon-btn" [attr.aria-label]="'Delete serial ' + r.s.serial" title="Delete serial" [disabled]="!r.s.dbId" (click)="askDeleteSerial(r.s)"><lucide-icon [img]="Trash2" [size]="16" /></button></td>
+                      }
                     </tr>
                   } @empty {
-                    <tr><td colspan="7" class="empty">No serial numbers in this batch.</td></tr>
+                    <tr><td [attr.colspan]="live ? 8 : 7" class="empty">No serial numbers in this batch.</td></tr>
                   }
                 </tbody>
               </table>

@@ -7,6 +7,8 @@
     <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
   </mk-page-head>
 
+  @if (live) { <sd-doc-kpis path="stock-transfers" screen="Stock Transfer" valueLabel="Transferred Value" [refresh]="kpiTick()" /> }
+
   <!-- Transfer Details -->
   <section class="card">
     <div class="card-head">
@@ -181,6 +183,10 @@
       <button type="button" class="btn btn-accent-outline" (click)="cancel()"><lucide-icon [img]="icons.X" [size]="18" />Cancel</button>
     </div>
   </section>
+
+  @if (live && doc().id) {
+    <sd-doc-panel path="stock-transfers" [docId]="doc().id" [version]="doc().status" [skip]="['submit', 'approve', 'withdraw', 'delete']" (changed)="afterDocChange($event)" />
+  }
 </div>
 
 @if (pickerOpen()) { <sd-item-picker [exclude]="codes()" (picked)="addItems($event)" (closed)="pickerOpen.set(false)" /> }
