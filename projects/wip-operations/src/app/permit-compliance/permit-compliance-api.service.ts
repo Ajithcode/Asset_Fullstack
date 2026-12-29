@@ -92,6 +92,49 @@ export interface SavePermitBody {
   specialConditions?: string[];
 }
 
+/** GET /api/wip-permits/summary */
+export interface WipPermitSummary {
+  total: number;
+  active: number;
+  expiring: number;
+  expired: number;
+  suspended: number;
+  closed: number;
+  runningJobsNeedingPermits: number;
+  runningJobsCompliant: number;
+  compliancePercent: number | null;
+  asOf: string;
+}
+
+/** Row of GET /api/wip-permits/expiring */
+export interface ExpiringPermit {
+  id: string;
+  permitId: string;
+  permitTitle: string | null;
+  permitType: string | null;
+  jobId: string | null;
+  validTo: string | null;
+  expired: boolean;
+  problem: string | null;
+}
+
+export interface PermitCheckLine { requirement: string; satisfied: boolean; permitId: string | null; detail: string }
+
+/** GET /api/wip-permits/jobs/{id}/check */
+export interface JobPermitCheck {
+  jobOrderNo: string;
+  canStart: boolean;
+  summary: string;
+  lines: PermitCheckLine[];
+  stages: { stageNo: number; stageName: string; passed: boolean; summary: string; lines: PermitCheckLine[] }[];
+}
+
+/** GET /api/permit-masters/default-checklist */
+export interface PermitDefaults { permitType: string; category: string; checklist: string[] }
+
+/** Filters of GET /api/permit-masters/export */
+export interface PermitExportFilter { search?: string; permitType?: string; category?: string; location?: string; status?: string }
+
 /** Local "yyyy-MM-ddTHH:mm" from the form as an ISO timestamp for the API. */
 export function toApiDate(local: string): string | null {
   if (!local) return null;
@@ -108,6 +151,7 @@ function toPermit(d: PermitDto): Permit {
     type: d.permitType ?? '',
     category: d.complianceCategory ?? '',
     job: d.jobOrderNo ?? '',
+    jobId: d.jobId ?? undefined,
     jobTitle: d.jobName ?? '',
     location: d.locationName ?? '',
     validFrom: localIso(d.validFrom),
@@ -196,5 +240,51 @@ export class PermitComplianceApiService {
 
   remove(uid: string): Observable<unknown> {
     return this.http.delete(`${this.base}/${encodeURIComponent(uid)}`);
+  }
+
+  /** GET /next-no: the permit no. the next permit will get. */
+  nextNo(): Observable<string> {
+    return this.http.get<{ permitNo: string }>(`${this.base}/next-no`).pipe(map((r) => r.permitNo));
+  }
+
+  /** GET /default-checklist: the checks (and category) a new permit of this type starts with. */
+  defaultChecklist(permitType: string): Observable<PermitDefaults> {
+    return this.http.get<PermitDefaults>(`${this.base}/default-checklist`, { params: new HttpParams().set('permitType', permitType) });
+  }
+
+  /** GET /export: the permits matching the filters as CSV. */
+  exportCsv(f: PermitExportFilter): Observable<Blob> {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(f)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.base}/export`, { params, responseType: 'blob' });
+  }
+
+  /** GET /asset/{assetId}: permits that cover the asset (by asset id or code). */
+  byAsset(assetId: string): Observable<Permit[]> {
+    return this.http.get<PermitDto[]>(`${this.base}/asset/${encodeURIComponent(assetId)}`).pipe(map((r) => (r ?? []).map(toPermit)));
+  }
+
+  /** POST /{id}/suspend */
+  suspend(uid: string, remarks?: string): Observable<Permit> {
+    return this.http.post<PermitDto>(`${this.base}/${encodeURIComponent(uid)}/suspend`, { remarks: remarks ?? null }).pipe(map(toPermit));
+  }
+
+  // ===== Permit control (/api/wip-permits) =====
+
+  private readonly control = `${environment.wipApiUrl}api/wip-permits`;
+
+  /** GET /api/wip-permits/summary (expiring = within 30 days). */
+  controlSummary(): Observable<WipPermitSummary> {
+    return this.http.get<WipPermitSummary>(`${this.control}/summary`);
+  }
+
+  /** GET /api/wip-permits/expiring: permits ending within 30 days (or already ended), soonest first. */
+  expiring(): Observable<ExpiringPermit[]> {
+    return this.http.get<ExpiringPermit[]>(`${this.control}/expiring`);
+  }
+
+  /** GET /api/wip-permits/jobs/{id}/check: can the job start with its permits, per job and per stage. */
+  jobCheck(jobId: string): Observable<JobPermitCheck> {
+    return this.http.get<JobPermitCheck>(`${this.control}/jobs/${encodeURIComponent(jobId)}/check`);
   }
 }

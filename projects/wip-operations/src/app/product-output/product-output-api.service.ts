@@ -13,6 +13,7 @@ import { Production, ProductionStatus } from './production.model';
 interface ProductionDto {
   id: string;
   productionNo: string;
+  jobOrderId: string | null;
   jobOrderNo: string | null;
   product: string;
   process: string | null;
@@ -73,12 +74,14 @@ export interface SaveProduction {
   owner?: string;
 }
 
-export type ProductionRow = Production & { uid: string };
+/** uid = server id; jobId = job order id (for /api/production-outputs). */
+export type ProductionRow = Production & { uid: string; jobId: string };
 
 function toProduction(d: ProductionDto): ProductionRow {
   const start = localIso(d.startedAt ?? d.plannedStart ?? d.createdAt);
   return {
     uid: d.id,
+    jobId: d.jobOrderId ?? '',
     id: d.productionNo,
     job: d.jobOrderNo ?? '',
     product: d.product,
@@ -162,5 +165,125 @@ export class ProductOutputApiService {
 
   setStatus(uid: string, status: string): Observable<unknown> {
     return this.http.patch(`${this.base}/${encodeURIComponent(uid)}/status`, { status });
+  }
+
+  /** GET /next-no: the number the next run will get. */
+  nextNo(): Observable<string> {
+    return this.http.get<{ productionNo: string }>(`${this.base}/next-no`).pipe(map((r) => r.productionNo));
+  }
+
+  /** GET /export: server CSV with the given filters. */
+  exportCsv(f: Record<string, string>): Observable<Blob> {
+    let params = new HttpParams().set('sortBy', 'startedAt').set('sortDir', 'desc');
+    for (const [k, v] of Object.entries(f)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.base}/export`, { params, responseType: 'blob' });
+  }
+
+  /** DELETE /{id}: only Planned or Cancelled runs (409 otherwise). */
+  remove(uid: string): Observable<unknown> {
+    return this.http.delete(`${this.base}/${encodeURIComponent(uid)}`);
+  }
+}
+
+/** ProductionOutput entity: one output posting against a job (/api/production-outputs). */
+export interface OutputPosting {
+  id: string;
+  productionNo: string;
+  stageNo: number | null;
+  shift: string | null;
+  machineId: string | null;
+  operator: string | null;
+  totalQuantity: number;
+  goodQuantity: number;
+  rejectQuantity: number;
+  reworkQuantity: number;
+  scrapQuantity: number;
+  firstPassQuantity: number | null;
+  rejectReasons: string[] | null;
+  startTime: string | null;
+  endTime: string | null;
+  source: string | null;
+  postingStatus: string | null;
+  remarks: string | null;
+  createdAt: string | null;
+}
+
+/** GET /api/production-outputs/metrics (ProductionMetricsResult and reject reasons). */
+export interface OutputMetrics {
+  metrics: {
+    plannedQuantity: number;
+    totalProcessed: number;
+    goodQuantity: number;
+    rejectQuantity: number;
+    reworkQuantity: number;
+    scrapQuantity: number;
+    productionAttainment: number | null;
+    qualityYield: number | null;
+    firstPassYield: number | null;
+    rejectRate: number | null;
+    reworkRate: number | null;
+    scrapRate: number | null;
+    throughputPerHour: number | null;
+    availability: number | null;
+    performance: number | null;
+    quality: number | null;
+    oee: number | null;
+    oeeStatus: string;
+    notes: string[];
+  };
+  postings: number;
+  rejectReasons: { reason: string; postings: number }[];
+}
+
+/** RecordOutputCommand */
+export interface RecordOutputInput {
+  stageNo: number | null;
+  totalQuantity: number | null;
+  goodQuantity: number;
+  rejectQuantity: number;
+  reworkQuantity: number;
+  scrapQuantity: number;
+  firstPassQuantity: number | null;
+  rejectReasons: string[] | null;
+  machineId: string | null;
+  shift: string | null;
+  idealCycleTimeSeconds: number | null;
+  plannedProductionMinutes: number | null;
+  runTimeMinutes: number | null;
+  downtimeMinutes: number | null;
+  startTime: string | null;
+  endTime: string | null;
+  completedItemIds: string[] | null;
+  scrappedItemIds: string[] | null;
+  remarks: string | null;
+  allowOverPlan: boolean | null;
+  overPlanReason: string | null;
+}
+
+/** Job-level output postings and metrics: /api/production-outputs (WIP service). */
+@Injectable({ providedIn: 'root' })
+export class ProductionOutputsApiService {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.wipApiUrl}api/production-outputs`;
+
+  /** GET ?jobOrderId=: output postings of a job, newest first. */
+  list(jobOrderId: string): Observable<OutputPosting[]> {
+    const params = new HttpParams().set('jobOrderId', jobOrderId).set('page', 1).set('pageSize', 500);
+    return this.http.get<{ items: OutputPosting[] }>(this.base, { params }).pipe(map((r) => r.items ?? []));
+  }
+
+  /** GET /metrics?jobOrderId= */
+  metrics(jobOrderId: string): Observable<OutputMetrics> {
+    return this.http.get<OutputMetrics>(`${this.base}/metrics`, { params: new HttpParams().set('jobOrderId', jobOrderId) });
+  }
+
+  /** POST /jobs/{id}: posts output (good / reject / rework / scrap) against the job. */
+  record(jobOrderId: string, cmd: RecordOutputInput): Observable<OutputPosting> {
+    return this.http.post<OutputPosting>(`${this.base}/jobs/${encodeURIComponent(jobOrderId)}`, cmd);
+  }
+
+  /** PATCH /{outputId}/posting: Pending / Posted / Rejected. */
+  setPosting(outputId: string, status: string, message: string | null): Observable<unknown> {
+    return this.http.patch(`${this.base}/${encodeURIComponent(outputId)}/posting`, { status, message, transactionId: null });
   }
 }

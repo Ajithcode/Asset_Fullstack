@@ -21,6 +21,7 @@ import {
   Package,
   PackageCheck,
   PackageX,
+  Pencil,
   RotateCcw,
   Search,
   Send,
@@ -32,7 +33,7 @@ import {
 } from 'lucide-angular';
 import { DataSource } from '../shared/wip-reference.data';
 import { COLUMN_SOURCE, JobMaterialPlan, MAT_CATEGORIES, MR_NOW } from './material-requirements.data';
-import { BomRowData, MaterialRequirementsApiService, MrJob, MrKpis, MrOptions, MrShortage, MrStage } from './material-requirements-api.service';
+import { BomLineEdit, BomRowData, MaterialRequirementsApiService, MrIssueRequest, MrJob, MrKpis, MrOptions, MrShortage, MrStage, MrSummary } from './material-requirements-api.service';
 
 type LineStatus = 'Fully Available' | 'Partial' | 'Shortage' | 'Issued';
 
@@ -94,7 +95,6 @@ interface JobView {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const NO_KPIS: MrKpis = { jobs: 0, lines: 0, shortages: 0, reservedPct: 0, issuedPct: 0, awaiting: 0 };
 
 function toMin(s: string): number {
@@ -116,7 +116,7 @@ export class MaterialRequirements implements OnDestroy {
   private readonly auth = inject(AuthService);
   readonly icons = {
     ArrowLeftRight, Boxes, CalendarClock, ChevronDown, ChevronRight, CircleCheck, ClipboardList, ExternalLink, Info, Layers, ListTree, Lock,
-    Package, PackageCheck, PackageX, RotateCcw, Search, Send, ShoppingCart, TriangleAlert, Truck, Warehouse, X
+    Package, PackageCheck, PackageX, Pencil, RotateCcw, Search, Send, ShoppingCart, TriangleAlert, Truck, Warehouse, X
   };
 
   workCenters: MrOptions['workCenters'] = [];
@@ -138,6 +138,15 @@ export class MaterialRequirements implements OnDestroy {
   /** BOM of the open job (rows, plan and stage needs from the API). */
   private readonly bom = signal<{ jobCode: string; rows: Row[]; plan: JobMaterialPlan; stages: MrStage[] } | null>(null);
   private readonly shortList = signal<MrShortage[]>([]);
+  /** GET /summary for the scope: open issue requests and purchase requisitions. */
+  readonly summary = signal<MrSummary | null>(null);
+  private readonly requests = signal<{ jobId: string; list: MrIssueRequest[] } | null>(null);
+  readonly requestsError = signal('');
+  /** Issue requests of the open job. */
+  readonly jobRequests = computed(() => {
+    const r = this.requests();
+    return r && r.jobId === this.job()?.id ? r.list : [];
+  });
   readonly jobCode = signal('');
   readonly wc = signal('');
   readonly fStatus = signal('');
@@ -178,10 +187,11 @@ export class MaterialRequirements implements OnDestroy {
   load(): void {
     this.loading.set(true);
     this.error.set('');
-    forkJoin({ jobs: this.api.jobs(this.wc()), shortages: this.api.shortages(this.wc()) }).subscribe({
-      next: ({ jobs, shortages }) => {
+    forkJoin({ jobs: this.api.jobs(this.wc()), shortages: this.api.shortages(this.wc()), summary: this.api.summary(this.wc()) }).subscribe({
+      next: ({ jobs, shortages, summary }) => {
         this.jobList.set(jobs.jobs);
-        this.scopeKpis.set(jobs.kpis);
+        this.scopeKpis.set(summary.kpis);
+        this.summary.set(summary);
         this.shortList.set(shortages);
         this.loading.set(false);
         const j = this.job();
@@ -195,7 +205,20 @@ export class MaterialRequirements implements OnDestroy {
     });
   }
 
+  /** The job's material issue requests (GET /issue-requests?jobId=). */
+  private loadRequests(jobId: string): void {
+    this.requestsError.set('');
+    this.api.issueRequests(jobId).subscribe({
+      next: (list) => this.requests.set({ jobId, list }),
+      error: (err) => {
+        this.requests.set(null);
+        this.requestsError.set(this.auth.errorMessage(err, 'Could not load the issue requests.'));
+      }
+    });
+  }
+
   private loadBom(jobId: string): void {
+    this.loadRequests(jobId);
     this.bomLoading.set(true);
     this.api.jobBom(jobId).subscribe({
       next: (b) => {
@@ -389,31 +412,71 @@ export class MaterialRequirements implements OnDestroy {
     this.run(this.api.raisePr(r.l.id), `Could not raise a purchase requisition for ${r.l.code}.`);
   }
 
+  /** Pre-fills the request from GET /jobs/{jobId}/issue-request-draft. */
   openMir(only?: Row): void {
     const j = this.job();
-    if (!j) return;
-    const form = this.emptyMir();
-    form.jobCode = j.code;
-    const firstStage = this.plan()?.stages[0];
-    form.deliverTo = firstStage ? firstStage.station : '';
-    form.neededBy = firstStage ? firstStage.start : '';
-    form.lines = this.jobRows()
-      .filter((r) => r.l.issued < r.required)
-      .map((r) => {
-        const open = r2(r.required - r.l.issued);
-        return { id: r.l.id, code: r.l.code, description: r.l.description, uom: r.l.uom, open, qty: r2(Math.min(open, r.l.reserved || open)), pick: only ? only.l.id === r.l.id : r.l.reserved > 0 };
-      });
-    if (only) {
-      form.stage = only.l.stage;
-      const st = this.plan()?.stages.find((s) => s.stage === only.l.stage);
-      if (st) {
-        form.deliverTo = st.station;
-        form.neededBy = st.start;
+    if (!j || this.busy()) return;
+    this.busy.set(true);
+    this.api.issueRequestDraft(j.id, only?.l.id, only?.l.stage).subscribe({
+      next: (d) => {
+        this.busy.set(false);
+        this.mir = { ...this.emptyMir(), jobCode: j.code, stage: d.stage, deliverTo: d.deliverTo, neededBy: d.neededBy, priority: d.priority, lines: d.lines };
+        this.mirErrors = false;
+        this.mirOpen.set(true);
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.showToast(this.auth.errorMessage(err, 'Could not prepare the issue request.'), true);
       }
+    });
+  }
+
+  /** POST /jobs/{jobId}/sync-bom */
+  syncBom(): void {
+    const j = this.job();
+    if (!j) return;
+    this.run(this.api.syncBom(j.id), `Could not sync the BOM of ${j.code}.`);
+  }
+
+  issueMir(m: MrIssueRequest): void {
+    if (!window.confirm(`Issue ${m.requestNo} from the warehouse?`)) return;
+    this.run(this.api.issueRequest(m), `Could not issue ${m.requestNo}.`);
+  }
+
+  cancelMir(m: MrIssueRequest): void {
+    if (!window.confirm(`Cancel ${m.requestNo}?`)) return;
+    this.run(this.api.cancelRequest(m), `Could not cancel ${m.requestNo}.`);
+  }
+
+  // ===== Edit BOM line (PUT /lines/{id}) =====
+  editRow: Row | null = null;
+  edit: BomLineEdit = this.emptyEdit();
+  editErrors = false;
+
+  private emptyEdit(): BomLineEdit {
+    return { code: '', description: '', uom: '', category: '', qtyPerUnit: 0, scrapPct: 0, warehouse: '', bin: '', stage: '', alternate: '' };
+  }
+
+  stageKnown(stage: string): boolean {
+    return this.stageNeeds().some((s) => s.stage === stage);
+  }
+
+  openEdit(r: Row): void {
+    const l = r.l;
+    this.edit = { code: l.code, description: l.description, uom: l.uom, category: l.category, qtyPerUnit: l.qtyPerUnit, scrapPct: l.scrapPct, warehouse: l.warehouse, bin: l.bin, stage: l.stage, alternate: l.alternate };
+    this.editErrors = false;
+    this.editRow = r;
+  }
+
+  saveEdit(): void {
+    const r = this.editRow;
+    const e = this.edit;
+    if (!r) return;
+    if (!e.code.trim() || !(Number(e.qtyPerUnit) > 0) || Number(e.scrapPct) < 0 || Number(e.scrapPct) > 100) {
+      this.editErrors = true;
+      return;
     }
-    this.mir = form;
-    this.mirErrors = false;
-    this.mirOpen.set(true);
+    this.run(this.api.updateLine(r, e), `Could not save ${r.l.code}.`, () => (this.editRow = null));
   }
 
   mirStageChange(stage: string): void {
@@ -456,6 +519,7 @@ export class MaterialRequirements implements OnDestroy {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     if (this.mirOpen()) this.mirOpen.set(false);
+    else if (this.editRow) this.editRow = null;
     else this.toast = '';
   }
 

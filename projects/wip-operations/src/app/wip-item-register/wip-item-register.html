@@ -133,11 +133,40 @@
         <span [class]="'pill pill--' + qualityTone(i.quality)">Quality: {{ i.quality }}</span>
         <span [class]="'pill pill--' + dwellTone(i)">Dwell {{ i.dwellMin }} / {{ i.maxDwellMin }} min</span>
         <span [class]="'prio-t prio-t--' + prioTone(i.priority)">{{ i.priority }} priority</span>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy()" (click)="startStatus(i)"><lucide-icon [img]="icons.ShieldCheck" [size]="16"></lucide-icon>Change Status</button>
       </div>
 
       <div class="wr-drawer-body">
+        @if (statusDraft(); as s) {
+          <div class="panel wr-form">
+            <h3><lucide-icon [img]="icons.ShieldCheck" [size]="17"></lucide-icon>Change Status</h3>
+            <label class="row"><span class="lbl">WIP Status</span><select class="control" [ngModel]="s.wipStatus" (ngModelChange)="patchStatus({ wipStatus: $event })" name="sWip">@for (x of statuses(); track x) {<option [value]="x">{{ x }}</option>}</select></label>
+            <label class="row"><span class="lbl">Quality</span><select class="control" [ngModel]="s.qualityStatus" (ngModelChange)="patchStatus({ qualityStatus: $event })" name="sQ">@for (x of qualities(); track x) {<option [value]="x">{{ x }}</option>}</select></label>
+            <label class="row"><span class="lbl">@if (needsReason()) {<em>*</em> }Reason</span><input class="control" [ngModel]="s.reason" (ngModelChange)="patchStatus({ reason: $event })" name="sR" [class.is-invalid]="needsReason() && !s.reason.trim()" /></label>
+            <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline btn-sm" (click)="statusDraft.set(null)">Cancel</button><button type="button" class="btn btn-primary btn-sm" [disabled]="busy()" (click)="saveStatus(i)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Apply</button></div>
+          </div>
+        }
+
+        @if (edit(); as e) {
+          <div class="panel wr-form">
+            <h3><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon>Edit Identification</h3>
+            <label class="row"><span class="lbl">Product Code</span><input class="control" [ngModel]="e.productCode" (ngModelChange)="patchEdit({ productCode: $event })" name="eCode" /></label>
+            <label class="row"><span class="lbl">Description</span><input class="control" [ngModel]="e.description" (ngModelChange)="patchEdit({ description: $event })" name="eDesc" /></label>
+            <label class="row"><span class="lbl">Serial No.</span><input class="control" [ngModel]="e.serial" (ngModelChange)="patchEdit({ serial: $event })" name="eSer" /></label>
+            <label class="row"><span class="lbl">Batch / Lot</span><input class="control" [ngModel]="e.batch" (ngModelChange)="patchEdit({ batch: $event })" name="eBatch" /></label>
+            <label class="row"><span class="lbl">Quantity</span><input type="number" min="0" class="control" [ngModel]="e.qty" (ngModelChange)="patchEdit({ qty: $event })" name="eQty" /></label>
+            <label class="row"><span class="lbl">UOM</span><input class="control" [ngModel]="e.uom" (ngModelChange)="patchEdit({ uom: $event })" name="eUom" /></label>
+            <label class="row"><span class="lbl">Barcode / QR</span><input class="control" [ngModel]="e.barcode" (ngModelChange)="patchEdit({ barcode: $event })" name="eBar" /></label>
+            <label class="row"><span class="lbl">RFID EPC</span><input class="control" [ngModel]="e.rfidEpc" (ngModelChange)="patchEdit({ rfidEpc: $event })" name="eEpc" /></label>
+            <label class="row"><span class="lbl">Priority</span><select class="control" [ngModel]="e.priority" (ngModelChange)="patchEdit({ priority: $event })" name="ePrio"><option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option></select></label>
+            <label class="row"><span class="lbl">External MES Ref.</span><input class="control" [ngModel]="e.mesRef" (ngModelChange)="patchEdit({ mesRef: $event })" name="eMes" /></label>
+            <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline btn-sm" (click)="edit.set(null)">Cancel</button><button type="button" class="btn btn-primary btn-sm" [disabled]="busy()" (click)="saveEdit(i)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button></div>
+          </div>
+        }
+
         <div class="panel">
-          <h3><lucide-icon [img]="icons.QrCode" [size]="17"></lucide-icon>Identification</h3>
+          <h3><lucide-icon [img]="icons.QrCode" [size]="17"></lucide-icon>Identification<span class="grow"></span>@if (!edit()) {<button type="button" class="icon-btn" [disabled]="busy()" (click)="startEdit(i)" aria-label="Edit identification" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button>}</h3>
           <dl class="wr-kv">
             <dt>WIP Item ID <span class="ds" data-ds="BE">BE</span></dt><dd>{{ i.id }}</dd>
             <dt>Item / Product Code <span class="ds" data-ds="CM">CM</span><span class="ds" data-ds="EXT">EXT</span></dt><dd>{{ i.productCode }} <em class="src">Source: Inventory</em></dd>
@@ -182,13 +211,39 @@
               <lucide-icon [img]="icons.Truck" [size]="16"></lucide-icon>
               <span>Location is <b>inherited from {{ i.carrier }}</b> while the item is linked. Unlinking keeps the last confirmed location.</span>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" [disabled]="busy()" (click)="unlink(i)"><lucide-icon [img]="icons.Link2Off" [size]="16"></lucide-icon>Unlink from {{ i.carrier }}</button>
+            <div class="wr-actions">
+              <button type="button" class="btn btn-outline btn-sm" [disabled]="busy()" (click)="unlink(i)"><lucide-icon [img]="icons.Link2Off" [size]="16"></lucide-icon>Unlink from {{ i.carrier }}</button>
+              <button type="button" class="btn btn-outline btn-sm" [disabled]="busy()" (click)="startTransfer()"><lucide-icon [img]="icons.ArrowRightLeft" [size]="16"></lucide-icon>Move to another carrier</button>
+            </div>
+            @if (transferDraft(); as t) {
+              <div class="wr-form wr-form--inline">
+                <label class="row"><span class="lbl"><em>*</em> To Carrier</span><input class="control" [ngModel]="t.toCarrierId" (ngModelChange)="patchTransfer({ toCarrierId: $event })" name="tTo" placeholder="Carrier / trolley ID" /></label>
+                <label class="row"><span class="lbl">Link Method</span><select class="control" [ngModel]="t.linkMethod" (ngModelChange)="patchTransfer({ linkMethod: $event })" name="tM">@for (m of linkMethods(); track m) {<option [value]="m">{{ m }}</option>}</select></label>
+                <label class="row"><span class="lbl">Remarks</span><input class="control" [ngModel]="t.remarks" (ngModelChange)="patchTransfer({ remarks: $event })" name="tR" /></label>
+                <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline btn-sm" (click)="transferDraft.set(null)">Cancel</button><button type="button" class="btn btn-primary btn-sm" [disabled]="busy()" (click)="saveTransfer(i)"><lucide-icon [img]="icons.ArrowRightLeft" [size]="16"></lucide-icon>Move</button></div>
+              </div>
+            }
           } @else {
             <div class="wr-note">
               <lucide-icon [img]="icons.CircleAlert" [size]="16"></lucide-icon>
               <span>Not on a carrier – showing the <b>last confirmed location</b> ({{ i.locationSource }}, {{ fmt(i.lastSeen) }}) until a new valid location event arrives.</span>
             </div>
           }
+        </div>
+
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.History" [size]="17"></lucide-icon>History</h3>
+          <ul class="wr-history">
+            @for (h of history(); track h.id) {
+              <li>
+                <span class="wr-history-time">{{ eventTime(h.eventTime) }}</span>
+                <span class="grow"><b>{{ h.eventType }}</b> <span class="pill pill--grey">{{ h.dimension }}</span>
+                  <span class="sub">{{ historyMeta(h) }}</span></span>
+              </li>
+            } @empty {
+              <li class="muted">@if (historyLoading()) { Loading history… } @else if (historyError()) { {{ historyError() }} } @else { No events recorded for this item yet. }</li>
+            }
+          </ul>
         </div>
       </div>
     </aside>

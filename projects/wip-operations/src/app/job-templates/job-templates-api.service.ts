@@ -73,6 +73,29 @@ export interface JobMasterOptions {
   priorities: string[];
 }
 
+/** Body and answer of PATCH /api/job-masters/{id}/execution-setup (JobMasterExecutionSetupRequest) – every field is written. */
+export interface JobMasterExecutionSetup {
+  processMasterId: string;
+  siteId: string;
+  departmentId: string;
+  progressMethod: string;
+  creationTrigger: string;
+  externalTemplateRef: string;
+}
+
+export interface JobMasterExecutionSetupResult {
+  id: string;
+  templateCode: string;
+  processMasterId: string | null;
+  processCode: string | null;
+  siteId: string | null;
+  departmentId: string | null;
+  progressMethod: string;
+  creationTrigger: string;
+  externalTemplateRef: string | null;
+  estimatedDurationMinutes: number;
+}
+
 /** API template with its record id (the template code is the row key on screen). */
 export type ApiJobTemplate = JobTemplate & { id: string };
 
@@ -221,6 +244,26 @@ export class JobTemplatesApiService {
 
   remove(id: string): Observable<unknown> {
     return this.http.delete(`${this.url}/${encodeURIComponent(id)}`);
+  }
+
+  /** CSV built by the API; `ids` limits it to the given ids / template codes. */
+  exportCsv(ids: string[]): Observable<Blob> {
+    let params = new HttpParams();
+    if (ids.length) params = params.set('ids', ids.join(','));
+    return this.http.get(`${this.url}/export`, { params, responseType: 'blob' });
+  }
+
+  /** PATCH /execution-setup: process, site / department, progress method, creation trigger, external ref (blank = cleared / default). */
+  executionSetup(id: string, s: JobMasterExecutionSetup): Observable<JobMasterExecutionSetupResult> {
+    const v = (x: string) => x.trim() || null;
+    return this.http.patch<JobMasterExecutionSetupResult>(`${this.url}/${encodeURIComponent(id)}/execution-setup`, {
+      processMasterId: v(s.processMasterId),
+      siteId: v(s.siteId),
+      departmentId: v(s.departmentId),
+      progressMethod: v(s.progressMethod),
+      creationTrigger: v(s.creationTrigger),
+      externalTemplateRef: v(s.externalTemplateRef),
+    });
   }
 
   private mode(status?: TemplateStatus): HttpParams {

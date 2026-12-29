@@ -32,7 +32,18 @@ import {
 import { forkJoin, Observable } from 'rxjs';
 import { ALL_SITES, AuthService, DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { ConsumptionLine, ConsumptionRecord, ConsumptionStatus, IssueType } from './material.model';
-import { ConsumptionOptions, ConsumptionSummary, MaterialConsumptionApiService } from './material-consumption-api.service';
+import {
+  ConsumeMaterialInput,
+  ConsumptionHistoryEntry,
+  ConsumptionOptions,
+  ConsumptionSummary,
+  JobMaterialLine,
+  MaterialConsumptionApiService,
+  MaterialReconciliation,
+  MaterialReservation,
+  WipMaterialsApiService,
+  toLocalStamp,
+} from './material-consumption-api.service';
 
 type DetailTab = 'details' | 'lines' | 'inventory' | 'cost' | 'attachments' | 'approvals';
 
@@ -61,6 +72,7 @@ export class MaterialConsumption implements OnDestroy {
   readonly issueTypes: IssueType[] = ['Against Job', 'Against Work Order', 'Against Task', 'Production Order'];
 
   private readonly api = inject(MaterialConsumptionApiService);
+  private readonly materialsApi = inject(WipMaterialsApiService);
   private readonly auth = inject(AuthService);
 
   records: ConsumptionRecord[] = [];
@@ -200,12 +212,108 @@ export class MaterialConsumption implements OnDestroy {
     const same = this.openRef === r.ref;
     this.readOnly = readOnly;
     this.openRef = r.ref;
-    if (!same) this.tab = 'details';
+    if (!same) { this.tab = 'details'; this.resetTabData(); }
     this.draft = this.copyOf(r);
     if (scroll) setTimeout(() => document.getElementById('mc-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  closeDetail(): void { this.openRef = null; this.draft = null; this.menuFor = ''; }
+  closeDetail(): void { this.openRef = null; this.draft = null; this.menuFor = ''; this.resetTabData(); }
+
+  // ===== Detail tabs backed by the API =====
+  readonly postingStatuses = ['Pending', 'Posted', 'Rejected', 'Reversed'];
+  history: ConsumptionHistoryEntry[] | null = null;
+  jobLines: JobMaterialLine[] | null = null;
+  reconciliation: MaterialReconciliation | null = null;
+  reservation: MaterialReservation | null = null;
+  assetRecords: ConsumptionRecord[] | null = null;
+  tabLoading = false;
+  tabError = '';
+  consumeForm = this.blankConsume();
+
+  private resetTabData(): void {
+    this.history = this.jobLines = this.reconciliation = this.reservation = this.assetRecords = null;
+    this.tabError = '';
+    this.consumeForm = this.blankConsume();
+  }
+
+  private blankConsume() {
+    return { itemCode: '', itemName: '', quantity: 1, unit: '', batchNo: '', unitCost: null as number | null, returnedQuantity: null as number | null, scrapQuantity: null as number | null, stockDeductedAtIssue: false, remarks: '' };
+  }
+
+  /** Tabs load from the API the first time they are opened. */
+  selectTab(key: DetailTab): void {
+    this.tab = key;
+    this.tabError = '';
+    const o = this.open;
+    if (!o) return;
+    if (key === 'approvals' && !this.history && o.id) this.loadTab(this.api.history(o), (h) => (this.history = h), 'Could not load the history.');
+    if (key === 'lines' && !this.jobLines && o.jobId) this.loadJobLines(o.jobId);
+    if (key === 'cost' && !this.reconciliation && o.jobId) this.loadTab(this.materialsApi.reconciliation(o.jobId), (r) => (this.reconciliation = r), 'Could not load the reconciliation.');
+  }
+
+  private loadJobLines(jobId: string): void {
+    this.loadTab(this.materialsApi.lines(jobId), (l) => (this.jobLines = l), 'Could not load the job material lines.');
+  }
+
+  private loadTab<T>(call: Observable<T>, done: (v: T) => void, fallback: string): void {
+    this.tabLoading = true;
+    this.tabError = '';
+    call.subscribe({
+      next: (v) => { this.tabLoading = false; done(v); },
+      error: (err) => { this.tabLoading = false; this.tabError = this.auth.errorMessage(err, fallback); },
+    });
+  }
+
+  /** Linked asset: every consumption recorded against the same asset (GET /asset/{assetId}). */
+  showAssetConsumption(o: ConsumptionRecord): void {
+    if (!o.assetId) return;
+    this.loadTab(this.api.byAsset(o.assetId), (r) => (this.assetRecords = r), 'Could not load consumption for this asset.');
+  }
+
+  histStamp(iso: string | null): string { return this.fmtStamp(toLocalStamp(iso)); }
+  jobLineStamp(l: JobMaterialLine): string { return this.fmtStamp(toLocalStamp(l.consumedOn ?? l.createdAt ?? null)); }
+  jobLineItems(l: JobMaterialLine): string { return (l.lines ?? []).map((x) => `${x.materialCode ?? x.materialName ?? '–'} × ${x.quantity ?? 0}${x.uom ? ' ' + x.uom : ''}`).join(', ') || '–'; }
+
+  /** Record actual material use against the open record's job (POST /api/wip-materials/jobs/{id}/consume). */
+  consumeMaterial(o: ConsumptionRecord): void {
+    const f = this.consumeForm;
+    if (!o.jobId || this.busy) return;
+    if (!f.itemCode.trim()) return this.showToast('Item code is required.', true);
+    if (!(Number(f.quantity) > 0)) return this.showToast('Consumed quantity must be greater than 0.', true);
+    const num = (v: number | null) => (v === null || String(v) === '' ? null : Number(v));
+    const cmd: ConsumeMaterialInput = {
+      itemCode: f.itemCode.trim(), itemName: f.itemName.trim() || null, materialId: null, quantity: Number(f.quantity), unit: f.unit.trim() || null, stageNo: null,
+      warehouseId: null, binId: null, batchNo: f.batchNo.trim() || null, serialNo: null, unitCost: num(f.unitCost), returnedQuantity: num(f.returnedQuantity),
+      scrapQuantity: num(f.scrapQuantity), stockDeductedAtIssue: f.stockDeductedAtIssue, substitutionFor: null, substitutionReason: null, wipItemId: null, remarks: f.remarks.trim() || null,
+    };
+    this.run(this.materialsApi.consume(o.jobId, cmd), 'Could not record the material use.', (line) => {
+      this.consumeForm = this.blankConsume();
+      this.reconciliation = null;
+      this.showToast(`${line.consumptionRef ?? 'Material use'} recorded against ${o.jobCode}.`);
+      this.loadJobLines(o.jobId!);
+    });
+  }
+
+  /** Inventory posting status of one job material line (PATCH /api/wip-materials/{lineId}/posting). */
+  setPosting(o: ConsumptionRecord, l: JobMaterialLine, status: string): void {
+    if (this.busy || l.inventoryPostingStatus === status) return;
+    const message = window.prompt(`Note for marking ${l.consumptionRef ?? 'this line'} ${status} (optional):`);
+    if (message === null) { if (o.jobId) this.loadJobLines(o.jobId); return; }
+    this.run(this.materialsApi.setPosting(l.id, status, message.trim() || null), 'Could not update the posting status.', () => {
+      this.showToast(`${l.consumptionRef ?? 'Line'} marked ${status}.`);
+      this.reconciliation = null;
+      if (o.jobId) this.loadJobLines(o.jobId);
+    });
+  }
+
+  /** Reserve the job's BOM stock in Inventory (POST /api/wip-materials/jobs/{id}/reserve). */
+  reserveStock(o: ConsumptionRecord): void {
+    if (!o.jobId || this.busy) return;
+    this.run(this.materialsApi.reserve(o.jobId), 'Could not reserve stock.', (r) => {
+      this.reservation = r;
+      this.showToast(r.inventoryConnected ? `Reservation sent for ${r.lines.length} material(s).` : 'Inventory is not connected; nothing was reserved.', !r.inventoryConnected);
+    });
+  }
 
   get remarksLength(): number { return this.draft?.remarks.length ?? 0; }
 
@@ -291,7 +399,16 @@ export class MaterialConsumption implements OnDestroy {
     return { job: '', process: 'Production', stage: '', location: '', by: '', issueType: 'Against Job' as IssueType, material: '', uom: 'pcs', qty: 1, unitCost: 0, remarks: '' };
   }
 
-  openCreate(): void { this.form = this.blankForm(); this.showErrors = false; this.createOpen = true; }
+  /** Reference the new record will get (GET /next-ref). */
+  nextRef = '';
+
+  openCreate(): void {
+    this.form = this.blankForm();
+    this.showErrors = false;
+    this.createOpen = true;
+    this.nextRef = '';
+    this.api.nextRef().subscribe({ next: (ref) => (this.nextRef = ref), error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the next reference.'), true) });
+  }
 
   createRecord(): void {
     const f = this.form;
@@ -309,16 +426,20 @@ export class MaterialConsumption implements OnDestroy {
   }
 
   // ===== Export =====
+  /** Server CSV (GET /export) with the filters on screen. */
   exportCsv(): void {
-    const head = ['Ref', 'Job Order', 'Process / Stage', 'Material Count', 'Total Cost (INR)', 'Consumed By', 'Consumed On', 'Status'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = this.filtered.map((r) => [r.ref, `${r.jobCode} – ${r.jobName}`, `${r.process} / ${r.stage}`, r.lines.length, this.totalCost(r).toFixed(2), r.consumedBy, this.fmtStamp(r.consumedAt), r.status].map(q).join(','));
-    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'material-consumption.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    if (this.busy) return;
+    const jobOrderId = this.fJob ? this.options?.jobOrders.find((j) => j.jobOrderNo === this.fJob)?.id : undefined;
+    const filter = { search: this.search.trim(), jobOrderId, process: this.fProcess, location: this.fLocation, from: this.fFrom, to: this.fTo, status: this.fStatus };
+    this.run(this.api.exportCsv(filter), 'Could not export material consumption.', (blob) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const d = new Date();
+      a.href = url;
+      a.download = `material-consumption-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
   }
 
   stub(what: string): void { this.showToast(`${what} will be available once it is wired up.`); }

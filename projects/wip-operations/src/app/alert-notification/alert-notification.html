@@ -71,8 +71,12 @@
           <button type="button" role="tab" *ngFor="let x of tabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }} ({{ tabCounts[x.key] }})</button>
         </nav>
         <span class="grow"></span>
+        <ng-container *ngIf="selected.size">
+          <button type="button" class="btn btn-outline" [disabled]="busy" (click)="bulk('acknowledge')"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Acknowledge ({{ selected.size }})</button>
+          <button type="button" class="btn btn-outline" [disabled]="busy" (click)="bulk('resolve')"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Resolve ({{ selected.size }})</button>
+        </ng-container>
         <button type="button" class="btn btn-outline" [class.is-on]="showFilter" (click)="showFilter = !showFilter"><lucide-icon [img]="icons.Funnel" [size]="16"></lucide-icon>Filter</button>
-        <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Export</button>
+        <button type="button" class="btn btn-outline" [disabled]="busy" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Export</button>
         <button type="button" class="btn btn-primary" (click)="openRule()" [disabled]="busy"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>Create Alert Rule</button>
       </div>
 
@@ -158,7 +162,7 @@
         <dt>Time</dt><dd>{{ fmt(a.at) }}</dd>
         <dt>Status</dt><dd><span class="status" [ngClass]="statusClass(a.status)">{{ a.status }}</span></dd>
       </dl>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="viewing = null">Close</button><button type="button" class="btn btn-primary" [disabled]="busy || !canSet(a, a.status === 'Open' ? 'Acknowledged' : 'Resolved')" (click)="advance(a)">{{ advanceLabel(a) }}</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="viewing = null">Close</button><button *ngIf="canSet(a, 'In Progress')" type="button" class="btn btn-outline" [disabled]="busy" (click)="start(a)">Start Work</button><button type="button" class="btn btn-primary" [disabled]="busy || !canSet(a, a.status === 'Open' ? 'Acknowledged' : 'Resolved')" (click)="advance(a)">{{ advanceLabel(a) }}</button></div>
     </div>
   </div>
 

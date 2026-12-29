@@ -50,4 +50,7 @@ export interface ResourceRecord {
   hourlyRate: number;
   overtimeRate: number;
   costCenter: string;
+  /** Asset the resource stands for (equipment / tool), from the resource master. */
+  assetId?: string;
+  assetName?: string;
 }

@@ -59,3 +59,8 @@
 .panel .row { margin-bottom: 12px; }
 .form-head .inline-sel { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; }
 .form-head .inline-sel .control { height: 36px; }
+.sr-exec, .sr-history { padding: 14px 0 0; }
+.sr-exec-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.sr-exec .panel h3 { display: flex; align-items: center; gap: 8px; }
+.sr-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+@media (max-width: 1200px) { .sr-exec-grid { grid-template-columns: minmax(0, 1fr); } }

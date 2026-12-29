@@ -7,7 +7,12 @@
     </div>
     @if (workCenters().length) {
       <label class="filter"><span>Work Center</span><select [ngModel]="workCenterCode()" (ngModelChange)="selectWorkCenter($event)" name="wc"><option value="">All work centers</option>@for (w of workCenters(); track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+      @if (workCenter?.id) {
+        <button type="button" class="icon-btn" [disabled]="busy()" (click)="editWorkCenter()" aria-label="Edit work center" title="Edit work center"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
+        <button type="button" class="icon-btn icon-btn--danger" [disabled]="busy()" (click)="deleteWorkCenter()" aria-label="Delete work center" title="Delete work center"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+      }
     }
+    <button type="button" class="btn btn-outline" [disabled]="busy()" (click)="runMonitor()" title="Check queue / dwell limits, SLA clocks and permits now"><lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon>Run Monitor</button>
     <a class="btn btn-outline lt-qlink" routerLink="/wip-operations/queue-aging"><lucide-icon [img]="icons.Hourglass" [size]="18"></lucide-icon>Open WIP Queue &amp; Aging<lucide-icon [img]="icons.ArrowRight" [size]="16"></lucide-icon></a>
     <div class="wip-kpis">
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Boxes" [size]="22"></lucide-icon></span><div><strong>{{ kpis.activeWip }}</strong><span>Active WIP ({{ kpis.capacity }} capacity)</span></div></div>
@@ -20,6 +25,7 @@
   </div>
 
   @if (error()) { <div class="card empty">{{ error() }} <button type="button" class="link-btn" (click)="refresh()">Retry</button></div> }
+  @if (monitorNote()) { <div class="card lt-monitor"><lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon><span class="grow">{{ monitorNote() }}</span><button type="button" class="icon-btn" (click)="monitorNote.set('')" aria-label="Dismiss"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button></div> }
 
   <!-- Search -->
   <div class="card lt-search-card">
@@ -81,6 +87,9 @@
       <h3><lucide-icon [img]="icons.MapPin" [size]="18"></lucide-icon>Production floor – station occupancy</h3>
       <em class="src">Source: IoT &amp; Tracking (BLE AoA / RFID zones) · capacity from Work Centers</em>
     </div>
+    @if (slas().length) {
+      <p class="lt-slas"><span class="muted">Queue SLAs:</span>@for (s of slas(); track s.code) { <span class="pill pill--blue" [title]="s.rule">{{ s.name }} · {{ s.limitMinutes }} min</span> }</p>
+    }
     <div class="lt-floor">
       @for (l of load; track l.station) {
         <div [class]="'lt-station lt-station--' + loadTone(l)">
@@ -137,6 +146,7 @@
       <div class="lt-panel-head">
         <h3><lucide-icon [img]="icons.Truck" [size]="18"></lucide-icon>Tracked carriers</h3>
         <em class="src">Carrier: Assets · Tracker: IoT &amp; Tracking</em>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy()" (click)="openCarrier()"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Add Carrier</button>
       </div>
       <div class="table-card">
         <table class="jm-table lt-table">
@@ -152,6 +162,7 @@
                 <td><span [class]="'tone-' + batteryTone(c.battery)">{{ c.battery === null ? 'Passive' : c.battery + '%' }}</span></td>
                 <td class="lt-find-cell">
                   <button type="button" class="icon-btn" [disabled]="command(c.assetId)?.state === 'Sent'" (click)="find(c)" [attr.aria-label]="'Find ' + c.assetId" [title]="isRfid(c) ? 'Request RFID read' : 'Blink tracker'"><lucide-icon [img]="icons.Radio" [size]="17"></lucide-icon></button>
+                  <button type="button" class="icon-btn" [disabled]="busy()" (click)="openCarrier(c)" [attr.aria-label]="'Edit ' + c.assetId" title="Edit carrier / tracker"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
                   @if (command(c.assetId); as cmd) { <span [class]="'pill pill--' + cmdTone(cmd.state)" [title]="cmd.note">{{ cmd.state }}</span> }
                 </td>
               </tr>
@@ -172,4 +183,88 @@
       </ul>
     </div>
   </div>
+
+  <!-- Device events -->
+  <div class="card lt-panel">
+    <div class="lt-panel-head">
+      <h3><lucide-icon [img]="icons.ListChecks" [size]="18"></lucide-icon>Device events <span class="muted">({{ eventTotal() }})</span></h3>
+      <em class="src">Source: IoT &amp; Tracking · MES · operator confirmations</em>
+      <span class="grow"></span>
+      <label class="filter"><span>Event Type</span><select [ngModel]="eventType()" (ngModelChange)="selectEventType($event)" name="evType"><option value="">All types</option>@for (t of eventTypes(); track t) {<option [value]="t">{{ t }}</option>}</select></label>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="busy() || !eventTypes().length" (click)="openEvent()"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Record Event</button>
+    </div>
+    <div class="table-card lt-scroll">
+      <table class="jm-table lt-table">
+        <thead><tr><th>Time</th><th>Event</th><th>Identifier / Asset</th><th>Station</th><th>Device</th><th>Result</th><th>Processing</th></tr></thead>
+        <tbody>
+          @for (e of events(); track e.id) {
+            <tr>
+              <td>{{ stamp(e.eventTime) }}<small>{{ e.sourceSystem }}</small></td>
+              <td class="code">{{ e.eventType }}<small>{{ e.technology || '' }}</small></td>
+              <td>{{ e.identifier || '—' }}<small>{{ e.assetId || '' }}{{ e.jobOrderNo ? ' · ' + e.jobOrderNo : '' }}</small></td>
+              <td>{{ e.stationId || e.zoneId || '—' }}</td>
+              <td>{{ e.deviceId || '—' }}</td>
+              <td>{{ e.result || '—' }}</td>
+              <td><span [class]="'pill pill--' + eventTone(e.processingStatus)">{{ e.processingStatus }}</span>@if (e.processingNotes?.length) {<small>{{ e.processingNotes!.join(' ') }}</small>}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="7" class="empty">@if (eventsLoading()) { Loading events… } @else if (eventsError()) { {{ eventsError() }} <button type="button" class="link-btn" (click)="loadEvents()">Retry</button> } @else { No device events yet. }</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Carrier dialog -->
+  @if (carrierDraft(); as d) {
+    <div class="overlay" (click)="carrierDraft.set(null)">
+      <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lt-car" (click)="$event.stopPropagation()">
+        <div class="form-head"><h2 id="lt-car" class="grow">{{ d.isNew ? 'Add Carrier' : 'Carrier ' + d.carrierId }}</h2><button type="button" class="icon-btn" (click)="carrierDraft.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        @if (d.isNew) { <label class="row"><span class="lbl"><em>*</em> Carrier ID</span><input class="control" [ngModel]="d.carrierId" (ngModelChange)="patchCarrier({ carrierId: $event })" name="cId" placeholder="Asset ID, e.g. AST-0017" /></label> }
+        <label class="row"><span class="lbl">Carrier Type</span><select class="control" [ngModel]="d.carrierType" (ngModelChange)="patchCarrier({ carrierType: $event })" name="cType">@for (t of carrierTypes(); track t) {<option [value]="t">{{ t }}</option>}</select></label>
+        <label class="row"><span class="lbl">Tracker ID</span><input class="control" [ngModel]="d.trackerId" (ngModelChange)="patchCarrier({ trackerId: $event })" name="cTrk" /></label>
+        <label class="row"><span class="lbl">Tracker Tech</span><select class="control" [ngModel]="d.trackerTech" (ngModelChange)="patchCarrier({ trackerTech: $event })" name="cTech"><option [ngValue]="null">—</option>@for (t of trackerTechs(); track t) {<option [value]="t">{{ t }}</option>}</select></label>
+        <label class="row"><span class="lbl">Battery (%)</span><input type="number" min="0" max="100" class="control" [ngModel]="d.batteryPercent" (ngModelChange)="patchCarrier({ batteryPercent: $event })" name="cBat" placeholder="Passive tag: leave blank" /></label>
+        <label class="row"><span class="lbl">Station</span><input class="control" [ngModel]="d.stationId" (ngModelChange)="patchCarrier({ stationId: $event })" name="cSt" /></label>
+        <label class="row"><span class="lbl">Location</span><input class="control" [ngModel]="d.locationName" (ngModelChange)="patchCarrier({ locationName: $event })" name="cLoc" /></label>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="carrierDraft.set(null)">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy()" (click)="saveCarrier()">{{ d.isNew ? 'Add Carrier' : 'Save' }}</button></div>
+      </div>
+    </div>
+  }
+
+  <!-- Work center dialog -->
+  @if (wcDraft(); as w) {
+    <div class="overlay" (click)="wcDraft.set(null)">
+      <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lt-wc" (click)="$event.stopPropagation()">
+        <div class="form-head"><h2 id="lt-wc" class="grow">Work Center {{ w.workCenterCode }}</h2><button type="button" class="icon-btn" (click)="wcDraft.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        <label class="row"><span class="lbl"><em>*</em> Name</span><input class="control" [ngModel]="w.workCenterName" (ngModelChange)="patchWorkCenter({ workCenterName: $event })" name="wName" /></label>
+        <label class="row"><span class="lbl">Plant</span><input class="control" [ngModel]="w.plant" (ngModelChange)="patchWorkCenter({ plant: $event })" name="wPlant" /></label>
+        <label class="row"><span class="lbl">Production Line</span><input class="control" [ngModel]="w.productionLine" (ngModelChange)="patchWorkCenter({ productionLine: $event })" name="wLine" /></label>
+        <label class="row"><span class="lbl">Capacity</span><input type="number" min="0" class="control" [ngModel]="w.capacity" (ngModelChange)="patchWorkCenter({ capacity: $event })" name="wCap" /></label>
+        <label class="row"><span class="lbl">Max WIP</span><input type="number" min="0" class="control" [ngModel]="w.maxWip" (ngModelChange)="patchWorkCenter({ maxWip: $event })" name="wMax" /></label>
+        <label class="row"><span class="lbl">Target Cycle (min)</span><input type="number" min="0" class="control" [ngModel]="w.targetCycleMinutes" (ngModelChange)="patchWorkCenter({ targetCycleMinutes: $event })" name="wCyc" /></label>
+        <label class="row"><span class="lbl">Hours / Day</span><input type="number" min="0" max="24" class="control" [ngModel]="w.capacityHoursPerDay" (ngModelChange)="patchWorkCenter({ capacityHoursPerDay: $event })" name="wHrs" /></label>
+        <label class="row"><span class="lbl">Status</span><select class="control" [ngModel]="w.status" (ngModelChange)="patchWorkCenter({ status: $event })" name="wSt"><option value="Active">Active</option><option value="Inactive">Inactive</option></select></label>
+        <p class="muted">Stations: {{ stationCodes(w) || 'none' }} – kept as they are.</p>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="wcDraft.set(null)">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy()" (click)="saveWorkCenter()">Save</button></div>
+      </div>
+    </div>
+  }
+
+  <!-- Record device event dialog -->
+  @if (eventDraft(); as e) {
+    <div class="overlay" (click)="eventDraft.set(null)">
+      <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lt-ev" (click)="$event.stopPropagation()">
+        <div class="form-head"><h2 id="lt-ev" class="grow">Record Event</h2><button type="button" class="icon-btn" (click)="eventDraft.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        <label class="row"><span class="lbl"><em>*</em> Event Type</span><select class="control" [ngModel]="e.eventType" (ngModelChange)="patchEvent({ eventType: $event })" name="eType">@for (t of eventTypes(); track t) {<option [value]="t">{{ t }}</option>}</select></label>
+        <label class="row"><span class="lbl">Item Identifier</span><input class="control" [ngModel]="e.identifier" (ngModelChange)="patchEvent({ identifier: $event })" name="eId" placeholder="Serial, barcode, EPC or WIP item no." /></label>
+        <label class="row"><span class="lbl">Carrier / Asset</span><input class="control" [ngModel]="e.assetId" (ngModelChange)="patchEvent({ assetId: $event })" name="eAsset" /></label>
+        <label class="row"><span class="lbl">Station</span><select class="control" [ngModel]="e.stationId" (ngModelChange)="patchEvent({ stationId: $event })" name="eSt"><option value="">—</option>@for (l of load; track l.station) {<option [value]="l.station">{{ l.station }} – {{ l.name }}</option>}</select></label>
+        <label class="row"><span class="lbl">Result</span><input class="control" [ngModel]="e.result" (ngModelChange)="patchEvent({ result: $event })" name="eRes" placeholder="e.g. Pass / Fail (tests)" /></label>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="eventDraft.set(null)">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy()" (click)="recordEvent()">Record</button></div>
+      </div>
+    </div>
+  }
+
+  @if (toast()) { <div class="toast" [class.toast--error]="toastError()" role="status">{{ toast() }}</div> }
 </section>

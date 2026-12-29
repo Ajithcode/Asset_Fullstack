@@ -82,3 +82,10 @@ fieldset:disabled .chip button, fieldset:disabled .chip--add { display: none; }
 .rs-grid .row .switch { justify-self: start; }
 .rs-grid .panel > .row:last-child { margin-bottom: 0; }
 .panel-head .link { white-space: nowrap; font-size: 13px; }
+
+/* Assignments / Availability / Utilization tabs */
+.rs-tab { display: flex; flex-direction: column; gap: 14px; padding: 14px; }
+.rs-tab .panel { min-width: 0; overflow-x: auto; }
+.rs-warn { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 6px 10px; border-radius: 6px; background: #fef3c7; color: #b45309; font-size: 12.5px; }
+.rs-inline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 10px; }
+.rs-inline .row { margin: 0; }

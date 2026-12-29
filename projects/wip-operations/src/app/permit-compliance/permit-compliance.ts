@@ -34,7 +34,7 @@ import {
 } from 'lucide-angular';
 import { AuthService, DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { Permit, PermitStatus } from './permit.model';
-import { PermitComplianceApiService, PermitJobOption, PermitOption, SavePermitBody, toApiDate } from './permit-compliance-api.service';
+import { ExpiringPermit, JobPermitCheck, PermitComplianceApiService, PermitJobOption, PermitOption, SavePermitBody, WipPermitSummary, toApiDate } from './permit-compliance-api.service';
 
 type DetailTab = 'details' | 'checklist' | 'approvals' | 'linked' | 'documents' | 'activity';
 
@@ -103,6 +103,17 @@ export class PermitCompliance implements OnDestroy {
   dialogOpen = false;
   showErrors = false;
   form = this.blankForm();
+  /** Next permit no. (GET /next-no) and the checks the chosen type starts with (GET /default-checklist) */
+  nextNo = '';
+  defaultChecks: string[] = [];
+
+  /** Permit control figures (GET /api/wip-permits/summary) and permits ending soon (GET /api/wip-permits/expiring) */
+  control: WipPermitSummary | null = null;
+  expiringList: ExpiringPermit[] = [];
+  /** Job permit check of the open permit's job (GET /api/wip-permits/jobs/{id}/check) */
+  jobCheck: JobPermitCheck | null = null;
+  /** Other permits on an asset of the open permit (GET /api/permit-masters/asset/{assetId}) */
+  assetPermits: { code: string; permits: Permit[] } | null = null;
 
   toast = '';
   toastError = false;
@@ -137,12 +148,50 @@ export class PermitCompliance implements OnDestroy {
       next: (list) => {
         this.permits = list;
         this.loading = false;
+        this.loadControl();
       },
       error: (err) => {
         this.permits = [];
         this.error = this.auth.errorMessage(err, 'Could not load permits. Check that the WIP service is running.');
         this.loading = false;
       },
+    });
+  }
+
+  /** Permit control figures and the expiring list (their errors do not block the list). */
+  private loadControl(): void {
+    this.api.controlSummary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (s) => (this.control = s),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the permit compliance summary.'), true),
+    });
+    this.api.expiring().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (list) => (this.expiringList = list),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the expiring permits.'), true),
+    });
+  }
+
+  /** Opens an expiring permit when it is in the list. */
+  openExpiring(e: ExpiringPermit): void {
+    const p = this.permits.find((x) => x.uid === e.id || x.id === e.permitId);
+    if (p) this.view_(p);
+  }
+
+  /** GET /api/wip-permits/jobs/{id}/check for the open permit's job. */
+  checkJob(p: Permit): void {
+    if (!p.jobId) return void this.showToast(`${p.id} has no job order to check.`, true);
+    this.jobCheck = null;
+    this.api.jobCheck(p.jobId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => (this.jobCheck = r),
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not check the permits of ${p.job}.`), true),
+    });
+  }
+
+  /** GET /api/permit-masters/asset/{assetId}: every permit that covers the asset. */
+  showAssetPermits(code: string): void {
+    if (!code) return;
+    this.api.byAsset(code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (permits) => (this.assetPermits = { code, permits }),
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load the permits of ${code}.`), true),
     });
   }
 
@@ -245,6 +294,7 @@ export class PermitCompliance implements OnDestroy {
   // ===== Open / edit =====
 
   view_(p: Permit): void {
+    if (this.openId !== p.id) { this.jobCheck = null; this.assetPermits = null; }
     this.openId = p.id;
     this.tab = 'details';
     this.editing = false;
@@ -287,6 +337,8 @@ export class PermitCompliance implements OnDestroy {
   /** PATCH /status: Active, Suspended, Closed or Cancelled (the API applies activate / resume / suspend / close / cancel). */
   setStatus(p: Permit, s: PermitStatus): void {
     if (!p.uid) return;
+    // Suspend has its own command (POST /{id}/suspend)
+    if (s === 'Suspended') return void this.run(this.api.suspend(p.uid, 'Suspended from the Permit / Compliance screen.'), (saved) => `${saved.id} is now ${saved.status}.`, `Could not suspend ${p.id}.`);
     this.run(this.api.setStatus(p.uid, s), (saved) => `${saved.id} is now ${saved.status}.`, `Could not mark ${p.id} as ${s}.`);
   }
 
@@ -399,6 +451,25 @@ export class PermitCompliance implements OnDestroy {
     this.form = this.blankForm();
     this.showErrors = false;
     this.dialogOpen = true;
+    this.nextNo = '';
+    this.api.nextNo().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (no) => (this.nextNo = no),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not get the next permit no.'), true),
+    });
+    this.loadDefaults(this.form.type);
+  }
+
+  /** GET /default-checklist for the chosen type (the checks the new permit starts with). */
+  private loadDefaults(type: string): void {
+    this.defaultChecks = [];
+    this.api.defaultChecklist(type).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => {
+        if (this.form.type !== type) return;
+        this.defaultChecks = d.checklist ?? [];
+        if (d.category) this.form.category = d.category;
+      },
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load the default checklist of ${type}.`), true),
+    });
   }
 
   /** POST /api/permit-masters: the API assigns the permit no. and the type's default checklist. */
@@ -418,19 +489,25 @@ export class PermitCompliance implements OnDestroy {
   typeChanged(type: string): void {
     this.form.type = type;
     if (this.defaultCategories[type]) this.form.category = this.defaultCategories[type];
+    this.loadDefaults(type);
   }
 
   // ===== Export =====
 
+  /** GET /api/permit-masters/export with the current filters. */
   exportCsv(): void {
-    const head = ['Permit No', 'Title', 'Type', 'Category', 'Job', 'Location', 'Valid From', 'Valid To', 'Status', 'Compliance %'];
-    const rows = this.filtered.map((p) => [p.id, p.title, p.type, p.category, p.job, p.location, p.validFrom, p.validTo, p.status, this.pct(p)]);
-    const csv = [head, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = 'permits.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
+    this.api.exportCsv({ search: this.search.trim(), permitType: this.fType, category: this.fCategory, location: this.fLocation, status: this.fStatus })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'permits.csv';
+          a.click();
+          URL.revokeObjectURL(a.href);
+        },
+        error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not export the permits.'), true),
+      });
   }
 
   @HostListener('document:click')

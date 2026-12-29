@@ -109,18 +109,18 @@
 
       <div class="form-tabs">
         <nav class="tabs" role="tablist" aria-label="Consumption sections">
-          <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+          <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="selectTab(x.key)">{{ x.label }}</button>
         </nav>
       </div>
 
-      <fieldset *ngIf="tab === 'details'; else soon" class="mc-grid" [disabled]="readOnly">
+      <fieldset *ngIf="tab === 'details'" class="mc-grid" [disabled]="readOnly">
         <div class="panel mc-basic">
           <h3><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Basic Information</h3>
           <dl class="kv kv--colon">
             <dt>Consumption Ref.</dt><dd>{{ o.ref }}</dd>
             <dt>Job Order</dt><dd><a class="link" href="javascript:void(0)" (click)="stub('Job order link')">{{ o.jobCode }} – {{ o.jobName }}</a></dd>
             <dt>Process / Stage</dt><dd>{{ o.process }} / {{ o.stage }}</dd>
-            <dt>Linked Asset(s)</dt><dd><span *ngIf="o.linkedAsset" class="cell-ic"><lucide-icon class="ic-type" [img]="icons.Box" [size]="17"></lucide-icon><a class="link" href="javascript:void(0)" (click)="stub('Asset link')">{{ o.linkedAsset }}</a></span><span *ngIf="!o.linkedAsset">–</span></dd>
+            <dt>Linked Asset(s)</dt><dd><span *ngIf="o.linkedAsset" class="cell-ic"><lucide-icon class="ic-type" [img]="icons.Box" [size]="17"></lucide-icon><a class="link" href="javascript:void(0)" (click)="showAssetConsumption(o)" title="Show consumption recorded against this asset">{{ o.linkedAsset }}</a></span><span *ngIf="!o.linkedAsset">–</span></dd>
             <dt>Location / Area</dt><dd>{{ o.location }}</dd>
             <dt>Consumption Date</dt><dd>{{ fmtStamp(o.consumedAt) }}</dd>
             <dt>Consumed By</dt><dd>{{ o.consumedBy }}</dd>
@@ -175,15 +175,139 @@
             </table>
           </div>
         </div>
+
+        <div *ngIf="assetRecords || (tabLoading && o.assetId) || tabError" class="panel mc-lines">
+          <h3><lucide-icon [img]="icons.Box" [size]="18"></lucide-icon>Consumption Against {{ o.linkedAsset }}</h3>
+          <p *ngIf="tabLoading" class="empty">Loading…</p>
+          <p *ngIf="!tabLoading && tabError" class="empty">{{ tabError }}</p>
+          <div *ngIf="!tabLoading && assetRecords" class="table-wrap">
+            <table class="mini">
+              <thead><tr><th>Consumption Ref.</th><th>Job Order</th><th>Process / Stage</th><th class="num">Material Count</th><th class="num">Total Cost (INR)</th><th>Consumed On</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let a of assetRecords">
+                  <td class="code">{{ a.ref }}</td><td>{{ a.jobCode }} – {{ a.jobName }}</td><td>{{ a.process }} / {{ a.stage }}</td><td class="num">{{ a.lines.length }}</td>
+                  <td class="num">{{ money(totalCost(a)) }}</td><td>{{ fmtStamp(a.consumedAt) }}</td><td><span class="ms" [ngClass]="statusClass(a.status)">{{ a.status }}</span></td>
+                </tr>
+                <tr *ngIf="!assetRecords.length"><td colspan="7" class="empty">No consumption recorded against this asset.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </fieldset>
-      <ng-template #soon><div class="tab-soon"><p>The <strong>{{ tab }}</strong> section for {{ o.ref }} will appear here once it is wired up.</p></div></ng-template>
+
+      <!-- Material Lines: actual use recorded against the job (/api/wip-materials) -->
+      <div *ngIf="tab === 'lines'" class="mc-grid">
+        <div class="panel mc-lines">
+          <h3><lucide-icon [img]="icons.Package" [size]="18"></lucide-icon>Job Material Use – {{ o.jobCode }}</h3>
+          <p *ngIf="!o.jobId" class="empty">This record is not linked to a job order.</p>
+          <p *ngIf="tabLoading" class="empty">Loading job material lines…</p>
+          <p *ngIf="!tabLoading && tabError" class="empty">{{ tabError }}</p>
+          <div *ngIf="!tabLoading && jobLines" class="table-wrap">
+            <table class="mini">
+              <thead><tr><th>Ref.</th><th>Stage</th><th>Materials</th><th class="num">Total Qty</th><th class="num">Total Cost (INR)</th><th>Consumed On</th><th>Inventory Posting</th><th>Message</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let l of jobLines">
+                  <td class="code">{{ l.consumptionRef || '–' }}</td><td>{{ l.stageName || '–' }}</td><td>{{ jobLineItems(l) }}</td>
+                  <td class="num">{{ money(l.totalQuantity) }}</td><td class="num">{{ money(l.totalCost) }}</td><td>{{ jobLineStamp(l) }}</td>
+                  <td>
+                    <select class="control" [ngModel]="l.inventoryPostingStatus" (ngModelChange)="setPosting(o, l, $event)" [disabled]="busy || l.stockDeductedAtIssue" [title]="l.stockDeductedAtIssue ? 'Stock was deducted at issue; nothing is posted to Inventory.' : 'Inventory posting status'" [attr.aria-label]="'Posting status of ' + (l.consumptionRef || 'line')">
+                      <option *ngIf="!l.inventoryPostingStatus" [ngValue]="null">–</option>
+                      <option *ngFor="let s of postingStatuses" [ngValue]="s">{{ s }}</option>
+                    </select>
+                  </td>
+                  <td>{{ l.inventoryPostingMessage || '–' }}</td>
+                </tr>
+                <tr *ngIf="!jobLines.length"><td colspan="8" class="empty">No material use recorded against this job yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div *ngIf="o.jobId" class="panel mc-lines">
+          <h3><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Record Material Use</h3>
+          <label class="row"><span class="lbl"><em>*</em> Item Code</span><input class="control" [(ngModel)]="consumeForm.itemCode" name="cItem" /></label>
+          <label class="row"><span class="lbl">Item Name</span><input class="control" [(ngModel)]="consumeForm.itemName" name="cName" /></label>
+          <label class="row"><span class="lbl"><em>*</em> Quantity</span><input type="number" min="0" class="control" [(ngModel)]="consumeForm.quantity" name="cQty" /></label>
+          <label class="row"><span class="lbl">UoM</span><input class="control" [(ngModel)]="consumeForm.unit" name="cUom" /></label>
+          <label class="row"><span class="lbl">Batch / Lot</span><input class="control" [(ngModel)]="consumeForm.batchNo" name="cBatch" /></label>
+          <label class="row"><span class="lbl">Unit Cost (INR)</span><input type="number" min="0" class="control" [(ngModel)]="consumeForm.unitCost" name="cCost" placeholder="From the job plan" /></label>
+          <label class="row"><span class="lbl">Returned Qty</span><input type="number" min="0" class="control" [(ngModel)]="consumeForm.returnedQuantity" name="cRet" /></label>
+          <label class="row"><span class="lbl">Scrap Qty</span><input type="number" min="0" class="control" [(ngModel)]="consumeForm.scrapQuantity" name="cScrap" /></label>
+          <label class="row"><span class="lbl">Stock Deducted at Issue</span><input type="checkbox" [(ngModel)]="consumeForm.stockDeductedAtIssue" name="cDed" /></label>
+          <label class="row row--top"><span class="lbl">Remarks</span><textarea class="control" rows="2" [(ngModel)]="consumeForm.remarks" name="cRem"></textarea></label>
+          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-primary" [disabled]="busy" (click)="consumeMaterial(o)">Record Use</button></div>
+        </div>
+      </div>
+
+      <!-- Inventory & Availability: reserve the job's BOM stock -->
+      <div *ngIf="tab === 'inventory'" class="mc-grid">
+        <div class="panel mc-lines">
+          <h3><lucide-icon [img]="icons.Boxes" [size]="18"></lucide-icon>Stock Reservation – {{ o.jobCode }}</h3>
+          <p *ngIf="!o.jobId" class="empty">This record is not linked to a job order.</p>
+          <div *ngIf="o.jobId" class="form-foot"><span class="grow"></span><button type="button" class="btn btn-primary" [disabled]="busy" (click)="reserveStock(o)"><lucide-icon [img]="icons.Boxes" [size]="16"></lucide-icon>Reserve BOM Stock</button></div>
+          <p *ngIf="reservation && !reservation.inventoryConnected" class="empty">Inventory is not connected; nothing was reserved.</p>
+          <div *ngIf="reservation" class="table-wrap">
+            <table class="mini">
+              <thead><tr><th>Material Code</th><th>Material</th><th class="num">Quantity</th><th>Status</th><th>Transaction</th><th>Message</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let r of reservation.lines"><td>{{ r.materialCode || '–' }}</td><td>{{ r.materialName || '–' }}</td><td class="num">{{ money(r.quantity) }}</td><td>{{ r.status || '–' }}</td><td>{{ r.transactionId || '–' }}</td><td>{{ r.message || '–' }}</td></tr>
+                <tr *ngIf="!reservation.lines.length"><td colspan="6" class="empty">The job has no BOM materials to reserve.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cost Summary: planned vs consumed per material (reconciliation) -->
+      <div *ngIf="tab === 'cost'" class="mc-grid">
+        <div class="panel mc-lines">
+          <h3><lucide-icon [img]="icons.Package" [size]="18"></lucide-icon>Material Reconciliation – {{ o.jobCode }}<span *ngIf="reconciliation"> · INR {{ money(reconciliation.totalCost) }}</span></h3>
+          <p *ngIf="!o.jobId" class="empty">This record is not linked to a job order.</p>
+          <p *ngIf="tabLoading" class="empty">Loading reconciliation…</p>
+          <p *ngIf="!tabLoading && tabError" class="empty">{{ tabError }}</p>
+          <div *ngIf="!tabLoading && reconciliation" class="table-wrap">
+            <table class="mini">
+              <thead><tr><th>Item</th><th>Description</th><th>UoM</th><th class="num">Planned</th><th class="num">Consumed</th><th class="num">Returned</th><th class="num">Scrap</th><th class="num">Variance</th><th class="num">Variance %</th><th class="num">Cost (INR)</th><th class="num">Pending Postings</th><th>Batches</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let r of reconciliation.lines">
+                  <td>{{ r.itemCode }}<span *ngIf="r.isSubstitute" class="muted"> (substitute)</span></td><td>{{ r.itemName || '–' }}</td><td>{{ r.unit || '–' }}</td>
+                  <td class="num">{{ money(r.planned) }}</td><td class="num">{{ money(r.consumed) }}</td><td class="num">{{ money(r.returned) }}</td><td class="num">{{ money(r.scrap) }}</td>
+                  <td class="num"><span [class.var-good]="r.variance <= 0" [class.var-bad]="r.variance > 0">{{ money(r.variance) }}</span></td>
+                  <td class="num">{{ r.variancePercent === null ? '–' : r.variancePercent + '%' }}</td><td class="num">{{ money(r.cost) }}</td><td class="num">{{ r.pendingPostings }}</td><td>{{ r.batches.join(', ') || '–' }}</td>
+                </tr>
+                <tr *ngIf="!reconciliation.lines.length"><td colspan="12" class="empty">No posted material use for this job yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Approvals & History -->
+      <div *ngIf="tab === 'approvals'" class="mc-grid">
+        <div class="panel mc-lines">
+          <h3><lucide-icon [img]="icons.GitBranch" [size]="18"></lucide-icon>History</h3>
+          <p *ngIf="tabLoading" class="empty">Loading history…</p>
+          <p *ngIf="!tabLoading && tabError" class="empty">{{ tabError }}</p>
+          <div *ngIf="!tabLoading && history" class="table-wrap">
+            <table class="mini">
+              <thead><tr><th>When</th><th>By</th><th>Action</th><th>Remarks</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let h of history"><td>{{ histStamp(h.at) }}</td><td>{{ h.by || '–' }}</td><td>{{ h.action || '–' }}</td><td>{{ h.remarks || '–' }}</td></tr>
+                <tr *ngIf="!history.length"><td colspan="4" class="empty">No history recorded.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div *ngIf="tab === 'attachments'" class="tab-soon"><p>The <strong>{{ tab }}</strong> section for {{ o.ref }} will appear here once it is wired up.</p></div>
     </ng-container>
   </section>
 
   <!-- Record consumption dialog -->
   <div *ngIf="createOpen" class="overlay" (click)="createOpen = false">
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="mc-new" (click)="$event.stopPropagation()">
-      <div class="form-head"><h2 id="mc-new" class="grow">Record Consumption</h2><button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <div class="form-head"><h2 id="mc-new" class="grow">Record Consumption<span *ngIf="nextRef" class="muted"> · {{ nextRef }}</span></h2><button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
       <label class="row"><span class="lbl"><em>*</em> Job Order</span><select class="control" [(ngModel)]="form.job" name="fJobN" [class.is-invalid]="showErrors && !form.job"><option value="" disabled>Select job order</option><option *ngFor="let x of jobs" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Process</span><select class="control" [(ngModel)]="form.process" name="fProc"><option *ngFor="let x of processes" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Stage</span><input class="control" [(ngModel)]="form.stage" name="fStage" /></label>

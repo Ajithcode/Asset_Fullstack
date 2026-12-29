@@ -305,4 +305,139 @@ export class MaterialRequirementsApiService {
       })
       .pipe(map((r) => messageOf(r, 'Material issue request sent.')));
   }
+
+  /** GET /summary: scope KPIs plus open issue requests / purchase requisitions. */
+  summary(workCenter: string): Observable<MrSummary> {
+    let params = new HttpParams();
+    if (workCenter) params = params.set('workCenter', workCenter);
+    return this.http
+      .get<{ kpis?: Record<string, number>; openIssueRequests?: number; openPurchaseRequisitions?: number; byStatus?: Record<string, number> }>(`${this.url}/summary`, { params })
+      .pipe(map((s) => ({ kpis: toKpis(s.kpis), openIssueRequests: s.openIssueRequests ?? 0, openPurchaseRequisitions: s.openPurchaseRequisitions ?? 0, byStatus: s.byStatus ?? {} })));
+  }
+
+  /** POST /jobs/{jobId}/sync-bom: adds lines for Job Master BOM materials the job does not have yet. */
+  syncBom(jobId: string): Observable<string> {
+    return this.http
+      .post<{ added: number }>(`${this.url}/jobs/${encodeURIComponent(jobId)}/sync-bom`, {})
+      .pipe(map((r) => (r.added ? `${r.added} line(s) added from the Job Master BOM.` : 'BOM is already in sync with the Job Master.')));
+  }
+
+  /** GET /jobs/{jobId}/issue-request-draft: pre-filled MIR (open lines, stage station and start). */
+  issueRequestDraft(jobId: string, lineId?: string, stage?: string): Observable<MirDraft> {
+    let params = new HttpParams();
+    if (lineId) params = params.set('lineId', lineId);
+    if (stage) params = params.set('stage', stage);
+    return this.http.get<any>(`${this.url}/jobs/${encodeURIComponent(jobId)}/issue-request-draft`, { params }).pipe(
+      map((d): MirDraft => ({
+        stage: d.stage ?? '',
+        deliverTo: d.deliverTo ?? '',
+        neededBy: local(d.neededBy),
+        priority: d.priority === 'Urgent' ? 'Urgent' : 'Normal',
+        lines: (d.lines ?? []).map((l: any) => ({
+          id: l.bomLineId, code: l.materialCode, description: l.description ?? '', uom: l.uom ?? '', open: l.open ?? 0, qty: l.quantity ?? 0, pick: !!l.pick,
+        })),
+      })),
+    );
+  }
+
+  /** PUT /lines/{id}: saves the line; fields not edited are sent back as the API returned them. */
+  updateLine(r: BomRowData, e: BomLineEdit): Observable<string> {
+    const l = r.l;
+    return this.http
+      .put(`${this.url}/lines/${encodeURIComponent(l.id)}`, {
+        materialCode: e.code.trim(),
+        qtyPerUnit: Number(e.qtyPerUnit),
+        description: e.description.trim() || null,
+        uom: e.uom.trim() || null,
+        category: e.category || null,
+        level: l.level,
+        parentLineId: l.parent || null,
+        scrapPercent: Number(e.scrapPct) || 0,
+        onHand: l.onHand,
+        reserved: l.reserved,
+        issued: l.issued,
+        consumed: l.consumed,
+        warehouse: e.warehouse.trim() || null,
+        bin: e.bin.trim() || null,
+        stage: e.stage.trim() || null,
+        alternateCode: e.alternate.trim() || null,
+        alternateDescription: r.alternate?.description || null,
+        alternateOnHand: r.alternate?.onHand ?? null,
+        alternateNote: r.alternate?.note || null,
+        purchaseOrder: l.po || null,
+        purchaseOrderEta: l.poEta ? new Date(l.poEta).toISOString() : null,
+        supplier: l.supplier || null,
+      })
+      .pipe(map(() => `${e.code.trim().toUpperCase()} saved.`));
+  }
+
+  /** GET /issue-requests?jobId=: the job's material issue requests, newest first. */
+  issueRequests(jobId: string): Observable<MrIssueRequest[]> {
+    const params = new HttpParams().set('jobId', jobId).set('pageSize', 500);
+    return this.http.get<{ items: any[] }>(`${this.url}/issue-requests`, { params }).pipe(
+      map((r) =>
+        (r.items ?? []).map((m): MrIssueRequest => ({
+          id: m.id,
+          requestNo: m.requestNo,
+          stage: m.stage ?? '',
+          deliverTo: m.deliverTo ?? '',
+          neededBy: local(m.neededBy),
+          priority: m.priority ?? 'Normal',
+          status: m.requestStatus ?? 'Sent',
+          lines: (m.lines ?? []).map((x: any) => ({ code: x.materialCode, quantity: x.quantity ?? 0, uom: x.uom ?? '', batchNo: x.batchNo ?? '' })),
+        })),
+      ),
+    );
+  }
+
+  /** POST /issue-requests/{id}/issue: the warehouse issues the request (stock moves to Issued). */
+  issueRequest(m: MrIssueRequest): Observable<string> {
+    return this.http.post(`${this.url}/issue-requests/${encodeURIComponent(m.id)}/issue`, {}).pipe(map(() => `${m.requestNo} issued.`));
+  }
+
+  /** POST /issue-requests/{id}/cancel */
+  cancelRequest(m: MrIssueRequest): Observable<string> {
+    return this.http.post(`${this.url}/issue-requests/${encodeURIComponent(m.id)}/cancel`, {}).pipe(map(() => `${m.requestNo} cancelled.`));
+  }
+}
+
+export interface MrSummary {
+  kpis: MrKpis;
+  openIssueRequests: number;
+  openPurchaseRequisitions: number;
+  byStatus: Record<string, number>;
+}
+
+export interface MirDraft {
+  stage: string;
+  deliverTo: string;
+  /** Local yyyy-MM-ddTHH:mm */
+  neededBy: string;
+  priority: 'Normal' | 'Urgent';
+  lines: { id: string; code: string; description: string; uom: string; open: number; qty: number; pick: boolean }[];
+}
+
+/** Edit BOM line dialog values. */
+export interface BomLineEdit {
+  code: string;
+  description: string;
+  uom: string;
+  category: string;
+  qtyPerUnit: number;
+  scrapPct: number;
+  warehouse: string;
+  bin: string;
+  stage: string;
+  alternate: string;
+}
+
+export interface MrIssueRequest {
+  id: string;
+  requestNo: string;
+  stage: string;
+  deliverTo: string;
+  neededBy: string;
+  priority: string;
+  status: string;
+  lines: { code: string; quantity: number; uom: string; batchNo: string }[];
 }

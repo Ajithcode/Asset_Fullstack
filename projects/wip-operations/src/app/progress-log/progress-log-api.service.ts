@@ -37,6 +37,8 @@ interface ApiUpdate {
   remarks?: string | null;
   timestamp?: string | null;
   updatedBy?: string | null;
+  updateSource?: string | null;
+  jobOrderNo?: string | null;
 }
 
 interface ApiAttachment {
@@ -85,7 +87,34 @@ const state = (s: string): StageState => (s === 'done' || s === 'now' ? s : 'tod
 const round = (n: number | null | undefined) => Math.round(n ?? 0);
 
 function toEntry(u: ApiUpdate): ProgressEntry {
-  return { at: localIso(u.timestamp), stage: u.stage ?? '', task: u.task ?? '', progress: round(u.progressPercentage), remarks: u.remarks ?? '', by: u.updatedBy ?? '' };
+  return {
+    id: u.id, status: u.status, source: u.updateSource ?? '',
+    at: localIso(u.timestamp), stage: u.stage ?? '', task: u.task ?? '', progress: round(u.progressPercentage), remarks: u.remarks ?? '', by: u.updatedBy ?? '',
+  };
+}
+
+/** One update recorded against an asset (GET /asset/{assetId}). */
+export type AssetProgressEntry = ProgressEntry & { jobOrderNo: string };
+
+/** One event of the execution feed (GET /api/wip-progress). */
+export interface ProgressFeedEvent {
+  id: string;
+  jobOrderNo: string | null;
+  eventType: string | null;
+  stageNo: number | null;
+  stageName: string | null;
+  fromState: string | null;
+  toState: string | null;
+  previousProgress: number | null;
+  newProgress: number | null;
+  quantity: number | null;
+  source: string | null;
+  deviceId: string | null;
+  stationId: string | null;
+  eventTime: string | null;
+  performedBy: string | null;
+  reason: string | null;
+  remarks: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -156,6 +185,36 @@ export class ProgressLogApiService {
     return this.http.post(`${this.base}/jobs/${encodeURIComponent(jobId)}/attachments`, file);
   }
 
+  /** PUT /{id}: edits a manual update (fields sent are changed; System / Device rows answer 409). */
+  updateEntry(id: string, body: { stage: string; task: string; progressPercentage: number; status: string; remarks: string }): Observable<unknown> {
+    return this.http.put(`${this.base}/${encodeURIComponent(id)}`, body);
+  }
+
+  /** DELETE /{id} */
+  removeEntry(id: string): Observable<unknown> {
+    return this.http.delete(`${this.base}/${encodeURIComponent(id)}`);
+  }
+
+  /** GET /asset/{assetId}: every update logged against the asset. */
+  byAsset(assetId: string): Observable<AssetProgressEntry[]> {
+    return this.http
+      .get<ApiUpdate[]>(`${this.base}/asset/${encodeURIComponent(assetId)}`)
+      .pipe(map((r) => (r ?? []).map((u) => ({ ...toEntry(u), jobOrderNo: u.jobOrderNo ?? '' })).sort((a, b) => b.at.localeCompare(a.at))));
+  }
+
+  /** GET /export: server CSV with the given filters. */
+  exportCsv(f: Record<string, string>): Observable<Blob> {
+    let params = new HttpParams().set('sortBy', 'lastUpdate').set('sortDir', 'desc');
+    for (const [k, v] of Object.entries(f)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.base}/export`, { params, responseType: 'blob' });
+  }
+
+  /** GET /api/wip-progress?jobOrderId=: the job's execution events (state changes, progress, quantities), newest first. */
+  feed(jobOrderId: string): Observable<ProgressFeedEvent[]> {
+    const params = new HttpParams().set('jobOrderId', jobOrderId).set('page', 1).set('pageSize', 200);
+    return this.http.get<{ items: ProgressFeedEvent[] }>(`${environment.wipApiUrl}api/wip-progress`, { params }).pipe(map((r) => r.items ?? []));
+  }
+
   private toJob(r: ApiJobRow, stages: string[]): ProgressJob {
     const stageNames = r.stage && !stages.includes(r.stage) ? [...stages, r.stage] : stages;
     const stage = Math.max(0, r.stage ? stageNames.indexOf(r.stage) : 0);
@@ -169,6 +228,7 @@ export class ProgressLogApiService {
       title: r.jobName,
       process: r.process ?? '',
       asset: r.assetId ?? '',
+      assetId: r.assetId ?? undefined,
       location: r.locationName ?? '',
       owner: '',
       stage,

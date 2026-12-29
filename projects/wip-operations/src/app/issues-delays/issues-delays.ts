@@ -37,7 +37,8 @@ import {
 } from 'lucide-angular';
 import { AuthService, DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { ActionStatus, Issue, IssuePriority, IssueStatus, SlaState } from './issue.model';
-import { IssueDetailsBody, IssueOptions, IssueRow, IssuesDelaysApiService } from './issues-delays-api.service';
+import { IssueDetailsBody, IssueOptions, IssueRecord, IssueRow, IssuesDelaysApiService } from './issues-delays-api.service';
+import { localIso } from '../shared/wip-api.service';
 
 type Tab = 'details' | 'impact' | 'investigation' | 'resolution' | 'sla' | 'attachments' | 'activity';
 type Dialog = 'log' | 'update' | 'delay' | null;
@@ -105,6 +106,13 @@ export class IssuesDelays implements OnDestroy {
   editing = false;
   draft: IssueRow | null = null;
 
+  /** Issue record of the open issue (GET /api/issue-masters/{id}) with its editable severity / resolution remarks / closed date */
+  record: IssueRecord | null = null;
+  recForm = { severity: '', resolutionRemarks: '', closedDate: '' };
+  /** Other issues on the same asset / job (GET /api/issue-masters/asset/{assetId} and /job/{jobId}) */
+  relatedByAsset: IssueRecord[] = [];
+  relatedByJob: IssueRecord[] = [];
+
   dialog: Dialog = null;
   showErrors = false;
   form = this.blank();
@@ -167,6 +175,62 @@ export class IssuesDelays implements OnDestroy {
         if (this.openId === id && !this.editing) this.detail = d;
       },
       error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load ${id}.`), true),
+    });
+    this.loadRecord(row);
+  }
+
+  /** The issue record and the other issues of its asset and job (/api/issue-masters). */
+  private loadRecord(row: IssueRow): void {
+    const id = row.id;
+    const others = (list: IssueRecord[]) => {
+      const client = this.auth.getUser()?.clientId;
+      return list.filter((r) => !r.isDeleted && r.id !== row.uid && (!client || !r.clientId || r.clientId === client));
+    };
+    this.api.record(row.uid).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        if (this.openId !== id) return;
+        this.record = r;
+        this.recForm = { severity: r.severity ?? '', resolutionRemarks: r.resolutionRemarks ?? '', closedDate: r.closedDate ? localIso(r.closedDate) : '' };
+      },
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load the record of ${id}.`), true),
+    });
+    this.relatedByAsset = [];
+    this.relatedByJob = [];
+    if (row.asset) {
+      this.api.recordsOfAsset(row.asset).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (list) => { if (this.openId === id) this.relatedByAsset = others(list); },
+        error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load the issues of ${row.asset}.`), true),
+      });
+    }
+    if (row.jobOrderId) {
+      this.api.recordsOfJob(row.jobOrderId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (list) => { if (this.openId === id) this.relatedByJob = others(list); },
+        error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load the issues of ${row.job || 'the job'}.`), true),
+      });
+    }
+  }
+
+  /** PUT /api/issue-masters/{id}: severity, resolution remarks and closed date. */
+  saveRecord(): void {
+    const r = this.record;
+    if (!r) return;
+    const f = this.recForm;
+    this.run(this.api.updateRecord(r, { severity: f.severity.trim() || null, resolutionRemarks: f.resolutionRemarks.trim() || null, closedDate: f.closedDate || null }, this.auth.getUser()?.userName ?? null),
+      `${r.issueId} record saved.`);
+  }
+
+  /** Opens a related issue when it is on the board. */
+  openRelated(r: IssueRecord): void {
+    const i = this.issues.find((x) => x.uid === r.id);
+    if (i) this.view_(i);
+  }
+
+  /** DELETE /api/issue-masters/{id} */
+  deleteIssue(i: Issue): void {
+    this.menuFor = '';
+    if (!confirm(`Delete issue ${i.id}?`)) return;
+    this.run(this.api.removeRecord(this.uidOf(i)), `${i.id} deleted.`, () => {
+      if (this.openId === i.id) this.closeDetail();
     });
   }
 
@@ -268,7 +332,7 @@ export class IssuesDelays implements OnDestroy {
   get f(): IssueRow { return (this.editing && this.draft) || (this.open as IssueRow); }
 
   view_(i: Issue, tab: Tab = 'details'): void {
-    if (this.openId !== i.id) this.detail = null;
+    if (this.openId !== i.id) { this.detail = null; this.record = null; }
     this.openId = i.id;
     this.tab = tab;
     this.editing = false;
@@ -399,15 +463,20 @@ export class IssuesDelays implements OnDestroy {
 
   toggleMenu(id: string, e: Event): void { e.stopPropagation(); this.menuFor = this.menuFor === id ? '' : id; }
 
+  /** GET /api/wip-issues/export with the current filters. */
   exportCsv(): void {
-    const head = ['Issue ID', 'Title', 'Type', 'Job Order', 'Asset', 'Location', 'Priority', 'Delay (hrs)', 'Status', 'SLA Due'];
-    const rows = this.filtered.map((i) => [i.id, i.title, i.type, i.job, i.asset, i.location, i.priority, i.delay, i.status, i.slaDue]);
-    const csv = [head, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    a.download = 'issues.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
+    this.api.exportCsv({ search: this.search.trim(), type: this.fType, priority: this.fPriority, jobOrder: this.fJob, location: this.fLocation, status: this.fStatus })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'issues.csv';
+          a.click();
+          URL.revokeObjectURL(a.href);
+        },
+        error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not export the issues.'), true),
+      });
   }
 
   @HostListener('document:click')

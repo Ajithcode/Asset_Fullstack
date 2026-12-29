@@ -184,4 +184,38 @@ export class ProcessMasterApiService {
   delete(id: string): Observable<unknown> {
     return this.http.delete(`${this.url}/${encodeURIComponent(id)}`);
   }
+
+  /** How the process's active stages would run (routes, rework, dependencies) and any routing errors; releases nothing. */
+  routingCheck(id: string): Observable<RoutingCheck> {
+    return this.http.get<RoutingCheck>(`${this.url}/${encodeURIComponent(id)}/routing-check`);
+  }
+
+  /** Server CSV (GET /export) with the grid filters. */
+  exportCsv(f: { search?: string; category?: string; operationType?: string; assetType?: string; status?: string }): Observable<Blob> {
+    let params = new HttpParams().set('sortBy', 'processCode');
+    Object.entries(f).forEach(([k, v]) => {
+      if (v) params = params.set(k, v);
+    });
+    return this.http.get(`${this.url}/export`, { params, responseType: 'blob' });
+  }
+}
+
+/** GET /api/process-masters/{id}/routing-check */
+export interface RoutingCheck {
+  processCode: string;
+  valid: boolean;
+  errors: Record<string, string[]>;
+  estimatedDurationMinutes: number;
+  stages: {
+    stageNo: number;
+    stageName: string;
+    stageType: string;
+    nextStageOnPass: number | null;
+    failAction: string | null;
+    nextStageOnFail: number | null;
+    reworkLimit: number | null;
+    dependsOn: number[];
+    weight: number | null;
+    tasks: number;
+  }[];
 }

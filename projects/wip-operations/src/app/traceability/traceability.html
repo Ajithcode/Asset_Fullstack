@@ -24,7 +24,19 @@
     <button type="button" class="icon-btn" [class.is-on]="view === 'list'" (click)="view = 'list'" aria-label="List view"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon></button>
     <button type="button" class="icon-btn" [class.is-on]="view === 'grid'" (click)="view = 'grid'" aria-label="Card view"><lucide-icon [img]="icons.LayoutGrid" [size]="18"></lucide-icon></button>
     <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
+    <button type="button" class="btn btn-outline" (click)="openWipDialog('split')">Split Item</button>
+    <button type="button" class="btn btn-outline" (click)="openWipDialog('merge')">Merge Items</button>
     <button type="button" class="btn btn-primary" (click)="openDialog()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>New Trace</button>
+  </div>
+
+  <!-- Data completeness (GET /api/traceability/completeness) -->
+  <div *ngIf="completeness as c" class="card filters">
+    <div class="wip-kpis">
+      <div class="kpi" [title]="c.lineageCapture.definition"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Layers" [size]="22"></lucide-icon></span><div><strong>{{ c.lineageCapture.percent }}%</strong><span>Lineage Capture ({{ c.lineageCapture.numerator }}/{{ c.lineageCapture.denominator }})</span></div></div>
+      <div class="kpi" [title]="c.itemTraceability.definition"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Boxes" [size]="22"></lucide-icon></span><div><strong>{{ c.itemTraceability.percent }}%</strong><span>Item Traceability ({{ c.itemTraceability.numerator }}/{{ c.itemTraceability.denominator }})</span></div></div>
+      <div class="kpi" [title]="c.stageCoverage.definition"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ShieldCheck" [size]="22"></lucide-icon></span><div><strong>{{ c.stageCoverage.percent }}%</strong><span>Stage Coverage ({{ c.stageCoverage.numerator }}/{{ c.stageCoverage.denominator }})</span></div></div>
+      <div class="kpi" [title]="gapsTitle(c)"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CircleAlert" [size]="22"></lucide-icon></span><div><strong>{{ c.exceptionCount }}</strong><span>Completeness Gaps</span></div></div>
+    </div>
   </div>
 
   <!-- List -->
@@ -54,7 +66,9 @@
             <span class="menu-wrap">
               <button type="button" class="icon-btn" (click)="toggleMenu('r' + t.id, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
               <div *ngIf="menuFor === 'r' + t.id" class="menu" role="menu" (click)="$event.stopPropagation()">
+                <button type="button" role="menuitem" [disabled]="busy" (click)="editTrace(t)">Edit</button>
                 <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="busy || t.status === s" (click)="setStatus(t, s)">Mark as {{ s }}</button>
+                <button type="button" role="menuitem" [disabled]="busy" (click)="deleteTrace(t)">Delete</button>
               </div>
             </span>
           </td>
@@ -173,8 +187,8 @@
         <h3><lucide-icon [img]="icons.FileText" [size]="16"></lucide-icon>Related Documents ({{ t.docs.length }})</h3>
         <ul class="docs">
           <li *ngFor="let d of t.docs"><span class="pdf">PDF</span><span class="doc-name">{{ d.name }}</span>
-            <button type="button" class="icon-btn" aria-label="Download"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></button>
-            <button type="button" class="icon-btn" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon></button></li>
+            <button type="button" class="icon-btn" aria-label="Download" [disabled]="!d.url" (click)="openDocument(d)"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></button>
+            <button type="button" class="icon-btn" aria-label="View" [disabled]="!d.url" (click)="openDocument(d)"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon></button></li>
         </ul>
       </div>
     </div>
@@ -202,6 +216,22 @@
         <thead><tr><th>#</th><th>Stage / Activity</th><th>Date &amp; Time</th><th>By</th></tr></thead>
         <tbody><tr *ngFor="let e of t.events; let i = index"><td>{{ i + 1 }}</td><td>{{ e.stage }}</td><td>{{ fmt(e.at) }}</td><td>{{ e.by }}</td></tr></tbody>
       </table>
+      <h3>Exceptions ({{ t.exceptions?.length ?? 0 }})</h3>
+      <table class="mini-table mini-table--lg">
+        <thead><tr><th>#</th><th>Description</th><th>Raised</th><th>Resolution</th><th></th></tr></thead>
+        <tbody>
+          <tr *ngFor="let e of t.exceptions ?? []">
+            <td>{{ e.sequence }}</td><td>{{ e.description }}</td><td>{{ fmt(e.raisedAt) }} · {{ e.raisedBy }}</td>
+            <td><ng-container *ngIf="e.resolvedAt">{{ e.resolution }} ({{ e.resolvedBy }}, {{ fmt(e.resolvedAt) }})</ng-container>
+              <input *ngIf="!e.resolvedAt && resolveFor === e.sequence" class="control" [(ngModel)]="resolution" name="trResolution" placeholder="How was it resolved?" /></td>
+            <td><ng-container *ngIf="!e.resolvedAt">
+              <button *ngIf="resolveFor !== e.sequence" type="button" class="btn btn-outline btn-sm" (click)="resolveFor = e.sequence; resolution = ''">Resolve</button>
+              <button *ngIf="resolveFor === e.sequence" type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="resolveException(t, e)">Save</button>
+            </ng-container></td>
+          </tr>
+          <tr *ngIf="!(t.exceptions?.length)"><td colspan="5" class="empty">No exceptions logged.</td></tr>
+        </tbody>
+      </table>
     </div>
 
     <!-- Forward / backward -->
@@ -211,6 +241,19 @@
         <thead><tr><th>Reference</th><th>Name</th><th>Detail</th></tr></thead>
         <tbody><tr *ngFor="let l of tab === 'forward' ? t.forward : t.backward"><td><a class="link">{{ l.ref }}</a></td><td>{{ l.name }}</td><td>{{ l.detail }}</td></tr></tbody>
       </table>
+      <ng-container *ngIf="tab === 'forward'">
+        <h3>Dispatches ({{ t.dispatches?.length ?? 0 }})</h3>
+        <table class="mini-table mini-table--lg">
+          <thead><tr><th>Reference</th><th>Name</th><th class="r">Quantity</th><th>Date &amp; Time</th><th>By</th></tr></thead>
+          <tbody><tr *ngFor="let d of t.dispatches ?? []"><td>{{ d.ref }}</td><td>{{ d.name }}</td><td class="r">{{ d.qty.toLocaleString('en-US') }} {{ t.unit }}</td><td>{{ fmt(d.at) }}</td><td>{{ d.by }}</td></tr></tbody>
+        </table>
+        <div class="form-foot">
+          <input class="control" [(ngModel)]="dispatchForm.ref" name="dRef" placeholder="Dispatch / shipment ref *" />
+          <input class="control" [(ngModel)]="dispatchForm.name" name="dName" placeholder="Customer / site" />
+          <input type="number" min="0" class="control" [(ngModel)]="dispatchForm.qty" name="dQty" [placeholder]="'Qty (default ' + t.qty + ')'" />
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="addDispatch(t)"><lucide-icon [img]="icons.Truck" [size]="16"></lucide-icon>Record Dispatch</button>
+        </div>
+      </ng-container>
     </div>
 
     <!-- Quality -->
@@ -220,6 +263,12 @@
         <thead><tr><th>Inspection</th><th>Result</th><th>Date &amp; Time</th><th>By</th></tr></thead>
         <tbody><tr *ngFor="let q of t.quality"><td>{{ q.name }}</td><td><span class="status ts" [ngClass]="resultClass(q.result)">{{ q.result }}</span></td><td>{{ fmt(q.at) }}</td><td>{{ q.by }}</td></tr></tbody>
       </table>
+      <div class="form-foot">
+        <input class="control" [(ngModel)]="qcForm.name" name="qcName" placeholder="Inspection name *" />
+        <select class="control" [(ngModel)]="qcForm.result" name="qcResult"><option value="Pass">Pass</option><option value="Fail">Fail</option><option value="Pending">Pending</option></select>
+        <input class="control" [(ngModel)]="qcForm.remarks" name="qcRemarks" placeholder="Remarks" />
+        <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="addQualityCheck(t)"><lucide-icon [img]="icons.ShieldCheck" [size]="16"></lucide-icon>Record Check</button>
+      </div>
     </div>
 
     <!-- Documents -->
@@ -227,23 +276,58 @@
       <h3>Compliance &amp; Documents ({{ t.docs.length }})</h3>
       <ul class="docs">
         <li *ngFor="let d of t.docs"><span class="pdf">PDF</span><span class="doc-name">{{ d.name }}</span>
-          <button type="button" class="icon-btn" aria-label="Download"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></button>
-          <button type="button" class="icon-btn" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon></button></li>
+          <button type="button" class="icon-btn" aria-label="Download" [disabled]="!d.url" (click)="openDocument(d)"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></button>
+          <button type="button" class="icon-btn" aria-label="View" [disabled]="!d.url" (click)="openDocument(d)"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon></button>
+          <button type="button" class="icon-btn" aria-label="Remove" title="Remove" [disabled]="busy" (click)="deleteDocument(t, d)"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button></li>
       </ul>
+      <div class="form-foot">
+        <input #docFile type="file" hidden (change)="uploadDocument(t, docFile)" />
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="docFile.click()"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Attach Document</button>
+      </div>
     </div>
   </section>
 
   <!-- New trace dialog -->
   <div *ngIf="dialogOpen" class="overlay" (click)="dialogOpen = false">
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="tr-new" (click)="$event.stopPropagation()">
-      <div class="form-head"><h2 id="tr-new" class="grow">New Trace</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <div class="form-head"><h2 id="tr-new" class="grow">{{ editUid ? 'Edit Trace' : 'New Trace' }}{{ nextId ? ' – ' + nextId : '' }}</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
       <label class="row"><span class="lbl">Trace Type</span><select class="control" [(ngModel)]="form.type" name="nType"><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl"><em>*</em> Batch / Lot No.</span><input class="control" [(ngModel)]="form.batch" name="nBatch" placeholder="e.g. BATCH-0149" [class.is-invalid]="showErrors && !form.batch.trim()" /></label>
       <label class="row"><span class="lbl"><em>*</em> Product</span><input class="control" [(ngModel)]="form.product" name="nProd" [class.is-invalid]="showErrors && !form.product.trim()" /></label>
       <label class="row"><span class="lbl"><em>*</em> Job Order</span><input class="control" [(ngModel)]="form.job" name="nJob" placeholder="e.g. JO-000784" [class.is-invalid]="showErrors && !form.job.trim()" /></label>
       <label class="row"><span class="lbl">Process</span><select class="control" [(ngModel)]="form.process" name="nProc"><option *ngFor="let x of processes" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl"><em>*</em> Quantity</span><input type="number" min="1" class="control" [(ngModel)]="form.qty" name="nQty" [class.is-invalid]="showErrors && form.qty <= 0" /></label>
-      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveTrace()">Create Trace</button></div>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveTrace()">{{ editUid ? 'Save Changes' : 'Create Trace' }}</button></div>
+    </div>
+  </div>
+
+  <!-- Split / merge WIP items -->
+  <div *ngIf="wipDialog" class="overlay" (click)="wipDialog = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="tr-wip" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="tr-wip" class="grow">{{ wipDialog === 'split' ? 'Split WIP Item' : 'Merge WIP Items' }}</h2><button type="button" class="icon-btn" (click)="wipDialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <ng-container *ngIf="wipDialog === 'split'">
+        <label class="row"><span class="lbl"><em>*</em> WIP Item</span><input class="control" [(ngModel)]="splitForm.item" name="spItem" placeholder="Serial no. / barcode / item id" /></label>
+        <div *ngFor="let c of splitForm.children; let i = index" class="row">
+          <span class="lbl">Child {{ i + 1 }}</span>
+          <span class="form-foot">
+            <input class="control" [(ngModel)]="c.serialNo" [name]="'spSer' + i" placeholder="Serial no." />
+            <input class="control" [(ngModel)]="c.batchNo" [name]="'spBat' + i" placeholder="Batch no." />
+            <input type="number" min="0" class="control" [(ngModel)]="c.quantity" [name]="'spQty' + i" placeholder="Qty *" />
+            <button type="button" class="icon-btn" [disabled]="splitForm.children.length <= 2" (click)="removeSplitChild(i)" aria-label="Remove child"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
+          </span>
+        </div>
+        <button type="button" class="link-btn" (click)="addSplitChild()"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Add child</button>
+        <label class="row"><span class="lbl">Reason</span><input class="control" [(ngModel)]="splitForm.reason" name="spReason" /></label>
+      </ng-container>
+      <ng-container *ngIf="wipDialog === 'merge'">
+        <label class="row"><span class="lbl"><em>*</em> WIP Items</span><input class="control" [(ngModel)]="mergeForm.items" name="mgItems" placeholder="Serial nos. / barcodes, comma separated" /></label>
+        <label class="row"><span class="lbl">Serial No.</span><input class="control" [(ngModel)]="mergeForm.serialNo" name="mgSer" /></label>
+        <label class="row"><span class="lbl">Batch No.</span><input class="control" [(ngModel)]="mergeForm.batchNo" name="mgBat" /></label>
+        <label class="row"><span class="lbl">Barcode</span><input class="control" [(ngModel)]="mergeForm.barcode" name="mgBar" /></label>
+        <label class="row"><span class="lbl">Reason</span><input class="control" [(ngModel)]="mergeForm.reason" name="mgReason" /></label>
+      </ng-container>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="wipDialog = null">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="busy" (click)="wipDialog === 'split' ? saveSplit() : saveMerge()">{{ wipDialog === 'split' ? 'Split' : 'Merge' }}</button></div>
     </div>
   </div>
 

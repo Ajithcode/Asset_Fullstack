@@ -31,6 +31,8 @@ export interface Permit {
   type: string;
   category: string;
   job: string;
+  /** Job order id (for GET /api/wip-permits/jobs/{id}/check) */
+  jobId?: string;
   jobTitle: string;
   location: string;
   /** Local date-time yyyy-MM-ddTHH:mm */

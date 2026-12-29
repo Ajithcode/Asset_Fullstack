@@ -10,6 +10,11 @@
       <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Flag" [size]="22"></lucide-icon></span><div><strong>{{ countOf('On Hold') }}</strong><span>On Hold</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Check" [size]="22"></lucide-icon></span><div><strong>{{ countOf('Completed') }}</strong><span>Completed</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleX" [size]="22"></lucide-icon></span><div><strong>{{ countOf('Overdue') }}</strong><span>Overdue</span></div></div>
+      <ng-container *ngIf="lifecycle as l">
+        <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="22"></lucide-icon></span><div><strong>{{ l.scheduleHealth.onTrack }}</strong><span>On Track</span></div></div>
+        <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Flag" [size]="22"></lucide-icon></span><div><strong>{{ l.scheduleHealth.atRisk }}</strong><span>At Risk</span></div></div>
+        <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ChartColumn" [size]="22"></lucide-icon></span><div><strong>{{ l.averageProgress }}%</strong><span>Avg Progress (open jobs)</span></div></div>
+      </ng-container>
     </div>
     <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>New Job Order</button>
   </div>
@@ -88,7 +93,9 @@
       <lucide-icon [img]="icons.ClipboardList" [size]="22"></lucide-icon>
       <h2 id="jo-title">Job Order: {{ o.code }}</h2>
       <span class="status" [ngClass]="statusClass(o.status)">{{ o.status }}</span>
+      <span *ngIf="o.edit?.lifecycleStatus" class="muted-inline" title="Lifecycle · schedule health">{{ o.edit?.lifecycleStatus }}<ng-container *ngIf="o.edit?.scheduleHealth"> · {{ o.edit?.scheduleHealth }}</ng-container></span>
       <span class="grow"></span>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="busy || !o.edit" (click)="openEdit(o)"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
       <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="updateProgress(o)"><lucide-icon [img]="icons.RefreshCw" [size]="16"></lucide-icon>Update Progress</button>
       <button *ngIf="o.status !== 'On Hold'" type="button" class="btn btn-hold btn-sm" [disabled]="o.status === 'Completed'" (click)="setStatus(o, 'On Hold')"><lucide-icon [img]="icons.Pause" [size]="16"></lucide-icon>Hold</button>
       <button *ngIf="o.status === 'On Hold'" type="button" class="btn btn-hold btn-sm" (click)="setStatus(o, 'In Progress')"><lucide-icon [img]="icons.Play" [size]="16"></lucide-icon>Resume</button>
@@ -97,6 +104,8 @@
         <button type="button" class="btn btn-outline btn-sm" (click)="toggleMenu('d', $event)" aria-haspopup="menu">More<lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon></button>
         <div *ngIf="menuFor === 'd'" class="menu" role="menu" (click)="$event.stopPropagation()">
           <button type="button" role="menuitem" (click)="duplicate(o); menuFor = ''">Duplicate</button>
+          <button type="button" role="menuitem" [disabled]="!o.edit" (click)="openExecution(o); menuFor = ''">Execution Details</button>
+          <button type="button" role="menuitem" (click)="openProgress(o); menuFor = ''">Override Progress</button>
           <button type="button" role="menuitem" [disabled]="o.status === 'Overdue'" (click)="setStatus(o, 'Overdue')">Mark as Overdue</button>
           <button type="button" role="menuitem" [disabled]="o.status === 'Not Started'" (click)="setStatus(o, 'Not Started')">Reset to Not Started</button>
         </div>
@@ -106,11 +115,11 @@
 
     <div class="form-tabs">
       <nav class="tabs" role="tablist" aria-label="Job order sections">
-        <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+        <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="selectTab(x.key)">{{ x.label }}</button>
       </nav>
     </div>
 
-    <ng-container *ngIf="tab === 'overview'; else soon">
+    <ng-container *ngIf="tab === 'overview'; else notOverview">
       <div class="ov-grid">
         <div class="panel">
           <h3>Job Order Details</h3>
@@ -193,6 +202,40 @@
         </div>
       </div>
     </ng-container>
+    <ng-template #notOverview>
+      <ng-container *ngIf="tab === 'tasks'; else soon">
+        <!-- Stage and task instances (GET /api/job-orders/{id}/stages) -->
+        <div class="panel">
+          <h3>Stages &amp; Tasks<ng-container *ngIf="o.edit?.processCode"> · {{ o.edit?.processCode }}</ng-container></h3>
+          <p *ngIf="stagesLoading" class="muted">Loading stages…</p>
+          <p *ngIf="!stagesLoading && stagesError" class="muted">{{ stagesError }} <button type="button" class="link-btn" (click)="loadStages(o)">Retry</button></p>
+          <p *ngIf="!stagesLoading && !stagesError && !stages.length" class="muted">No stage instances yet – they are created when the order is released on a process.</p>
+          <div *ngIf="!stagesLoading && stages.length" class="table-card">
+            <table class="jm-table">
+              <thead><tr><th>Stage</th><th>Status</th><th>Arrived</th><th>Started</th><th>Ended</th><th>Done</th><th class="actions-h">Actions</th></tr></thead>
+              <tbody>
+                <ng-container *ngFor="let s of stages">
+                  <tr>
+                    <td><strong>{{ s.stageNo }}. {{ s.stageName }}</strong><small *ngIf="s.workCenterId" class="block muted-inline">{{ s.workCenterId }}<ng-container *ngIf="s.stationId"> · {{ s.stationId }}</ng-container></small></td>
+                    <td><span class="status" [ngClass]="statusClass(s.status)">{{ s.status }}</span></td>
+                    <td>{{ fmtIso(s.arrivedAt) }}</td>
+                    <td>{{ fmtIso(s.actualStart) }}</td>
+                    <td>{{ fmtIso(s.actualEnd) }}</td>
+                    <td><span class="pbar"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="s.completionPercentage"></span></span>{{ s.completionPercentage }}%</span></td>
+                    <td class="actions"><button *ngIf="canArrive(s)" type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="arrive(o, s)"><lucide-icon [img]="icons.MapPin" [size]="14"></lucide-icon>Arrive</button></td>
+                  </tr>
+                  <tr *ngFor="let t of s.tasks">
+                    <td colspan="5"><span class="cell-ic"><lucide-icon [img]="t.completedAt ? icons.CircleCheck : icons.ClipboardList" [size]="16"></lucide-icon>{{ t.sequence }}. {{ t.taskName }}</span><small class="block muted-inline">{{ t.isMandatory ? 'Mandatory' : 'Optional' }}<ng-container *ngIf="t.requiresEvidence"> · evidence required</ng-container><ng-container *ngIf="t.completedAt"> · done {{ fmtIso(t.completedAt) }}<ng-container *ngIf="t.completedBy"> by {{ t.completedBy }}</ng-container></ng-container><ng-container *ngIf="t.result"> · {{ t.result }}</ng-container></small></td>
+                    <td>{{ t.completedAt ? 'Done' : 'Open' }}</td>
+                    <td class="actions"><button type="button" class="icon-btn" [disabled]="busy" (click)="openTask(o, t)" [attr.aria-label]="'Update ' + t.taskName" title="Complete / reopen task"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button></td>
+                  </tr>
+                </ng-container>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </ng-container>
+    </ng-template>
     <ng-template #soon><div class="tab-soon"><p>The <strong>{{ tab }}</strong> section for {{ o.code }} will appear here once it is wired up.</p></div></ng-template>
   </section>
 
@@ -200,6 +243,7 @@
   <div *ngIf="createOpen" class="overlay" (click)="createOpen = false">
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jo-new" (click)="$event.stopPropagation()">
       <div class="form-head"><h2 id="jo-new" class="grow">New Job Order</h2><button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <div class="row"><span class="lbl">Job Order No.</span><span class="req-note">{{ nextNo || '…' }} <span class="muted-inline">(next number – assigned on save)</span></span></div>
       <label class="row"><span class="lbl"><em>*</em> Job Name</span><input class="control" [(ngModel)]="draft.name" name="dName" [class.is-invalid]="showErrors && !draft.name.trim()" /></label>
       <label class="row"><span class="lbl"><em>*</em> Template</span><select class="control" [(ngModel)]="draft.templateId" name="dTpl" [class.is-invalid]="showErrors && !draft.templateId"><option value="" disabled>{{ templateOptions.length ? 'Select Template' : 'No Active templates' }}</option><option *ngFor="let x of templateOptions" [value]="x.id">{{ x.label }}</option></select></label>
       <label class="row"><span class="lbl"><em>*</em> Linked Asset</span><input class="control" [(ngModel)]="draft.assetCode" name="dAsset" placeholder="e.g. CNC-00123" [class.is-invalid]="showErrors && !draft.assetCode.trim()" /></label>
@@ -209,6 +253,95 @@
       <label class="row"><span class="lbl"><em>*</em> Due Date</span><input type="datetime-local" class="control" [(ngModel)]="draft.plannedEnd" name="dEnd" [min]="draft.plannedStart" [class.is-invalid]="showErrors && (!draft.plannedEnd || draft.plannedEnd < draft.plannedStart)" /></label>
       <label class="row"><span class="lbl">Assigned To</span><input class="control" [(ngModel)]="draft.assignedTo" name="dTo" /></label>
       <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="createOrder()">Create Job Order</button></div>
+    </div>
+  </div>
+
+  <!-- Edit job order dialog (PUT /api/job-orders/{id}) -->
+  <div *ngIf="editForm as f" class="overlay" (click)="editForm = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jo-edit" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="jo-edit" class="grow">Edit Job Order · {{ f.code }}</h2><button type="button" class="icon-btn" (click)="editForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl"><em>*</em> Job Name</span><input class="control" [(ngModel)]="f.name" name="eName" maxlength="150" [class.is-invalid]="showErrors && !f.name.trim()" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Linked Asset(s)</span><input class="control" [(ngModel)]="f.assets" name="eAssets" placeholder="Comma-separated" [class.is-invalid]="showErrors && !f.assets.trim()" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Location / Area</span><input class="control" [(ngModel)]="f.location" name="eLoc" [class.is-invalid]="showErrors && !f.location.trim()" /></label>
+      <label class="row"><span class="lbl">Priority</span><select class="control" [(ngModel)]="f.priority" name="ePrio"><option *ngFor="let x of priorities" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl"><em>*</em> Planned Start</span><input type="datetime-local" class="control" [(ngModel)]="f.plannedStart" name="eStart" [class.is-invalid]="showErrors && !f.plannedStart" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Due Date</span><input type="datetime-local" class="control" [(ngModel)]="f.plannedEnd" name="eEnd" [min]="f.plannedStart" [class.is-invalid]="showErrors && (!f.plannedEnd || f.plannedEnd < f.plannedStart)" /></label>
+      <label class="row"><span class="lbl">Assigned To</span><input class="control" [(ngModel)]="f.assignedTo" name="eTo" /></label>
+      <label class="row row--top"><span class="lbl">Description</span><textarea class="control" rows="2" [(ngModel)]="f.description" name="eDesc"></textarea></label>
+      <label class="row row--top"><span class="lbl">Remarks</span><textarea class="control" rows="2" maxlength="500" [(ngModel)]="f.remarks" name="eRemarks"></textarea></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="editForm = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveEdit()">Save</button></div>
+    </div>
+  </div>
+
+  <!-- Execution details dialog (PUT /api/job-orders/{id}/execution-details) -->
+  <div *ngIf="execForm as f" class="overlay" (click)="execForm = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jo-exec" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="jo-exec" class="grow">Execution Details · {{ f.code }}</h2><button type="button" class="icon-btn" (click)="execForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl">Process</span>
+        <select class="control" [(ngModel)]="f.processMasterId" name="xProc" [disabled]="f.released">
+          <option value="">None</option>
+          <option *ngFor="let p of processOptions" [value]="p.id">{{ p.label }}</option>
+          <option *ngIf="f.processMasterId && !processOptions.length" [value]="f.processMasterId">{{ open?.edit?.processCode || f.processMasterId }}</option>
+        </select>
+      </label>
+      <p *ngIf="f.released" class="req-note">The process is fixed once the order is released.</p>
+      <label class="row"><span class="lbl">Progress Method</span>
+        <select class="control" [(ngModel)]="f.progressMethod" name="xMethod">
+          <option value="">Keep current</option>
+          <option *ngFor="let m of lifecycleOptions?.progressMethods ?? []" [value]="m">{{ m }}</option>
+        </select>
+      </label>
+      <label class="row"><span class="lbl">Execution Mode</span><input class="control" [(ngModel)]="f.executionMode" name="xMode" /></label>
+      <div class="pair">
+        <label class="field"><span class="lbl">Product Code</span><input class="control" [(ngModel)]="f.productCode" name="xPCode" /></label>
+        <label class="field"><span class="lbl">Product Name</span><input class="control" [(ngModel)]="f.productName" name="xPName" /></label>
+      </div>
+      <div class="pair">
+        <label class="field"><span class="lbl">Planned Qty</span><input type="number" min="0" class="control" [(ngModel)]="f.plannedQuantity" name="xQty" [class.is-invalid]="showErrors && f.plannedQuantity !== null && f.plannedQuantity < 0" /></label>
+        <label class="field"><span class="lbl">UoM</span><input class="control" [(ngModel)]="f.uom" name="xUom" /></label>
+      </div>
+      <div class="pair">
+        <label class="field"><span class="lbl">Batch No.</span><input class="control" [(ngModel)]="f.batchNo" name="xBatch" /></label>
+        <label class="field"><span class="lbl">Parent Job</span><input class="control" [(ngModel)]="f.parentJobId" name="xParent" /></label>
+      </div>
+      <div class="pair">
+        <label class="field"><span class="lbl">Work Center</span><input class="control" [(ngModel)]="f.workCenterId" name="xWc" /></label>
+        <label class="field"><span class="lbl">Production Line</span><input class="control" [(ngModel)]="f.productionLine" name="xLine" /></label>
+      </div>
+      <div class="pair">
+        <label class="field"><span class="lbl">Plant</span><input class="control" [(ngModel)]="f.plant" name="xPlant" /></label>
+        <label class="field"><span class="lbl">External System</span><input class="control" [(ngModel)]="f.externalSystem" name="xSys" /></label>
+      </div>
+      <label class="row"><span class="lbl">External Order No.</span><input class="control" [(ngModel)]="f.externalOrderNo" name="xExt" /></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="execForm = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveExecution()">Save</button></div>
+    </div>
+  </div>
+
+  <!-- Progress override dialog (PATCH /api/job-orders/{id}/execution-progress) -->
+  <div *ngIf="progressForm as f" class="overlay" (click)="progressForm = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jo-prog" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="jo-prog" class="grow">Override Progress · {{ f.code }}</h2><button type="button" class="icon-btn" (click)="progressForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <p class="req-note">{{ f.overridden ? 'Progress is overridden manually.' : 'Progress is calculated from the stages / tasks.' }} An override stays until it is cleared.</p>
+      <label class="row"><span class="lbl"><em>*</em> Progress (%)</span><input type="number" min="0" max="100" class="control" [(ngModel)]="f.value" name="pValue" [class.is-invalid]="showErrors && progressInvalid" /></label>
+      <label class="row row--top"><span class="lbl">Reason</span><textarea class="control" rows="2" [(ngModel)]="f.reason" name="pReason"></textarea></label>
+      <div class="form-foot">
+        <button type="button" class="btn btn-outline" [disabled]="busy || !f.overridden" (click)="saveProgress(true)">Clear Override</button>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-outline" (click)="progressForm = null">Cancel</button>
+        <button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveProgress(false)">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Task instance dialog (PATCH /api/job-orders/{id}/task-instances/{taskId}) -->
+  <div *ngIf="taskForm as f" class="overlay" (click)="taskForm = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jo-task" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="jo-task" class="grow">{{ f.task.taskName }}</h2><button type="button" class="icon-btn" (click)="taskForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl">Completed</span><input type="checkbox" [(ngModel)]="f.completed" name="tDone" /></label>
+      <label class="row"><span class="lbl">Result</span><input class="control" [(ngModel)]="f.result" name="tResult" /></label>
+      <label class="row row--top"><span class="lbl">Remarks</span><textarea class="control" rows="2" [(ngModel)]="f.remarks" name="tRemarks"></textarea></label>
+      <label class="row row--top"><span class="lbl"><em *ngIf="f.task.requiresEvidence">*</em> Evidence URLs</span><textarea class="control" rows="2" [(ngModel)]="f.evidence" name="tEvidence" placeholder="One link per line"></textarea></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="taskForm = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveTask()">Save</button></div>
     </div>
   </div>
 

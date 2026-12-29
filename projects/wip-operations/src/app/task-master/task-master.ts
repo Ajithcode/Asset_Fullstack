@@ -32,7 +32,7 @@ import {
   X,
 } from 'lucide-angular';
 import { TaskRecord, TaskStatus } from './task.model';
-import { ChecklistChoice, TaskMasterApiService, TaskSummary } from './task-master-api.service';
+import { AssetChecklistItem, ChecklistChoice, TaskMasterApiService, TaskSummary } from './task-master-api.service';
 
 type DetailTab = 'general' | 'execution' | 'resources' | 'safety' | 'sla' | 'dependencies' | 'audit';
 
@@ -67,6 +67,10 @@ export class TaskMaster implements OnDestroy {
   skills = ['Technician', 'Instrument Technician', 'Maintenance Tech', 'QC Inspector', 'Operator'];
   /** Checklist Template choices from GET /api/checklist-masters ('' = none) */
   checklists: ChecklistChoice[] = [];
+  /** Checklist templates / items of one asset (GET /api/checklist-masters/asset/{id}, /api/checklist-items/asset/{id}); null = all templates */
+  chkAsset = '';
+  assetChecklists: ChecklistChoice[] | null = null;
+  assetItems: AssetChecklistItem[] = [];
   ppeOptions = ['Gloves', 'Safety glasses', 'Safety shoes', 'Helmet', 'Ear protection'];
 
   private readonly api = inject(TaskMasterApiService);
@@ -146,6 +150,35 @@ export class TaskMaster implements OnDestroy {
   /** Reloads only the counts after a change. */
   private reloadSummary(): void {
     this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (s) => (this.summary = s), error: () => (this.summary = null) });
+  }
+
+  /** Checklist Template choices: the asset's templates when an asset is chosen (keeping the current choice), otherwise all. */
+  checklistChoices(current: string): ChecklistChoice[] {
+    if (!this.assetChecklists) return this.checklists;
+    const keep = current && !this.assetChecklists.some((c) => c.id === current) ? this.checklists.filter((c) => c.id === current) : [];
+    return [...keep, ...this.assetChecklists];
+  }
+
+  /** Loads the checklist templates and items of the asset typed in the Checklist panel. */
+  findAssetChecklists(): void {
+    const asset = this.chkAsset.trim();
+    if (!asset) return this.clearAssetChecklists();
+    forkJoin({ lists: this.api.checklistsOfAsset(asset), items: this.api.checklistItemsOfAsset(asset) })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ lists, items }) => {
+          this.assetChecklists = lists;
+          this.assetItems = items;
+          if (!lists.length && !items.length) this.showToast(`No checklists are set up for ${asset}.`);
+        },
+        error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load the checklists of ${asset}.`), true),
+      });
+  }
+
+  clearAssetChecklists(): void {
+    this.chkAsset = '';
+    this.assetChecklists = null;
+    this.assetItems = [];
   }
 
   checklistLabel(id: string): string {
@@ -308,16 +341,21 @@ export class TaskMaster implements OnDestroy {
   }
 
   // ===== Export =====
+  /** GET /api/task-masters/export with the current filters. */
   exportCsv(): void {
-    const head = ['Code', 'Name', 'Category', 'Task Type', 'Linked Asset Type', 'Estimated Time (h)', 'Skill / Role', 'Criticality', 'Status'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = this.filtered.map((t) => [t.code, t.name, t.category, t.taskType, t.assetType, t.estHours, t.skill, t.criticality, t.status].map(q).join(','));
-    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'tasks.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    this.api.exportCsv({ search: this.search.trim(), category: this.fCategory, taskType: this.fType, assetType: this.fAsset, status: this.fStatus })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'tasks.csv';
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+        error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not export the tasks.'), true),
+      });
   }
 
   @HostListener('document:keydown.escape')

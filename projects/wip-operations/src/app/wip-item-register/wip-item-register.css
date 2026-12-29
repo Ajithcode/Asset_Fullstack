@@ -63,6 +63,21 @@
 .wr-note--blue { border-color: #c7dafc; background: #eef4ff; color: #1e3a8a; }
 .wr-note lucide-icon { flex: none; margin-top: 1px; }
 
+/* Drawer actions: status, edit, transfer, history */
+.wr-tags .grow { flex: 1; }
+.wr-drawer-body .panel h3 .grow { flex: 1; }
+.wr-form { border-color: var(--jm-accent-border); background: #faf8ff; }
+.wr-form--inline { margin-top: 10px; padding: 12px; border: 1px solid var(--jm-accent-border); border-radius: 8px; }
+.wr-form .row { grid-template-columns: 130px minmax(0, 1fr); }
+.wr-form .lbl em { color: #dc2626; font-style: normal; }
+.wr-form .form-foot { margin-top: 6px; }
+.wr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wr-history { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.wr-history li { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid #f0f0f5; }
+.wr-history li:last-child { border-bottom: 0; }
+.wr-history .sub { white-space: normal; }
+.wr-history-time { flex: none; width: 120px; color: var(--jm-muted); font-size: 12px; }
+
 @media (max-width: 640px) {
   .wr-kv { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
   .wr-kv dd { margin-bottom: 8px; }

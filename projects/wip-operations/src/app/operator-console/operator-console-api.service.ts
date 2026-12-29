@@ -42,7 +42,8 @@ export interface ConsoleJob {
     stageName: string;
     status: string;
     remarks: string | null;
-    tasks: { id: string; taskName: string; status?: string; completed?: boolean }[];
+    /** Task instances of the current stage (JobTaskInstance); done when completedAt is set */
+    tasks: { id: string; taskName: string; sequence?: number; isMandatory?: boolean; requiresEvidence?: boolean; completedAt?: string | null }[];
   } | null;
   actions: { canStart: boolean; canComplete: boolean; canRecord: boolean; canHold: boolean; canResume: boolean };
 }
@@ -133,6 +134,16 @@ export class OperatorConsoleApiService {
   /** Output is recorded separately (POST /output), so the stage is completed without quantities. */
   complete(id: string, stageNo: number): Observable<unknown> {
     return this.http.post(`${this.url}/jobs/${encodeURIComponent(id)}/stages/${stageNo}/complete`, { passed: true });
+  }
+
+  /** POST /jobs/{id}/tasks/{taskId}/complete: ticks (or un-ticks) a task of the running stage. */
+  completeTask(id: string, taskId: string, completed: boolean): Observable<unknown> {
+    return this.http.post(`${this.url}/jobs/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/complete`, {
+      completed,
+      evidenceUrls: null,
+      result: null,
+      remarks: null,
+    });
   }
 
   scan(id: string, identifier: string, stageNo: number | null, stationId: string): Observable<ConsoleScanResult> {

@@ -61,6 +61,7 @@
               <div *ngIf="menuFor === 'r' + r.id" class="menu" role="menu" (click)="$event.stopPropagation()">
                 <button type="button" role="menuitem" (click)="clone(r)">Clone</button>
                 <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="r.status === s" (click)="setStatus(r, s)">Mark as {{ s }}</button>
+                <button type="button" role="menuitem" [disabled]="busy || (r.status !== 'Planned' && r.status !== 'Cancelled')" title="Only Planned or Cancelled runs can be deleted" (click)="remove(r)">Delete</button>
               </div>
             </span>
           </td>
@@ -90,6 +91,7 @@
       <span class="status" [ngClass]="statusClass(r.status)">{{ r.status }}</span>
       <span class="grow"></span>
       <button type="button" class="btn btn-outline btn-sm" (click)="openDialog('record')"><lucide-icon [img]="icons.ClipboardList" [size]="16"></lucide-icon>Record Output</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="!jobIdOf(r)" (click)="openDialog('post')" title="Post good / reject / rework / scrap output against the job order"><lucide-icon [img]="icons.Target" [size]="16"></lucide-icon>Post Job Output</button>
       <button type="button" class="btn btn-outline btn-sm" (click)="openDialog('reject')"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon>Log Reject</button>
       <button type="button" class="btn btn-outline btn-sm" (click)="openDialog('adjust')"><lucide-icon [img]="icons.SlidersHorizontal" [size]="16"></lucide-icon>Adjust Quantity</button>
       <button type="button" class="btn btn-outline btn-sm" [disabled]="r.status === 'Completed'" [disabled]="busy" (click)="closeProduction(r)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Close Production</button>
@@ -205,6 +207,28 @@
         <thead><tr><th>Day</th><th class="r">Planned</th><th class="r">Actual</th><th class="r">Variance</th></tr></thead>
         <tbody><tr *ngFor="let t of r.trend"><td>{{ t.day }}</td><td class="r">{{ n(t.planned) }}</td><td class="r">{{ n(t.actual) }}</td><td class="r" [class.neg]="t.actual < t.planned">{{ t.actual - t.planned > 0 ? '+' : '' }}{{ n(t.actual - t.planned) }}</td></tr></tbody>
       </table>
+
+      <h3>Job Output Postings – {{ r.job }}</h3>
+      <table class="mini-table mini-table--lg">
+        <thead><tr><th>Posted</th><th>No.</th><th>Shift</th><th class="r">Good</th><th class="r">Reject</th><th class="r">Rework</th><th class="r">Scrap</th><th>Reject Reasons</th><th>Source</th><th>Posting</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let o of outputs">
+            <td>{{ stamp(o.createdAt) }}</td><td>{{ o.productionNo }}</td><td>{{ o.shift || '–' }}</td>
+            <td class="r">{{ n(o.goodQuantity) }}</td><td class="r">{{ n(o.rejectQuantity) }}</td><td class="r">{{ n(o.reworkQuantity) }}</td><td class="r">{{ n(o.scrapQuantity) }}</td>
+            <td>{{ (o.rejectReasons || []).join(', ') || '–' }}</td><td>{{ o.source || '–' }}</td>
+            <td>
+              <select class="control" [ngModel]="o.postingStatus" (ngModelChange)="setOutputPosting(o, $event)" [disabled]="busy" [attr.aria-label]="'Posting status of ' + o.productionNo">
+                <option *ngIf="!o.postingStatus" [ngValue]="null">–</option>
+                <option *ngFor="let s of postingStatuses" [ngValue]="s">{{ s }}</option>
+              </select>
+            </td>
+          </tr>
+          <tr *ngIf="outputsError"><td colspan="10" class="empty">{{ outputsError }}</td></tr>
+          <tr *ngIf="!outputsError && !jobIdOf(r)"><td colspan="10" class="empty">This run is not linked to a job order.</td></tr>
+          <tr *ngIf="!outputsError && jobIdOf(r) && !outputs"><td colspan="10" class="empty">Loading output postings…</td></tr>
+          <tr *ngIf="outputs && !outputs.length"><td colspan="10" class="empty">No output posted against this job yet.</td></tr>
+        </tbody>
+      </table>
     </div>
 
     <!-- Material usage -->
@@ -233,6 +257,28 @@
         <li><span class="si si--bad"><lucide-icon [img]="icons.X" [size]="11"></lucide-icon></span>Rejected / Rework<strong>{{ n(r.rejects) }} ({{ sharePct(r.rejects, inspected(r)) }}%)</strong></li>
         <li class="sum-total">Total Inspected<strong>{{ n(inspected(r)) }} (100%)</strong></li>
       </ul>
+
+      <h3>Job Production Metrics – {{ r.job }}</h3>
+      <p *ngIf="outputsError" class="empty">{{ outputsError }}</p>
+      <ng-container *ngIf="metrics as m">
+        <ul class="sum">
+          <li>Output Postings<strong>{{ m.postings }}</strong></li>
+          <li>Total Processed<strong>{{ n(m.metrics.totalProcessed) }}</strong></li>
+          <li>Production Attainment<strong>{{ pct(m.metrics.productionAttainment) }}</strong></li>
+          <li>Quality Yield<strong>{{ pct(m.metrics.qualityYield) }}</strong></li>
+          <li>First Pass Yield<strong>{{ pct(m.metrics.firstPassYield) }}</strong></li>
+          <li>Reject Rate<strong>{{ pct(m.metrics.rejectRate) }}</strong></li>
+          <li>Rework Rate<strong>{{ pct(m.metrics.reworkRate) }}</strong></li>
+          <li>Scrap Rate<strong>{{ pct(m.metrics.scrapRate) }}</strong></li>
+          <li>Throughput / Hour<strong>{{ m.metrics.throughputPerHour === null ? '–' : n(m.metrics.throughputPerHour) }}</strong></li>
+          <li class="sum-total">OEE<strong>{{ m.metrics.oee === null ? m.metrics.oeeStatus : pct(m.metrics.oee) }}</strong></li>
+        </ul>
+        <table *ngIf="m.rejectReasons.length" class="mini-table mini-table--lg">
+          <thead><tr><th>Reject Reason</th><th class="r">Postings</th></tr></thead>
+          <tbody><tr *ngFor="let x of m.rejectReasons"><td>{{ x.reason }}</td><td class="r">{{ x.postings }}</td></tr></tbody>
+        </table>
+        <ul *ngIf="m.metrics.notes.length" class="hist"><li *ngFor="let note of m.metrics.notes">{{ note }}</li></ul>
+      </ng-container>
     </div>
 
     <!-- Waste & rejects -->
@@ -294,8 +340,25 @@
           <label class="row"><span class="lbl"><em>*</em> Planned Qty</span><input type="number" min="1" class="control" [(ngModel)]="qty.planned" name="qPlan" [class.is-invalid]="showErrors && qty.planned <= 0" /></label>
           <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveAdjust()">Save</button></div>
         </ng-container>
+        <ng-container *ngSwitchCase="'post'">
+          <div class="form-head"><h2 class="grow">Post Job Output<span *ngIf="open as o" class="muted"> · {{ o.job }}</span></h2><button type="button" class="icon-btn" (click)="dialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+          <label class="row"><span class="lbl">Good Qty</span><input type="number" min="0" class="control" [(ngModel)]="postForm.good" name="pGood" [class.is-invalid]="showErrors && postForm.good + postForm.reject + postForm.rework + postForm.scrap <= 0" /></label>
+          <label class="row"><span class="lbl">Reject Qty</span><input type="number" min="0" class="control" [(ngModel)]="postForm.reject" name="pRej" /></label>
+          <label class="row"><span class="lbl">Rework Qty</span><input type="number" min="0" class="control" [(ngModel)]="postForm.rework" name="pRew" /></label>
+          <label class="row"><span class="lbl">Scrap Qty</span><input type="number" min="0" class="control" [(ngModel)]="postForm.scrap" name="pScrap" /></label>
+          <label class="row"><span class="lbl">First Pass Qty</span><input type="number" min="0" class="control" [(ngModel)]="postForm.firstPass" name="pFp" /></label>
+          <label class="row"><span class="lbl">Reject Reasons</span><input class="control" [(ngModel)]="postForm.reasons" name="pReasons" placeholder="Comma separated" /></label>
+          <label class="row"><span class="lbl">Shift</span><input class="control" [(ngModel)]="postForm.shift" name="pShift" /></label>
+          <label class="row"><span class="lbl">Machine</span><input class="control" [(ngModel)]="postForm.machine" name="pMach" /></label>
+          <label class="row"><span class="lbl">Run Time (min)</span><input type="number" min="0" class="control" [(ngModel)]="postForm.runTime" name="pRun" /></label>
+          <label class="row"><span class="lbl">Downtime (min)</span><input type="number" min="0" class="control" [(ngModel)]="postForm.downtime" name="pDown" /></label>
+          <label class="row"><span class="lbl">Allow Over Plan</span><input type="checkbox" [(ngModel)]="postForm.allowOverPlan" name="pOver" /></label>
+          <label *ngIf="postForm.allowOverPlan" class="row"><span class="lbl"><em>*</em> Over-plan Reason</span><input class="control" [(ngModel)]="postForm.overPlanReason" name="pOverR" [class.is-invalid]="showErrors && !postForm.overPlanReason.trim()" /></label>
+          <label class="row"><span class="lbl">Remarks</span><input class="control" [(ngModel)]="postForm.remarks" name="pRem" /></label>
+          <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="savePostOutput()">Post Output</button></div>
+        </ng-container>
         <ng-container *ngSwitchCase="'add'">
-          <div class="form-head"><h2 class="grow">Add Production</h2><button type="button" class="icon-btn" (click)="dialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+          <div class="form-head"><h2 class="grow">Add Production<span *ngIf="nextNo" class="muted"> · {{ nextNo }}</span></h2><button type="button" class="icon-btn" (click)="dialog = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
           <label class="row"><span class="lbl"><em>*</em> Job Order</span><input class="control" [(ngModel)]="addForm.job" name="aJob" placeholder="e.g. JO-000784" [class.is-invalid]="showErrors && !addForm.job.trim()" /></label>
           <label class="row"><span class="lbl"><em>*</em> Product</span><input class="control" [(ngModel)]="addForm.product" name="aProd" [class.is-invalid]="showErrors && !addForm.product.trim()" /></label>
           <label class="row"><span class="lbl">Process</span><select class="control" [(ngModel)]="addForm.process" name="aProc"><option *ngFor="let x of processes" [value]="x">{{ x }}</option></select></label>

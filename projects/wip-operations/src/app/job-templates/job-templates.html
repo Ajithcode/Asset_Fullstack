@@ -62,6 +62,7 @@
               <button type="button" class="icon-btn" (click)="toggleMenu(t.code, $event)" aria-label="More" aria-haspopup="menu" [attr.aria-expanded]="menuFor === t.code">&#8943;</button>
               <div *ngIf="menuFor === t.code" class="menu" role="menu" (click)="$event.stopPropagation()">
                 <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="t.status === s" (click)="setStatus(t, s)">Mark as {{ s }}</button>
+                <button type="button" role="menuitem" [disabled]="busy" (click)="openSetup(t)">Execution Setup</button>
               </div>
             </span>
           </td>
@@ -169,6 +170,36 @@
       <button type="button" class="btn btn-primary" [disabled]="busy" (click)="save()"><lucide-icon [img]="icons.CircleCheck" [size]="17"></lucide-icon>{{ isEditing ? 'Update Template' : 'Create Template' }}</button>
     </div>
   </section>
+
+  <!-- Execution setup dialog (PATCH /api/job-masters/{id}/execution-setup) -->
+  <div *ngIf="setupForm as f" class="overlay" (click)="setupForm = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="jt-setup" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="jt-setup" class="grow">Execution Setup · {{ f.code }}</h2><button type="button" class="icon-btn" (click)="setupForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <p class="muted">{{ f.saved ? 'Values saved in this session.' : 'The template API does not return these values, so the fields start empty.' }} Saving writes every field – blank clears it (progress method and trigger fall back to their defaults).</p>
+      <label class="row"><span class="lbl">Process</span>
+        <select class="control" [(ngModel)]="f.processMasterId" name="sProc">
+          <option value="">None</option>
+          <option *ngFor="let p of processOptions" [value]="p.id">{{ p.label }}</option>
+        </select>
+      </label>
+      <label class="row"><span class="lbl">Progress Method</span>
+        <select class="control" [(ngModel)]="f.progressMethod" name="sMethod">
+          <option value="">Default</option>
+          <option *ngFor="let m of progressMethods" [value]="m">{{ m }}</option>
+        </select>
+      </label>
+      <label class="row"><span class="lbl">Creation Trigger</span>
+        <select class="control" [(ngModel)]="f.creationTrigger" name="sTrigger">
+          <option value="">Default (Manual)</option>
+          <option *ngFor="let x of creationTriggers" [value]="x">{{ x }}</option>
+        </select>
+      </label>
+      <label class="row"><span class="lbl">Site</span><input class="control" [(ngModel)]="f.siteId" name="sSite" /></label>
+      <label class="row"><span class="lbl">Department</span><input class="control" [(ngModel)]="f.departmentId" name="sDept" /></label>
+      <label class="row"><span class="lbl">External Template Ref</span><input class="control" [(ngModel)]="f.externalTemplateRef" name="sExt" /></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="setupForm = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveSetup()">Save</button></div>
+    </div>
+  </div>
 
   <div *ngIf="toast" class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>
 </section>

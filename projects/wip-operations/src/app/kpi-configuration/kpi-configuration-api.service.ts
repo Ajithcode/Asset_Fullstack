@@ -30,6 +30,7 @@ interface KpiDto {
   performanceLabel: string;
   score: number | null;
   usedByTemplates: number;
+  dataSource: string | null;
 }
 
 /** GET /api/kpi-masters/summary */
@@ -65,7 +66,7 @@ export interface KpiImportResult {
 }
 
 /** A KPI with its API id and reading info. */
-export type ApiKpi = Kpi & { uid?: string; unit?: string; lastValueText?: string; usedByTemplates?: number };
+export type ApiKpi = Kpi & { uid?: string; unit?: string; lastValueText?: string; usedByTemplates?: number; dataSource?: string };
 
 /** The fields the add / edit dialog sends. */
 export interface KpiForm {
@@ -97,6 +98,7 @@ function toKpi(d: KpiDto): ApiKpi {
     unit: d.unit ?? '',
     lastValueText: d.lastValueText ?? '',
     usedByTemplates: d.usedByTemplates,
+    dataSource: d.dataSource ?? 'Manual',
   };
 }
 
@@ -165,4 +167,110 @@ export class KpiConfigurationApiService {
     form.append('file', file, file.name);
     return this.http.post<KpiImportResult>(`${this.base}/import`, form);
   }
+
+  /** Server CSV of the KPIs matching the filters (GET /export). */
+  exportCsv(f: { search: string; category: string; status: string; assignedTo: string }): Observable<Blob> {
+    return this.http.get(`${this.base}/export`, { params: params(f), responseType: 'blob' });
+  }
+
+  /** Empty CSV with the import columns (GET /import-template). */
+  importTemplate(): Observable<Blob> {
+    return this.http.get(`${this.base}/import-template`, { responseType: 'blob' });
+  }
+
+  /** CSV of recorded values (GET /readings/export); from / to are ISO timestamps. */
+  exportReadings(f: { performance: string; from: string; to: string }): Observable<Blob> {
+    return this.http.get(`${this.base}/readings/export`, { params: params(f), responseType: 'blob' });
+  }
+
+  /** Records an actual value for an Active KPI (POST /{id}/readings, RecordKpiReadingRequest). */
+  recordReading(uid: string, body: { value: number; measuredAt: string | null; remarks: string | null }): Observable<unknown> {
+    return this.http.post(`${this.base}/${encodeURIComponent(uid)}/readings`, { ...body, source: null, userName: null });
+  }
+
+  // ----- WIP KPI engine (/api/wip-kpis)
+
+  private readonly engine = `${environment.wipApiUrl}api/wip-kpis`;
+
+  /** Metrics the WIP engine can calculate. */
+  library(): Observable<WipKpiMetric[]> {
+    return this.http.get<WipKpiMetric[]>(`${this.engine}/library`);
+  }
+
+  /** Calculated value of every library metric over the period (default: last 30 days). */
+  values(from: string, to: string): Observable<{ from: string; to: string; values: WipKpiValue[] }> {
+    return this.http.get<{ from: string; to: string; values: WipKpiValue[] }>(`${this.engine}/values`, { params: params({ from, to }) });
+  }
+
+  /** Weighted composite score; with post the calculated values are recorded as System readings. */
+  score(from: string, to: string, post: boolean): Observable<WipKpiScore> {
+    return this.http.get<WipKpiScore>(`${this.engine}/score`, { params: params({ from, to }).set('post', post) });
+  }
+
+  /** Links a KPI to a WIP metric (empty key clears it), sets its weight and data source. */
+  setDefinition(uid: string, body: { metricKey: string | null; weight: number | null; dataSource: string | null }): Observable<WipKpiDefinition> {
+    return this.http.patch<WipKpiDefinition>(`${this.engine}/definitions/${encodeURIComponent(uid)}`, body);
+  }
+}
+
+function params(f: Record<string, string>): HttpParams {
+  let p = new HttpParams();
+  for (const [k, v] of Object.entries(f)) if (v) p = p.set(k, v);
+  return p;
+}
+
+/** WipKpiDefinition (GET /api/wip-kpis/library). */
+export interface WipKpiMetric {
+  key: string;
+  name: string;
+  unit: string;
+  higherIsBetter: boolean;
+  dataSource: string;
+  formula: string;
+}
+
+/** KpiValue (GET /api/wip-kpis/values). */
+export interface WipKpiValue {
+  key: string;
+  name: string;
+  value: number | null;
+  unit: string;
+  higherIsBetter: boolean;
+  sampleSize: number;
+  source: string;
+}
+
+/** GET /api/wip-kpis/score */
+export interface WipKpiScore {
+  from: string;
+  to: string;
+  overallScore: number | null;
+  method: string;
+  kpisScored: number;
+  kpisWithoutMetricKey: number;
+  kpis: {
+    id: string;
+    kpiId: string;
+    kpiName: string;
+    metricKey: string;
+    value: number | null;
+    target: number | null;
+    weight: number;
+    score: number | null;
+    performance: string;
+    sampleSize?: number;
+    status: string;
+  }[];
+}
+
+/** 200 of PATCH /api/wip-kpis/definitions/{id}. */
+export interface WipKpiDefinition {
+  id: string;
+  kpiId: string;
+  kpiName: string;
+  metricKey: string | null;
+  weight: number | null;
+  dataSource: string | null;
+  unit: string | null;
+  target: number | null;
 }

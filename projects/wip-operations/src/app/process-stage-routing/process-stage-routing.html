@@ -22,7 +22,7 @@
     <span class="grow"></span>
     <button type="button" class="icon-btn" [class.is-on]="view === 'list'" (click)="view = 'list'" aria-label="List view"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon></button>
     <button type="button" class="icon-btn" [class.is-on]="view === 'grid'" (click)="view = 'grid'" aria-label="Grid view"><lucide-icon [img]="icons.LayoutGrid" [size]="18"></lucide-icon></button>
-    <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" [disabled]="busy || !processes.length" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
   </div>
 
   <div *ngIf="view === 'list'" class="card table-card">
@@ -85,7 +85,7 @@
 
       <div class="form-tabs">
         <nav class="tabs" role="tablist" aria-label="Stage sections">
-          <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+          <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="selectTab(x.key)">{{ x.label }}</button>
         </nav>
       </div>
 
@@ -140,7 +140,50 @@
         </div>
       </div>
 
-      <div *ngIf="tab !== 'details'" class="tab-soon"><p>The <strong>{{ tab }}</strong> section for {{ o.no }} will appear here once it is wired up.</p></div>
+      <div *ngIf="tab === 'routing'" class="sr-exec">
+        <p class="muted">How {{ o.no }} runs on the shop floor. Blank fields keep their saved value{{ execSaved ? '' : ' (saved values appear here after the first save)' }}.</p>
+        <div class="sr-exec-grid">
+          <div class="panel">
+            <h3><lucide-icon [img]="icons.Route" [size]="18"></lucide-icon>Routing &amp; Rework</h3>
+            <label class="row"><span class="lbl">Weight</span><input type="number" min="0" class="control" [(ngModel)]="exec.weight" name="xW" /></label>
+            <label class="row"><span class="lbl">Fail Action</span><select class="control" [(ngModel)]="exec.failAction" name="xFa"><option value="">– keep –</option><option *ngFor="let a of failActions" [value]="a">{{ a }}</option></select></label>
+            <label class="row"><span class="lbl">Rework Stage</span><select class="control" [(ngModel)]="exec.reworkStageNo" name="xRw"><option value="">– keep –</option><option *ngFor="let s of processStages" [value]="s.no">{{ s.no }} – {{ s.name }}</option></select></label>
+            <label class="row"><span class="lbl">Rework Limit</span><input type="number" min="0" class="control" [(ngModel)]="exec.reworkLimit" name="xRl" /></label>
+            <label class="row"><span class="lbl">Depends On</span><input class="control" [(ngModel)]="exec.dependsOn" name="xDep" placeholder="Stage nos., comma separated" /></label>
+          </div>
+          <div class="panel">
+            <h3><lucide-icon [img]="icons.Settings" [size]="18"></lucide-icon>Station &amp; Limits</h3>
+            <label class="row"><span class="lbl">Work Center</span><input class="control" [(ngModel)]="exec.workCenterId" name="xWc" /></label>
+            <label class="row"><span class="lbl">Station</span><input class="control" [(ngModel)]="exec.stationId" name="xSt" /></label>
+            <label class="row"><span class="lbl">Entry / Exit Zone</span><span class="sr-pair"><input class="control" [(ngModel)]="exec.expectedEntryZoneId" name="xZin" placeholder="Entry" /><input class="control" [(ngModel)]="exec.expectedExitZoneId" name="xZout" placeholder="Exit" /></span></label>
+            <label class="row"><span class="lbl">Capacity</span><input type="number" min="0" class="control" [(ngModel)]="exec.capacity" name="xCap" /></label>
+            <label class="row"><span class="lbl">Dwell (min / max)</span><span class="sr-pair"><input type="number" min="0" class="control" [(ngModel)]="exec.minDwellMinutes" name="xDmin" placeholder="Min" /><input type="number" min="0" class="control" [(ngModel)]="exec.maxDwellMinutes" name="xDmax" placeholder="Max" /></span></label>
+            <label class="row"><span class="lbl">Max Queue (min)</span><input type="number" min="0" class="control" [(ngModel)]="exec.maxQueueMinutes" name="xQ" /></label>
+          </div>
+          <div class="panel">
+            <h3><lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon>Controls &amp; Device Triggers</h3>
+            <label class="row"><span class="lbl">Skills</span><input class="control" [(ngModel)]="exec.requiredSkills" name="xSk" placeholder="Comma separated" /></label>
+            <label class="row"><span class="lbl">Permit Types</span><input class="control" [(ngModel)]="exec.requiredPermitTypes" name="xPt" placeholder="Comma separated" /></label>
+            <label class="row"><span class="lbl">Evidence</span><select class="control" [(ngModel)]="exec.requiresEvidence" name="xEv"><option value="">– keep –</option><option value="true">Required</option><option value="false">Not required</option></select></label>
+            <label class="row"><span class="lbl">Override Approval</span><select class="control" [(ngModel)]="exec.overrideRequiresApproval" name="xOa"><option value="">– keep –</option><option value="true">Required</option><option value="false">Not required</option></select></label>
+            <label class="row"><span class="lbl">Start On Events</span><input class="control" [(ngModel)]="exec.startOnEvents" name="xSe" placeholder="e.g. ZoneEnter, BarcodeScan" /></label>
+            <label class="row"><span class="lbl">Complete On Events</span><input class="control" [(ngModel)]="exec.completeOnEvents" name="xCe" placeholder="e.g. TestPass, MachineCycleComplete" /></label>
+          </div>
+        </div>
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="saveExecution()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save Execution Settings</button></div>
+      </div>
+
+      <div *ngIf="tab === 'history'" class="sr-history">
+        <table class="jm-table">
+          <thead><tr><th>When</th><th>Action</th><th>Notes</th><th>By</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let h of history"><td>{{ when(h.changedAt) }}</td><td class="code">{{ h.action }}</td><td>{{ h.notes || '–' }}</td><td>{{ h.changedBy || '–' }}</td></tr>
+            <tr *ngIf="!history.length"><td colspan="4" class="empty">{{ historyLoading ? 'Loading history…' : historyError || 'No history recorded for this stage yet.' }}</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div *ngIf="tab !== 'details' && tab !== 'routing' && tab !== 'history'" class="tab-soon"><p>The <strong>{{ tab }}</strong> section for {{ o.no }} will appear here once it is wired up.</p></div>
     </ng-container>
   </section>
 
@@ -148,6 +191,7 @@
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="sr-new" (click)="$event.stopPropagation()">
       <div class="form-head"><h2 id="sr-new" class="grow">Add Stage / Routing</h2><button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
       <p class="muted">Process: {{ processCode }} – {{ processName(processCode) }}</p>
+      <label class="row"><span class="lbl">Stage No.</span><input class="control" [ngModel]="addDraft.no" readonly name="aNo" placeholder="Assigned on save" /></label>
       <label class="row"><span class="lbl"><em>*</em> Stage Name</span><input class="control" [(ngModel)]="addDraft.name" name="aName" [class.is-invalid]="showErrors && !addDraft.name.trim()" /></label>
       <label class="row"><span class="lbl">Stage Type</span><select class="control" [(ngModel)]="addDraft.type" name="aType"><option *ngFor="let x of stageTypes" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Sequence</span><input type="number" min="1" class="control" [(ngModel)]="addDraft.sequence" name="aSeq" /></label>

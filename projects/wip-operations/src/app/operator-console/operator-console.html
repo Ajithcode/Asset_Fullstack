@@ -80,6 +80,27 @@
       </div>
 
       <div class="card oc-panel">
+        @if (current().stageTasks.length) {
+          <h3><lucide-icon [img]="icons.ListChecks" [size]="18"></lucide-icon>Tasks <span class="muted">{{ stageTasksDone() }} / {{ current().stageTasks.length }} done</span></h3>
+          <ul class="oc-tasks">
+            @for (t of current().stageTasks; track t.id) {
+              <li>
+                <button type="button" class="oc-task" [class.is-done]="t.done" [disabled]="!running() || busy" (click)="toggleStageTask(t)">
+                  <lucide-icon [img]="t.done ? icons.SquareCheck : icons.Square" [size]="26"></lucide-icon>
+                  <span class="oc-task-no">{{ $index + 1 }}</span>
+                  <span>{{ t.name }}@if (!t.mandatory) { <span class="muted">(optional)</span> }</span>
+                </button>
+              </li>
+            }
+            <li>
+              <button type="button" class="oc-task" [disabled]="!running() || busy" (click)="completeStage()">
+                <lucide-icon [img]="icons.CircleCheck" [size]="26"></lucide-icon>
+                <span class="oc-task-no">{{ current().stageTasks.length + 1 }}</span>
+                <span>Confirm stage completion</span>
+              </button>
+            </li>
+          </ul>
+        } @else {
         <h3><lucide-icon [img]="icons.ListChecks" [size]="18"></lucide-icon>Tasks <span class="muted">{{ tasksDone() }} / 5 done</span></h3>
         <ul class="oc-tasks">
           @for (t of taskLabels(); track $index) {
@@ -92,6 +113,7 @@
             </li>
           }
         </ul>
+        }
         @if (current().status === 'Not Started') { <p class="muted">Start the job to work through the tasks.</p> }
         @if (onHold()) { <p class="muted">Resume the job to continue the tasks.</p> }
       </div>

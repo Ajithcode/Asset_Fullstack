@@ -111,6 +111,55 @@ function toRecord(d: AssetLinkDto): AssetLinkRecord {
   };
 }
 
+/** GET /api/asset-links/asset/{code}: every link the asset is in, as parent and as child. */
+export interface AssetLinksOfAsset {
+  asParent: AssetLinkRecord[];
+  asChild: AssetLinkRecord[];
+  descendants: number;
+}
+
+/** Filters of GET /api/asset-links/export */
+export interface AssetLinkExportFilter {
+  search?: string;
+  relationship?: string;
+  assetType?: string;
+  location?: string;
+  status?: string;
+}
+
+/** A row of the WIP asset register (/api/asset-linkings, AssetLinkingResponse) */
+export interface RegisterRecord {
+  id: string;
+  assetId: string;
+  assetName: string | null;
+  assetType: string | null;
+  serialNumber: string | null;
+  rfidTag: string | null;
+  iotDeviceId: string | null;
+  currentStatus: string | null;
+  utilizationStatus: string | null;
+  lastMaintenanceDate: string | null;
+  condition: string | null;
+  createdBy: string | null;
+  createdAt: string | null;
+  updatedBy: string | null;
+  updatedAt: string | null;
+  status: string | null;
+}
+
+/** Editable fields of a register asset (CreateAssetLinkingRequest / UpdateAssetLinkingRequest) */
+export interface RegisterInput {
+  assetName: string | null;
+  assetType: string | null;
+  serialNumber: string | null;
+  rfidTag: string | null;
+  iotDeviceId: string | null;
+  currentStatus: string | null;
+  utilizationStatus: string | null;
+  lastMaintenanceDate: string | null;
+  condition: string | null;
+}
+
 /** Body of POST /api/asset-links and PUT /api/asset-links/{id} (SaveAssetLinkRequest) */
 export interface AssetLinkInput {
   primary: RegisterAsset;
@@ -174,6 +223,58 @@ export class AssetLinkingApiService {
 
   remove(uid: string): Observable<unknown> {
     return this.http.delete(`${this.url}/${encodeURIComponent(uid)}`);
+  }
+
+  /** PATCH /{id}/status: Active or Inactive. */
+  setStatus(uid: string, status: LinkStatus, reason?: string): Observable<AssetLinkRecord> {
+    return this.http.patch<AssetLinkDto>(`${this.url}/${encodeURIComponent(uid)}/status`, { status, reason: reason ?? null }).pipe(map(toRecord));
+  }
+
+  /** GET /export: the links matching the filters as CSV. */
+  exportCsv(f: AssetLinkExportFilter): Observable<Blob> {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(f)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.url}/export`, { params, responseType: 'blob' });
+  }
+
+  /** GET /asset/{code} */
+  linksOfAsset(code: string): Observable<AssetLinksOfAsset> {
+    return this.http
+      .get<{ asParent: AssetLinkDto[]; asChild: AssetLinkDto[]; descendants: number }>(`${this.url}/asset/${encodeURIComponent(code)}`)
+      .pipe(map((r) => ({ asParent: (r.asParent ?? []).map(toRecord), asChild: (r.asChild ?? []).map(toRecord), descendants: r.descendants ?? 0 })));
+  }
+
+  // ===== WIP asset register (/api/asset-linkings) =====
+
+  private readonly registerUrl = `${environment.wipApiUrl}api/asset-linkings`;
+
+  registerList(): Observable<RegisterRecord[]> {
+    return this.http.get<RegisterRecord[]>(this.registerUrl);
+  }
+
+  registerGet(id: string): Observable<RegisterRecord> {
+    return this.http.get<RegisterRecord>(`${this.registerUrl}/${encodeURIComponent(id)}`);
+  }
+
+  /** GET /api/asset-linkings/asset/{assetId} (404 when the asset is not in the register). */
+  registerByAsset(assetId: string): Observable<RegisterRecord> {
+    return this.http.get<RegisterRecord>(`${this.registerUrl}/asset/${encodeURIComponent(assetId)}`);
+  }
+
+  /** POST /api/asset-linkings (AssetId required; client / tenant / user stamped from the session). */
+  registerCreate(assetId: string, input: RegisterInput, user: { clientId?: string | null; tenantId?: string | null; userName?: string | null } | null): Observable<RegisterRecord> {
+    return this.http.post<RegisterRecord>(this.registerUrl, {
+      assetId, ...input, createdBy: user?.userName ?? null, clientId: user?.clientId ?? null, tenantId: user?.tenantId ?? null, status: 'Active',
+    });
+  }
+
+  /** PUT /api/asset-linkings/{id} (every field is replaced; CurrentStatus required). */
+  registerUpdate(id: string, input: RegisterInput, userName: string | null): Observable<RegisterRecord> {
+    return this.http.put<RegisterRecord>(`${this.registerUrl}/${encodeURIComponent(id)}`, { ...input, updatedBy: userName, status: null });
+  }
+
+  registerDelete(id: string): Observable<unknown> {
+    return this.http.delete(`${this.registerUrl}/${encodeURIComponent(id)}`);
   }
 
   private body(i: AssetLinkInput) {

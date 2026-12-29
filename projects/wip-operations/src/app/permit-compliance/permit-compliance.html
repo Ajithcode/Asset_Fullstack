@@ -28,6 +28,20 @@
     <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
   </div>
 
+  <!-- Permit control (GET /api/wip-permits/summary and /expiring) -->
+  <div *ngIf="control as c" class="card filters">
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ShieldCheck" [size]="22"></lucide-icon></span><div><strong>{{ c.compliancePercent ?? '–' }}{{ c.compliancePercent !== null ? '%' : '' }}</strong><span>Running Jobs Compliant ({{ c.runningJobsCompliant }}/{{ c.runningJobsNeedingPermits }})</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CalendarClock" [size]="22"></lucide-icon></span><div><strong>{{ c.expiring }}</strong><span>Expiring (≤ 30 Days)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.X" [size]="22"></lucide-icon></span><div><strong>{{ c.suspended }}</strong><span>Suspended</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Check" [size]="22"></lucide-icon></span><div><strong>{{ c.closed }}</strong><span>Closed</span></div></div>
+    </div>
+    <span class="grow"></span>
+    <ul *ngIf="expiringList.length" class="hist">
+      <li *ngFor="let e of expiringList.slice(0, 5)"><a class="link" (click)="openExpiring(e)">{{ e.permitId }}</a> {{ e.permitTitle }} — {{ e.expired ? 'ended' : 'ends' }} {{ fmt(e.validTo ?? '') }}<ng-container *ngIf="e.problem"> ({{ e.problem }})</ng-container></li>
+    </ul>
+  </div>
+
   <!-- List -->
   <div *ngIf="view === 'list'" class="card table-card">
     <table class="jm-table">
@@ -235,8 +249,23 @@
       <dl class="kv kv--sm">
         <dt>Job Order</dt><dd><a class="link">{{ p.job }} – {{ p.jobTitle }}</a></dd>
         <dt>Linked Assets ({{ p.assets.length }})</dt>
-        <dd><span class="asset" *ngFor="let a of p.assets"><lucide-icon [img]="icons.Settings" [size]="15"></lucide-icon>{{ a.code }} – {{ a.name }}</span></dd>
+        <dd><span class="asset" *ngFor="let a of p.assets"><a class="link" (click)="showAssetPermits(a.code)" title="Permits on this asset"><lucide-icon [img]="icons.Settings" [size]="15"></lucide-icon>{{ a.code }} – {{ a.name }}</a></span></dd>
       </dl>
+      <div *ngIf="assetPermits as ap">
+        <h3>Permits on {{ ap.code }} ({{ ap.permits.length }})</h3>
+        <ul class="hist"><li *ngFor="let x of ap.permits"><a class="link" (click)="view_(x)">{{ x.id }}</a> {{ x.title }} · <span class="status" [ngClass]="statusClass(x.status)">{{ x.status }}</span> · {{ fmtDate(x.validFrom) }} – {{ fmtDate(x.validTo) }}</li></ul>
+      </div>
+      <div class="form-foot">
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="!p.jobId" (click)="checkJob(p)"><lucide-icon [img]="icons.ClipboardCheck" [size]="16"></lucide-icon>Check Job Permits</button>
+      </div>
+      <div *ngIf="jobCheck as jc">
+        <h3>{{ jc.jobOrderNo }}: {{ jc.canStart ? 'Can start' : 'Cannot start' }}</h3>
+        <p class="muted">{{ jc.summary }}</p>
+        <ul class="hist"><li *ngFor="let l of jc.lines"><strong>{{ l.satisfied ? '✓' : '✗' }} {{ l.requirement }}</strong> — {{ l.detail }}<ng-container *ngIf="l.permitId"> ({{ l.permitId }})</ng-container></li></ul>
+        <ng-container *ngFor="let st of jc.stages">
+          <p><strong>Stage {{ st.stageNo }} – {{ st.stageName }}: {{ st.passed ? 'OK' : 'Blocked' }}</strong> · {{ st.summary }}</p>
+        </ng-container>
+      </div>
     </div>
 
     <!-- Documents -->
@@ -262,7 +291,7 @@
   <!-- New permit dialog -->
   <div *ngIf="dialogOpen" class="overlay" (click)="dialogOpen = false">
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="pm-new" (click)="$event.stopPropagation()">
-      <div class="form-head"><h2 id="pm-new" class="grow">New Permit</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <div class="form-head"><h2 id="pm-new" class="grow">New Permit{{ nextNo ? ' – ' + nextNo : '' }}</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
       <label class="row"><span class="lbl"><em>*</em> Permit Title</span><input class="control" [(ngModel)]="form.title" name="nTitle" [class.is-invalid]="showErrors && !form.title.trim()" /></label>
       <label class="row"><span class="lbl">Permit Type</span><select class="control" [ngModel]="form.type" (ngModelChange)="typeChanged($event)" name="nType"><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Category</span><select class="control" [(ngModel)]="form.category" name="nCat"><option *ngFor="let x of categories" [value]="x">{{ x }}</option></select></label>
@@ -272,6 +301,7 @@
       <label class="row"><span class="lbl"><em>*</em> Valid To</span><input type="datetime-local" class="control" [(ngModel)]="form.validTo" name="nTo" [class.is-invalid]="showErrors && (!form.validTo || form.validTo <= form.validFrom)" /></label>
       <label class="row"><span class="lbl">Permit Owner</span><select class="control" [(ngModel)]="form.owner" name="nOwner"><option *ngFor="let x of owners" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Description</span><textarea class="control" rows="3" [(ngModel)]="form.description" name="nDesc"></textarea></label>
+      <div *ngIf="defaultChecks.length" class="row row--top"><span class="lbl">Checklist</span><ul class="hist"><li *ngFor="let c of defaultChecks">{{ c }}</li></ul></div>
       <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="savePermit()">Create Permit</button></div>
     </div>
   </div>

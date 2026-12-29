@@ -27,7 +27,7 @@ import {
 } from 'lucide-angular';
 import { AuthService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { forkJoin } from 'rxjs';
-import { AssetLinkInput, AssetLinkSummary, AssetLinkingApiService, fromDmy } from './asset-linking-api.service';
+import { AssetLinkInput, AssetLinkSummary, AssetLinkingApiService, AssetLinksOfAsset, RegisterInput, RegisterRecord, fromDmy, toDmy } from './asset-linking-api.service';
 import { AssetLinkRecord, LinkedAsset, LinkStatus, RegisterAsset, RelationshipType } from './asset-link.model';
 
 type DetailTab = 'details' | 'linked' | 'hierarchy' | 'impact' | 'documents' | 'history';
@@ -115,6 +115,21 @@ export class AssetLinking implements OnDestroy {
   showErrors = false;
   addDraft = this.blank();
 
+  /** Links the open primary asset is in (GET /api/asset-links/asset/{code}) */
+  impact: AssetLinksOfAsset | null = null;
+  /** Register record shown from the linked-assets table (GET /api/asset-linkings/asset/{assetId}) */
+  assetDetail: RegisterRecord | null = null;
+
+  /** WIP asset register dialog (/api/asset-linkings) */
+  registerOpen = false;
+  registerRows: RegisterRecord[] = [];
+  registerLoading = false;
+  registerError = '';
+  /** Register record being edited (id) — '' = new asset; null = form closed */
+  regEditId: string | null = null;
+  regAssetId = '';
+  regForm: RegisterInput = this.blankRegister();
+
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
@@ -175,6 +190,7 @@ export class AssetLinking implements OnDestroy {
     this.openId = l.id;
     this.tab = tab;
     this.draft = { ...l, primary: { ...l.primary }, linked: l.linked.map((a) => ({ ...a })) };
+    this.loadImpact(l);
     // History comes from GET /api/asset-links/{id}
     if (l.uid) {
       this.api.history(l.uid).subscribe({
@@ -188,7 +204,131 @@ export class AssetLinking implements OnDestroy {
     if (scroll) setTimeout(() => document.getElementById('al-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  closeDetail(): void { this.openId = null; this.draft = null; }
+  closeDetail(): void { this.openId = null; this.draft = null; this.impact = null; }
+
+  /** GET /api/asset-links/asset/{code} for the primary asset of the open link. */
+  private loadImpact(l: AssetLinkRecord): void {
+    if (this.impact && this.openId !== l.id) this.impact = null;
+    this.api.linksOfAsset(l.primary.code).subscribe({
+      next: (r) => { if (this.openId === l.id) this.impact = r; },
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load the links of ${l.primary.code}.`), true),
+    });
+  }
+
+  /** PATCH /api/asset-links/{id}/status */
+  toggleStatus(l: AssetLinkRecord): void {
+    if (!l.uid || this.busy) return;
+    const next: LinkStatus = l.status === 'Active' ? 'Inactive' : 'Active';
+    this.busy = true;
+    this.api.setStatus(l.uid, next).subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.showToast(`${saved.id} marked ${next}.`);
+        this.load(saved.id);
+      },
+      error: (err) => this.fail(err, `Could not change the status of ${l.id}.`),
+    });
+  }
+
+  /** GET /api/asset-linkings/asset/{assetId}: the register record of a linked asset. */
+  viewAsset(code: string): void {
+    this.api.registerByAsset(code).subscribe({
+      next: (r) => (this.assetDetail = r),
+      error: (err) => this.showToast(this.auth.errorMessage(err, `${code} is not in the WIP asset register.`), true),
+    });
+  }
+
+  dmy(iso: string | null | undefined): string { return toDmy(iso) || '—'; }
+
+  // ===== WIP asset register =====
+  private blankRegister(): RegisterInput {
+    return { assetName: '', assetType: '', serialNumber: '', rfidTag: '', iotDeviceId: '', currentStatus: 'Active', utilizationStatus: '', lastMaintenanceDate: '', condition: '' };
+  }
+
+  openRegister(): void {
+    this.registerOpen = true;
+    this.regEditId = null;
+    this.loadRegister();
+  }
+
+  /** GET /api/asset-linkings */
+  private loadRegister(): void {
+    this.registerLoading = true;
+    this.registerError = '';
+    this.api.registerList().subscribe({
+      next: (rows) => {
+        this.registerRows = [...rows].sort((a, b) => a.assetId.localeCompare(b.assetId));
+        this.registerLoading = false;
+      },
+      error: (err) => {
+        this.registerLoading = false;
+        this.registerError = this.auth.errorMessage(err, 'Could not load the asset register.');
+      },
+    });
+  }
+
+  newRegister(): void {
+    this.regEditId = '';
+    this.regAssetId = '';
+    this.regForm = this.blankRegister();
+  }
+
+  /** GET /api/asset-linkings/{id}, then edit it. */
+  editRegister(r: RegisterRecord): void {
+    this.api.registerGet(r.id).subscribe({
+      next: (x) => {
+        this.regEditId = x.id;
+        this.regAssetId = x.assetId;
+        this.regForm = {
+          assetName: x.assetName ?? '', assetType: x.assetType ?? '', serialNumber: x.serialNumber ?? '', rfidTag: x.rfidTag ?? '', iotDeviceId: x.iotDeviceId ?? '',
+          currentStatus: x.currentStatus ?? '', utilizationStatus: x.utilizationStatus ?? '', lastMaintenanceDate: (x.lastMaintenanceDate ?? '').slice(0, 10), condition: x.condition ?? '',
+        };
+      },
+      error: (err) => this.showToast(this.auth.errorMessage(err, `Could not load ${r.assetId}.`), true),
+    });
+  }
+
+  /** POST or PUT /api/asset-linkings */
+  saveRegister(): void {
+    if (this.busy || this.regEditId === null) return;
+    const f = this.regForm;
+    const clean = (v: string | null) => (v ?? '').trim() || null;
+    const input: RegisterInput = {
+      assetName: clean(f.assetName), assetType: clean(f.assetType), serialNumber: clean(f.serialNumber), rfidTag: clean(f.rfidTag), iotDeviceId: clean(f.iotDeviceId),
+      currentStatus: clean(f.currentStatus), utilizationStatus: clean(f.utilizationStatus), lastMaintenanceDate: clean(f.lastMaintenanceDate), condition: clean(f.condition),
+    };
+    const user = this.auth.getUser();
+    const call = this.regEditId
+      ? this.api.registerUpdate(this.regEditId, input, user?.userName ?? null)
+      : this.api.registerCreate(this.regAssetId.trim(), input, user);
+    this.busy = true;
+    call.subscribe({
+      next: (saved) => {
+        this.busy = false;
+        this.regEditId = null;
+        this.showToast(`${saved.assetId} saved to the asset register.`);
+        this.loadRegister();
+        this.load();
+      },
+      error: (err) => this.fail(err, 'Could not save the asset.'),
+    });
+  }
+
+  /** DELETE /api/asset-linkings/{id} */
+  deleteRegister(r: RegisterRecord): void {
+    if (this.busy || !confirm(`Remove ${r.assetId} from the asset register?`)) return;
+    this.busy = true;
+    this.api.registerDelete(r.id).subscribe({
+      next: () => {
+        this.busy = false;
+        if (this.regEditId === r.id) this.regEditId = null;
+        this.showToast(`${r.assetId} removed from the asset register.`);
+        this.loadRegister();
+        this.load();
+      },
+      error: (err) => this.fail(err, `Could not remove ${r.assetId}.`),
+    });
+  }
 
   get descLength(): number { return this.draft?.description.length ?? 0; }
 
@@ -304,22 +444,25 @@ export class AssetLinking implements OnDestroy {
   }
 
   // ===== Export =====
+  /** GET /api/asset-links/export with the current filters. */
   exportCsv(): void {
-    const head = ['Link ID', 'Primary Asset', 'Linked Assets', 'Relationship', 'Level', 'Status', 'Created On'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = this.filtered.map((l) => [l.id, `${l.primary.code} – ${l.primary.name}`, l.linked.map((a) => a.code).join('; '), l.relationship, l.level, l.status, l.createdOn].map(q).join(','));
-    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'asset-links.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    this.api.exportCsv({ search: this.search.trim(), relationship: this.fRel, assetType: this.fType, location: this.fLoc, status: this.fStatus }).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'asset-links.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not export the asset links.'), true),
+    });
   }
 
   stub(what: string): void { this.showToast(`${what} will be available once it is wired up.`); }
 
   @HostListener('document:keydown.escape')
-  onEscape(): void { this.createOpen = false; }
+  onEscape(): void { this.createOpen = false; this.registerOpen = false; this.assetDetail = null; }
 
   private showToast(message: string, error = false): void {
     this.toast = message;

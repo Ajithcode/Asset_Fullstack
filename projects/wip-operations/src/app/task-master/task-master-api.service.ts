@@ -81,6 +81,20 @@ export interface ChecklistChoice {
   label: string;
 }
 
+/** Row of GET /api/checklist-items/asset/{assetId} (ChecklistItemResponse) */
+export interface AssetChecklistItem {
+  id: string;
+  itemId: string;
+  checklistId: string | null;
+  itemDescription: string;
+  responseType: string | null;
+  isCritical: boolean;
+  sequenceOrder: number | null;
+}
+
+/** Filters of GET /api/task-masters/export */
+export interface TaskExportFilter { search?: string; category?: string; taskType?: string; assetType?: string; status?: string }
+
 const STATUSES: TaskStatus[] = ['Active', 'Draft', 'Inactive'];
 const CRITICALITIES: Criticality[] = ['Low', 'Medium', 'High'];
 
@@ -201,6 +215,27 @@ export class TaskMasterApiService {
 
   remove(t: TaskRecord): Observable<unknown> {
     return this.http.delete(`${this.base}/${encodeURIComponent(t.id ?? '')}`);
+  }
+
+  /** GET /export: the tasks matching the filters as CSV. */
+  exportCsv(f: TaskExportFilter): Observable<Blob> {
+    let params = new HttpParams().set('sortBy', 'taskCode');
+    for (const [k, v] of Object.entries(f)) if (v) params = params.set(k, v);
+    return this.http.get(`${this.base}/export`, { params, responseType: 'blob' });
+  }
+
+  /** GET /api/checklist-masters/asset/{assetId}: the checklist templates of one asset. */
+  checklistsOfAsset(assetId: string): Observable<ChecklistChoice[]> {
+    return this.http
+      .get<{ id: string; checklistId: string | null; checklistName: string | null }[]>(`${environment.wipApiUrl}api/checklist-masters/asset/${encodeURIComponent(assetId)}`)
+      .pipe(map((rows) => (rows ?? []).map((c) => ({ id: c.id, label: [c.checklistId, c.checklistName].filter(Boolean).join(' – ') || c.id }))));
+  }
+
+  /** GET /api/checklist-items/asset/{assetId}: the checklist items of one asset, in sequence. */
+  checklistItemsOfAsset(assetId: string): Observable<AssetChecklistItem[]> {
+    return this.http
+      .get<AssetChecklistItem[]>(`${environment.wipApiUrl}api/checklist-items/asset/${encodeURIComponent(assetId)}`)
+      .pipe(map((rows) => [...(rows ?? [])].sort((a, b) => (a.sequenceOrder ?? 0) - (b.sequenceOrder ?? 0))));
   }
 
   /** Checklist Template choices (WIP checklist masters). */

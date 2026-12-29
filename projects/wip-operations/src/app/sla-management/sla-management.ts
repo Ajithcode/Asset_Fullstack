@@ -38,7 +38,7 @@ import {
   Check,
 } from 'lucide-angular';
 import { ApplicableFor, SlaEscalation, SlaPriority, SlaRecord, SlaRule, SlaType } from './sla.model';
-import { ApiSla, SlaManagementApiService, SlaSummary } from './sla-management-api.service';
+import { ApiSla, SlaEngineSummary, SlaInstance, SlaManagementApiService, SlaSummary } from './sla-management-api.service';
 type DetailTab = 'general' | 'rules' | 'applicability' | 'escalation' | 'performance' | 'history';
 
 /** Today as 'YYYY-MM-DD', for the "expiring in 30 days" count. */
@@ -144,6 +144,8 @@ export class SlaManagement implements OnDestroy {
       error: () => undefined,
     });
     this.load();
+    this.api.instanceTypes().pipe(takeUntilDestroyed()).subscribe({ next: (t) => (this.instTypes = t ?? []), error: () => (this.instTypes = []) });
+    this.loadInstances();
   }
 
   ngOnDestroy(): void {
@@ -365,16 +367,106 @@ export class SlaManagement implements OnDestroy {
   }
 
   // ===== Export =====
+  /** Server CSV (GET /api/sla-masters/export) with the current filters. */
   exportCsv(): void {
-    const head = ['Code', 'Name', 'Type', 'Applicable To', 'Priority', 'Response', 'Resolution', 'Compliance %', 'Status'];
-    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines = this.filtered.map((s) => [s.code, s.name, s.type, s.applicableTo, s.priority, this.fmtMin(s.responseMin), this.fmtMin(s.resolutionMin), s.compliance, s.status].map(q).join(','));
-    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'slas.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    if (this.busy) return;
+    this.busy = true;
+    this.api.exportCsv({ search: this.search.trim(), slaType: this.fType, assetType: this.fAsset, department: this.fDept, status: this.fStatus })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => {
+          this.busy = false;
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `slas-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        },
+        error: (err) => {
+          this.busy = false;
+          this.showToast(this.auth.errorMessage(err, 'Could not export SLAs.'), true);
+        },
+      });
+  }
+
+  // ===== SLA instances (GET /api/wip-sla/…): running clocks the engine applied to jobs, stages, queues … =====
+  instTypes: string[] = [];
+  readonly instStates = ['Running', 'Warning', 'Breached', 'Met', 'MissedClosed', 'Excluded'];
+  instType = '';
+  instState = '';
+  instOpenOnly = true;
+  instPage = 1;
+  readonly instPageSize = 20;
+  instances: SlaInstance[] = [];
+  instTotal = 0;
+  instLoading = false;
+  instError = '';
+  engine: SlaEngineSummary | null = null;
+
+  /** Engine minutes are fractional; shown rounded. */
+  mins(m: number): string { return this.fmtMin(Math.round(m ?? 0)); }
+
+  get instPages(): number { return Math.max(1, Math.ceil(this.instTotal / this.instPageSize)); }
+
+  loadInstances(page = 1): void {
+    this.instPage = page;
+    this.instLoading = true;
+    this.instError = '';
+    this.api.instances({ type: this.instType, state: this.instState, openOnly: this.instOpenOnly, page, pageSize: this.instPageSize })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.instances = r.items ?? [];
+          this.instTotal = r.totalCount ?? 0;
+          this.instLoading = false;
+        },
+        error: (err) => {
+          this.instances = [];
+          this.instError = this.auth.errorMessage(err, 'Could not load SLA instances.');
+          this.instLoading = false;
+        },
+      });
+    this.api.instanceSummary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (s) => (this.engine = s),
+      error: (err) => this.showToast(this.auth.errorMessage(err, 'Could not load the SLA instance summary.'), true),
+    });
+  }
+
+  /** Re-evaluates running clocks now (POST /api/wip-sla/evaluate). */
+  evaluateInstances(): void {
+    if (this.busy) return;
+    this.busy = true;
+    this.api.evaluate().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.busy = false;
+        this.showToast(`${r.updated} SLA instance(s) updated.`);
+        this.loadInstances(this.instPage);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not evaluate SLA instances.'), true);
+      },
+    });
+  }
+
+  /** Takes an instance out of compliance (POST /api/wip-sla/instances/{id}/exclude); the API requires a reason. */
+  excludeInstance(i: SlaInstance): void {
+    if (this.busy) return;
+    const reason = prompt(`Reason for excluding ${i.slaName ?? i.slaType} on ${i.jobOrderNo ?? i.subjectRef ?? 'this record'}:`)?.trim();
+    if (!reason) return;
+    this.busy = true;
+    this.api.exclude(i.id, reason).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy = false;
+        this.showToast('SLA instance excluded.');
+        this.loadInstances(this.instPage);
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, 'Could not exclude the SLA instance.'), true);
+      },
+    });
   }
 
   stub(what: string): void { this.showToast(`${what} will be available once it is wired up.`); }

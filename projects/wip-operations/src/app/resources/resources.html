@@ -29,6 +29,7 @@
     <label class="filter"><span>Status</span><select [(ngModel)]="fStatus" name="fStatus"><option value="">All Status</option><option value="Active">Active</option><option value="Inactive">Inactive</option></select></label>
     <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
     <span class="grow"></span>
+    <button *ngIf="selected.size" type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="bulkDelete()"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>Delete Selected ({{ selected.size }})</button>
     <button type="button" class="icon-btn" [class.is-on]="view === 'list'" (click)="view = 'list'" aria-label="List view"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon></button>
     <button type="button" class="icon-btn" [class.is-on]="view === 'grid'" (click)="view = 'grid'" aria-label="Grid view"><lucide-icon [img]="icons.LayoutGrid" [size]="18"></lucide-icon></button>
     <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
@@ -92,22 +93,26 @@
         <h2 id="res-title">Resource: {{ o.code }} – {{ o.name }}</h2>
         <span class="status" [ngClass]="o.status === 'Active' ? 'st--active' : 'st--inactive'">{{ o.status }}</span>
         <span class="grow"></span>
-        <button type="button" class="btn btn-outline btn-sm" (click)="stub('Assign to Job')"><lucide-icon [img]="icons.ClipboardList" [size]="16"></lucide-icon>Assign to Job</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="tab = 'availability'"><lucide-icon [img]="icons.CalendarPlus" [size]="16"></lucide-icon>Add Availability</button>
+        <button type="button" class="btn btn-outline btn-sm" (click)="openAssign()"><lucide-icon [img]="icons.ClipboardList" [size]="16"></lucide-icon>Assign to Job</button>
+        <button type="button" class="btn btn-outline btn-sm" (click)="setTab('availability')"><lucide-icon [img]="icons.CalendarPlus" [size]="16"></lucide-icon>Add Availability</button>
         <span class="menu-wrap">
           <button type="button" class="btn btn-outline btn-sm" (click)="menu = menu ? '' : 'st'; $event.stopPropagation()" aria-haspopup="menu">Update Status<lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon></button>
           <div *ngIf="menu === 'st'" class="menu" role="menu" (click)="$event.stopPropagation()">
             <button type="button" role="menuitem" *ngFor="let a of availabilities" [disabled]="busy || o.availability === a" (click)="setAvailability(a)">{{ a }}</button>
+            <button type="button" role="menuitem" [disabled]="busy || o.status === 'Active'" (click)="setStatus('Active')">Mark Active</button>
+            <button type="button" role="menuitem" [disabled]="busy || o.status === 'Inactive'" (click)="setStatus('Inactive')">Mark Inactive</button>
           </div>
         </span>
         <button *ngIf="readOnly" type="button" class="btn btn-primary btn-sm" (click)="readOnly = false"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
         <button *ngIf="!readOnly" type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="duplicateResource()">Duplicate</button>
+        <button type="button" class="icon-btn" [disabled]="busy" (click)="deleteResource()" aria-label="Delete resource" title="Delete resource"><lucide-icon [img]="icons.Trash2" [size]="18"></lucide-icon></button>
         <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
       </div>
 
       <div class="form-tabs">
         <nav class="tabs" role="tablist" aria-label="Resource sections">
-          <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+          <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="setTab(x.key)">{{ x.label }}</button>
         </nav>
       </div>
 
@@ -159,7 +164,7 @@
 
         <div class="rs-col">
           <div class="panel">
-            <div class="panel-head"><h3><lucide-icon [img]="icons.CalendarCheck" [size]="18"></lucide-icon>Availability &amp; Schedule</h3><span class="grow"></span><a class="link" (click)="tab = 'availability'">View Full Schedule<lucide-icon [img]="icons.ExternalLink" [size]="13"></lucide-icon></a></div>
+            <div class="panel-head"><h3><lucide-icon [img]="icons.CalendarCheck" [size]="18"></lucide-icon>Availability &amp; Schedule</h3><span class="grow"></span><a class="link" (click)="setTab('availability')">View Full Schedule<lucide-icon [img]="icons.ExternalLink" [size]="13"></lucide-icon></a></div>
             <div class="week">
               <div *ngFor="let x of days" class="day" [ngClass]="'day--' + x.state.toLowerCase().replace(' ', '-')">
                 <span class="day-h">{{ x.label }}<br />{{ x.dow }}</span>
@@ -192,7 +197,131 @@
           </div>
         </div>
       </fieldset>
-      <ng-template #soon><div class="tab-soon"><p>The <strong>{{ tab }}</strong> section for {{ o.code }} will appear here once it is wired up.</p></div></ng-template>
+      <ng-template #soon>
+        <ng-container [ngSwitch]="tab">
+          <!-- Assignments & Allocation -->
+          <div *ngSwitchCase="'assignments'" class="rs-tab">
+            <div class="panel">
+              <div class="panel-head"><h3><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Job Allocations</h3><span class="grow"></span><button type="button" class="btn btn-outline btn-sm" (click)="openAssign()"><lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>Assign to Job</button></div>
+              <p *ngFor="let c of conflicts" class="rs-warn"><lucide-icon [img]="icons.TriangleAlert" [size]="15"></lucide-icon>Overlap: {{ c.first.jobOrderNo }} ({{ fmtStamp(c.first.plannedStart) }} – {{ fmtStamp(c.first.plannedEnd) }}) and {{ c.second.jobOrderNo }} ({{ fmtStamp(c.second.plannedStart) }} – {{ fmtStamp(c.second.plannedEnd) }})</p>
+              <table class="mini">
+                <thead><tr><th>Job Order</th><th>Task</th><th>Stage</th><th>Planned Start</th><th>Planned End</th><th>Allocation</th><th>Actual</th><th>Productive</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let a of jobAllocs ?? []">
+                    <td><a class="link" routerLink="/wip-operations/job-orders" [queryParams]="{ code: a.jobOrderNo }">{{ a.jobOrderNo ?? '—' }}</a></td>
+                    <td>{{ a.taskName ?? '—' }}</td><td>{{ a.stageNo ?? '—' }}</td>
+                    <td>{{ fmtStamp(a.plannedStart) }}</td><td>{{ fmtStamp(a.plannedEnd) }}</td><td>{{ a.allocationPercent }}%</td>
+                    <td>{{ a.actualStart ? fmtStamp(a.actualStart) : '—' }}{{ a.actualEnd ? ' – ' + fmtStamp(a.actualEnd) : '' }}</td>
+                    <td>{{ a.productiveHours ?? 0 }} h</td><td>{{ a.status }}</td>
+                    <td class="actions">
+                      <ng-container *ngIf="allocOpen(a)">
+                        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="openActual(a)">Record Actual</button>
+                        <button *ngIf="a.actualStart" type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="endAllocation(a, 'release')">Release</button>
+                        <button *ngIf="!a.actualStart" type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="endAllocation(a, 'cancel')">Cancel</button>
+                      </ng-container>
+                    </td>
+                  </tr>
+                  <tr *ngIf="jobAllocs === null"><td colspan="10" class="empty">Loading allocations…</td></tr>
+                  <tr *ngIf="jobAllocs?.length === 0"><td colspan="10" class="empty">Not allocated to any job.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div *ngIf="o.assetId" class="panel">
+              <div class="panel-head">
+                <h3><lucide-icon [img]="icons.Truck" [size]="18"></lucide-icon>Asset Allocations – {{ o.assetId }}{{ o.assetName ? ' (' + o.assetName + ')' : '' }}</h3><span class="grow"></span>
+                <button type="button" class="btn btn-outline btn-sm" [disabled]="!!activeAssetAlloc" [title]="activeAssetAlloc ? 'Allocated to ' + (activeAssetAlloc.jobId ?? activeAssetAlloc.projectId) + ' until released' : ''" (click)="openAssetNew()"><lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>Allocate Asset</button>
+              </div>
+              <p *ngIf="activeAssetAlloc as act" class="muted">Currently allocated: {{ act.allocationNumber }} → {{ act.jobId ?? act.projectId }} since {{ fmtStamp(act.allocatedFrom) }}</p>
+              <p *ngIf="assetResources.length" class="muted">Other resources for this asset: {{ assetResourceCodes }}</p>
+              <table class="mini">
+                <thead><tr><th>Allocation</th><th>Job</th><th>Project</th><th>Work Order</th><th>Purpose</th><th>From</th><th>To</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let a of assetAllocs ?? []">
+                    <td>{{ a.allocationNumber }}</td><td>{{ a.jobId ?? '—' }}</td><td>{{ a.projectId ?? '—' }}</td><td>{{ a.workOrderRef ?? '—' }}</td><td>{{ a.purpose ?? '—' }}</td>
+                    <td>{{ fmtStamp(a.allocatedFrom) }}</td><td>{{ a.allocatedTo ? fmtStamp(a.allocatedTo) : 'Until released' }}</td>
+                    <td>{{ a.status }}{{ a.releasedAt ? ' ' + fmtStamp(a.releasedAt) : '' }}</td>
+                    <td class="actions">
+                      <ng-container *ngIf="a.status === 'Active'">
+                        <button type="button" class="icon-btn" [disabled]="busy" (click)="openAsset(a, 'edit')" aria-label="Edit allocation" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button>
+                        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="openAsset(a, 'release')">Release</button>
+                      </ng-container>
+                    </td>
+                  </tr>
+                  <tr *ngIf="assetAllocs === null"><td colspan="9" class="empty">Loading asset allocations…</td></tr>
+                  <tr *ngIf="assetAllocs?.length === 0"><td colspan="9" class="empty">No allocations for this asset.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Availability & Schedule -->
+          <div *ngSwitchCase="'availability'" class="rs-tab">
+            <div class="panel">
+              <h3><lucide-icon [img]="icons.CalendarCheck" [size]="18"></lucide-icon>Next 7 Days</h3>
+              <div class="week">
+                <div *ngFor="let x of days" class="day" [ngClass]="'day--' + x.state.toLowerCase().replace(' ', '-')">
+                  <span class="day-h">{{ x.label }}<br />{{ x.dow }}</span>
+                  <span class="day-b"><lucide-icon [img]="x.state === 'Available' ? icons.CircleCheck : x.state === 'Assigned' ? icons.Users : icons.CirclePause" [size]="22"></lucide-icon>{{ x.state }}</span>
+                </div>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3><lucide-icon [img]="icons.CirclePause" [size]="18"></lucide-icon>Leave &amp; Maintenance</h3><span class="grow"></span>
+                <label class="switch"><input type="checkbox" [(ngModel)]="upcomingOnly" (change)="loadLeaves()" name="upOnly" /><span class="slider"></span>Upcoming only</label></div>
+              <div class="rs-inline">
+                <label class="row"><span class="lbl"><em>*</em> From</span><input type="date" class="control" [(ngModel)]="leaveDraft.from" name="lvFrom" [class.is-invalid]="showErrors && !leaveDraft.from" /></label>
+                <label class="row"><span class="lbl"><em>*</em> To</span><input type="date" class="control" [(ngModel)]="leaveDraft.to" name="lvTo" [class.is-invalid]="showErrors && !leaveDraft.to" /></label>
+                <label class="row"><span class="lbl">Reason</span><select class="control" [(ngModel)]="leaveDraft.reason" name="lvReason"><option value="Leave">Leave</option><option value="Maintenance">Maintenance</option></select></label>
+                <label class="row"><span class="lbl">Reference</span><input class="control" [(ngModel)]="leaveDraft.reference" name="lvRef" /></label>
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="addLeave()"><lucide-icon [img]="icons.CalendarPlus" [size]="15"></lucide-icon>Add</button>
+              </div>
+              <table class="mini">
+                <thead><tr><th>From</th><th>To</th><th>Reason</th><th>Reference</th><th>Days</th><th></th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let l of leaves ?? []">
+                    <td>{{ fmtStamp(l.from) }}</td><td>{{ fmtStamp(l.to) }}</td><td>{{ l.reason }}</td><td>{{ l.reference ?? '—' }}</td><td>{{ l.days }}</td>
+                    <td class="actions"><button type="button" class="icon-btn" [disabled]="busy" (click)="removeLeave(l)" aria-label="Remove" title="Remove"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button></td>
+                  </tr>
+                  <tr *ngIf="leaves === null"><td colspan="6" class="empty">Loading…</td></tr>
+                  <tr *ngIf="leaves?.length === 0"><td colspan="6" class="empty">No leave or maintenance recorded.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Utilization & Performance -->
+          <div *ngSwitchCase="'utilization'" class="rs-tab">
+            <div class="panel">
+              <div class="panel-head"><h3><lucide-icon [img]="icons.ChartColumn" [size]="18"></lucide-icon>Utilization &amp; Performance</h3><span class="grow"></span>
+                <div class="rs-inline">
+                  <label class="row"><span class="lbl">From</span><input type="date" class="control" [(ngModel)]="utilFrom" name="uFrom" /></label>
+                  <label class="row"><span class="lbl">To</span><input type="date" class="control" [(ngModel)]="utilTo" name="uTo" /></label>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="loadUtilization()">Apply</button>
+                </div>
+              </div>
+              <p *ngIf="utilReport === null" class="empty">Loading utilization…</p>
+              <p *ngIf="utilReport && !util" class="empty">No utilization data for this resource.</p>
+              <ng-container *ngIf="util as u">
+                <p class="kv-l">Utilization</p>
+                <span class="pbar pbar--wide"><span class="pbar-track"><span class="pbar-fill" [ngClass]="barClass(u.utilization ?? 0)" [style.width.%]="u.utilization ?? 0"></span></span>{{ u.utilization ?? '—' }}%</span>
+                <dl class="kv kv--sm">
+                  <dt>Available Hours</dt><dd class="r">{{ u.availableHours }} h</dd>
+                  <dt>Planned Hours</dt><dd class="r">{{ u.plannedHours }} h</dd>
+                  <dt>Productive Hours</dt><dd class="r">{{ u.productiveHours }} h</dd>
+                  <dt>Idle Hours</dt><dd class="r">{{ u.idleHours }} h</dd>
+                  <dt>Planned Utilization</dt><dd class="r">{{ u.plannedUtilization ?? '—' }}%</dd>
+                  <dt>Efficiency</dt><dd class="r">{{ u.efficiency ?? '—' }}%</dd>
+                  <dt>Cost</dt><dd class="r">{{ money(u.cost) }}</dd>
+                  <dt>Allocations</dt><dd class="r">{{ u.allocations }}</dd>
+                </dl>
+                <p class="muted">{{ utilReport?.formula }} · Efficiency = {{ utilReport?.efficiencyFormula }}</p>
+              </ng-container>
+            </div>
+          </div>
+
+          <div *ngSwitchDefault class="tab-soon"><p>The <strong>{{ tab }}</strong> section for {{ o.code }} will appear here once it is wired up.</p></div>
+        </ng-container>
+      </ng-template>
     </ng-container>
   </section>
 
@@ -200,6 +329,7 @@
   <div *ngIf="createOpen" class="overlay" (click)="createOpen = false">
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="res-new" (click)="$event.stopPropagation()">
       <div class="form-head"><h2 id="res-new" class="grow">Add {{ addDraft.type }}</h2><button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl">Resource ID</span><input class="control" [ngModel]="nextCode" readonly name="aCode" placeholder="Assigned on save" /></label>
       <label class="row"><span class="lbl"><em>*</em> Name</span><input class="control" [(ngModel)]="addDraft.name" name="aName" [class.is-invalid]="showErrors && !addDraft.name.trim()" /></label>
       <label class="row"><span class="lbl">Category</span><select class="control" [(ngModel)]="addDraft.category" name="aCat"><option *ngFor="let x of categories" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl"><em>*</em> Role / Skill</span><input class="control" [(ngModel)]="addDraft.role" name="aRole" [class.is-invalid]="showErrors && !addDraft.role.trim()" /></label>
@@ -207,6 +337,56 @@
       <label class="row"><span class="lbl">Location / Site</span><select class="control" [(ngModel)]="addDraft.location" name="aLoc"><option *ngFor="let x of locations" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Hourly Rate (INR)</span><input type="number" min="0" class="control" [(ngModel)]="addDraft.hourlyRate" name="aRate" /></label>
       <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="createResource()">Add {{ addDraft.type }}</button></div>
+    </div>
+  </div>
+
+  <!-- Assign to job dialog -->
+  <div *ngIf="assignOpen && open as o" class="overlay" (click)="assignOpen = false">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="res-assign" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="res-assign" class="grow">Assign {{ o.name }} to Job</h2><button type="button" class="icon-btn" (click)="assignOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl"><em>*</em> Job Order</span><select class="control" [(ngModel)]="assign.jobOrderId" name="asJob" [class.is-invalid]="showErrors && !assign.jobOrderId"><option value="">Select job order</option><option *ngFor="let j of jobs" [value]="j.id">{{ j.code }} – {{ j.name }}</option></select></label>
+      <label class="row"><span class="lbl">Task</span><input class="control" [(ngModel)]="assign.taskName" name="asTask" /></label>
+      <label class="row"><span class="lbl">Stage No.</span><input type="number" min="1" class="control" [(ngModel)]="assign.stageNo" name="asStage" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Planned Start</span><input type="datetime-local" class="control" [(ngModel)]="assign.start" name="asStart" [class.is-invalid]="showErrors && !assign.start" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Planned End</span><input type="datetime-local" class="control" [(ngModel)]="assign.end" name="asEnd" [class.is-invalid]="showErrors && !assign.end" /></label>
+      <label class="row"><span class="lbl">Allocation %</span><input type="number" min="1" max="100" class="control" [(ngModel)]="assign.percent" name="asPct" /></label>
+      <label class="row"><span class="lbl">Remarks</span><input class="control" [(ngModel)]="assign.remarks" name="asRem" /></label>
+      <label *ngIf="assignConflict" class="row"><span class="lbl"><em>*</em> Conflict Override Reason</span><input class="control" [(ngModel)]="assign.override" name="asOvr" /></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="assignOpen = false">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveAssign()">Assign</button></div>
+    </div>
+  </div>
+
+  <!-- Record actual usage dialog -->
+  <div *ngIf="actualFor as a" class="overlay" (click)="actualFor = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="res-actual" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="res-actual" class="grow">Actual Usage – {{ a.jobOrderNo }}</h2><button type="button" class="icon-btn" (click)="actualFor = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl">Actual Start</span><input type="datetime-local" class="control" [(ngModel)]="actual.start" name="acStart" /></label>
+      <label class="row"><span class="lbl">Actual End</span><input type="datetime-local" class="control" [(ngModel)]="actual.end" name="acEnd" /></label>
+      <label class="row"><span class="lbl">Productive Hours</span><input type="number" min="0" class="control" [(ngModel)]="actual.productive" name="acProd" /></label>
+      <label class="row"><span class="lbl">Idle Hours</span><input type="number" min="0" class="control" [(ngModel)]="actual.idle" name="acIdle" /></label>
+      <label class="row"><span class="lbl">Remarks</span><input class="control" [(ngModel)]="actual.remarks" name="acRem" /></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="actualFor = null">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveActual()">Save</button></div>
+    </div>
+  </div>
+
+  <!-- Asset allocation dialog -->
+  <div *ngIf="assetMode && open as o" class="overlay" (click)="assetMode = ''">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="res-asset" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="res-asset" class="grow">{{ assetMode === 'new' ? 'Allocate Asset ' + o.assetId : assetMode === 'edit' ? 'Edit ' + assetFor?.allocationNumber : 'Release ' + assetFor?.allocationNumber }}</h2><button type="button" class="icon-btn" (click)="assetMode = ''" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <ng-container *ngIf="assetMode !== 'release'; else releaseForm">
+        <ng-container *ngIf="assetMode === 'new'">
+          <label class="row"><span class="lbl">Job Order</span><select class="control" [(ngModel)]="assetForm.jobId" name="alJob" [class.is-invalid]="showErrors && !assetForm.jobId && !assetForm.projectId.trim()"><option value="">None</option><option *ngFor="let j of jobs" [value]="j.code">{{ j.code }} – {{ j.name }}</option></select></label>
+          <label class="row"><span class="lbl">Project</span><input class="control" [(ngModel)]="assetForm.projectId" name="alProj" placeholder="Project code (if no job)" [class.is-invalid]="showErrors && !assetForm.jobId && !assetForm.projectId.trim()" /></label>
+        </ng-container>
+        <label class="row"><span class="lbl">Work Order Ref</span><input class="control" [(ngModel)]="assetForm.workOrderRef" name="alWo" /></label>
+        <label class="row"><span class="lbl">Purpose</span><input class="control" [(ngModel)]="assetForm.purpose" name="alPurpose" /></label>
+        <label class="row"><span class="lbl">From</span><input type="datetime-local" class="control" [(ngModel)]="assetForm.from" name="alFrom" placeholder="Now" /></label>
+        <label class="row"><span class="lbl">To</span><input type="datetime-local" class="control" [(ngModel)]="assetForm.to" name="alTo" /></label>
+      </ng-container>
+      <ng-template #releaseForm>
+        <label class="row"><span class="lbl">Remarks</span><input class="control" [(ngModel)]="assetForm.remarks" name="alRem" /></label>
+      </ng-template>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="assetMode = ''">Cancel</button><button type="button" class="btn btn-primary" [disabled]="busy" (click)="saveAsset()">{{ assetMode === 'release' ? 'Release' : 'Save' }}</button></div>
     </div>
   </div>
 

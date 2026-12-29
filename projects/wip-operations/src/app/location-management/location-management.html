@@ -19,11 +19,13 @@
     <label class="filter"><span>Location Level</span><select [(ngModel)]="fLevel" name="fLevel"><option value="">All Levels</option><option *ngFor="let x of levels" [value]="x">{{ x }}</option></select></label>
     <label class="filter"><span>Site</span><select [(ngModel)]="fSite" name="fSite"><option value="">All Sites</option><option *ngFor="let x of sites" [value]="x">{{ x }}</option></select></label>
     <label class="filter"><span>Status</span><select [(ngModel)]="fStatus" name="fStatus"><option value="">All Status</option><option value="Active">Active</option><option value="Inactive">Inactive</option></select></label>
+    <label class="filter"><span>Asset ID</span><input [(ngModel)]="assetQuery" name="assetQ" placeholder="Where is asset…" (keydown.enter)="findAsset()" (ngModelChange)="onAssetQuery($event)" /></label>
+    <button type="button" class="icon-btn" [disabled]="busy" (click)="findAsset()" aria-label="Find the locations of this asset" title="Find asset"><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></button>
     <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
     <span class="grow"></span>
     <button type="button" class="icon-btn" [class.is-on]="view === 'list'" (click)="view = 'list'" aria-label="List view"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon></button>
     <button type="button" class="icon-btn" [class.is-on]="view === 'grid'" (click)="view = 'grid'" aria-label="Grid view"><lucide-icon [img]="icons.LayoutGrid" [size]="18"></lucide-icon></button>
-    <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" [disabled]="busy" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
     <span class="menu-wrap">
       <button type="button" class="btn btn-primary" (click)="addMenu = !addMenu; $event.stopPropagation()" aria-haspopup="menu"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add Location<lucide-icon [img]="icons.ChevronDown" [size]="15"></lucide-icon></button>
       <div *ngIf="addMenu" class="menu" role="menu" (click)="$event.stopPropagation()">
@@ -90,6 +92,7 @@
         <button type="button" class="btn btn-outline btn-sm" (click)="tab = 'assets'"><lucide-icon [img]="icons.Box" [size]="16"></lucide-icon>Assign Assets</button>
         <button type="button" class="btn btn-outline btn-sm" (click)="tab = 'geofence'"><lucide-icon [img]="icons.MapIcon" [size]="16"></lucide-icon>Draw / Manage Zone</button>
         <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="clone(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="busy" (click)="toggleStatus(o)"><lucide-icon [img]="icons.Flag" [size]="16"></lucide-icon>{{ o.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
         <button *ngIf="readOnly" type="button" class="btn btn-primary btn-sm" (click)="readOnly = false"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
         <button *ngIf="!readOnly" type="button" class="btn btn-primary btn-sm" [disabled]="busy" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
         <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
@@ -176,7 +179,7 @@
     <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="lm-new" (click)="$event.stopPropagation()">
       <div class="form-head"><h2 id="lm-new" class="grow">Add {{ addDraft.level }}</h2><button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
       <label class="row"><span class="lbl"><em>*</em> Name</span><input class="control" [(ngModel)]="addDraft.name" name="aName" [class.is-invalid]="showErrors && !addDraft.name.trim()" /></label>
-      <label *ngIf="addDraft.level !== 'Site'" class="row"><span class="lbl"><em>*</em> Parent</span><select class="control" [(ngModel)]="addDraft.parent" name="aParent" [class.is-invalid]="showErrors && !addDraft.parent"><option value="" disabled>Select parent</option><option *ngFor="let p of parentOptions(addDraft.level)" [value]="p.code">{{ p.name }}</option></select></label>
+      <label *ngIf="addDraft.level !== 'Site'" class="row"><span class="lbl"><em>*</em> Parent</span><select class="control" [(ngModel)]="addDraft.parent" name="aParent" [class.is-invalid]="showErrors && !addDraft.parent"><option value="" disabled>{{ parentsLoading ? 'Loading…' : addParents.length ? 'Select parent' : 'No location can hold a ' + addDraft.level }}</option><option *ngFor="let p of addParents" [value]="p.code">{{ p.path || p.name || p.code }}{{ p.status === 'Inactive' ? ' (Inactive)' : '' }}</option></select></label>
       <label class="row"><span class="lbl">Type</span><select class="control" [(ngModel)]="addDraft.type" name="aType"><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Department</span><select class="control" [(ngModel)]="addDraft.department" name="aDept"><option *ngFor="let x of departments" [value]="x">{{ x }}</option></select></label>
       <label class="row"><span class="lbl">Area (m²)</span><input type="number" min="0" class="control" [(ngModel)]="addDraft.area" name="aArea" /></label>

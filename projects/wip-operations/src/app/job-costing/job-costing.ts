@@ -20,6 +20,8 @@ import {
   Lock,
   LockOpen,
   Package,
+  Pencil,
+  Plus,
   Recycle,
   RefreshCw,
   RotateCcw,
@@ -28,16 +30,46 @@ import {
   Send,
   TrendingDown,
   TrendingUp,
+  Trash2,
   TriangleAlert,
   Users,
   Wallet,
   X
 } from 'lucide-angular';
+import { Observable } from 'rxjs';
 import { Band, COST_ELEMENTS, CostElement, CostStatus, ELEMENT_SOURCE, JobCalc } from './job-costing.data';
-import { ApiJobCalc, JobCostKpis, JobCostingApiService, costStamp } from './job-costing-api.service';
+import {
+  ApiJobCalc,
+  JobCostKpis,
+  JobCostSummary,
+  JobCostingApiService,
+  SaveCostLineRequest,
+  SaveCostLossRequest,
+  SaveJobCostRequest,
+  costStamp
+} from './job-costing-api.service';
 import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type DrawerTab = 'breakdown' | 'lines' | 'variance';
+
+/** Sheet header form (PUT /api/job-costing/{jobId}). */
+interface SheetForm {
+  period: string;
+  percentComplete: number | null;
+  completedQuantity: number | null;
+  qualityAllowance: number | null;
+  committed: number | null;
+  overheadBasis: string;
+  overheadStandardRate: number | null;
+  overheadActualRate: number | null;
+  overheadPool: string;
+  currency: string;
+}
+
+type CostDialog =
+  | { kind: 'sheet'; jobOrderId: string; code: string; f: SheetForm; start: SheetForm }
+  | { kind: 'line'; jobOrderId: string; code: string; lineId: string; source: string | null; f: SaveCostLineRequest }
+  | { kind: 'loss'; jobOrderId: string; code: string; lossId: string | null; f: SaveCostLossRequest };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -56,9 +88,11 @@ export class JobCosting implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   readonly icons = {
-    Calculator, ChartColumn, ChartLine, Coins, Cog, Download, ExternalLink, Eye, Factory, Info, Layers, Lock, LockOpen, Package,
-    Recycle, RefreshCw, RotateCcw, Scale, Search, Send, TrendingDown, TrendingUp, TriangleAlert, Users, Wallet, X
+    Calculator, ChartColumn, ChartLine, Coins, Cog, Download, ExternalLink, Eye, Factory, Info, Layers, Lock, LockOpen, Package, Pencil, Plus,
+    Recycle, RefreshCw, RotateCcw, Scale, Search, Send, TrendingDown, TrendingUp, Trash2, TriangleAlert, Users, Wallet, X
   };
+  readonly overheadBases = ['Labour hours', 'Machine hours'];
+  readonly lossKinds = ['Rework', 'Scrap'];
 
   readonly elements = COST_ELEMENTS;
   readonly elementSource = ELEMENT_SOURCE;
@@ -84,6 +118,10 @@ export class JobCosting implements OnDestroy {
   readonly search = signal('');
   readonly selected = signal<string | null>(null);
   readonly tab = signal<DrawerTab>('breakdown');
+  /** GET /summary for the work center filter: element totals, band counts and sheet statuses. */
+  readonly summary = signal<JobCostSummary | null>(null);
+  dialog: CostDialog | null = null;
+  showErrors = false;
 
   toast = '';
   toastError = false;
@@ -121,6 +159,7 @@ export class JobCosting implements OnDestroy {
           this.applyLists(list);
           this.costs.set(list);
           this.loading = false;
+          this.loadSummary();
           const code = this.selected();
           if (code) {
             const row = list.find((r) => r.code === code);
@@ -134,6 +173,30 @@ export class JobCosting implements OnDestroy {
           this.error = this.auth.errorMessage(err, 'Could not load job costs.');
         }
       });
+  }
+
+  /** Work center id the API filters by (the screen filters by code). */
+  private wcId(code: string): string {
+    return code ? this.allWorkCenters.find((w) => w.code === code)?.id ?? code : '';
+  }
+
+  /** GET /summary – element totals, band counts and sheet statuses for the work center filter. */
+  loadSummary(): void {
+    this.api
+      .summary(this.wcId(this.fWc()))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (s) => this.summary.set(s),
+        error: (err) => {
+          this.summary.set(null);
+          this.showToast(this.auth.errorMessage(err, 'Could not load the job cost summary.'), true);
+        }
+      });
+  }
+
+  setWc(code: string): void {
+    this.fWc.set(code);
+    this.loadSummary();
   }
 
   /** Work center code of a row (the API gives the job's work center id or code). */
@@ -331,6 +394,7 @@ export class JobCosting implements OnDestroy {
     this.fPeriod.set('');
     this.fBand.set('');
     this.search.set('');
+    this.loadSummary();
   }
 
   view(code: string): void {
@@ -343,21 +407,138 @@ export class JobCosting implements OnDestroy {
     this.selected.set(null);
   }
 
+  /** CSV built by GET /api/job-costing/export with the band, work center and search filters. */
   exportCsv(): void {
-    const head = ['Job', 'Name', 'Template', 'Period', 'Planned Qty', 'Completed Qty', 'UoM', 'Estimated (INR)', 'Actual to date (INR)', 'Committed (INR)', 'Remaining (INR)', 'EAC (INR)', 'Variance (INR)', 'Variance %', 'Cost per unit (INR)', '% Complete', 'Cost status'];
-    const lines = this.rows().map((r) =>
-      [r.code, r.name, r.templateCode, r.c.period, r.plannedQty, r.c.completedQty, r.uom, r.budget.toFixed(2), r.actual.toFixed(2), r.c.committed.toFixed(2), r.remaining.toFixed(2), r.eac.toFixed(2), r.variance.toFixed(2), r.variancePct.toFixed(1), r.cpu === null ? '' : r.cpu.toFixed(2), r.c.pctComplete, r.c.status]
-        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
-        .join(',')
-    );
-    const blob = new Blob([[head.join(','), ...lines].join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'job-costing.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-    this.showToast(`Exported ${lines.length} job cost record(s) to job-costing.csv.`);
+    if (this.busy) return;
+    this.busy = true;
+    this.api
+      .exportCsv({ band: this.fBand(), workCenter: this.wcId(this.fWc()), search: this.search().trim() })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => {
+          this.busy = false;
+          const d = new Date();
+          const name = `job-costing-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.csv`;
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = name;
+          a.click();
+          URL.revokeObjectURL(url);
+          this.showToast(`Exported job costs to ${name}.`);
+        },
+        error: (err) => {
+          this.busy = false;
+          this.showToast(this.auth.errorMessage(err, 'Could not export job costs.'), true);
+        }
+      });
+  }
+
+  // ===== Cost sheet edits (Open sheets only – the API answers 409 otherwise) =====
+
+  editSheet(o: ApiJobCalc): void {
+    const f: SheetForm = {
+      period: o.c.period,
+      percentComplete: o.c.pctComplete,
+      completedQuantity: o.c.completedQty,
+      qualityAllowance: o.c.qualityAllowance,
+      committed: o.c.committed,
+      overheadBasis: o.c.overhead.basis,
+      overheadStandardRate: o.c.overhead.stdRate,
+      overheadActualRate: o.c.overhead.rate,
+      overheadPool: o.c.overhead.pool,
+      currency: o.edit?.currency ?? ''
+    };
+    this.showErrors = false;
+    this.dialog = { kind: 'sheet', jobOrderId: o.jobOrderId, code: o.code, f, start: { ...f } };
+  }
+
+  /** Line of the Cost Lines tab by element and position (same order as the API detail). */
+  lineAt(o: ApiJobCalc, element: CostElement, index: number) {
+    return o.edit?.lines.filter((l) => l.element === element)[index];
+  }
+
+  editLine(o: ApiJobCalc, element: CostElement, index: number): void {
+    const l = this.lineAt(o, element, index);
+    if (!l) return;
+    const { lineId, source, ...f } = l;
+    this.showErrors = false;
+    this.dialog = { kind: 'line', jobOrderId: o.jobOrderId, code: o.code, lineId, source, f: { ...f } };
+  }
+
+  editLoss(o: ApiJobCalc, index: number | null): void {
+    const x = index === null ? undefined : o.edit?.losses[index];
+    if (index !== null && !x) return;
+    this.showErrors = false;
+    this.dialog = {
+      kind: 'loss',
+      jobOrderId: o.jobOrderId,
+      code: o.code,
+      lossId: x?.lossId ?? null,
+      f: x
+        ? { kind: x.kind, reference: x.reference, stage: x.stage, quantity: x.quantity, cost: x.cost, reason: x.reason }
+        : { kind: 'Rework', reference: null, stage: null, quantity: null, cost: null, reason: null }
+    };
+  }
+
+  deleteLoss(o: ApiJobCalc, index: number): void {
+    const x = o.edit?.losses[index];
+    if (!x || this.busy || !confirm(`Delete ${x.kind.toLowerCase()} ${x.reference || ''} from ${o.code}?`)) return;
+    this.save(this.api.deleteLoss(o.jobOrderId, x.lossId), `${x.kind} removed from ${o.code}.`, `Could not delete the ${x.kind.toLowerCase()} entry.`);
+  }
+
+  closeDialog(): void {
+    this.dialog = null;
+  }
+
+  saveDialog(): void {
+    const d = this.dialog;
+    if (!d || this.busy) return;
+    this.showErrors = true;
+    if (d.kind === 'sheet') {
+      const f = d.f;
+      if (f.percentComplete !== null && (f.percentComplete < 0 || f.percentComplete > 100)) return;
+      // Only changed fields are sent – the API keeps every null field as it is.
+      const s = d.start;
+      const pick = <T>(now: T, was: T): T | null => (now === was || now === '' ? null : now);
+      const body: SaveJobCostRequest = {
+        period: pick(f.period.trim(), s.period),
+        percentComplete: pick(f.percentComplete, s.percentComplete),
+        completedQuantity: pick(f.completedQuantity, s.completedQuantity),
+        qualityAllowance: pick(f.qualityAllowance, s.qualityAllowance),
+        committed: pick(f.committed, s.committed),
+        overheadBasis: pick(f.overheadBasis, s.overheadBasis),
+        overheadStandardRate: pick(f.overheadStandardRate, s.overheadStandardRate),
+        overheadActualRate: pick(f.overheadActualRate, s.overheadActualRate),
+        overheadPool: pick(f.overheadPool.trim(), s.overheadPool),
+        currency: pick(f.currency.trim(), s.currency)
+      };
+      this.save(this.api.update(d.jobOrderId, body), `Cost sheet of ${d.code} saved.`, `Could not save the cost sheet of ${d.code}.`);
+    } else if (d.kind === 'line') {
+      if (!d.f.reference?.trim()) return;
+      this.save(this.api.updateLine(d.jobOrderId, d.lineId, { ...d.f, reference: d.f.reference.trim() }), `${d.f.element} line ${d.f.reference.trim()} saved.`, 'Could not save the cost line.');
+    } else {
+      if (d.f.cost === null || d.f.cost < 0) return;
+      const call = d.lossId ? this.api.updateLoss(d.jobOrderId, d.lossId, d.f) : this.api.addLoss(d.jobOrderId, d.f);
+      this.save(call, `${d.f.kind} ${d.lossId ? 'updated' : 'booked'} on ${d.code}.`, `Could not save the ${d.f.kind.toLowerCase()} entry.`);
+    }
+  }
+
+  /** Runs a sheet / line / loss change, then re-reads the list and the open detail (line and loss answers carry no trend). */
+  private save(call: Observable<unknown>, done: string, fail: string): void {
+    this.busy = true;
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.busy = false;
+        this.dialog = null;
+        this.showToast(done);
+        this.load();
+      },
+      error: (err) => {
+        this.busy = false;
+        this.showToast(this.auth.errorMessage(err, fail), true);
+      }
+    });
   }
 
   recalcAll(): void {
@@ -436,7 +617,8 @@ export class JobCosting implements OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    if (this.selected()) this.close();
+    if (this.dialog) this.closeDialog();
+    else if (this.selected()) this.close();
     else this.toast = '';
   }
 

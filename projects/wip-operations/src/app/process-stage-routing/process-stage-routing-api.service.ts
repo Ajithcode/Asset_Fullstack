@@ -248,4 +248,66 @@ export class ProcessStageRoutingApiService {
   remove(id: string): Observable<unknown> {
     return this.http.delete(`${this.base}/${encodeURIComponent(id)}`);
   }
+
+  /** Stage No. and sequence a new stage of the process would get. */
+  nextStageNo(processId: string): Observable<{ stageNo: string; sequence: number }> {
+    return this.http.get<{ stageNo: string; sequence: number }>(`${this.base}/next-stage-no`, { params: new HttpParams().set('processId', processId) });
+  }
+
+  /** Audit trail of a stage, newest first. */
+  history(id: string): Observable<StageHistoryEntry[]> {
+    return this.http.get<{ history: StageHistoryEntry[] | null }>(`${this.base}/${encodeURIComponent(id)}/history`).pipe(map((r) => r?.history ?? []));
+  }
+
+  /** Server CSV (GET /export) of the process's stages with the type / status filters. */
+  exportCsv(f: { processId: string; stageType?: string; status?: string }): Observable<Blob> {
+    let params = new HttpParams().set('sortBy', 'sequence');
+    Object.entries(f).forEach(([k, v]) => {
+      if (v) params = params.set(k, v);
+    });
+    return this.http.get(`${this.base}/export`, { params, responseType: 'blob' });
+  }
+
+  /** PATCH /api/process-stages/{id}/execution: fields left null keep their saved value. */
+  setExecution(id: string, body: StageExecution): Observable<StageExecutionResult> {
+    return this.http.patch<StageExecutionResult>(`${this.base}/${encodeURIComponent(id)}/execution`, body);
+  }
+}
+
+/** Row of GET /api/process-stages/{id}/history (StageHistoryDto) */
+export interface StageHistoryEntry {
+  action: string;
+  notes: string | null;
+  changedBy: string | null;
+  changedAt: string;
+}
+
+/** Body of PATCH /api/process-stages/{id}/execution (StageExecutionRequest) */
+export interface StageExecution {
+  weight: number | null;
+  dependsOn: string[] | null;
+  failAction: string | null;
+  reworkStageNo: string | null;
+  reworkLimit: number | null;
+  workCenterId: string | null;
+  stationId: string | null;
+  expectedEntryZoneId: string | null;
+  expectedExitZoneId: string | null;
+  requiredSkills: string[] | null;
+  requiredPermitTypes: string[] | null;
+  capacity: number | null;
+  minDwellMinutes: number | null;
+  maxDwellMinutes: number | null;
+  maxQueueMinutes: number | null;
+  requiresEvidence: boolean | null;
+  overrideRequiresApproval: boolean | null;
+  startOnEvents: string[] | null;
+  completeOnEvents: string[] | null;
+}
+
+/** Response of the execution PATCH: the stage's shop-floor settings as saved */
+export interface StageExecutionResult extends StageExecution {
+  id: string;
+  stageNo: string;
+  stageName: string;
 }

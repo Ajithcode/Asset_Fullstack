@@ -46,6 +46,17 @@ export interface LocationSummary {
   inactive: number;
 }
 
+/** Row of GET /api/location-masters/parents?level= */
+export interface LocationParent {
+  id: string;
+  code: string;
+  name: string | null;
+  level: string;
+  path: string | null;
+  site: string | null;
+  status: string;
+}
+
 /** Body of POST /api/location-masters and PUT /api/location-masters/{id} (SaveLocationRequest) */
 interface SaveLocationRequest {
   name: string;
@@ -127,6 +138,30 @@ export class LocationManagementApiService {
 
   remove(r: LocationRecord): Observable<unknown> {
     return this.http.delete(`${this.url}/${encodeURIComponent(r.id!)}`);
+  }
+
+  /** Activate / Deactivate (locations below keep their own status). */
+  setStatus(r: LocationRecord, status: LocationStatus): Observable<LocationRecord> {
+    return this.http.patch<LocationDto>(`${this.url}/${encodeURIComponent(r.id!)}/status`, { status }).pipe(map(toRecord));
+  }
+
+  /** Parent dropdown of the Add dialog: the locations a new location of this level may sit under. */
+  parents(level: LocationLevel): Observable<LocationParent[]> {
+    return this.http.get<LocationParent[]>(`${this.url}/parents`, { params: new HttpParams().set('level', level) }).pipe(map((r) => r ?? []));
+  }
+
+  /** The locations an asset is placed at (directly). */
+  byAsset(assetId: string): Observable<LocationRecord[]> {
+    return this.http.get<LocationDto[]>(`${this.url}/asset/${encodeURIComponent(assetId)}`).pipe(map((r) => (r ?? []).map(toRecord)));
+  }
+
+  /** Server CSV (GET /export) with the grid filters. */
+  exportCsv(f: { search?: string; level?: string; site?: string; status?: string }): Observable<Blob> {
+    let params = new HttpParams().set('sortBy', 'locationCode');
+    Object.entries(f).forEach(([k, v]) => {
+      if (v) params = params.set(k, v);
+    });
+    return this.http.get(`${this.url}/export`, { params, responseType: 'blob' });
   }
 
   private body(r: LocationRecord, parentId: string | null): SaveLocationRequest {

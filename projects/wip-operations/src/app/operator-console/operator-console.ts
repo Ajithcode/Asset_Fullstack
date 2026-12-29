@@ -44,8 +44,10 @@ interface StationRun {
   good: number;
   reject: number;
   rework: number;
-  /** Operator checklist (UI only; the API completes the stage) */
+  /** Operator checklist (UI only; the API completes the stage) – used when the stage has no task instances */
   tasks: boolean[];
+  /** Task instances of the current stage from the API (ticked via POST /tasks/{taskId}/complete) */
+  stageTasks: { id: string; name: string; done: boolean; mandatory: boolean }[];
   holdReason: string;
 }
 
@@ -85,7 +87,7 @@ interface JobInfo {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const blankRun = (): StationRun => ({
-  jobId: '', stageNo: null, jobCode: '', stage: '—', status: 'Not Started', planned: 0, good: 0, reject: 0, rework: 0, tasks: [false, false, false, false, false], holdReason: '',
+  jobId: '', stageNo: null, jobCode: '', stage: '—', status: 'Not Started', planned: 0, good: 0, reject: 0, rework: 0, tasks: [false, false, false, false, false], stageTasks: [], holdReason: '',
 });
 
 function runStatus(j: ConsoleJob): RunStatus {
@@ -185,6 +187,7 @@ export class OperatorConsole implements OnDestroy {
     return ['Verify trolley / job number', 'Validate input materials', `Execute ${op}`, 'Record output', 'Confirm stage completion'];
   });
   readonly tasksDone = computed(() => this.current().tasks.filter(Boolean).length);
+  readonly stageTasksDone = computed(() => this.current().stageTasks.filter((t) => t.done).length);
   readonly running = computed(() => this.current().status === 'In Progress');
   readonly onHold = computed(() => this.current().status === 'On Hold');
   readonly draftTotal = computed(() => this.draftGood() + this.draftReject() + this.draftRework());
@@ -310,6 +313,9 @@ export class OperatorConsole implements OnDestroy {
       reject: q.rejected ?? 0,
       rework: q.rework ?? 0,
       tasks: status === 'Stage Complete' ? [true, true, true, true, true] : same ? prev.tasks : [false, false, false, false, false],
+      stageTasks: [...(j.currentStage?.tasks ?? [])]
+        .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+        .map((t) => ({ id: t.id, name: t.taskName, done: !!t.completedAt, mandatory: t.isMandatory !== false })),
       holdReason: status === 'On Hold' ? (same && prev.holdReason) || j.currentStage?.remarks || '' : '',
     });
     this.jobInfo.set({ name: j.jobName, product: j.productName ?? j.productCode ?? '—', batch: j.batchNo ?? '—', externalRef: '' });
@@ -391,6 +397,17 @@ export class OperatorConsole implements OnDestroy {
   }
 
   /* ---------- Tasks ---------- */
+
+  /** Ticks / un-ticks a task instance of the running stage on the server, then reloads the station. */
+  toggleStageTask(t: { id: string; name: string; done: boolean }): void {
+    const r = this.current();
+    if (!this.running() || !r.jobId) return;
+    this.act(
+      this.api.completeTask(r.jobId, t.id, !t.done),
+      t.done ? `${t.name} re-opened.` : `${t.name} done.`,
+      `Could not update ${t.name}.`,
+    );
+  }
 
   toggleTask(i: number): void {
     if (!this.running()) return;
@@ -559,7 +576,9 @@ export class OperatorConsole implements OnDestroy {
   completeStage(): void {
     const r = this.current();
     if (!this.running() || r.stageNo === null) return;
-    const open = this.taskLabels().filter((_, i) => i < 4 && !r.tasks[i]);
+    const open = r.stageTasks.length
+      ? r.stageTasks.filter((t) => t.mandatory && !t.done).map((t) => t.name)
+      : this.taskLabels().filter((_, i) => i < 4 && !r.tasks[i]);
     if (open.length) {
       this.flash(`Finish these tasks first: ${open.join(', ')}.`, true);
       return;
