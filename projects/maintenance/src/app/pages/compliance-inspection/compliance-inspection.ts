@@ -80,7 +80,7 @@ export class ComplianceInspectionPage {
     [...this.inspections()].sort((a, b) => a.due.localeCompare(b.due)).map((i) => ({ ...i, status: this.statusOf(i) }))
   );
   readonly selected = computed(() => this.inspections().find((i) => i.id === this.selectedId()) ?? this.inspections()[0]);
-  readonly passed = computed(() => this.selected().checklist.filter((c) => c.result === 'Pass').length);
+  readonly passed = computed(() => this.selected()?.checklist.filter((c) => c.result === 'Pass').length ?? 0);
 
   readonly counts = computed(() => {
     const total = CI_BASE.total + this.added();

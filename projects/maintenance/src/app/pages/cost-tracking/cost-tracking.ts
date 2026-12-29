@@ -72,7 +72,7 @@ export class CostTrackingPage {
   private readonly ytdShare = computed(() => this.total() / (sum(this.categories.map((c) => sum(this.scope().monthly[c.key]))) || 1));
 
   readonly kpis = computed<Kpi[]>(() => {
-    const t = (k: CostCategoryKey) => this.totals().find((x) => x.key === k)!;
+    const t = (k: CostCategoryKey) => this.totals().find((x) => x.key === k) ?? { cost: 0, prev: 0 }; // categories are empty in api mode
     const delta = (cur: number, prev: number) => (prev ? ((cur - prev) / prev) * 100 : 0);
     const make = (label: string, cur: number, prev: number, icon: LucideIconData, tone: Kpi['tone'], note = ''): Kpi => {
       const d = delta(cur, prev);

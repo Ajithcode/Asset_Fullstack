@@ -53,7 +53,7 @@
           <thead><tr><th>Inspection ID</th><th>Asset / Equipment</th><th>Type</th><th>Due Date</th><th class="center">Status</th></tr></thead>
           <tbody>
             @for (i of upcoming(); track i.id) {
-              <tr class="clickable" [class.selected]="i.id === selected().id" (click)="selectedId.set(i.id)" [title]="i.inspector ? 'Inspector: ' + i.inspector : 'No inspector assigned'">
+              <tr class="clickable" [class.selected]="i.id === selected()?.id" (click)="selectedId.set(i.id)" [title]="i.inspector ? 'Inspector: ' + i.inspector : 'No inspector assigned'">
                 <td class="nowrap">{{ i.id }}</td>
                 <td class="nowrap">{{ i.asset }}</td>
                 <td class="nowrap">{{ i.type }}</td>
@@ -91,37 +91,39 @@
   </div>
 
   <div class="row" style="grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr)">
-    <mk-card [title]="'Inspection Checklist – ' + selected().asset.split(' – ')[0] + ' (' + selected().code + ')'" [icon]="icons.ClipboardCheck">
-      <div card-actions class="inline">
-        <span class="muted">{{ passed() }}/{{ selected().checklist.length }} passed</span>
-        <button type="button" class="btn btn-accent-outline btn-sm" (click)="saveChecklist()">Save Checklist</button>
-      </div>
-      <div class="checklist">
-        <div [class]="'thumb thumb--lg' + (thumbTone[selected().thumb] ? ' thumb--' + thumbTone[selected().thumb] : '')">
-          <lucide-icon [img]="thumbIcons[selected().thumb]" [size]="54" />
+    @if (selected()) {
+      <mk-card [title]="'Inspection Checklist – ' + selected().asset.split(' – ')[0] + ' (' + selected().code + ')'" [icon]="icons.ClipboardCheck">
+        <div card-actions class="inline">
+          <span class="muted">{{ passed() }}/{{ selected().checklist.length }} passed</span>
+          <button type="button" class="btn btn-accent-outline btn-sm" (click)="saveChecklist()">Save Checklist</button>
         </div>
-        <div class="table-scroll grow">
-          <table class="tbl tbl-compact">
-            <thead><tr><th>Checklist Item</th><th class="center">Result</th><th>Remarks</th></tr></thead>
-            <tbody>
-              @for (c of selected().checklist; track $index; let k = $index) {
-                <tr [class.fail]="c.result === 'Fail'">
-                  <td>
-                    <lucide-icon [class]="c.result === 'Pass' ? 't-good' : 't-bad'" [img]="c.result === 'Pass' ? icons.CircleCheck : icons.CircleX" [size]="17" />
-                    {{ c.item }}
-                  </td>
-                  <td class="center">
-                    <button type="button" [class]="'result pill pill--' + (c.result === 'Pass' ? 'green' : 'red')" (click)="toggleResult(k)"
-                      [attr.aria-label]="c.item + ': ' + c.result + '. Click to change'">{{ c.result }}</button>
-                  </td>
-                  <td><input class="remarks" [ngModel]="c.remarks" (ngModelChange)="setRemarks(k, $event)" placeholder="Add remarks" [attr.aria-label]="'Remarks for ' + c.item" /></td>
-                </tr>
-              }
-            </tbody>
-          </table>
+        <div class="checklist">
+          <div [class]="'thumb thumb--lg' + (thumbTone[selected().thumb] ? ' thumb--' + thumbTone[selected().thumb] : '')">
+            <lucide-icon [img]="thumbIcons[selected().thumb]" [size]="54" />
+          </div>
+          <div class="table-scroll grow">
+            <table class="tbl tbl-compact">
+              <thead><tr><th>Checklist Item</th><th class="center">Result</th><th>Remarks</th></tr></thead>
+              <tbody>
+                @for (c of selected().checklist; track $index; let k = $index) {
+                  <tr [class.fail]="c.result === 'Fail'">
+                    <td>
+                      <lucide-icon [class]="c.result === 'Pass' ? 't-good' : 't-bad'" [img]="c.result === 'Pass' ? icons.CircleCheck : icons.CircleX" [size]="17" />
+                      {{ c.item }}
+                    </td>
+                    <td class="center">
+                      <button type="button" [class]="'result pill pill--' + (c.result === 'Pass' ? 'green' : 'red')" (click)="toggleResult(k)"
+                        [attr.aria-label]="c.item + ': ' + c.result + '. Click to change'">{{ c.result }}</button>
+                    </td>
+                    <td><input class="remarks" [ngModel]="c.remarks" (ngModelChange)="setRemarks(k, $event)" placeholder="Add remarks" [attr.aria-label]="'Remarks for ' + c.item" /></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
-    </mk-card>
+      </mk-card>
+    }
 
     <mk-card title="Key Insights" [icon]="icons.ChartColumn">
       <div class="insight-box"><mk-insights [items]="insights()" /></div>
