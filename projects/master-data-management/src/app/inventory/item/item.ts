@@ -96,13 +96,13 @@ export class ItemPage extends ListPage<ItemRecord, Filters, SortKey> {
     return this.uoms.label(r.uom);
   }
 
-  // New items get the next free item code
+  // New items get the next free item code from GET /items/next-code (filled in by the form)
   addNew(): void {
-    this.openAdd({ ...blankItem(), code: this.service.nextCode() });
+    this.openAdd({ ...blankItem(), code: '' });
   }
 
   duplicate(r: ItemRecord): void {
-    this.openAdd({ ...structuredClone(r), code: this.service.nextCode(), name: `${r.name} (Copy)`, partNumber: '', currentStock: 0, status: 'Active' });
+    this.openAdd({ ...structuredClone(r), code: '', name: `${r.name} (Copy)`, partNumber: '', currentStock: 0, status: 'Active' });
   }
 
   onSaved(event: { record: ItemRecord; originalCode: string | null }): void {

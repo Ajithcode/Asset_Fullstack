@@ -2,11 +2,19 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { MasterForm } from '../../../maintenance/form-base';
-import { STANDARD_CATEGORIES, STANDARD_ORGANIZATIONS, blankStandard } from '../../compliance.data';
+import { choices } from '../../../maintenance/mdm-extras';
+import { blankStandard } from '../../compliance.data';
 import { StandardRecord } from '../../compliance.model';
 import { CertificationTypeService, RegulationService, StandardService } from '../../compliance.service';
 
 type Tab = 'basic' | 'details';
+
+/** GET /api/master-data/standards/options (organizations and categories already include the ones in use). */
+interface StandardOptions {
+  organizations: string[];
+  categories: string[];
+  statuses: string[];
+}
 
 const WEB_URL = /^https?:\/\/[^\s.]+\.[^\s]+$/i;
 
@@ -22,12 +30,21 @@ export class StandardForm extends MasterForm<StandardRecord, Tab> {
   private readonly certifications = inject(CertificationTypeService);
   private readonly regulations = inject(RegulationService);
   readonly icons = { X };
-  readonly organizations = STANDARD_ORGANIZATIONS;
-  readonly categories = STANDARD_CATEGORIES;
+  protected override readonly nextCodeResource = 'standards';
+  private readonly options = this.extras.options<StandardOptions>('standards');
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'details', label: 'Details' }
   ];
+
+  /** Organizations and categories from the options API, plus the record's own values. */
+  get organizations(): string[] {
+    return choices(this.options()?.organizations, [this.form?.organization]);
+  }
+
+  get categories(): string[] {
+    return choices(this.options()?.categories, [this.form?.category]);
+  }
 
   protected blank(): StandardRecord {
     return blankStandard();

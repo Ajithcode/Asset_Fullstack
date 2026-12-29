@@ -1,7 +1,8 @@
+import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, concat, map, of, switchMap, tap, toArray, throwError } from 'rxjs';
 import { ApiCodeStore } from '../shared/code-store';
-import { MdmAudit, inSequence } from '../shared/mdm-api';
+import { MDM_API, MdmAudit, inSequence } from '../shared/mdm-api';
 import { ModuleRecord, PermissionRecord, PermissionType, RoleRecord, RoleType, SecurityStatus, UserRecord } from './security.model';
 
 /*
@@ -112,6 +113,7 @@ abstract class SecurityStore<T extends { code: string; name: string; status: Sec
 @Injectable({ providedIn: 'root' })
 export class ModuleService extends SecurityStore<ModuleRecord, ModuleDto> {
   protected readonly resource = 'modules';
+  private readonly http = inject(HttpClient);
 
   constructor() {
     super();
@@ -132,6 +134,13 @@ export class ModuleService extends SecurityStore<ModuleRecord, ModuleDto> {
 
   protected toRequest(r: ModuleRecord): object {
     return { moduleName: r.name, code: r.code, category: r.category, description: r.description, icon: r.icon, status: r.status };
+  }
+
+  /** POST /modules/seed-defaults: adds the standard modules that are missing (existing codes are skipped), then reloads. */
+  seedDefaults(): Observable<{ created: number; skipped: number }> {
+    return this.http
+      .post<{ created: number; skipped: number }>(`${MDM_API}modules/seed-defaults`, this.api.createStamp())
+      .pipe(switchMap((r) => this.load().pipe(map(() => ({ created: r.created, skipped: r.skipped })))));
   }
 }
 

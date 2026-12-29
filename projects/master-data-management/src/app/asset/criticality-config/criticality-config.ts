@@ -107,7 +107,14 @@ export class CriticalityConfigPage implements OnInit {
 
   // ---------------------------------------------------------------- levels
 
+  /** Problems the server finds in the saved ranges (GET ranges/check); empty when they are valid. */
+  savedRangeProblems: string[] = [];
+
   private loadLevels(): void {
+    this.api.checkRanges().subscribe({
+      next: (check) => (this.savedRangeProblems = check.valid ? [] : check.problems),
+      error: () => (this.savedRangeProblems = [])
+    });
     this.api.levels().subscribe({
       next: (list) =>
         (this.levels = list

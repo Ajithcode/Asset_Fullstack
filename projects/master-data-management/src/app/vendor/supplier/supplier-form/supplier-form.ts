@@ -7,10 +7,23 @@ import { CURRENCIES } from '../../../organization/organization/organization.data
 import { nowStamp } from '../../../people/people.data';
 import { BASE_TAB_OF, VendorAddressFields, VendorBasic, VendorDocuments, VendorErrors, cleanVendorBase, validateVendorBase } from '../../vendor-fields/vendor-fields';
 import { VENDOR_COUNTRIES } from '../../vendor.data';
-import { PAYMENT_TERMS, SUPPLIER_CATEGORIES, blankSupplier } from '../supplier.data';
+import { blankSupplier } from '../supplier.data';
 import { SupplierRecord } from '../supplier.model';
 import { SupplierService } from '../supplier.service';
 import { errorsOnStep } from '../../../shared/step-validation';
+import { MdmExtras, choices } from '../../../maintenance/mdm-extras';
+
+/** GET /api/master-data/suppliers/options */
+interface SupplierOptions {
+  categories: string[];
+  paymentTerms: string[];
+  documentTypes: string[];
+  approvalStatuses: string[];
+  badgeColors: string[];
+  statuses: string[];
+  countriesInUse: string[];
+  categoriesInUse: string[];
+}
 
 type FormTab = 'basic' | 'address' | 'products' | 'financial' | 'documents' | 'settings';
 
@@ -33,10 +46,10 @@ export class SupplierForm implements OnChanges {
   readonly assetCategories = inject(CategoryService);
   readonly manufacturers = inject(ManufacturerService);
   readonly icons = { X, Plus, Trash2 };
-  readonly categories = SUPPLIER_CATEGORIES;
+  private readonly extras = inject(MdmExtras);
+  private readonly options = this.extras.options<SupplierOptions>('suppliers');
   readonly countries = VENDOR_COUNTRIES;
   readonly currencies = CURRENCIES;
-  readonly paymentTerms = PAYMENT_TERMS;
   readonly tabs: { id: FormTab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'address', label: 'Address & Contact' },
@@ -58,6 +71,29 @@ export class SupplierForm implements OnChanges {
     this.brandSearch = '';
     this.errors = {};
     this.tab = 'basic';
+    if (!this.original && !this.form.code) this.fillNextCode();
+  }
+
+  /** Fills an empty code on Add from GET /api/master-data/suppliers/next-code, unless the user has typed one meanwhile. */
+  private fillNextCode(): void {
+    const form = this.form;
+    this.extras.nextCode('suppliers').subscribe({
+      next: (code) => {
+        if (this.form === form && !form.code && code) form.code = code;
+      },
+      // Without it the code field just stays empty for the user to fill in
+      error: () => undefined
+    });
+  }
+
+  /** Categories and payment terms from the options API, plus categories in use and the record's own values. */
+  get categories(): string[] {
+    const o = this.options();
+    return choices(o?.categories, o?.categoriesInUse, [this.form?.category]);
+  }
+
+  get paymentTerms(): string[] {
+    return choices(this.options()?.paymentTerms, [this.form?.paymentTerms]);
   }
 
   get isEdit(): boolean {

@@ -1,7 +1,7 @@
 import { toTimeZoneId } from 'shared-ui';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, map, throwError } from 'rxjs';
+import { Observable, catchError, map, of, switchMap, tap, throwError } from 'rxjs';
 import { environment } from 'shared-ui';
 import { CURRENCIES } from '../organization/organization/organization.data';
 import { ApiCodeStore } from '../shared/code-store';
@@ -20,8 +20,22 @@ function statusOf(value: string | null): ConfigStatus {
   return value === 'Inactive' ? 'Inactive' : 'Active';
 }
 
-/** Code-keyed master with a status PATCH. */
+/** Code-keyed master with a status PATCH, plus GET /next-code and GET /options. */
 abstract class ConfigStore<T extends { code: string; name: string }, TDto extends MdmAudit> extends ApiCodeStore<T, TDto> {
+  protected readonly http = inject(HttpClient);
+
+  /** GET /next-code: the next free code in the series (e.g. SYNC-004), for a new record. */
+  nextCode(): Observable<string> {
+    const params = new HttpParams().set('clientId', environment.clientId);
+    return this.http.get<{ code: string }>(`${MDM_API}${this.resource}/next-code`, { params }).pipe(map((r) => r.code));
+  }
+
+  /** GET /options: the form's choice lists. */
+  protected fetchOptions<O>(): Observable<O> {
+    const params = new HttpParams().set('clientId', environment.clientId);
+    return this.http.get<O>(`${MDM_API}${this.resource}/options`, { params });
+  }
+
   setStatus(record: T, status: ConfigStatus): Observable<T> {
     const id = this.idOf(record.code);
     if (!id) return throwError(() => new Error('Record not found.'));
@@ -49,6 +63,13 @@ export class SyncStatusService extends ConfigStore<SyncStatusRecord, SyncStatusD
 
   constructor() {
     super();
+  }
+
+  /** Colour swatches (lower case, as the records are shown) and statuses. */
+  options(): Observable<{ colors: string[]; statuses: string[] }> {
+    return this.fetchOptions<{ colors: string[]; statuses: string[] }>().pipe(
+      map((o) => ({ colors: (o.colors ?? []).map((c) => c.toLowerCase()), statuses: o.statuses ?? [] }))
+    );
   }
 
   protected toRecord(dto: SyncStatusDto): SyncStatusRecord {
@@ -87,6 +108,11 @@ export class ChartTypeService extends ConfigStore<ChartTypeRecord, ChartTypeDto>
     super();
   }
 
+  /** Categories (standard plus ones already in use), built-in previews and statuses. */
+  options(): Observable<{ categories: string[]; previewIcons: string[]; statuses: string[] }> {
+    return this.fetchOptions<{ categories: string[]; previewIcons: string[]; statuses: string[] }>();
+  }
+
   protected toRecord(dto: ChartTypeDto): ChartTypeRecord {
     return {
       code: dto.code,
@@ -119,6 +145,11 @@ export class UpdateSourceService extends ConfigStore<UpdateSourceRecord, UpdateS
 
   constructor() {
     super();
+  }
+
+  /** Source types (standard plus ones already in use) and statuses. */
+  options(): Observable<{ types: string[]; statuses: string[] }> {
+    return this.fetchOptions<{ types: string[]; statuses: string[] }>();
   }
 
   protected toRecord(dto: UpdateSourceDto): UpdateSourceRecord {
@@ -160,6 +191,23 @@ function labelFor(labels: string[], code: string, keyOf: (label: string) => stri
   return labels.find((l) => keyOf(l) === code) ?? code;
 }
 
+/** GET /system-settings/options: General tab choices as stored value + shown label. */
+export interface SettingOption {
+  value: string;
+  label: string;
+}
+
+export interface SettingsOptions {
+  timeZones: SettingOption[];
+  dateFormats: SettingOption[];
+  timeFormats: SettingOption[];
+  languages: SettingOption[];
+  currencies: SettingOption[];
+  recordsPerPage: number[];
+}
+
+type ChoiceKind = 'dateFormats' | 'timeFormats' | 'languages' | 'currencies';
+
 const firstWord = (label: string) => label.split(' ')[0];
 const timeKey = (label: string) => label.replace(/ \(.*$/, '').replace(' ', '');
 
@@ -170,6 +218,28 @@ export class SystemSettingsService {
   private readonly api = inject(MdmApi);
   private settings: SystemSettings = defaultSettings();
   private savedOn = '';
+  private choiceLists: SettingsOptions | null = null;
+
+  /** The General tab choices from the API, once loaded (null until then or if the call failed). */
+  choices(): SettingsOptions | null {
+    return this.choiceLists;
+  }
+
+  /** GET /system-settings/options; a failure leaves the page's own lists in place. */
+  loadOptions(): Observable<SettingsOptions | null> {
+    return this.http.get<SettingsOptions>(`${MDM_API}system-settings/options`).pipe(
+      tap((o) => (this.choiceLists = o)),
+      catchError(() => of(null))
+    );
+  }
+
+  private valueOf(kind: ChoiceKind, label: string): string | undefined {
+    return this.choiceLists?.[kind]?.find((o) => o.label === label)?.value;
+  }
+
+  private labelOf(kind: ChoiceKind, value: string): string | undefined {
+    return this.choiceLists?.[kind]?.find((o) => o.value === value)?.label;
+  }
 
   /** A copy to edit; nothing changes until `save`. */
   draft(): SystemSettings {
@@ -184,10 +254,14 @@ export class SystemSettingsService {
     return this.savedOn;
   }
 
-  /** GET the client's settings; sections never saved come back with the API defaults. */
+  /** GET the choice lists (once), then the client's settings; sections never saved come back with the API defaults. */
   load(): Observable<SystemSettings> {
     const params = new HttpParams().set('clientId', environment.clientId);
-    return this.http.get<SettingsDto>(`${MDM_API}system-settings`, { params }).pipe(map((dto) => this.adopt(dto)));
+    const choices = this.choiceLists ? of(this.choiceLists) : this.loadOptions();
+    return choices.pipe(
+      switchMap(() => this.http.get<SettingsDto>(`${MDM_API}system-settings`, { params })),
+      map((dto) => this.adopt(dto))
+    );
   }
 
   save(settings: SystemSettings): Observable<SystemSettings> {
@@ -200,10 +274,10 @@ export class SystemSettingsService {
         systemName: general.systemName,
         systemUrl: general.systemUrl,
         defaultTimeZone: toTimeZoneId(general.timeZone),
-        dateFormat: firstWord(general.dateFormat),
-        timeFormat: timeKey(general.timeFormat),
-        defaultLanguage: LANGUAGE_CODES[general.language] ?? general.language,
-        defaultCurrency: firstWord(general.currency),
+        dateFormat: this.valueOf('dateFormats', general.dateFormat) ?? firstWord(general.dateFormat),
+        timeFormat: this.valueOf('timeFormats', general.timeFormat) ?? timeKey(general.timeFormat),
+        defaultLanguage: this.valueOf('languages', general.language) ?? LANGUAGE_CODES[general.language] ?? general.language,
+        defaultCurrency: this.valueOf('currencies', general.currency) ?? firstWord(general.currency),
         recordsPerPage: general.recordsPerPage,
         enableAuditLog: general.auditLog,
         allowOfflineMode: general.offlineMode,
@@ -231,17 +305,20 @@ export class SystemSettingsService {
     const defaults = defaultSettings();
     const g = dto.general;
     const timeZone = g.defaultTimeZone;
-    const language = Object.keys(LANGUAGE_CODES).find((name) => LANGUAGE_CODES[name] === g.defaultLanguage) ?? g.defaultLanguage;
+    const language =
+      this.labelOf('languages', g.defaultLanguage) ??
+      Object.keys(LANGUAGE_CODES).find((name) => LANGUAGE_CODES[name] === g.defaultLanguage) ??
+      g.defaultLanguage;
     const settings: SystemSettings = {
       ...defaults,
       general: {
         systemName: g.systemName,
         systemUrl: g.systemUrl ?? '',
         timeZone,
-        dateFormat: labelFor(DATE_FORMATS, g.dateFormat, firstWord),
-        timeFormat: labelFor(TIME_FORMATS, g.timeFormat, timeKey),
+        dateFormat: this.labelOf('dateFormats', g.dateFormat) ?? labelFor(DATE_FORMATS, g.dateFormat, firstWord),
+        timeFormat: this.labelOf('timeFormats', g.timeFormat) ?? labelFor(TIME_FORMATS, g.timeFormat, timeKey),
         language,
-        currency: labelFor(CURRENCIES, g.defaultCurrency, firstWord),
+        currency: this.labelOf('currencies', g.defaultCurrency) ?? labelFor(CURRENCIES, g.defaultCurrency, firstWord),
         recordsPerPage: g.recordsPerPage,
         auditLog: g.enableAuditLog,
         offlineMode: g.allowOfflineMode,

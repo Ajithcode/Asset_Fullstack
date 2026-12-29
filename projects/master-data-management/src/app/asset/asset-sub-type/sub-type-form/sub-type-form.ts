@@ -1,4 +1,6 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, debounceTime, distinctUntilChanged, of, switchMap, catchError } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Trash2, X } from 'lucide-angular';
 import { TRACKING_METHODS, hasRunningNumber, sampleTag } from '../../asset-model/asset-model.data';
@@ -6,7 +8,7 @@ import { MODEL_ICONS, MODEL_ICON_KEYS } from '../../asset-model/asset-model.icon
 import { CUSTOM_FIELD_TYPES, MAINTENANCE_TYPES } from '../../asset-type/asset-type.data';
 import { blankAssetSubType } from '../asset-sub-type.data';
 import { AssetSubTypeRecord } from '../asset-sub-type.model';
-import { AssetSubTypeService } from '../asset-sub-type.service';
+import { AssetSubTypeService, TagSampleDto } from '../asset-sub-type.service';
 import { errorsOnStep } from '../../../shared/step-validation';
 
 /** A new sub type starts with every dropdown empty so the user picks each value. */
@@ -76,6 +78,31 @@ export class SubTypeForm implements OnChanges, OnInit {
   form: AssetSubTypeRecord = newAssetSubType();
   errors: Partial<Record<FieldKey, string>> = {};
   private original: AssetSubTypeRecord | null = null;
+  /** Last GET tag-sample answer for the format being typed. */
+  private tagCheck: TagSampleDto | null = null;
+  private readonly formatChanges = new Subject<string>();
+
+  constructor() {
+    this.formatChanges
+      .pipe(
+        debounceTime(300),
+        distinctUntilChanged(),
+        switchMap((format) => (format ? this.service.tagSample(format).pipe(catchError(() => of(null))) : of(null))),
+        takeUntilDestroyed(inject(DestroyRef))
+      )
+      .subscribe((check) => (this.tagCheck = check));
+  }
+
+  /** Asks the server for the sample and format check of the current tagging format. */
+  checkFormat(): void {
+    this.formatChanges.next(this.form.taggingFormat.trim());
+  }
+
+  /** The server's reason the current format is invalid, if it said so. */
+  get tagProblem(): string | null {
+    const check = this.tagCheck;
+    return check && check.format === this.form.taggingFormat.trim() && !check.isValid ? check.error || 'Invalid tagging format.' : null;
+  }
 
   ngOnInit(): void {
     // Refresh the Asset Type master each time the form opens (stores otherwise load once per session)
@@ -87,6 +114,7 @@ export class SubTypeForm implements OnChanges, OnInit {
     this.form = this.subType ? structuredClone(this.subType) : newAssetSubType();
     this.errors = {};
     this.tab = this.startTab;
+    this.checkFormat();
   }
 
   get isEdit(): boolean {
@@ -94,7 +122,9 @@ export class SubTypeForm implements OnChanges, OnInit {
   }
 
   get sample(): string {
-    return this.form.taggingFormat ? sampleTag(this.form.taggingFormat) : '-';
+    if (!this.form.taggingFormat) return '-';
+    const check = this.tagCheck;
+    return check && check.format === this.form.taggingFormat.trim() && check.isValid ? check.sample : sampleTag(this.form.taggingFormat);
   }
 
   get subcategories(): string[] {
@@ -115,7 +145,10 @@ export class SubTypeForm implements OnChanges, OnInit {
     const prefix = parts[parts.length - 1];
     if (!prefix) return;
     const current = this.form.taggingFormat;
-    if (!current || /^[A-Z0-9]*-\{YY\}-\{0000\}$/.test(current)) this.form.taggingFormat = `${prefix}-{YY}-{0000}`;
+    if (!current || /^[A-Z0-9]*-\{YY\}-\{0000\}$/.test(current)) {
+      this.form.taggingFormat = `${prefix}-{YY}-{0000}`;
+      this.checkFormat();
+    }
   }
 
   addSpec(): void {
@@ -179,6 +212,7 @@ export class SubTypeForm implements OnChanges, OnInit {
     else if (this.service.isCodeTaken(f.code, this.original?.code ?? null)) errors.code = `${f.code.trim()} is already used.`;
     if (!f.taggingFormat.trim()) errors.taggingFormat = 'Enter a tagging format.';
     else if (!hasRunningNumber(f.taggingFormat)) errors.taggingFormat = 'Include a running number, e.g. {0000}.';
+    else if (this.tagProblem) errors.taggingFormat = this.tagProblem;
     const specs = f.specifications.map((s) => s.name.trim().toLowerCase());
     if (specs.some((n) => !n)) errors.specifications = 'Every specification needs a name.';
     else if (new Set(specs).size !== specs.length) errors.specifications = 'Specification names must be unique.';

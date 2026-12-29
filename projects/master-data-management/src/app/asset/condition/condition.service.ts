@@ -39,6 +39,8 @@ interface ConditionDto extends MdmAudit {
 @Injectable({ providedIn: 'root' })
 export class ConditionService extends AssetStore<ConditionRecord, ConditionDto> {
   protected readonly resource = 'conditions';
+  /** GET /api/master-data/conditions/summary feeds the cards above the list. */
+  protected override readonly hasSummary = true;
 
   constructor() {
     super();

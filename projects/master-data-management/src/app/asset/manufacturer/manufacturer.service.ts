@@ -42,6 +42,8 @@ interface ManufacturerDto extends MdmAudit {
 @Injectable({ providedIn: 'root' })
 export class ManufacturerService extends AssetStore<ManufacturerRecord, ManufacturerDto> {
   protected readonly resource = 'manufacturers';
+  /** GET /api/master-data/manufacturers/summary feeds the cards above the list. */
+  protected override readonly hasSummary = true;
 
   constructor() {
     super();

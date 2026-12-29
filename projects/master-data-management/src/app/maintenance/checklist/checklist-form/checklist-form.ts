@@ -2,11 +2,22 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Trash2, X } from 'lucide-angular';
 import { MasterForm } from '../../form-base';
-import { CHECKLIST_CATEGORIES, CHECKLIST_TYPES, RESPONSE_TYPES, blankChecklist } from '../checklist.data';
+import { choices } from '../../mdm-extras';
+import { blankChecklist } from '../checklist.data';
 import { ChecklistRecord, ResponseType } from '../checklist.model';
 import { ChecklistService } from '../checklist.service';
 
 type Tab = 'basic' | 'items';
+
+/** GET /api/master-data/checklists/options */
+interface ChecklistOptions {
+  checklistTypes: string[];
+  categories: string[];
+  responseTypes: ResponseType[];
+  statuses: string[];
+  typesInUse: string[];
+  categoriesInUse: string[];
+}
 
 /** Right-hand "Add / Edit Checklist" panel. */
 @Component({
@@ -18,13 +29,26 @@ type Tab = 'basic' | 'items';
 export class ChecklistForm extends MasterForm<ChecklistRecord, Tab> {
   protected readonly store = inject(ChecklistService);
   readonly icons = { X, Plus, Trash2 };
-  readonly types = CHECKLIST_TYPES;
-  readonly categories = CHECKLIST_CATEGORIES;
-  readonly responseTypes = RESPONSE_TYPES;
+  private readonly options = this.extras.options<ChecklistOptions>('checklists');
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'items', label: 'Checklist Items' }
   ];
+
+  /** Types, categories and response types from the options API, plus values in use and the record's own. */
+  get types(): string[] {
+    const o = this.options();
+    return choices(o?.checklistTypes, o?.typesInUse, [this.form?.checklistType]);
+  }
+
+  get categories(): string[] {
+    const o = this.options();
+    return choices(o?.categories, o?.categoriesInUse, [this.form?.category]);
+  }
+
+  get responseTypes(): ResponseType[] {
+    return choices<ResponseType>(this.options()?.responseTypes, (this.form?.items ?? []).map((i) => i.response));
+  }
 
   protected blank(): ChecklistRecord {
     return blankChecklist();

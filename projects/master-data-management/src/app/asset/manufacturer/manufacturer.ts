@@ -68,6 +68,8 @@ export class ManufacturerPage implements OnInit {
   get stats() {
     const all = this.service.all();
     const active = all.filter((r) => r.status === 'Active').length;
+    const s = this.service.summary();
+    if (s) return { total: s['totalManufacturers'] ?? 0, active: s['active'] ?? 0, inactive: s['inactive'] ?? 0, models: s['assetModels'] ?? 0 };
     return { total: all.length, active, inactive: all.length - active, models: this.models.all().length };
   }
 

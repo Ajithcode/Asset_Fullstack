@@ -94,6 +94,11 @@ export class CriticalityConfigService {
     return this.http.get<LevelDto[]>(`${MDM_API}criticalities`, { params: { clientId: environment.clientId } });
   }
 
+  /** GET /criticalities/ranges/check: whether the saved ranges cover 20-100 without overlaps or gaps. */
+  checkRanges(): Observable<{ valid: boolean; problems: string[] }> {
+    return this.http.get<{ valid: boolean; problems: string[] }>(`${MDM_API}criticalities/ranges/check`, { params: { clientId: environment.clientId } });
+  }
+
   saveRanges(levels: RangeSave[], updatedBy: string): Observable<LevelDto[]> {
     return this.http.put<LevelDto[]>(`${MDM_API}criticalities/ranges`, { levels, updatedBy, clientId: environment.clientId });
   }

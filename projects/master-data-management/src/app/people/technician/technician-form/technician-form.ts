@@ -1,5 +1,6 @@
 import { Component, EventEmitter, Input, OnChanges, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { MdmExtras, choices } from '../../../maintenance/mdm-extras';
 import { Camera, LucideAngularModule, Plus, Trash2, X } from 'lucide-angular';
 import { EmployeeService } from '../../employee/employee.service';
 import { EMAIL, EMPLOYMENT_TYPES, PersonStatus, nowStamp, readPhoto } from '../../people.data';
@@ -48,7 +49,8 @@ export class TechnicianForm implements OnChanges {
   readonly employees = inject(EmployeeService);
   readonly icons = { X, Camera, Plus, Trash2 };
   readonly levels = SKILL_LEVELS;
-  readonly employmentTypes = EMPLOYMENT_TYPES;
+  // GET /technicians/options (the API also accepts Full-Time / Part-Time / Third-Party); the built-in list until it answers
+  private readonly options = inject(MdmExtras).options<{ employmentTypes: string[] }>('technicians');
   readonly statuses: PersonStatus[] = ['Active', 'On Duty', 'On Leave', 'Inactive'];
   readonly tabs: { id: FormTab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
@@ -57,6 +59,11 @@ export class TechnicianForm implements OnChanges {
     { id: 'contact', label: 'Contact' },
     { id: 'settings', label: 'Settings' }
   ];
+
+  /** Employment types the API accepts, plus the record's own value so an edit keeps it. */
+  get employmentTypes(): string[] {
+    return choices(this.options()?.employmentTypes ?? EMPLOYMENT_TYPES, [this.form.employmentType]);
+  }
 
   tab: FormTab = 'basic';
   form: TechnicianRecord = blankTechnician('');
@@ -72,6 +79,20 @@ export class TechnicianForm implements OnChanges {
     this.teamCode = this.originalTeam;
     this.errors = {};
     this.tab = 'basic';
+    this.loadFromApi();
+  }
+
+  /** On Add, the next free ID from GET /technicians/next-id. */
+  private loadFromApi(): void {
+    if (this.mode !== 'add') return;
+    const guess = this.form.id;
+    this.service.fetchNextId().subscribe({
+      next: (id) => {
+        // Only if the user hasn't typed their own ID meanwhile
+        if (id && this.mode === 'add' && this.form.id === guess && !this.service.isIdTaken(id, null)) this.form.id = id;
+      },
+      error: () => undefined
+    });
   }
 
   get isEdit(): boolean {

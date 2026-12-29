@@ -64,6 +64,8 @@ export class CriticalityPage implements OnInit {
   get stats() {
     const all = this.service.all();
     const active = all.filter((r) => r.status === 'Active').length;
+    const s = this.service.summary();
+    if (s) return { total: s['totalCriticalityLevels'] ?? 0, active: s['active'] ?? 0, inactive: s['inactive'] ?? 0, defaults: s['default'] ?? 0 };
     return { total: all.length, active, inactive: all.length - active, defaults: all.filter((r) => r.isDefault).length };
   }
 

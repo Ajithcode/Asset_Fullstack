@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { Observable, map, of, tap } from 'rxjs';
 import { ApiCodeStore } from '../shared/code-store';
 import { MdmAudit, inSequence } from '../shared/mdm-api';
@@ -9,6 +10,21 @@ import { MdmAudit, inSequence } from '../shared/mdm-api';
  */
 export abstract class AssetStore<T extends { code: string; name?: string }, TDto extends MdmAudit> extends ApiCodeStore<T, TDto> {
   private requested = false;
+
+  /** Set by stores whose resource has GET /{resource}/summary (the cards above the list). */
+  protected readonly hasSummary: boolean = false;
+  /** Last GET /{resource}/summary answer; null until it arrives or when the store has none. */
+  readonly summary = signal<Record<string, number> | null>(null);
+
+  /** Reloads the summary cards; a failed call leaves the cards on the loaded list. */
+  refreshSummary(): void {
+    if (!this.hasSummary) return;
+    // list() adds the clientId query the summary endpoints filter by; the answer is one object, not an array
+    (this.api.list<unknown>(`${this.resource}/summary`) as unknown as Observable<Record<string, number>>).subscribe({
+      next: (s) => this.summary.set(s),
+      error: () => this.summary.set(null)
+    });
+  }
 
   /** Reading the list starts the first load, so pages that only look up this master need no setup. */
   override all(): T[] {
@@ -26,7 +42,16 @@ export abstract class AssetStore<T extends { code: string; name?: string }, TDto
   /** Reloads the list; used by the store's own page when it opens. */
   reload(): Observable<T[]> {
     this.requested = true;
+    this.refreshSummary();
     return this.load().pipe(tap({ error: () => (this.requested = false) }));
+  }
+
+  override persist(record: T, originalCode: string | null): Observable<T> {
+    return super.persist(record, originalCode).pipe(tap(() => this.refreshSummary()));
+  }
+
+  override delete(codes: string[]): Observable<unknown> {
+    return super.delete(codes).pipe(tap({ complete: () => this.refreshSummary(), error: () => this.refreshSummary() }));
   }
 
   /** PATCHes only the status, then stores what the server returned. */
@@ -37,6 +62,7 @@ export abstract class AssetStore<T extends { code: string; name?: string }, TDto
       map((dto) => {
         const saved = this.toRecord(dto);
         this.save(saved, record.code);
+        this.refreshSummary();
         return saved;
       })
     );

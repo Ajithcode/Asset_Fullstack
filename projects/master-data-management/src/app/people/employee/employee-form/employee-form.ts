@@ -1,5 +1,6 @@
 import { Component, EventEmitter, Input, OnChanges, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { MdmExtras, choices } from '../../../maintenance/mdm-extras';
 import { Camera, LucideAngularModule, Plus, Trash2, X } from 'lucide-angular';
 import { ACCESS_ROLES, DESIGNATIONS, EMAIL, EMPLOYMENT_TYPES, nowStamp, readPhoto } from '../../people.data';
 import { MasterLookups } from '../../name-lookup';
@@ -47,7 +48,8 @@ export class EmployeeForm implements OnChanges {
   private readonly siteService = inject(SiteService);
   readonly icons = { X, Camera, Plus, Trash2 };
   readonly designations = DESIGNATIONS;
-  readonly employmentTypes = EMPLOYMENT_TYPES;
+  // GET /employees/options (the API also accepts Full-Time / Part-Time); the built-in list until it answers
+  private readonly options = inject(MdmExtras).options<{ employmentTypes: string[] }>('employees');
   readonly accessRoles = ACCESS_ROLES;
   readonly nationalities = NATIONALITIES;
   readonly tabs: { id: FormTab; label: string }[] = [
@@ -57,6 +59,11 @@ export class EmployeeForm implements OnChanges {
     { id: 'skills', label: 'Skills & Certification' },
     { id: 'access', label: 'Access & Settings' }
   ];
+
+  /** Employment types the API accepts, plus the record's own value so an edit keeps it. */
+  get employmentTypes(): string[] {
+    return choices(this.options()?.employmentTypes ?? EMPLOYMENT_TYPES, [this.form.employmentType]);
+  }
 
   tab: FormTab = 'basic';
   form: EmployeeRecord = blankEmployee('');
@@ -68,6 +75,20 @@ export class EmployeeForm implements OnChanges {
     this.form = this.employee ? structuredClone(this.employee) : blankEmployee(this.service.nextId());
     this.errors = {};
     this.tab = 'basic';
+    this.loadFromApi();
+  }
+
+  /** On Add, the next free ID from GET /employees/next-id. */
+  private loadFromApi(): void {
+    if (this.mode !== 'add') return;
+    const guess = this.form.id;
+    this.service.fetchNextId().subscribe({
+      next: (id) => {
+        // Only if the user hasn't typed their own ID meanwhile
+        if (id && this.mode === 'add' && this.form.id === guess && !this.service.isIdTaken(id, null)) this.form.id = id;
+      },
+      error: () => undefined
+    });
   }
 
   // Department names from the departments API, plus the current value so an edit keeps it

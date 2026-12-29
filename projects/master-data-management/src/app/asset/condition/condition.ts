@@ -65,6 +65,8 @@ export class ConditionPage implements OnInit {
   get stats() {
     const all = this.service.all();
     const active = all.filter((r) => r.status === 'Active').length;
+    const s = this.service.summary();
+    if (s) return { total: s['totalConditions'] ?? 0, active: s['active'] ?? 0, inactive: s['inactive'] ?? 0, inUse: s['inUse'] ?? 0, defaults: s['default'] ?? 0 };
     return {
       total: all.length,
       active,

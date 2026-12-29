@@ -30,13 +30,20 @@ export class ChartTypePage extends ListPage<ChartTypeRecord, Filters, SortKey> {
   readonly service = inject(ChartTypeService);
   private readonly settings = inject(SystemSettingsService);
   readonly basePath = MASTER_DATA_BASE_PATH;
-  readonly chartCategories = CHART_CATEGORIES;
+  chartCategories: string[] = CHART_CATEGORIES;
   readonly icons = { ChartColumn, Search, Plus, Ellipsis, ArrowUp, ArrowDown, ChevronLeft, ChevronRight };
   saving = false;
 
   constructor() {
     super({ search: '', category: '', status: '' });
     this.refresh();
+    // Category filter: standard categories plus ones already in use (GET /chart-types/options)
+    this.service.options().subscribe({
+      next: (o) => {
+        if (o.categories?.length) this.chartCategories = o.categories;
+      },
+      error: () => undefined
+    });
   }
 
   /** Loads the list from the API, with the masters it points at. */

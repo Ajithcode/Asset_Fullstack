@@ -23,6 +23,7 @@ export class WarehouseForm extends MasterForm<WarehouseRecord, Tab> {
   private readonly employees = inject(EmployeeService);
   readonly icons = { X };
   readonly countries = VENDOR_COUNTRIES;
+  protected override readonly nextCodeResource = 'warehouses';
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'address', label: 'Address' },

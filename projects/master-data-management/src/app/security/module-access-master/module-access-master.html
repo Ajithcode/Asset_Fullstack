@@ -102,7 +102,16 @@
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="7" class="empty">No modules match these filters.</td></tr>
+              <tr>
+                <td colspan="7" class="empty">
+                  @if (!service.all().length && !service.loading()) {
+                    No modules yet.
+                    <button type="button" class="btn btn--link" [disabled]="seeding" (click)="seedDefaults()">{{ seeding ? 'Loading…' : 'Load the default modules' }}</button>
+                  } @else {
+                    No modules match these filters.
+                  }
+                </td>
+              </tr>
             }
           </tbody>
         </table>

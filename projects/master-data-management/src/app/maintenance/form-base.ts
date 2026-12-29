@@ -1,7 +1,8 @@
-import { Directive, EventEmitter, Input, OnChanges, Output } from '@angular/core';
+import { Directive, EventEmitter, Input, OnChanges, Output, inject } from '@angular/core';
 import { CodeStore } from '../shared/code-store';
 import { nowStamp } from '../people/people.data';
 import { StepOf, errorsOnStep } from '../shared/step-validation';
+import { MdmExtras } from './mdm-extras';
 
 /**
  * Add/edit drawer behaviour shared by the Maintenance masters: copy the record in, check the
@@ -20,6 +21,11 @@ export abstract class MasterForm<T extends { code: string; name: string; created
   form!: T;
   errors: Record<string, string> = {};
   protected original: T | null = null;
+  protected readonly extras = inject(MdmExtras);
+  /** Resource whose GET next-code fills an empty code on Add; null where the server has no next-code. */
+  protected readonly nextCodeResource: string | null = null;
+  /** The code last filled in from next-code, so a change that alters the series can replace it. */
+  protected autoCode: string | null = null;
 
   protected abstract store: CodeStore<T>;
   protected abstract blank(): T;
@@ -29,12 +35,30 @@ export abstract class MasterForm<T extends { code: string; name: string; created
   protected tidy(f: T): T {
     return f;
   }
+  /** Query for next-code (e.g. the priority/severity type). */
+  protected nextCodeQuery(_f: T): Record<string, string> {
+    return {};
+  }
 
   ngOnChanges(): void {
     this.original = this.mode === 'edit' ? this.record : null;
     this.form = this.record ? structuredClone(this.record) : this.blank();
     this.errors = {};
     this.tab = this.tabs[0].id;
+    if (!this.isEdit && !this.form.code) this.fillNextCode();
+  }
+
+  /** Asks the server for the next free code and puts it in the form, unless the user has typed one meanwhile. */
+  protected fillNextCode(): void {
+    if (!this.nextCodeResource) return;
+    const form = this.form;
+    this.extras.nextCode(this.nextCodeResource, this.nextCodeQuery(form)).subscribe({
+      next: (code) => {
+        if (this.form === form && !form.code && code) form.code = this.autoCode = code;
+      },
+      // Without it the code field just stays empty for the user to fill in
+      error: () => undefined
+    });
   }
 
   get isEdit(): boolean {

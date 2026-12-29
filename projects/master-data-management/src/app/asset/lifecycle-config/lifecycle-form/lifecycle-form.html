@@ -89,13 +89,7 @@
         @if (errors.next) { <small class="form-error">{{ errors.next }}</small> }
         <p class="hint">Changing the previous stages updates those stages' allowed next stages when you save.</p>
 
-        <span class="section-title">Applicable Asset Categories</span>
-        <p class="hint">Leave all unselected to apply this stage to every category.</p>
-        <div class="chips" role="group" aria-label="Applicable asset categories">
-          @for (c of categories; track c) {
-            <button type="button" class="chip" [class.on]="has(form.categories, c)" [attr.aria-pressed]="has(form.categories, c)" (click)="toggle('categories', c)">{{ c }}</button>
-          }
-        </div>
+        <!-- Applicable Asset Categories hidden: /api/master-data/asset-lifecycle-stages keeps no category scope, so every stage applies to all categories. Re-enable once the API stores it. -->
       }
 
       @case ('rules') {
@@ -114,12 +108,12 @@
         </div>
         @if (form.approvalRequired) {
           <div class="field" [class.invalid]="errors.approvalWorkflow">
-            <label for="lc-wf"><span class="req">*</span> Approval Workflow</label>
-            <input id="lc-wf" name="approvalWorkflow" list="lc-wf-templates" placeholder="Pick a template or type a name" [(ngModel)]="form.approvalWorkflow" />
+            <label for="lc-wf"><span class="req">*</span> Approver Roles</label>
+            <input id="lc-wf" name="approvalWorkflow" list="lc-wf-templates" placeholder="e.g. Asset Manager, Finance Manager" [(ngModel)]="form.approvalWorkflow" />
             <datalist id="lc-wf-templates">
               @for (w of workflowTemplates; track w) { <option [value]="w"></option> }
             </datalist>
-            @if (errors.approvalWorkflow) { <small>{{ errors.approvalWorkflow }}</small> }
+            @if (errors.approvalWorkflow) { <small>{{ errors.approvalWorkflow }}</small> } @else { <small class="hint">Separate several roles with commas.</small> }
           </div>
         }
 
