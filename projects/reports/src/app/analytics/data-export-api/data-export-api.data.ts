@@ -1,3 +1,4 @@
+import { LIVE } from '../shared/analytics-common';
 import { Dataset, DatasetField, FieldType, Frequency } from './data-export-api.model';
 
 // Data Export / API configuration: field groups and dataset definitions. Export jobs, connections, access logs
@@ -58,7 +59,7 @@ export const FIELD_GROUPS: Record<string, DatasetField[]> = {
 };
 
 /** Dataset definitions (which field groups make up each feed). Row counts, size, refresh time and owner come from the API. */
-const ds = (id: string, name: string, modules: string[], groups: string[]): Dataset => ({ id, name, modules, groups, rows: 0, sizeGb: 0, refreshed: null, owner: '' });
+const ds = (id: string, name: string, modules: string[], groups: string[]): Dataset => ({ id, name, modules, groups, rows: LIVE ? null : 0, sizeGb: LIVE ? null : 0, refreshed: null, owner: '' });
 
 export const DATASETS: Dataset[] = [
   ds('DS-01', 'Assets', ['Assets'], ['Assets']),
@@ -118,4 +119,17 @@ export interface RunStats {
 /** Daily export runs and API volume for the health charts. Empty until the API supplies run history. */
 export function emptyRunStats(): RunStats {
   return { labels: [], success: [], failed: [], apiOk: [], apiFailed: [] };
+}
+
+/** UTC time from the API → Gulf time (UTC+4) as "YYYY-MM-DDTHH:mm" */
+export function gulfStamp(utc: string | null): string | null {
+  if (!utc) return null;
+  const at = new Date(/(Z|[+-]\d{2}:\d{2})$/.test(utc) ? utc : `${utc}Z`).getTime();
+  return new Date(at + 4 * 3_600_000).toISOString().slice(0, 16);
+}
+
+/** 0.0034 TB → "3.4 GB" */
+export function volumeText(tb: number): string {
+  if (tb >= 0.1) return `${tb.toFixed(1)} TB`;
+  return tb >= 0.001 ? `${(tb * 1000).toFixed(1)} GB` : `${(tb * 1_000_000).toFixed(0)} MB`;
 }

@@ -1,5 +1,6 @@
 import { Component, ElementRef, EventEmitter, HostListener, Input, OnChanges, Output, inject } from '@angular/core';
 import { ArrowUpDown, Ellipsis, LucideAngularModule } from 'lucide-angular';
+import { orDash } from '../shared/analytics-api.service';
 import { ReorderItem, Supplier } from './inventory-analytics.data';
 import { SortState, sortBy, toggleSort } from './parts/ra-parts';
 
@@ -35,7 +36,7 @@ const RISK_TONES: Record<string, string> = { High: 'red', Medium: 'orange', Low:
               <td>{{ r.warehouseName }}</td>
               <td class="num">{{ r.available }}</td>
               <td class="num">{{ r.reorderLevel }}</td>
-              <td class="num">{{ r.leadTime }} days</td>
+              <td class="num">{{ r.leadTime === null ? '—' : r.leadTime + ' days' }}</td>
               <td>{{ r.supplier }}</td>
               <td><span class="pill" [attr.data-tone]="tone(r.risk)"><i></i>{{ r.risk }}</span></td>
               <td>
@@ -159,8 +160,8 @@ export class ReorderTable implements OnChanges {
               <td class="muted">{{ i + 1 }}</td>
               <td>{{ s.name }}</td>
               <td class="num">{{ s.items.toLocaleString('en-US') }}</td>
-              <td class="num"><span class="score" [attr.data-tone]="tone(s.onTime, 95)">{{ s.onTime }}%</span></td>
-              <td class="num"><span class="score" [attr.data-tone]="tone(s.fillRate, 92)">{{ s.fillRate }}%</span></td>
+              <td class="num"><span class="score" [attr.data-tone]="tone(s.onTime, 95)">{{ pct(s.onTime) }}</span></td>
+              <td class="num"><span class="score" [attr.data-tone]="tone(s.fillRate, 92)">{{ pct(s.fillRate) }}</span></td>
               <td class="num">{{ s.openPos }}</td>
               <td><button type="button" class="btn btn--sm btn--outline" (click)="view.emit(s)">View</button></td>
             </tr>
@@ -197,8 +198,13 @@ export class SupplierTable implements OnChanges {
     this.visible = sortBy(this.rows, this.sort);
   }
 
+  pct(value: number | null): string {
+    return orDash(value, (v) => `${v}%`);
+  }
+
   /** Green at or above target, orange within 5 points, red below */
-  tone(value: number, target: number): string {
+  tone(value: number | null, target: number): string | null {
+    if (value === null) return null;
     return value >= target ? 'green' : value >= target - 5 ? 'orange' : 'red';
   }
 }

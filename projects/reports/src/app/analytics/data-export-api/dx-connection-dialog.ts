@@ -1,14 +1,16 @@
 import { Component, EventEmitter, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Lock, LucideAngularModule } from 'lucide-angular';
+import { apiMessage } from '../shared/analytics-api.service';
+import { LIVE } from '../shared/analytics-common';
 import { ConnectionType } from './data-export-api.model';
 import { ConnectionForm, DataExportService } from './data-export-api.service';
 
 export const AUTH_METHODS = ['OAuth 2.0 (client credentials)', 'API key', 'Basic', 'Key pair', 'Service principal', 'Personal access token'];
 
 /**
- * Add API Connection. The secret field is write-only: it is validated for presence, handed to the service,
- * which keeps only "a secret is stored", and the form is cleared on close.
+ * Add API Connection. The secret field is write-only: demo mode checks that it is there and drops it. In api mode it is optional
+ * and never leaves the browser, because the service stores no secrets.
  */
 @Component({
   standalone: true,
@@ -65,14 +67,19 @@ export const AUTH_METHODS = ['OAuth 2.0 (client credentials)', 'API key', 'Basic
           </div>
         </div>
         <div class="field" [class.invalid]="submitted && secretError">
-          <label for="dx-con-secret">{{ secretLabel }} <span class="req">*</span></label>
+          <label for="dx-con-secret">{{ secretLabel }} @if (demo) { <span class="req">*</span> } @else { <span class="muted">(optional)</span> }</label>
           <input id="dx-con-secret" name="secret" type="password" [(ngModel)]="form.secret" autocomplete="new-password" />
           <small>
             <lucide-icon [img]="icons.Lock" [size]="11"></lucide-icon>
-            {{ submitted && secretError ? secretError : 'Stored in the secrets vault and never shown again.' }}
+            {{ submitted && secretError ? secretError : secretNote }}
           </small>
         </div>
-        <p class="muted dx-small">DEMO MODE: the connection is simulated and the secret is discarded after saving.</p>
+        @if (demo) {
+          <p class="muted dx-small">DEMO MODE: the connection is simulated and the secret is discarded after saving.</p>
+        }
+        @if (failed) {
+          <p class="dx-error">{{ failed }}</p>
+        }
         <div class="dialog__actions">
           <button type="button" class="btn" (click)="cancel()">Cancel</button>
           <button type="submit" class="btn btn--primary">Add connection</button>
@@ -91,6 +98,11 @@ export class ConnectionDialog {
   readonly authMethods = AUTH_METHODS;
   form: Omit<ConnectionForm, 'type'> & { type: ConnectionType | '' } = { name: '', type: '', baseUrl: 'https://', auth: '', clientId: '', secret: '' };
   submitted = false;
+  readonly demo = !LIVE;
+  readonly secretNote = LIVE ? 'Not needed: connections are checked without signing in, and secrets are not saved.' : 'Stored in the secrets vault and never shown again.';
+  /** Why saving failed */
+  failed = '';
+  private saving = false;
 
   get secretLabel(): string {
     if (this.form.auth === 'Basic') return 'Password';
@@ -121,15 +133,34 @@ export class ConnectionDialog {
   }
 
   get secretError(): string {
+    if (LIVE) return '';
     return this.form.secret.length < 8 ? 'Enter the secret (at least 8 characters).' : '';
   }
 
   save(): void {
     this.submitted = true;
     if (this.nameError || !this.form.type || this.urlError || !this.form.auth || this.secretError) return;
+    if (LIVE) {
+      this.store({ ...this.form, type: this.form.type });
+      return;
+    }
     const con = this.service.addConnection({ ...this.form, type: this.form.type });
     this.form.secret = '';
     this.saved.emit(con.name);
+  }
+
+  private store(form: ConnectionForm): void {
+    if (this.saving) return;
+    this.saving = true;
+    this.failed = '';
+    this.form.secret = '';
+    this.service.storeConnection(form).subscribe({
+      next: (con) => this.saved.emit(con.name),
+      error: (err) => {
+        this.saving = false;
+        this.failed = apiMessage(err, 'Could not add the connection.');
+      }
+    });
   }
 
   cancel(): void {

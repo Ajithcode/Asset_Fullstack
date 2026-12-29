@@ -1,21 +1,28 @@
-import { Component } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
   Award, Bookmark, ClipboardCheck, FileSearch, GitCompareArrows, LucideAngularModule, LucideIconData, RefreshCw, ShieldCheck,
   TriangleAlert, Upload
 } from 'lucide-angular';
-import { AnalyticsPage, exportTable, percent, tablesRequest, isExportAction, withExportFormat, formatOfAction } from '../shared/analytics-common';
+import {
+  AnalyticsApiService, AnalyticsGroup, PageData, PageFiltersDto, filterValue, kpiFigure, optionLabels, orDash, periodQuery
+} from '../shared/analytics-api.service';
+import { LivePage } from '../shared/live-page';
+import { AnalyticsPage, LIVE, exportTable, percent, tablesRequest, isExportAction, withExportFormat, formatOfAction } from '../shared/analytics-common';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, GaugeChart, RA_COLORS } from '../shared/charts';
 import {
   ActionPlan, DetailField, RaActionPlanDialog, RaDetailDialog, RaKpiCard, RaListDialog, RaSaveViewDialog, RaWidget
 } from '../inspection-analytics/kit';
 import {
-  AREA_OPTIONS, CAPA_TARGET, COMPLIANCE_AREAS, CapaAction, ComplianceFinding, ComplianceView, EXPIRY_LABELS, EXPIRY_TYPES,
-  ExpiringItem, LocationRow, REGULATION_OPTIONS, RISK_LEVELS, RiskLevel, SCORE_TARGET, buildComplianceView
+  AREA_OPTIONS, CAPA_TARGET, COMPLIANCE_AREAS, CapaAction, ComplianceFinding, ComplianceView, ComplianceViewDto, EXPIRY_LABELS, EXPIRY_TYPES,
+  ExpiringItem, LocationRow, REGULATION_OPTIONS, RISK_LEVELS, RiskLevel, SCORE_TARGET, buildComplianceView,
+  mapCompliance
 } from './compliance-analytics.data';
 import { ComplianceFindingsTable, ComplianceLocationTable } from './compliance-tables';
 import { ExportMenu } from 'shared-ui';
+
+const GROUP: AnalyticsGroup = 'compliance-analytics';
 
 interface KpiTile {
   key: 'score' | 'findings' | 'expiring' | 'capa' | 'risks';
@@ -72,9 +79,12 @@ const EXPIRY_HEADER = ['ID', 'Item', 'Type', 'Regulation', 'Location', 'Expires'
   styleUrls: ['../shared/analytics-page.css', './compliance-analytics.css']
 })
 export class ComplianceAnalyticsPage extends AnalyticsPage {
+  private readonly api = inject(AnalyticsApiService);
+  private readonly live = LIVE ? new LivePage<ComplianceViewDto>(this.api, GROUP, this, 'compliance analytics') : null;
+  private data: PageData<ComplianceViewDto> | null = null;
   readonly icons = { Bookmark, GitCompareArrows, RefreshCw, Upload };
   readonly areas = AREA_OPTIONS;
-  readonly regulations = REGULATION_OPTIONS;
+  regulations = REGULATION_OPTIONS;
   readonly riskLevels = RISK_LEVELS;
   readonly areaLabels = COMPLIANCE_AREAS;
   readonly expiryLabels = EXPIRY_LABELS;
@@ -100,14 +110,58 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
   detail: DetailSpec | null = null;
   plan: { context: string; title: string; owner: string } | null = null;
   saveOpen = false;
+  /** Lower end of the score and closure axes; lowered when a value is below it */
+  scoreMin = 70;
+  capaMin = 70;
 
   constructor() {
     super();
+    if (LIVE) {
+      this.api.filters<PageFiltersDto>(GROUP).subscribe({
+        next: ({ filters: f }) => {
+          this.organizations = optionLabels('All organizations', f['organization']);
+          this.locations = optionLabels('All locations', f['location']);
+          this.regulations = optionLabels('All regulations', f['regulation']);
+        },
+        error: (err) => console.warn('[compliance-analytics] filters failed', err)
+      });
+    }
     this.apply();
+  }
+
+  override ngOnDestroy(): void {
+    this.live?.stop();
+    super.ngOnDestroy();
+  }
+
+  override refresh(): void {
+    if (!LIVE) super.refresh();
+    else if (!this.refreshing) this.apply();
+  }
+
+  private get filterValues(): Record<string, string | undefined> {
+    return {
+      organization: filterValue(this.organization), location: filterValue(this.location), area: filterValue(this.area),
+      regulation: filterValue(this.regulation), risk: filterValue(this.risk)
+    };
+  }
+
+  private showData(data: PageData<ComplianceViewDto> | null): void {
+    this.data = data;
+    this.show(
+      data
+        ? mapCompliance(data)
+        : { ...buildComplianceView({ period: '', organization: '', location: '', area: '', regulation: '', risk: '' }), score: null, capaRate: null }
+    );
   }
 
   /** Recomputes every widget from the filters. */
   apply(): void {
+    if (this.live) {
+      if (!this.view) this.showData(null);
+      this.live.load({ ...periodQuery(this.period), ...this.filterValues }, false, (data) => this.showData(data));
+      return;
+    }
     const v = buildComplianceView({
       period: this.period,
       organization: this.organization,
@@ -116,9 +170,32 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
       regulation: this.regulation,
       risk: this.risk
     });
+    this.show(v);
+  }
+
+  /** The cards in api mode, each with its change against the previous period. */
+  private liveKpis(): KpiTile[] {
+    const tile = (key: KpiTile['key'], id: string, label: string, goodWhenUp: boolean, icon: LucideIconData, tone: string, format: (v: number) => string = String): KpiTile => {
+      const f = kpiFigure(this.data?.kpis, id);
+      const d = f.delta;
+      return { key, label, value: orDash(f.value, format), delta: d === null ? '' : `${d > 0 ? '+' : ''}${d}%`, up: (d ?? 0) >= 0, good: !d || d > 0 === goodWhenUp, icon, tone };
+    };
+    return [
+      tile('score', 'compliance-score', 'Overall Compliance Score', true, ShieldCheck, 'green', percent),
+      tile('findings', 'open-findings', 'Open Audit Findings', false, FileSearch, 'pink'),
+      tile('expiring', 'expiring', 'Expiring Certifications', false, Award, 'blue'),
+      tile('capa', 'overdue-capa', 'Overdue CAPA Actions', false, ClipboardCheck, 'orange'),
+      tile('risks', 'risks', 'Active Compliance Risks', false, TriangleAlert, 'red')
+    ];
+  }
+
+  private show(v: ComplianceView): void {
     this.view = v;
-    this.kpis = [
-      { key: 'score', label: 'Overall Compliance Score', value: percent(v.score), delta: '', up: true, good: true, icon: ShieldCheck, tone: 'green' },
+    const floor = (values: number[]) => Math.min(70, ...values.filter((x) => Number.isFinite(x)).map((x) => Math.floor(x / 10) * 10));
+    this.scoreMin = floor([...v.scoreSeries.overall, ...v.scoreSeries.regulatory, ...v.scoreSeries.safety, ...v.scoreSeries.environmental, ...v.scoreSeries.previous]);
+    this.capaMin = floor(v.capaSeries);
+    this.kpis = LIVE ? this.liveKpis() : [
+      { key: 'score', label: 'Overall Compliance Score', value: percent(v.score ?? 0), delta: '', up: true, good: true, icon: ShieldCheck, tone: 'green' },
       { key: 'findings', label: 'Open Audit Findings', value: String(v.findings.length), delta: '', up: false, good: true, icon: FileSearch, tone: 'pink' },
       { key: 'expiring', label: 'Expiring Certifications', value: String(v.expiringSoon.length), delta: '', up: true, good: false, icon: Award, tone: 'blue' },
       { key: 'capa', label: 'Overdue CAPA Actions', value: String(v.capaOverdue.length), delta: '', up: false, good: true, icon: ClipboardCheck, tone: 'orange' },
@@ -148,7 +225,7 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
   toggleCompare(): void {
     this.compare = !this.compare;
     this.buildScoreSeries();
-    this.notify(this.compare ? 'Comparing the overall score with the same months of 2025.' : 'Period comparison turned off.');
+    this.notify(this.compare ? LIVE ? 'Comparing the overall score with the same months a year earlier.' : 'Comparing the overall score with the same months of 2025.' : 'Period comparison turned off.');
   }
 
   private buildScoreSeries(): void {
@@ -159,7 +236,7 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
       { name: 'Safety', values: s.safety, color: RA_COLORS.green },
       { name: 'Environmental', values: s.environmental, color: RA_COLORS.orange }
     ];
-    if (this.compare) this.scoreSeries.push({ name: 'Overall (2025)', values: s.previous, color: RA_COLORS.grey, dashed: true });
+    if (this.compare) this.scoreSeries.push({ name: LIVE ? 'Overall (a year earlier)' : 'Overall (2025)', values: s.previous, color: RA_COLORS.grey, dashed: true });
   }
 
   private buildInsights(): void {
@@ -218,7 +295,7 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
   }
 
   get capaDisplay(): string {
-    return percent(this.view.capaRate);
+    return orDash(this.view.capaRate, percent);
   }
 
   // ===== Header actions =====
@@ -230,6 +307,13 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
     );
 
   saveNamedView(name: string): void {
+    if (this.live) {
+      this.live.saveView(name, this.period, this.filterValues, () => {
+        this.saveOpen = false;
+        this.saveView(name);
+      });
+      return;
+    }
     this.saveOpen = false;
     this.saveView(name);
   }
@@ -273,12 +357,12 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
   // ===== Widget exports =====
 
   private monthRows(labels: string[], ...cols: number[][]): (string | number)[][] {
-    return labels.map((l, i) => [l.replace('\n', ' '), ...cols.map((c) => c[i])]);
+    return labels.map((l, i) => [l.replace('\n', ' '), ...cols.map((c) => (Number.isNaN(c[i]) ? '—' : c[i]))]);
   }
 
   exportScore(): void {
     const s = this.view.scoreSeries;
-    exportTable('compliance-score-trend.csv', ['Month', 'Overall %', 'Regulatory %', 'Safety %', 'Environmental %', 'Overall 2025 %'],
+    exportTable('compliance-score-trend.csv', ['Month', 'Overall %', 'Regulatory %', 'Safety %', 'Environmental %', LIVE ? 'Overall a year earlier %' : 'Overall 2025 %'],
       this.monthRows(this.view.labels, s.overall, s.regulatory, s.safety, s.environmental, s.previous));
   }
 
@@ -309,13 +393,13 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
 
   exportLocations(): void {
     exportTable('regulatory-compliance-by-location.csv', ['Location', 'Score %', 'Open Findings', 'Expiring Items (90 days)', 'Risk', 'Status'],
-      this.view.locations.map((r) => [r.site, r.score, r.openFindings, r.expiring, r.risk, r.status]));
+      this.view.locations.map((r) => [r.site, orDash(r.score), r.openFindings, r.expiring, r.risk, r.status]));
   }
 
   // ===== Tables =====
 
   openFinding(row: ComplianceFinding): void {
-    const capa = this.view.capaOpen.find((c) => c.finding.id === row.id);
+    const capa = this.view.capaOpen.find((c) => c.finding?.id === row.id);
     this.detail = {
       title: row.id,
       subtitle: `${row.requirement} · ${row.site}`,
@@ -345,7 +429,7 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
       subtitle: 'Regulatory compliance',
       finding: null,
       fields: [
-        { label: 'Compliance score', value: `${row.score}%` },
+        { label: 'Compliance score', value: orDash(row.score, (x) => `${x}%`) },
         { label: 'Environmental score', value: env ? `${env.score}%` : '—' },
         { label: 'Open findings', value: String(row.openFindings) },
         { label: 'Critical findings', value: String(row.critical) },
@@ -361,7 +445,7 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
     const f = this.detail?.finding;
     if (!f) return;
     this.detail = null;
-    this.plan = { context: `${f.id} · ${f.severity} finding: ${f.requirement} (${f.regulation}, ${f.site}).`, title: `Corrective action for ${f.id}`, owner: f.owner };
+    this.plan = { context: `${f.id} · ${f.severity} finding: ${f.requirement} (${f.regulation}, ${f.site}).`, title: `Corrective action for ${f.id}`, owner: f.owner === '—' ? '' : f.owner };
   }
 
   // ===== Insights =====
@@ -420,7 +504,7 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
   }
 
   private capaRows(rows: CapaAction[]): (string | number)[][] {
-    return rows.map((c) => [c.id, c.title, c.finding.id, c.finding.site, c.owner, c.due, Math.max(0, -c.dueInDays)]);
+    return rows.map((c) => [c.id, c.title, orDash(c.finding?.id), orDash(c.finding?.site), c.owner, c.due, Math.max(0, -c.dueInDays)]);
   }
 
   private expiryRows(rows: ExpiringItem[]): (string | number)[][] {
@@ -428,6 +512,10 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
   }
 
   planSaved(plan: ActionPlan): void {
+    if (this.live) {
+      this.live.savePlan({ ...plan, context: this.plan?.context }, () => (this.plan = null));
+      return;
+    }
     this.plan = null;
     this.notify(`DEMO MODE: action plan “${plan.title}” created for ${plan.owner}, due ${plan.due}.`);
   }

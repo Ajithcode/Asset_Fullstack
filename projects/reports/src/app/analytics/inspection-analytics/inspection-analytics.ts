@@ -6,10 +6,11 @@ import {
   ArrowUp, Bookmark, ChartColumn, CircleCheck, ClipboardList, FileText, GitCompareArrows, LucideAngularModule, LucideIconData,
   RefreshCw, Repeat, ShieldCheck, TriangleAlert, Upload, Wrench
 } from 'lucide-angular';
-import { AnalyticsPage, exportTable, isExportAction, percent, tablesRequest } from '../shared/analytics-common';
+import { AnalyticsPage, LIVE, exportTable, isExportAction, percent, tablesRequest } from '../shared/analytics-common';
 import {
   AnalyticsApiService, AnalyticsGroup, AnalyticsQuery, KpiDto, apiMessage, filterValue, optionLabels, periodQuery, previousQuery, viewDates
 } from '../shared/analytics-api.service';
+import { LivePage } from '../shared/live-page';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, GaugeChart, RA_COLORS } from '../shared/charts';
 import {
   ActionPlan, DetailField, RaActionPlanDialog, RaDetailDialog, RaKpiCard, RaListDialog, RaSaveViewDialog, RaWidget
@@ -86,6 +87,7 @@ const INSIGHT_CARDS: Record<string, { icon: LucideIconData; primary: Insight['pr
 })
 export class InspectionAnalyticsPage extends AnalyticsPage {
   private readonly api = inject(AnalyticsApiService);
+  private readonly live = new LivePage<unknown>(this.api, GROUP, this, 'inspection analytics');
   readonly icons = { ArrowUp, Bookmark, GitCompareArrows, RefreshCw, Upload };
   categories = ['All categories'];
   types = [ALL_INSPECTION_TYPES];
@@ -514,6 +516,10 @@ export class InspectionAnalyticsPage extends AnalyticsPage {
   }
 
   planSaved(plan: ActionPlan): void {
+    if (LIVE) {
+      this.live.savePlan({ ...plan, context: this.plan?.context }, () => (this.plan = null));
+      return;
+    }
     this.plan = null;
     this.notify(`DEMO MODE: action plan “${plan.title}” created for ${plan.owner}, due ${plan.due}.`);
   }

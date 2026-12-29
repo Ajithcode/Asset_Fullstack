@@ -141,7 +141,7 @@ const RISK_RANK: Record<string, number> = { High: 3, Medium: 2, Low: 1 };
               <tr>
                 <td class="muted">{{ i + 1 }}</td>
                 <td>{{ r.site }}</td>
-                <td class="num"><span class="score" [attr.data-tone]="scoreTone(r)">{{ r.score }}%</span></td>
+                <td class="num"><span class="score" [attr.data-tone]="scoreTone(r)">{{ r.score === null ? '—' : r.score + '%' }}</span></td>
                 <td class="num">{{ r.openFindings }}</td>
                 <td class="num">{{ r.expiring }}</td>
                 <td><span class="pill" [attr.data-tone]="riskTone(r)">{{ r.risk }}</span></td>
@@ -194,7 +194,8 @@ export class ComplianceLocationTable implements OnChanges {
     return this.sortKey !== key ? 'none' : this.sortDir === 1 ? 'ascending' : 'descending';
   }
 
-  scoreTone(r: LocationRow): string {
+  scoreTone(r: LocationRow): string | null {
+    if (r.score === null) return null;
     return r.score >= 93 ? 'green' : r.score >= SCORE_TARGET ? 'orange' : 'red';
   }
 
@@ -204,7 +205,7 @@ export class ComplianceLocationTable implements OnChanges {
 
   private applySort(): void {
     const key = this.sortKey;
-    const value = (r: LocationRow): string | number => (key === 'risk' ? RISK_RANK[r.risk] : r[key]);
+    const value = (r: LocationRow): string | number => (key === 'risk' ? RISK_RANK[r.risk] : (r[key] ?? -1));
     this.sorted = [...this.rows].sort((a, b) => compare(value(a), value(b), this.sortDir));
   }
 }

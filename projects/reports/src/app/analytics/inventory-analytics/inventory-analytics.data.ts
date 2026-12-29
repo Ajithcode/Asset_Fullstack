@@ -1,8 +1,9 @@
+import { PageData, axisLabels, orDash } from '../shared/analytics-api.service';
 import { RA_COLORS } from '../shared/charts/chart-utils';
 import { PeriodWindow, periodWindow, siteInScope, sumOf } from './parts/ra-parts';
 
-// Inventory analytics: warehouses, stores, item rows, suppliers and the monthly value / unit series come from the
-// inventory API. No data source is wired yet, so everything starts empty and each widget shows its empty state.
+// Inventory analytics: in api mode the view comes from api/inventory-analytics (mapInventory); in demo mode everything
+// is empty and each widget shows its empty state. null means nothing is recorded, shown as "—".
 
 export const INV_CATEGORIES = ['Spare Parts', 'Consumables', 'Tools', 'Safety & PPE', 'Raw Materials'];
 export const INV_CATEGORY_COLORS = [RA_COLORS.purple, RA_COLORS.blue, RA_COLORS.orange, RA_COLORS.pink, RA_COLORS.green];
@@ -14,9 +15,9 @@ export interface Warehouse {
   site: string;
   /** Share of group stock held here */
   share: number;
-  utilization: number;
-  accuracy: number;
-  turnover: number;
+  utilization: number | null;
+  accuracy: number | null;
+  turnover: number | null;
   belowReorder: number;
   keeper: string;
 }
@@ -36,6 +37,8 @@ export const STORES: Store[] = [];
 export type Risk = 'High' | 'Medium' | 'Low';
 
 export interface ReorderItem {
+  itemId?: string;
+  reorderLevelId?: string | null;
   code: string;
   name: string;
   category: string;
@@ -45,9 +48,9 @@ export interface ReorderItem {
   site: string;
   available: number;
   reorderLevel: number;
-  leadTime: number;
+  leadTime: number | null;
   supplier: string;
-  daysCover: number;
+  daysCover: number | null;
   risk: Risk;
   /** Rank for sorting by risk (High first) */
   riskRank: number;
@@ -64,7 +67,7 @@ export interface SlowItem {
   site: string;
   quantity: number;
   value: number;
-  daysSinceIssue: number;
+  daysSinceIssue: number | null;
 }
 
 /** Items below reorder level */
@@ -77,8 +80,8 @@ export interface Supplier {
   name: string;
   category: string;
   items: number;
-  onTime: number;
-  fillRate: number;
+  onTime: number | null;
+  fillRate: number | null;
   openPos: number;
 }
 
@@ -101,9 +104,9 @@ export interface InventoryView {
   hasScope: boolean;
   totalValue: number;
   stockItems: number;
-  turnover: number;
-  belowReorder: number;
-  accuracy: number;
+  turnover: number | null;
+  belowReorder: number | null;
+  accuracy: number | null;
   opening: number[];
   receipts: number[];
   issues: number[];
@@ -129,9 +132,9 @@ export const ALL_STORES = 'All stores / bins';
 export const ALL_CATEGORIES = 'All categories';
 export const ALL_STATUSES = 'All stock status';
 
-function weighted(list: Warehouse[], pick: (w: Warehouse) => number): number {
+function weighted(list: Warehouse[], pick: (w: Warehouse) => number | null): number {
   const total = sumOf(list.map((w) => w.share));
-  return total ? sumOf(list.map((w) => w.share * pick(w))) / total : 0;
+  return total ? sumOf(list.map((w) => w.share * (pick(w) ?? 0))) / total : 0;
 }
 
 export function buildInventoryView(f: InventoryFilters): InventoryView {
@@ -175,7 +178,67 @@ export function buildInventoryView(f: InventoryFilters): InventoryView {
     reorderItems,
     slowItems,
     slowValue: sumOf(slowItems.map((x) => x.value)),
-    criticalAtRisk: reorderItems.filter((x) => x.critical && x.daysCover < 7),
+    criticalAtRisk: reorderItems.filter((x) => x.critical && x.daysCover !== null && x.daysCover < 7),
     suppliers
+  };
+}
+
+// ===== API =====
+
+type Nullable<T, K extends keyof T> = Omit<T, K> & { [P in K]: T[P] | null };
+
+/** `view` of GET api/inventory-analytics/overview */
+export interface InventoryViewDto {
+  labels: string[];
+  hasScope: boolean;
+  totalValue: number;
+  stockItems: number;
+  turnover: number | null;
+  belowReorder: number | null;
+  accuracy: number | null;
+  opening: number[];
+  receipts: number[];
+  issues: number[];
+  closing: number[];
+  categories: string[];
+  categoryStacks: number[][];
+  statuses: string[];
+  statusCounts: number[];
+  consumption: { name: string; values: number[] }[];
+  warehouses: Nullable<Warehouse, 'site' | 'share' | 'keeper'>[];
+  reorderItems: Nullable<ReorderItem, 'warehouse' | 'warehouseName' | 'store' | 'site' | 'supplier'>[];
+  slowItems: Nullable<SlowItem, 'warehouseName' | 'store' | 'site'>[];
+  slowValue: number;
+  criticalAtRisk: InventoryViewDto['reorderItems'];
+  suppliers: Nullable<Supplier, 'category'>[];
+}
+
+/** `lookups` of GET api/inventory-analytics/filters */
+export interface InventoryLookupsDto {
+  warehouses: { code: string; name: string; site: string | null; organization: string | null }[];
+  stores: { code: string; name: string; warehouse: string }[];
+}
+
+const MORE_COLORS = [RA_COLORS.teal, RA_COLORS.violet, RA_COLORS.sky, RA_COLORS.red, RA_COLORS.grey, RA_COLORS.lavender];
+
+export function mapInventory(d: PageData<InventoryViewDto>, period: string): InventoryView {
+  const v = d.view;
+  const reorder = (r: InventoryViewDto['reorderItems'][number]): ReorderItem => ({
+    ...r, warehouse: r.warehouse ?? '', warehouseName: orDash(r.warehouseName), store: orDash(r.store), site: orDash(r.site), supplier: orDash(r.supplier)
+  });
+  let extra = 0;
+  return {
+    ...v,
+    window: { ...periodWindow(period), labels: axisLabels(v.labels) },
+    categoryColors: v.categories.map((name) => {
+      const known = INV_CATEGORIES.indexOf(name);
+      return known >= 0 ? INV_CATEGORY_COLORS[known] : MORE_COLORS[extra++ % MORE_COLORS.length];
+    }),
+    statusColors: v.statuses.map((s) => STOCK_STATUS_COLORS[STOCK_STATUSES.indexOf(s)] ?? RA_COLORS.grey),
+    warehouses: v.warehouses.map((w) => ({ ...w, site: orDash(w.site), share: w.share ?? 0, keeper: orDash(w.keeper) })),
+    reorderItems: v.reorderItems.map(reorder),
+    slowItems: v.slowItems.map((x) => ({ ...x, warehouseName: orDash(x.warehouseName), store: orDash(x.store), site: orDash(x.site) })),
+    criticalAtRisk: v.criticalAtRisk.map(reorder),
+    suppliers: v.suppliers.map((x) => ({ ...x, category: orDash(x.category) }))
   };
 }

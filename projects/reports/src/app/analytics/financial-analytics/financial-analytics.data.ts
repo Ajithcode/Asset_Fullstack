@@ -1,9 +1,10 @@
+import { PageData, axisLabels, orDash } from '../shared/analytics-api.service';
 import { RA_CATEGORIES, money } from '../shared/analytics-common';
 import { RA_COLORS } from '../shared/charts/chart-utils';
 import { PeriodWindow, periodWindow, siteInScope, sumOf } from '../inventory-analytics/parts/ra-parts';
 
-// Financial analytics: site cost splits, monthly TCO series, cost centers, asset costs, CAPEX requests and disposal
-// candidates come from the finance system. No data source is wired yet, so everything starts empty.
+// Financial analytics: in api mode the view comes from api/financial-analytics (mapFinancial); in demo mode everything
+// is empty. null means nothing is recorded, shown as "—".
 // Amounts are held in AED and converted for display.
 
 export type Currency = 'AED' | 'USD' | 'SAR';
@@ -61,11 +62,11 @@ export interface CostAsset {
   maintenance: number;
   depreciation: number;
   tco: number;
-  hours: number;
-  costPerHour: number;
+  hours: number | null;
+  costPerHour: number | null;
   /** Expected lifecycle cost to date */
-  plannedTco: number;
-  lifecyclePct: number;
+  plannedTco: number | null;
+  lifecyclePct: number | null;
 }
 
 export const COST_ASSETS: CostAsset[] = [];
@@ -88,7 +89,7 @@ export interface DisposalCandidate {
   name: string;
   category: string;
   site: string;
-  utilization: number;
+  utilization: number | null;
   recoverable: number;
 }
 
@@ -121,8 +122,9 @@ export interface CostCenterRow {
   budget: number;
   actual: number;
   variance: number;
-  utilization: number;
-  status: 'Over Budget' | 'At Risk' | 'On Track';
+  /** null when the cost center has no budget */
+  utilization: number | null;
+  status: 'Over Budget' | 'At Risk' | 'On Track' | 'No Budget';
 }
 
 export interface CategoryCost {
@@ -138,7 +140,7 @@ export interface FinancialView {
   totalAssetValue: number;
   maintenance: number;
   capex: number;
-  opex: number;
+  opex: number | null;
   netBookValue: number;
   tco: number[][];
   tcoCumulative: number[];
@@ -205,5 +207,28 @@ export function buildFinancialView(f: FinancialFilters): FinancialView {
     assets: COST_ASSETS.filter(assetInScope),
     capexRequests: CAPEX_REQUESTS.filter(assetInScope),
     disposals: DISPOSAL_CANDIDATES.filter(assetInScope)
+  };
+}
+
+// ===== API =====
+
+type Nullable<T, K extends keyof T> = Omit<T, K> & { [P in K]: T[P] | null };
+
+/** `view` of GET api/financial-analytics/overview; all amounts in AED */
+export interface FinancialViewDto extends Omit<FinancialView, 'window' | 'categoryCosts' | 'assets' | 'disposals'> {
+  labels: string[];
+  categoryCosts: { name: string; value: number }[];
+  assets: Nullable<CostAsset, 'category' | 'site'>[];
+  disposals: Nullable<DisposalCandidate, 'category' | 'site'>[];
+}
+
+export function mapFinancial(d: PageData<FinancialViewDto>, period: string): FinancialView {
+  const v = d.view;
+  return {
+    ...v,
+    window: { ...periodWindow(period), labels: axisLabels(v.labels) },
+    categoryCosts: v.categoryCosts.map((c, i) => ({ ...c, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length] })),
+    assets: v.assets.map((a) => ({ ...a, category: orDash(a.category), site: orDash(a.site) })),
+    disposals: v.disposals.map((x) => ({ ...x, category: orDash(x.category), site: orDash(x.site) }))
   };
 }

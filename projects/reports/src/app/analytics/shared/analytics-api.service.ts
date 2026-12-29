@@ -1,13 +1,15 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
-import { Observable, catchError, forkJoin, map, of, switchMap } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of, switchMap, throwError } from 'rxjs';
 import { AuthService, environment } from 'shared-ui';
-import { CURRENT_USER, RA_PERIODS } from './analytics-common';
+import { CURRENT_USER, LIVE, RA_PERIODS, RA_USERS } from './analytics-common';
 
 // Report Analytics service (port 5480): the analytics pages that share the options / filters / views / overview / export
 // endpoint shape. Paths: {reportAnalyticsApiUrl}api/{group}/...
 
-export type AnalyticsGroup = 'asset-performance' | 'maintenance-analytics' | 'inspection-analytics' | 'production-analytics';
+export type AnalyticsGroup =
+  | 'asset-performance' | 'maintenance-analytics' | 'inspection-analytics' | 'production-analytics'
+  | 'inventory-analytics' | 'financial-analytics' | 'compliance-analytics' | 'iot-utilization-analytics' | 'predictive-analytics' | 'kpi-dashboard';
 
 export type QueryValue = string | number | boolean | null | undefined;
 export type AnalyticsQuery = Record<string, QueryValue>;
@@ -176,6 +178,75 @@ export function monthLabels(s: SeriesDto | null | undefined): string[] {
   return (s?.categories ?? []).map((c) => c.replace(' ', '\n'));
 }
 
+// ---------------------------------------------------------------- pages whose overview is { kpis, view }
+
+export interface PageKpiDto {
+  key: string;
+  label: string;
+  data: KpiDto;
+}
+
+/** One load of a page: its figures and view, plus the same view for the period before when comparing. */
+export interface PageData<V> {
+  period: PeriodDto;
+  kpis: PageKpiDto[];
+  view: V;
+  compareView: V | null;
+}
+
+/** GET api/{group}/filters of these pages. */
+export interface PageFiltersDto<L = null> {
+  datePresets: string[];
+  filters: Record<string, string[]>;
+  lookups: L;
+}
+
+/** A headline figure as the cards show it; null means nothing is recorded, which reads "—" and never 0. */
+export interface KpiFigure {
+  value: number | null;
+  previous: number | null;
+  delta: number | null;
+}
+
+export function kpiFigure(kpis: PageKpiDto[] | null | undefined, key: string): KpiFigure {
+  const d = kpis?.find((k) => k.key === key)?.data;
+  return { value: d?.value ?? null, previous: d?.previousValue ?? null, delta: typeof d?.change === 'number' ? Math.round(d.change * 10) / 10 : null };
+}
+
+/** `format(value)`, or "—" when there is no value. */
+export function orDash<T>(value: T | null | undefined, format: (v: T) => string = String): string {
+  return value === null || value === undefined || value === '' ? '—' : format(value);
+}
+
+/** Chart values: a point without a value is left out of a line (NaN) instead of being drawn as 0. */
+export const chartValues = (values: (number | null)[] | null | undefined): number[] => (values ?? []).map((v) => v ?? NaN);
+
+/** "Jan 2026" → "Jan\n2026" for the chart axis; other labels stay on one line. */
+export const axisLabels = (labels: string[] | null | undefined): string[] => (labels ?? []).map((l) => l.replace(/^([A-Za-z]{3}) (\d{4})$/, '$1\n$2'));
+
+/** Create Action Plan (POST api/analytics-action-plans). */
+export interface ActionPlanInput {
+  title: string;
+  owner: string;
+  due: string;
+  priority: string;
+  notes?: string;
+  context?: string;
+}
+
+/** A stock row to order: from a warehouse's reorder level when it has one, else the item itself. */
+export interface PurchaseLine {
+  itemId: string;
+  reorderLevelId: string | null;
+  quantity: number;
+}
+
+export interface PurchaseResult {
+  requestNumbers: string[];
+  /** Rows left out because they already have an open request */
+  skipped: number;
+}
+
 /** User-facing message for a failed request. */
 export function apiMessage(err: unknown, fallback: string): string {
   if (!(err instanceof HttpErrorResponse)) return fallback;
@@ -250,6 +321,69 @@ export class AnalyticsApiService {
       tenantId: environment.tenantId,
       clientId: environment.clientId
     });
+  }
+
+  /** The page's overview, or its comparison with the period before. */
+  page<V>(group: AnalyticsGroup, query: AnalyticsQuery, compare = false): Observable<PageData<V>> {
+    return this.get<PageData<V>>(group, compare ? 'compare-periods' : 'overview', query).pipe(map((r) => ({ ...r, compareView: r.compareView ?? null })));
+  }
+
+  private peopleLoaded = false;
+
+  /** Fills the owner dropdowns (RA_USERS) with the company's active users. */
+  loadPeople(): void {
+    if (!LIVE || this.peopleLoaded) return;
+    this.peopleLoaded = true;
+    this.http.get<{ owners: string[] }>(`${this.base}analytics-action-plans/options`).subscribe({
+      next: (o) => RA_USERS.splice(0, RA_USERS.length, ...o.owners),
+      error: (err) => {
+        this.peopleLoaded = false;
+        console.warn('[reports-analytics] people failed', err);
+      }
+    });
+  }
+
+  /** Saves an action plan; the result carries its reference (AP-2026-00001). */
+  createActionPlan(page: string, plan: ActionPlanInput): Observable<{ planId: string }> {
+    return this.http.post<{ planId: string }>(`${this.base}analytics-action-plans`, { page, ...plan });
+  }
+
+  /** Raises purchase requests in Inventory. Rows that already have an open request are left out, so nothing is ordered twice. */
+  createPurchaseRequests(lines: PurchaseLine[], requiredBy: string, remarks: string): Observable<PurchaseResult> {
+    const root = `${environment.inventoryApiUrl}api/inventory/`;
+    const levels = lines.filter((l) => l.reorderLevelId);
+    const items = lines.filter((l) => !l.reorderLevelId);
+    const quantities = (rows: PurchaseLine[], id: (l: PurchaseLine) => string) => Object.fromEntries(rows.map((l) => [id(l), l.quantity]));
+    const byLevel = (rows: PurchaseLine[], skipped: number): Observable<PurchaseResult> =>
+      this.http
+        .post<{ requestNumber: string }>(`${root}minimum-reorder-level/purchase-requests`, {
+          reorderLevelIds: rows.map((l) => l.reorderLevelId), quantities: quantities(rows, (l) => l.reorderLevelId as string), requiredBy, remarks
+        })
+        .pipe(
+          map((r) => ({ requestNumbers: [r.requestNumber], skipped })),
+          catchError((err: HttpErrorResponse) => {
+            const taken: unknown = err.status === 409 ? err.error?.detail : null;
+            const rest = Array.isArray(taken) ? rows.filter((l) => !taken.includes(l.reorderLevelId)) : [];
+            return rest.length && rest.length < rows.length ? byLevel(rest, skipped + rows.length - rest.length) : throwError(() => err);
+          })
+        );
+    const byItem = () =>
+      this.http
+        .post<{ requestNumber: string }[]>(`${root}spare-parts/purchase-requests`, {
+          itemIds: items.map((l) => l.itemId), quantities: quantities(items, (l) => l.itemId), remarks: [`Needed by ${requiredBy}`, remarks].filter(Boolean).join('. ')
+        })
+        .pipe(map((rows) => ({ requestNumbers: [...new Set(rows.map((r) => r.requestNumber))], skipped: 0 })));
+    if (!levels.length) return byItem();
+    if (!items.length) return byLevel(levels, 0);
+    return byLevel(levels, 0).pipe(
+      switchMap((a) =>
+        byItem().pipe(
+          map((b) => ({ requestNumbers: [...a.requestNumbers, ...b.requestNumbers], skipped: a.skipped })),
+          // The first request exists by now: say so instead of reporting that everything failed
+          catchError(() => of({ requestNumbers: a.requestNumbers, skipped: a.skipped + items.length }))
+        )
+      )
+    );
   }
 
   /** Names work orders can be assigned to: Maintenance technicians plus technicians already assigned on work orders. */

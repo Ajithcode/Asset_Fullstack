@@ -70,7 +70,7 @@
     <ra-c-widget class="span-2" title="Budget vs Actual Spend" info="Budget phased to the period vs actual spend per cost center; the line is the variance in %" (exportCsv)="exportBudget()">
       @if (budgetLabels.length) {
         <ra-cartesian-chart [labels]="budgetLabels" [series]="budgetSeries" kind="bar" [height]="240" [yTitle]="costAxisTitle"
-          [rightMin]="-40" [rightMax]="20" [rightFormat]="pctFormat" ariaLabel="Budget vs actual spend" />
+          [rightMin]="varianceMin" [rightMax]="varianceMax" [rightFormat]="pctFormat" ariaLabel="Budget vs actual spend" />
       } @else {
         <p class="empty">No cost centers for the current filters.</p>
       }
@@ -91,7 +91,7 @@
 
     <ra-c-widget class="span-2" title="Budget Utilization" info="Actual spend as a share of budget for the selected cost centers" (exportCsv)="exportUtilization()">
       <div class="raf-budget">
-        <ra-gauge-chart [value]="budgetUtilization" [display]="budgetUtilization + '%'" caption="Budget Utilization" [target]="budgetTarget"
+        <ra-gauge-chart [value]="budgetUtilization" [display]="budgetText" caption="Budget Utilization" [target]="budgetTarget"
           [color]="gaugeColor" [size]="190" />
         <div class="mini-stats raf-budget__stats">
           <div class="mini-stat">

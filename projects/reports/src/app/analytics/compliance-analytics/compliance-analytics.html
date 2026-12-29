@@ -79,7 +79,7 @@
 <div class="ra-layout">
   <div class="widgets">
     <app-ra-widget class="span-2" title="Compliance Score Trend" info="Monthly compliance score overall and for regulatory, safety and environmental obligations" (exportCsv)="exportScore()">
-      <ra-cartesian-chart [labels]="view.labels" [series]="scoreSeries" kind="line" [height]="230" [min]="70" [max]="100" [format]="percentFormat"
+      <ra-cartesian-chart [labels]="view.labels" [series]="scoreSeries" kind="line" [height]="230" [min]="scoreMin" [max]="100" [format]="percentFormat"
         yTitle="Compliance Score (%)" ariaLabel="Compliance score trend" />
     </app-ra-widget>
 
@@ -104,7 +104,7 @@
           <div class="mini-stat"><div><span>Open</span><strong class="ca-bad">{{ view.capaOpen.length }}</strong></div></div>
         </div>
       </div>
-      <ra-cartesian-chart [labels]="view.labels" [series]="capaSeries" kind="line" [height]="120" [min]="70" [max]="100" [format]="percentFormat" [legend]="false" ariaLabel="CAPA closure trend" />
+      <ra-cartesian-chart [labels]="view.labels" [series]="capaSeries" kind="line" [height]="120" [min]="capaMin" [max]="100" [format]="percentFormat" [legend]="false" ariaLabel="CAPA closure trend" />
     </app-ra-widget>
 
     <app-ra-widget class="span-2" title="Permit & Certification Expiry" info="Permits, certifications and licences by expiry month (next 10 months)" (exportCsv)="exportExpiry()">

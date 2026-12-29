@@ -1,6 +1,6 @@
 import { Component, EventEmitter, HostListener, Input, OnInit, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RA_PEOPLE } from '../shared/analytics-common';
+import { LIVE, RA_USERS } from '../shared/analytics-common';
 import { KPI_MODULES, KPI_UNITS, KpiDef, KpiDirection, KpiModule, KpiUnit } from './kpi-dashboard.data';
 
 export interface KpiFormValue {
@@ -72,7 +72,7 @@ export interface KpiFormValue {
             @if (tried && !form.owner) { <small>Choose an owner.</small> }
           </div>
         </div>
-        <p class="muted rak-demo">DEMO MODE: KPIs are kept for this session only.</p>
+        @if (demo) { <p class="muted rak-demo">DEMO MODE: KPIs are kept for this session only.</p> }
         <div class="dialog__actions">
           <button type="button" class="btn" (click)="closed.emit()">Cancel</button>
           <button type="submit" class="btn btn--primary">{{ editing ? 'Save changes' : 'Create KPI' }}</button>
@@ -91,7 +91,7 @@ export class KpiFormDialog implements OnInit {
     { value: 'x', label: 'Ratio (x)' },
     { value: 'hrs', label: 'Hours' }
   ];
-  readonly people = RA_PEOPLE;
+  readonly demo = !LIVE;
 
   /** KPI being edited; null to create a new one */
   @Input() kpi: KpiDef | null = null;
@@ -103,6 +103,12 @@ export class KpiFormDialog implements OnInit {
 
   form: KpiFormValue = { name: '', module: '' as KpiModule, unit: '' as KpiUnit, value: null, target: null, direction: '' as KpiDirection, owner: '' };
   tried = false;
+
+  /** The people to choose from, with the KPI's own owner even when that person is no longer active */
+  get people(): string[] {
+    const owner = this.kpi?.owner;
+    return owner && !RA_USERS.includes(owner) ? [owner, ...RA_USERS] : RA_USERS;
+  }
 
   get editing(): boolean {
     return !!this.kpi;
@@ -125,6 +131,8 @@ export class KpiFormDialog implements OnInit {
   }
 
   get valueOk(): boolean {
+    // The value of an existing KPI is worked out by the service and may be missing
+    if (LIVE && this.editing) return true;
     return this.form.value !== null && Number.isFinite(Number(this.form.value)) && Number(this.form.value) >= 0;
   }
 
@@ -135,7 +143,7 @@ export class KpiFormDialog implements OnInit {
   submit(): void {
     this.tried = true;
     if (this.nameError || !this.form.module || !this.form.unit || !this.valueOk || !this.targetOk || !this.form.direction || !this.form.owner) return;
-    this.saved.emit({ ...this.form, name: this.form.name.trim(), value: Number(this.form.value), target: Number(this.form.target) });
+    this.saved.emit({ ...this.form, name: this.form.name.trim(), value: this.form.value === null ? null : Number(this.form.value), target: Number(this.form.target) });
   }
 
   backdrop(event: MouseEvent): void {
