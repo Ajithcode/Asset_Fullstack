@@ -18,13 +18,13 @@ public sealed record CreateUomRequest(
     UomSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : UomScreenFields
 {
     public UomEntity ToEntity()
     {
         var conversion = Conversion?.ToEntity();
 
-        return new UomEntity
+        var uom = new UomEntity
         {
             UomName = UomName!.Trim(),
             Code = Code!.Trim(),
@@ -43,6 +43,10 @@ public sealed record CreateUomRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(uom, ConversionFactor);
+
+        return uom;
     }
 }
 
@@ -56,7 +60,7 @@ public sealed record UpdateUomRequest(
     string? Status,
     UomConversionSettingsDto? Conversion,
     UomSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : UomScreenFields
 {
     public void ApplyTo(UomEntity uom)
     {
@@ -85,6 +89,8 @@ public sealed record UpdateUomRequest(
         {
             uom.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(uom, ConversionFactor);
     }
 }
 
@@ -117,13 +123,13 @@ public sealed record UomResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : UomScreenFields
 {
     public static UomResponse FromEntity(UomEntity uom)
     {
         var baseUom = uom.Conversion?.BaseUom;
 
-        return new UomResponse(
+        var response = new UomResponse(
             uom.Id ?? string.Empty,
             uom.UomName ?? string.Empty,
             uom.Code ?? string.Empty,
@@ -143,5 +149,9 @@ public sealed record UomResponse(
             uom.Status,
             uom.IsDeleted
         );
+
+        response.Fill(uom);
+
+        return response;
     }
 }

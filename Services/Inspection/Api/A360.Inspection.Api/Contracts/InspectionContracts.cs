@@ -75,7 +75,20 @@ public abstract record InspectionFields
 
     protected void ApplyFields(InspectionEntity inspection)
     {
+        var previousAsset = inspection.AssetCode;
+        var previousAssets = inspection.Assets.Select(a => a.AssetCode).Append(previousAsset).ToHashSet(StringComparer.OrdinalIgnoreCase);
         inspection.Title = Title ?? inspection.Title;
+        // The screens pick the type by name and send the old code back: a new name with an unchanged code means another type.
+        if (InspectionTypeName is not null && InspectionTypeName != inspection.InspectionTypeName
+            && (InspectionTypeCode is null || InspectionTypeCode == inspection.InspectionTypeCode))
+        {
+            inspection.InspectionTypeCode = string.Empty;
+        }
+        else
+        {
+            inspection.InspectionTypeCode = InspectionTypeCode ?? inspection.InspectionTypeCode;
+        }
+
         inspection.InspectionTypeName = InspectionTypeName ?? inspection.InspectionTypeName;
         inspection.TypeShort = TypeShort ?? inspection.TypeShort;
         inspection.Priority = Priority ?? inspection.Priority;
@@ -105,7 +118,6 @@ public abstract record InspectionFields
         inspection.ChecklistCode = ChecklistCode ?? inspection.ChecklistCode;
         inspection.Responses = Responses ?? inspection.Responses;
         inspection.SignOff = SignOff ?? inspection.SignOff;
-        inspection.InspectionTypeCode = InspectionTypeCode ?? inspection.InspectionTypeCode;
         if (Assets is not null)
         {
             inspection.Assets = Assets.Where(a => !string.IsNullOrWhiteSpace(a.AssetCode)).ToList();
@@ -115,6 +127,16 @@ public abstract record InspectionFields
                 inspection.AssetName = AssetName ?? first.AssetName;
                 inspection.Location = Location ?? (string.IsNullOrWhiteSpace(first.Location) ? inspection.Location : first.Location);
             }
+        }
+
+        // The wizard edits one asset and sends the old list back unchanged: the list follows the newly picked asset.
+        if (AssetCode is not null && !string.Equals(AssetCode, previousAsset, StringComparison.OrdinalIgnoreCase)
+            && inspection.Assets.All(a => previousAssets.Contains(a.AssetCode))
+            && !inspection.Assets.Any(a => string.Equals(a.AssetCode, AssetCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            inspection.Assets = string.IsNullOrWhiteSpace(AssetCode)
+                ? []
+                : [new InspectionAssetRef { AssetCode = inspection.AssetCode, AssetName = inspection.AssetName, Location = inspection.Location }];
         }
     }
 }

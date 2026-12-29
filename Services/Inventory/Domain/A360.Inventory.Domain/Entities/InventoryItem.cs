@@ -109,6 +109,43 @@ public class InventoryItem : BaseEntity
     /// <summary>Free-form specifications from the Item Master's Attributes section (size, rating, material …).</summary>
     [BsonElement("attributes")]
     public List<ItemAttribute> Attributes { get; set; } = [];
+
+    /// <summary>The Item Master's Attributes tags (names without a value, e.g. "Rotating", "Sealed").</summary>
+    [BsonElement("attribute_tags")]
+    public List<string> AttributeTags { get; set; } = [];
+
+    [BsonElement("remarks")]
+    public string? Remarks { get; set; }
+
+    /// <summary>Documents tab: datasheets, manuals and other attachments.</summary>
+    [BsonElement("documents")]
+    public List<ItemDocument> Documents { get; set; } = [];
+}
+
+public class ItemDocument
+{
+    [BsonElement("id")]
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
+    [BsonElement("name")]
+    public string Name { get; set; } = null!;
+
+    /// <summary>Datasheet, Manual, Certificate, Attachment ….</summary>
+    [BsonElement("type")]
+    public string Type { get; set; } = "Attachment";
+
+    /// <summary>Where the file is kept (normally a Media service URL).</summary>
+    [BsonElement("url")]
+    public string? Url { get; set; }
+
+    [BsonElement("size_bytes")]
+    public long? SizeBytes { get; set; }
+
+    [BsonElement("added_by")]
+    public string? AddedBy { get; set; }
+
+    [BsonElement("added_at")]
+    public DateTime AddedAt { get; set; }
 }
 
 public class ItemAttribute

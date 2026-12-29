@@ -10,19 +10,19 @@ public static class ShiftValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateShiftRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.ShiftName, request.Code, request.ShiftType, request.StartTime, request.EndTime, request.WorkingDays,
             request.Color, request.Description, request.Status, request.EffectiveFrom, request.EffectiveTo,
-            request.RotationDaysOn, request.RotationDaysOff, request.Breaks, request.Assignments, request.Settings);
+            request.RotationDaysOn, request.RotationDaysOff, request.Breaks, request.Assignments, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateShiftRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.ShiftName, request.Code, request.ShiftType, request.StartTime, request.EndTime, request.WorkingDays,
             request.Color, request.Description, request.Status, request.EffectiveFrom, request.EffectiveTo,
-            request.RotationDaysOn, request.RotationDaysOff, request.Breaks, request.Assignments, request.Settings);
+            request.RotationDaysOn, request.RotationDaysOff, request.Breaks, request.Assignments, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
@@ -182,6 +182,22 @@ public static class ShiftValidationExtensions
             }
 
             AssetMasterSectionValidation.Required(errors, $"{prefix}.Name", item.Name, "Break name", 100);
+
+            // The screens ask for a name and a length; the start is optional and can lie anywhere.
+            if (item.FromScreen)
+            {
+                if (item.Duration is null or < 1 or > 1439)
+                {
+                    errors[$"{prefix}.Minutes"] = ["Break length must be between 1 and 1439 minutes"];
+                }
+
+                if (!string.IsNullOrWhiteSpace(item.StartTime) && !ShiftTimes.TryParseTime(item.StartTime, out _))
+                {
+                    errors[$"{prefix}.Start"] = [$"Break start must be a 24-hour time ({ShiftTimes.Format})"];
+                }
+
+                continue;
+            }
 
             var startValid = ShiftTimes.TryParseTime(item.StartTime, out var start);
             var endValid = ShiftTimes.TryParseTime(item.EndTime, out var end);

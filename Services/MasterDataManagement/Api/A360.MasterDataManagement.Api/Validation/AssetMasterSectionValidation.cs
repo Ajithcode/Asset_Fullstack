@@ -237,7 +237,7 @@ internal static class AssetMasterSectionValidation
             {
                 problems.Add($"{label}: field type must be one of {string.Join(", ", AssetFieldTypes.All)}");
             }
-            else if (AssetFieldTypes.IsDropdown(field.FieldType) && AssetMasterText.CleanOptions(field.Options).Count == 0)
+            else if (!field.FromScreen && AssetFieldTypes.IsDropdown(field.FieldType) && AssetMasterText.CleanOptions(field.Options).Count == 0)
             {
                 problems.Add($"{label}: a Dropdown field needs at least one option");
             }

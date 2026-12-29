@@ -13,6 +13,9 @@ public static class NotificationTemplateValidationExtensions
             errors["TemplateName"] = ["TemplateName is required"];
         }
 
+        if (string.IsNullOrWhiteSpace(request.Subject)) errors["Subject"] = ["Subject is required"];
+        if (string.IsNullOrWhiteSpace(request.Event)) errors["Event"] = ["Event is required"];
+        if (string.IsNullOrWhiteSpace(request.Timing)) errors["Timing"] = ["Notification timing is required"];
         return errors;
     }
 

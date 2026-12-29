@@ -368,6 +368,10 @@ public static class TechnicianEndpoints
         TechnicianLookups lookups,
         CancellationToken cancellationToken)
     {
+        await ScreenLinks.PrimarySkillAsync(lookups.Database, technician, cancellationToken);
+        await ScreenLinks.SkillsAsync(lookups.Database, technician.ClientId, technician.Skills.Select(skill => skill.Skill), cancellationToken);
+        await ScreenLinks.CertificationsAsync(lookups.Database, technician.ClientId, technician.Certifications, cancellationToken);
+
         var error = await MasterDataReferenceResolver.ResolveTeamAsync(technician.AssignedTeam, lookups.Teams, cancellationToken);
 
         if (error is not null)
@@ -414,4 +418,5 @@ public sealed record TechnicianLookups(
     IDepartmentRepository Departments,
     ISiteRepository Sites,
     ILocationRepository Locations,
-    IShiftRepository Shifts);
+    IShiftRepository Shifts,
+    IMongoDatabase Database);

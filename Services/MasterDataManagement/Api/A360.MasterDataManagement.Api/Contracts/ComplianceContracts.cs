@@ -7,12 +7,12 @@ public static class ComplianceChoices
 {
     public static readonly string[] Countries =
     [
-        "India", "UAE", "Saudi Arabia", "Qatar", "Oman", "Kuwait", "Bahrain", "USA", "UK", "EU", "International"
+        "India", "UAE", "Saudi Arabia", "Qatar", "Oman", "Kuwait", "Bahrain", "USA", "UK", "United Kingdom", "EU", "International"
     ];
 
     public static readonly string[] RegulationCategories =
     [
-        "Safety", "Fire Safety", "Environment", "Electrical", "Machinery", "Municipal", "Health", "Building", "Labour", "Other"
+        "Safety", "Fire Safety", "Environment", "Electrical", "Machinery", "Municipal", "Health", "Building", "Labour", "Data Protection", "Other"
     ];
 
     public static readonly string[] AppliesTo = ["Asset", "Operations", "Facility", "People", "Vendor", "Environment"];
@@ -22,7 +22,7 @@ public static class ComplianceChoices
         "One Time", "Monthly", "Quarterly", "Half Yearly", "Annually", "Every 2 Years", "Every 3 Years", "Every 5 Years"
     ];
 
-    public static readonly string[] StandardOrganizations = ["ISO", "IEC", "NFPA", "ASHRAE", "API", "ASME", "IEEE", "ANSI", "BS", "EN"];
+    public static readonly string[] StandardOrganizations = ["ISO", "IEC", "NFPA", "ASHRAE", "API", "ASME", "IEEE", "ANSI", "BS", "BSI", "EN"];
 
     public static readonly string[] StandardCategories =
     [
@@ -38,7 +38,7 @@ public static class ComplianceChoices
         "Respirator", "Fire Resistant Clothing", "Safety Harness", "High Visibility Vest", "Insulated Gloves"
     ];
 
-    public static readonly string[] ApproverRoles = ["Supervisor", "Area Owner", "HSE Officer", "Maintenance Manager", "Site Manager"];
+    public static readonly string[] ApproverRoles = ["Supervisor", "Area Owner", "HSE Officer", "Maintenance Manager", "Site Manager", "Radiation Safety Officer"];
 
     public const int DefaultPermitValidDays = 1;
 

@@ -10,11 +10,11 @@ public sealed record CreateBinRequest(
     string? Status,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : BinScreenFields
 {
     public BinEntity ToEntity()
     {
-        return new BinEntity
+        var bin = new BinEntity
         {
             BinName = BinName!.Trim(),
             Code = Code!.Trim(),
@@ -29,6 +29,10 @@ public sealed record CreateBinRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(bin);
+
+        return bin;
     }
 }
 
@@ -38,7 +42,7 @@ public sealed record UpdateBinRequest(
     MasterDataReferenceDto? Store,
     string? Description,
     string? Status,
-    string? UpdatedBy)
+    string? UpdatedBy) : BinScreenFields
 {
     public void ApplyTo(BinEntity bin)
     {
@@ -54,6 +58,8 @@ public sealed record UpdateBinRequest(
         {
             bin.Status = Status;
         }
+
+        Apply(bin);
     }
 }
 
@@ -75,11 +81,11 @@ public sealed record BinResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : BinScreenFields
 {
     public static BinResponse FromEntity(BinEntity bin)
     {
-        return new BinResponse(
+        var response = new BinResponse(
             bin.Id ?? string.Empty,
             bin.BinName ?? string.Empty,
             bin.Code ?? string.Empty,
@@ -99,5 +105,9 @@ public sealed record BinResponse(
             bin.Status,
             bin.IsDeleted
         );
+
+        response.Fill(bin);
+
+        return response;
     }
 }

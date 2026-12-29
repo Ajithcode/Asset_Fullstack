@@ -26,7 +26,7 @@ public sealed class SupplierTests(MongoFixture mongo)
             ContractStart: new DateTime(2026, 1, 1), ContractEnd: end ?? DateTime.UtcNow.Date.AddDays(200));
 
     private static Task<IResult> CreateAsync(InventoryHarness h, SaveSupplierRequest form) =>
-        SupplierEndpoints.CreateAsync(form, h.Suppliers, h.Items, Actor, h.Log, default);
+        SupplierEndpoints.CreateAsync(form, h.Suppliers, h.Items, h.Preferences, Actor, h.Log, default);
 
     [Fact]
     public async Task Suppliers_get_codes_contracts_and_tiles()
@@ -46,13 +46,14 @@ public sealed class SupplierTests(MongoFixture mongo)
             "ops@summit.example")));
         Assert.Equal(("No Contract", null as string), (summit.ContractState, summit.ContractNo));
 
-        Assert.Equal(400, StatusOf(await SupplierEndpoints.SetStatusAsync(summit.Id, new SupplierStatusRequest("On Hold"), h.Suppliers, h.Items, Actor, h.Log, default)));
-        await SupplierEndpoints.SetStatusAsync(summit.Id, new SupplierStatusRequest("on hold", "Pending KYC"), h.Suppliers, h.Items, Actor, h.Log, default);
+        // The screen puts a supplier on hold without asking for a reason.
+        Assert.Equal(200, StatusOf(await SupplierEndpoints.SetStatusAsync(summit.Id, new SupplierStatusRequest("On Hold"), h.Suppliers, h.Items, h.Preferences, Actor, h.Log, default)));
+        await SupplierEndpoints.SetStatusAsync(summit.Id, new SupplierStatusRequest("on hold", "Pending KYC"), h.Suppliers, h.Items, h.Preferences, Actor, h.Log, default);
 
-        var tiles = ValueOf<SupplierSummary>(await SupplierEndpoints.SummaryAsync(h.Suppliers, Actor, default));
+        var tiles = ValueOf<SupplierSummary>(await SupplierEndpoints.SummaryAsync(h.Suppliers, h.Transactions, h.PurchaseRequests, h.Preferences, Actor, default));
         Assert.Equal((3, 2, 2, 1, 1), (tiles.TotalSuppliers, tiles.ActiveSuppliers, tiles.WithContract, tiles.ContractsExpiring, tiles.OnHold));
 
-        var list = ValueOf<PagedResult<SupplierResponse>>(await SupplierEndpoints.ListAsync("ramesh", null, "Active", null, null, null, h.Suppliers, h.Items, Actor,
+        var list = ValueOf<PagedResult<SupplierResponse>>(await SupplierEndpoints.ListAsync("ramesh", null, "Active", null, null, null, h.Suppliers, h.Items, h.Transactions, h.PurchaseRequests, h.Preferences, Actor,
             default));
         Assert.Equal("SUP-0001", Assert.Single(list.Items).Code);
     }
@@ -76,7 +77,7 @@ public sealed class SupplierTests(MongoFixture mongo)
         var pr = ValueOf<PurchaseRequestResponse>(await h.Reorder.CreateRequestAsync(new CreatePurchaseRequest([row!.Id]), Actor, default));
         await h.Reorder.SetRequestStatusAsync(pr.Id, new PurchaseRequestStatusRequest("Received"), Actor, default);
 
-        var detail = ValueOf<SupplierDetail>(await SupplierEndpoints.GetAsync(apex.Id, h.Suppliers, h.Items, h.Transactions, h.PurchaseRequests, Actor, default));
+        var detail = ValueOf<SupplierDetail>(await SupplierEndpoints.GetAsync(apex.Id, h.Suppliers, h.Items, h.Transactions, h.PurchaseRequests, h.Preferences, Actor, default));
         Assert.Equal((24000d, 1, 1, 100d), (detail.Spend.SpendYtd, detail.Spend.Receipts, detail.Spend.TotalOrders, detail.Spend.OnTimeDelivery!.Value));
         Assert.Equal(1, detail.Supplier.SuppliedItems);
 
@@ -84,7 +85,7 @@ public sealed class SupplierTests(MongoFixture mongo)
         Assert.Equal(("SP-000184", true, 100d), (supplied.Single().ItemCode, supplied.Single().Preferred, supplied.Single().QuantityReceived));
 
         // Renaming carries to the item; a supplier with receipts and items is kept.
-        await SupplierEndpoints.UpdateAsync(apex.Id, Apex() with { SupplierName = "Apex Industrial Supplies Pvt Ltd" }, h.Suppliers, h.Items, Actor, h.Log, default);
+        await SupplierEndpoints.UpdateAsync(apex.Id, Apex() with { SupplierName = "Apex Industrial Supplies Pvt Ltd" }, h.Suppliers, h.Items, h.Preferences, Actor, h.Log, default);
         Assert.Equal("Apex Industrial Supplies Pvt Ltd", (await h.Items.GetByIdAsync(bearing.Id))!.PreferredSupplier);
         Assert.Equal(409, StatusOf(await SupplierEndpoints.DeleteAsync(apex.Id, h.Suppliers, h.Items, h.Transactions, h.PurchaseRequests, Actor, h.Log, default)));
     }
@@ -101,7 +102,7 @@ public sealed class SupplierTests(MongoFixture mongo)
         var docs = raw!.Database.GetCollection<BsonDocument>(SupplierRecord.CollectionName);
         await docs.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(apex.Id)), Builders<BsonDocument>.Update.Set("tax_id", "27AAACA1234A1Z5"));
 
-        await SupplierEndpoints.UpdateAsync(apex.Id, Apex() with { Phone = "+91 20 4100 9999" }, h.Suppliers, h.Items, Actor, h.Log, default);
+        await SupplierEndpoints.UpdateAsync(apex.Id, Apex() with { Phone = "+91 20 4100 9999" }, h.Suppliers, h.Items, h.Preferences, Actor, h.Log, default);
         var doc = await docs.Find(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(apex.Id))).SingleAsync();
         Assert.Equal(("27AAACA1234A1Z5", "+91 20 4100 9999", "Apex Industrial Supplies"), (doc["tax_id"].AsString, doc["phone"].AsString, doc["supplier_name"].AsString));
     }

@@ -10,19 +10,19 @@ public static class TechnicianValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateTechnicianRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.TechnicianName, request.TechnicianId, request.PrimarySkill, request.PrimarySkillId, request.AssignedTeam,
             request.Email, request.PhoneNumber, request.Status, request.PhotoUrl,
-            request.Skills, request.Certifications, request.Employment, request.Contact, request.Settings);
+            request.Skills, request.Certifications, request.Employment, request.Contact, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateTechnicianRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.TechnicianName, request.TechnicianId, request.PrimarySkill, request.PrimarySkillId, request.AssignedTeam,
             request.Email, request.PhoneNumber, request.Status, request.PhotoUrl,
-            request.Skills, request.Certifications, request.Employment, request.Contact, request.Settings);
+            request.Skills, request.Certifications, request.Employment, request.Contact, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

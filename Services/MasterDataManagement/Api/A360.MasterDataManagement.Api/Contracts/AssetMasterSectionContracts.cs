@@ -206,13 +206,35 @@ public sealed record AssetCustomFieldDto(
     string? DefaultValue,
     int? SortOrder)
 {
+    /// <summary>The screens' names for FieldName and FieldType.</summary>
+    public string? Name { get => FieldName; init { FieldName ??= value; FromScreen = true; } }
+
+    public string? Type { get => FieldType; init { FieldType ??= value; FromScreen = true; } }
+
+    // The screens have no box for a dropdown's options, so they may be missing.
+    internal bool FromScreen { get; private init; }
+
     public static List<AssetCustomField> ToEntities(
         IEnumerable<AssetCustomFieldDto>? fields,
         IEnumerable<AssetCustomField>? existing = null)
     {
-        var existingIds = existing?.Select(field => field.Id).ToHashSet() ?? [];
+        var stored = existing?.ToList() ?? [];
+        var existingIds = stored.Select(field => field.Id).ToHashSet();
 
         return (fields ?? [])
+            .Select(field =>
+            {
+                var known = field.FromScreen && string.IsNullOrWhiteSpace(field.Id)
+                    ? ScreenText.Take(stored, field.FieldName, entry => entry.FieldName)
+                    : null;
+
+                return known is null ? field : field with
+                {
+                    Id = known.Id,
+                    Options = field.Options ?? known.Options,
+                    DefaultValue = field.DefaultValue ?? known.DefaultValue
+                };
+            })
             .Select((field, index) => new AssetCustomField
             {
                 // Keep a known id so assets that hold values for this field still match it.
@@ -241,7 +263,7 @@ public sealed record AssetCustomFieldDto(
 
 public static class AssetFieldTypes
 {
-    public static readonly string[] All = ["Text", "TextArea", "Number", "Decimal", "Date", "Dropdown", "Checkbox"];
+    public static readonly string[] All = ["Text", "TextArea", "Number", "Decimal", "Date", "Dropdown", "Checkbox", "Yes / No"];
 
     /// <summary>The canonical spelling of a known type (case ignored; "Select" means Dropdown), or null.</summary>
     public static string? Normalize(string? type)

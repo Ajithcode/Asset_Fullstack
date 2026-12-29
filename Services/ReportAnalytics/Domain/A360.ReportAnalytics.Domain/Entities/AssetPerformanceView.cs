@@ -71,6 +71,11 @@ public sealed class AssetPerformanceFilters
     [BsonElement("product")]
     public string? Product { get; set; }
 
+    // Filters of the newer pages (Inventory, Financial, Compliance, IoT / Utilization, Predictive) by query name, e.g. warehouse.
+    [BsonElement("page_filters")]
+    [BsonIgnoreIfNull]
+    public Dictionary<string, string>? PageFilters { get; set; }
+
     [BsonElement("date_preset")]
     public string? DatePreset { get; set; }
 

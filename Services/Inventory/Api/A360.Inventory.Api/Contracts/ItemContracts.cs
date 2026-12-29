@@ -1,3 +1,4 @@
+using A360.Inventory.Api.Ledger;
 using A360.Inventory.Domain.Entities;
 
 namespace A360.Inventory.Api.Contracts;
@@ -39,7 +40,9 @@ public sealed record SaveItemMasterRequest(
     string? PreferredSupplier = null,
     string? MasterItemId = null,
     List<string>? CompatibleAssetIds = null,
-    string? ClientId = null)
+    string? ClientId = null,
+    List<string>? AttributeTags = null,
+    string? Remarks = null)
 {
     public const int DefaultLeadTimeDays = 7;
 
@@ -63,6 +66,10 @@ public sealed record SaveItemMasterRequest(
         {
             errors[nameof(Status)] = ["Status must be Active or Inactive."];
         }
+
+        if (Text.Clean(Remarks) is { Length: > 1000 }) errors[nameof(Remarks)] = ["Remarks must be at most 1000 characters."];
+        if (AttributeTags is { Count: > 50 }) errors[nameof(AttributeTags)] = ["At most 50 attribute tags."];
+        else if (AttributeTags?.Any(t => t?.Trim().Length > 100) == true) errors[nameof(AttributeTags)] = ["An attribute tag must be at most 100 characters."];
 
         var attributes = Attributes ?? [];
         if (attributes.Count > 50) errors[nameof(Attributes)] = ["At most 50 attributes."];
@@ -107,6 +114,8 @@ public sealed record SaveItemMasterRequest(
         item.BatchTracked = BatchTracked ?? item.BatchTracked;
         item.PreferredSupplier = PreferredSupplier is null ? item.PreferredSupplier : Text.Clean(PreferredSupplier);
         item.MasterItemId = MasterItemId is null ? item.MasterItemId : Text.Clean(MasterItemId);
+        item.Remarks = Remarks is null ? item.Remarks : Text.Clean(Remarks);
+        if (AttributeTags is not null) item.AttributeTags = AttributeTags.Select(Text.Clean).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (CompatibleAssetIds is not null) item.CompatibleAssetIds = CompatibleAssetIds.Select(Text.Clean).OfType<string>().Distinct().ToList();
     }
 }
@@ -120,6 +129,9 @@ public sealed record ItemStock(double OnHand, double Reserved, double Value)
 }
 
 /// <summary>One row of the Item Master list, and the item on its edit form.</summary>
+/// <param name="Attributes">Specifications: name and value.</param>
+/// <param name="AttributeTags">The Attributes tags (names only).</param>
+/// <param name="OnOrder">Quantity on open purchase requests.</param>
 public sealed record ItemMasterResponse(
     string Id,
     string ItemCode,
@@ -160,19 +172,44 @@ public sealed record ItemMasterResponse(
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt)
+    DateTime? UpdatedAt,
+    IReadOnlyList<string> AttributeTags,
+    string? Remarks,
+    IReadOnlyList<ItemDocument> Documents,
+    double OnOrder)
 {
-    public static ItemMasterResponse From(InventoryItem i, ItemStock? stock = null)
+    public static ItemMasterResponse From(InventoryItem i, ItemStock? stock = null, ItemView? view = null)
     {
         stock ??= ItemStock.None;
         return new(i.Id, i.ItemCode, i.ItemName, i.Category, i.ItemGroup, i.Uom, stock.OnHand, stock.Reserved, stock.Available, i.ReorderLevel, i.ReorderQuantity,
             i.LeadTimeDays, i.UnitCost, i.Currency, Math.Round(stock.Value, 2), i.Brand, i.Model, i.Description,
-            i.Attributes.Select(a => new ItemAttributeDto(a.Name, a.Value)).ToList(), i.Status ?? RecordStatuses.Active, ItemDisplayStatuses.Of(i, stock.OnHand),
+            i.Attributes.Select(a => new ItemAttributeDto(a.Name, a.Value)).ToList(), i.Status ?? RecordStatuses.Active, ItemDisplayStatuses.Of(i, stock.OnHand, view?.LowOnlyBelow ?? false),
             StockLevels.Of(i, stock.OnHand), ItemDisplayStatuses.IconOf(i.Category), i.ImageUrl, i.PartNumber, i.Barcode, i.ItemType, i.MinimumStock,
             i.MaximumStock, i.IsCritical, i.BatchTracked, i.PreferredSupplier, i.DefaultWarehouseId, i.MasterItemId, i.CompatibleAssetIds, i.ClientId,
-            i.CreatedBy, i.CreatedAt, i.UpdatedBy, i.UpdatedAt);
+            i.CreatedBy, i.CreatedAt, i.UpdatedBy, i.UpdatedAt, i.AttributeTags, i.Remarks, i.Documents, view?.OnOrder.GetValueOrDefault(i.Id) ?? 0);
     }
 }
+
+/// <summary>Attach a document to an item: the file is uploaded to the Media service first, and its URL sent here.</summary>
+public sealed record ItemDocumentRequest(string? Name, string? Type = null, string? Url = null, long? SizeBytes = null)
+{
+    public Dictionary<string, string[]> Validate()
+    {
+        var errors = Text.Errors();
+        errors.Require(nameof(Name), Name, 260);
+        if (Text.Clean(Type) is { Length: > 60 }) errors[nameof(Type)] = ["Type must be at most 60 characters."];
+        if (Text.Clean(Url) is { } url && (url.Length > 2000 || !(url.StartsWith('/') || Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https")))
+        {
+            errors[nameof(Url)] = ["Url must be an http(s) address of at most 2000 characters."];
+        }
+
+        errors.NotNegative(nameof(SizeBytes), SizeBytes);
+        return errors;
+    }
+}
+
+/// <summary>Activate / Deactivate the ticked items.</summary>
+public sealed record ItemStatusRequest(List<string>? ItemIds, string? Status);
 
 /// <summary>An item with its stock per warehouse / bin and its latest movements (the view / edit drawer).</summary>
 public sealed record ItemMasterDetailResponse(

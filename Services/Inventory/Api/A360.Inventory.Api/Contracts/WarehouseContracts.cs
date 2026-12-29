@@ -62,6 +62,9 @@ public sealed record SaveWarehouseRequest(
     }
 }
 
+/// <summary>Mark Active / Mark Inactive in the warehouse menu.</summary>
+public sealed record WarehouseStatusRequest(string? Status);
+
 /// <summary>Stock held in a warehouse / store / bin, from the ledger's balances.</summary>
 public sealed record StockFigures(double TotalQuantity, double InStock, double Reserved, int DistinctItems, int LowStockItems, int OutOfStockItems, double StockValue)
 {
@@ -72,14 +75,15 @@ public sealed record StockFigures(double TotalQuantity, double InStock, double R
 public sealed record Utilization(double? CapacityItems, double ItemsStored, double? ItemUtilizationPercent, double? CapacityVolume, double OccupiedVolume,
     double? VolumeUtilizationPercent, string Status)
 {
-    public static Utilization Of(double? capacityItems, double stored, double? capacityVolume, double occupied)
+    /// <param name="nearFull">Percent from which a place is Near Full (Settings).</param>
+    public static Utilization Of(double? capacityItems, double stored, double? capacityVolume, double occupied, double nearFull = 90)
     {
         double? itemPercent = capacityItems is > 0 ? Math.Round(stored / capacityItems.Value * 100, 1) : null;
         double? volumePercent = capacityVolume is > 0 ? Math.Round(occupied / capacityVolume.Value * 100, 1) : null;
         var peak = Math.Max(itemPercent ?? 0, volumePercent ?? 0);
         var status = itemPercent is null && volumePercent is null ? "Not Set"
             : peak >= 100 ? "Full"
-            : peak >= 80 ? "Near Full"
+            : peak >= nearFull ? "Near Full"
             : stored <= 0 && occupied <= 0 ? "Empty"
             : "Available";
         return new(capacityItems, stored, itemPercent, capacityVolume, Math.Round(occupied, 3), volumePercent, status);
@@ -113,12 +117,12 @@ public sealed record WarehouseResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt)
 {
-    public static WarehouseResponse From(Warehouse w, int storeCount = 0, int binCount = 0, StockFigures? stock = null, double occupiedVolume = 0)
+    public static WarehouseResponse From(Warehouse w, int storeCount = 0, int binCount = 0, StockFigures? stock = null, double occupiedVolume = 0, double nearFull = 90)
     {
         stock ??= StockFigures.None;
         return new(w.Id, w.Code, w.Name, $"{w.Code} – {w.Name}", w.LocationName, w.WarehouseType, w.ManagerName, w.ContactPhone, w.CapacityVolume, w.CapacityItems,
             w.Description, w.ImageUrl, w.Site, w.LocationId, w.Address, w.Status ?? RecordStatuses.Active, storeCount, binCount, stock,
-            Utilization.Of(w.CapacityItems, stock.TotalQuantity, w.CapacityVolume, occupiedVolume), w.ClientId, w.CreatedBy, w.CreatedAt, w.UpdatedBy, w.UpdatedAt);
+            Utilization.Of(w.CapacityItems, stock.TotalQuantity, w.CapacityVolume, occupiedVolume, nearFull), w.ClientId, w.CreatedBy, w.CreatedAt, w.UpdatedBy, w.UpdatedAt);
     }
 }
 
@@ -194,11 +198,11 @@ public sealed record StoreResponse(
     DateTime? UpdatedAt)
 {
     /// <param name="bins">The store's bins, already with their effective item counts.</param>
-    public static StoreResponse From(InventoryStore s, Warehouse? warehouse, IReadOnlyList<BinResponse> bins, StockFigures? stock = null) =>
+    public static StoreResponse From(InventoryStore s, Warehouse? warehouse, IReadOnlyList<BinResponse> bins, StockFigures? stock = null, double nearFull = 90) =>
         new(s.Id, s.WarehouseId, s.WarehouseCode, warehouse?.Name, s.Code, s.Name, $"{s.Code} – {s.Name}", s.StoreType, s.InCharge, s.Description,
             s.Status ?? RecordStatuses.Active, bins.Count, stock ?? StockFigures.None,
             Utilization.Of(bins.Any(b => b.Capacity is > 0) ? bins.Sum(b => b.Capacity ?? 0) : null, bins.Sum(b => b.CurrentItemCount), null,
-                bins.Sum(b => b.OccupiedVolume)),
+                bins.Sum(b => b.OccupiedVolume), nearFull),
             s.CreatedBy, s.CreatedAt, s.UpdatedBy, s.UpdatedAt);
 }
 
@@ -279,12 +283,12 @@ public sealed record BinResponse(
     DateTime? CreatedAt,
     DateTime? UpdatedAt)
 {
-    public static BinResponse From(StorageBin b, double onHand = 0, bool hasLedger = false)
+    public static BinResponse From(StorageBin b, double onHand = 0, bool hasLedger = false, double nearFull = 90)
     {
         var count = hasLedger ? onHand : b.CurrentItemCount;
         return new(b.Id, b.WarehouseId, b.WarehouseCode, b.StoreId, b.StoreCode, b.Code, b.Name, b.Name is null ? b.Code : $"{b.Code} – {b.Name}", b.Capacity,
             count, b.OccupiedVolume, onHand, hasLedger, b.Capacity is > 0 ? Math.Max(0, b.Capacity.Value - count) : null,
-            Utilization.Of(b.Capacity, count, null, b.OccupiedVolume), b.Zone, b.Aisle, b.Rack, b.Shelf, b.Description, b.Status ?? RecordStatuses.Active,
+            Utilization.Of(b.Capacity, count, null, b.OccupiedVolume, nearFull), b.Zone, b.Aisle, b.Rack, b.Shelf, b.Description, b.Status ?? RecordStatuses.Active,
             b.CreatedAt, b.UpdatedAt);
     }
 }

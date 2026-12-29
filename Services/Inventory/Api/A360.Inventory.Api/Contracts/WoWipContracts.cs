@@ -104,7 +104,8 @@ public sealed record MaterialRequestResponse(
     string? ReservationId,
     string? ReservationNumber,
     string? Remarks,
-    IReadOnlyList<string> Actions)
+    IReadOnlyList<string> Actions,
+    bool PostingPending)
 {
     public static MaterialRequestResponse From(MaterialRequest r)
     {
@@ -113,18 +114,19 @@ public sealed record MaterialRequestResponse(
         {
             MaterialRequestStatuses.Pending => ["Approve", "Reject", "Edit", "Delete"],
             MaterialRequestStatuses.Rejected => ["Delete"],
+            _ when r.PostingPending => ["Complete", "Delete"],
             _ when r.ReservationId is not null => ["Issue"],
             _ => [],
         };
         return new(r.Id, r.RequestNumber, r.Source, r.ReferenceNumber, r.ReferenceId, r.AssetJob, r.Stage, r.WorkCell, stageCell.Length == 0 ? null : stageCell,
             r.ItemId, r.ItemCode, r.ItemName, r.Uom, r.Quantity, Math.Round(r.UnitCost, 2), Math.Round(r.Quantity * r.UnitCost, 2), r.PostAs, r.WarehouseId, r.BinId,
             r.BatchNo, r.RequiredBy, r.RequestedBy, r.RequestDate, r.RequestStatus, r.DecidedBy, r.DecidedAt, r.DecisionComment, r.TransactionId, r.TransactionNumber,
-            r.ReservationId, r.ReservationNumber, r.Remarks, actions);
+            r.ReservationId, r.ReservationNumber, r.Remarks, actions, r.PostingPending);
     }
 }
 
 /// <summary>One row of Integration Transactions: a ledger entry or a reservation against a WO / WIP job.</summary>
-/// <param name="Kind">Transaction or Reservation (which id it is).</param>
+/// <param name="Kind">Transaction or Reservation (which id it is); Held or Request for a Pending one, which has moved no stock yet.</param>
 public sealed record IntegrationTransactionRow(
     string Id,
     string Kind,

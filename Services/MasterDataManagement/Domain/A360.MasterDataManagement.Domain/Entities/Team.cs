@@ -29,4 +29,18 @@ public class Team : BaseEntity
 
     [BsonElement("settings")]
     public TeamSettings? Settings { get; set; }
+
+    // Members who are employees; technician members carry their team on the technician record.
+    [BsonElement("employee_members")]
+    public List<MasterDataReference> EmployeeMembers { get; set; } = [];
+
+    // The team leader is an employee record, not a technician.
+    [BsonElement("leader_is_employee")]
+    public bool LeaderIsEmployee { get; set; }
+
+    [BsonElement("responsibilities")]
+    public List<string> Responsibilities { get; set; } = [];
+
+    [BsonElement("notify_leader")]
+    public bool NotifyLeader { get; set; }
 }

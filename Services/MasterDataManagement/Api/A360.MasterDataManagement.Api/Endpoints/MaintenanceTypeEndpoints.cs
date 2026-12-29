@@ -115,6 +115,8 @@ public static class MaintenanceTypeEndpoints
                 new { message = $"A maintenance type with code '{maintenanceType.Code}' already exists." });
         }
 
+        await ScreenLinks.PriorityAsync(lookups.Database, maintenanceType.ClientId, maintenanceType.Settings?.DefaultPriority, cancellationToken);
+
         var referenceError = await MaintenanceReferences.ResolvePriorityAsync(maintenanceType.Settings?.DefaultPriority, "Default priority", lookups.Priorities, cancellationToken);
 
         if (referenceError is not null)
@@ -189,6 +191,8 @@ public static class MaintenanceTypeEndpoints
             return Results.Conflict(
                 new { message = $"A maintenance type with code '{maintenanceType.Code}' already exists." });
         }
+
+        await ScreenLinks.PriorityAsync(lookups.Database, maintenanceType.ClientId, maintenanceType.Settings?.DefaultPriority, cancellationToken);
 
         var referenceError = await MaintenanceReferences.ResolvePriorityAsync(maintenanceType.Settings?.DefaultPriority, "Default priority", lookups.Priorities, cancellationToken);
 

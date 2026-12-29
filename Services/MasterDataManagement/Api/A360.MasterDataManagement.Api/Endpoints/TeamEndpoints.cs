@@ -84,7 +84,7 @@ public static class TeamEndpoints
     {
         return Results.Ok(new TeamOptionsResponse(
             TeamOptions.AssignmentMethods,
-            [MasterDataStatuses.Active, MasterDataStatuses.Inactive]));
+            TeamStatuses.All));
     }
 
     private static async Task<IResult> GetTeamByIdAsync(
@@ -155,6 +155,7 @@ public static class TeamEndpoints
             memberIds,
             departments,
             technicians,
+            settingLookups.Employees,
             cancellationToken);
 
         if (referenceError is not null)
@@ -249,6 +250,7 @@ public static class TeamEndpoints
             memberIds,
             departments,
             technicians,
+            settingLookups.Employees,
             cancellationToken);
 
         if (referenceError is not null)
@@ -333,7 +335,7 @@ public static class TeamEndpoints
             return Results.NotFound();
         }
 
-        team.Status = PeopleContractText.ActiveInactive(request.Status!);
+        team.Status = TeamStatuses.Normalize(request.Status!);
         team.UpdatedBy = request.UpdatedBy;
         team.UpdatedAt = DateTime.UtcNow;
 
@@ -422,6 +424,7 @@ public static class TeamEndpoints
         IReadOnlyCollection<string>? memberIds,
         IDepartmentRepository departments,
         ITechnicianRepository technicians,
+        IEmployeeRepository employees,
         CancellationToken cancellationToken)
     {
         if (team.Department is not null)
@@ -437,10 +440,23 @@ public static class TeamEndpoints
             }
         }
 
+        // The leader is a technician, or an employee without a technician record.
+        team.LeaderIsEmployee = false;
+
         var leaderError = await MasterDataReferenceResolver.ResolveTechnicianAsync(
             team.TeamLeader,
             technicians,
             cancellationToken);
+
+        if (leaderError is not null
+            && await MasterDataReferenceResolver.ResolveEmployeeAsync(team.TeamLeader, employees, cancellationToken) is null)
+        {
+            team.LeaderIsEmployee = true;
+            leaderError = null;
+        }
+
+        leaderError ??= await PeopleReferences.ResolveAllAsync(
+            team.EmployeeMembers, "Employee", employees.GetByIdAsync, employee => employee.EmployeeName, cancellationToken);
 
         if (leaderError is not null)
         {
@@ -489,7 +505,7 @@ public static class TeamEndpoints
                 ? []
                 : (await technicians.GetByTeamsAsync([team.Id], cancellationToken)).Select(x => x.Id).ToList();
 
-        if (team.TeamLeader?.Id is { } leaderId)
+        if (!team.LeaderIsEmployee && team.TeamLeader?.Id is { } leaderId)
         {
             if (memberIds is not null)
             {
@@ -566,4 +582,5 @@ public static class TeamEndpoints
 public sealed record TeamSettingLookups(
     IShiftRepository Shifts,
     ISiteRepository Sites,
-    ILocationRepository Locations);
+    ILocationRepository Locations,
+    IEmployeeRepository Employees);

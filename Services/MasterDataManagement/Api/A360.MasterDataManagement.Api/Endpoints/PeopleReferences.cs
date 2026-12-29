@@ -108,7 +108,8 @@ internal static class PeopleReferences
         ResolveAllAsync(skills.Select(skill => skill.Skill), "Skill", repository.GetByIdAsync, skill => skill.SkillName, cancellationToken);
 
     /// <summary>
-    /// Every certificate must name an existing certification type. A certificate with an issue date but no
+    /// A certificate picked by id must name an existing certification type; one given by name only is kept as typed.
+    /// A certificate with an issue date but no
     /// expiry date gets one from the type's validity.
     /// </summary>
     public static async Task<IResult?> ResolveCertificationsAsync(
@@ -120,7 +121,12 @@ internal static class PeopleReferences
         {
             var reference = certification.CertificationType;
 
-            var certificationType = !string.IsNullOrWhiteSpace(reference.Id) && MongoObjectId.IsValid(reference.Id)
+            if (string.IsNullOrWhiteSpace(reference.Id))
+            {
+                continue;
+            }
+
+            var certificationType = MongoObjectId.IsValid(reference.Id)
                 ? await repository.GetByIdAsync(reference.Id, cancellationToken)
                 : null;
 

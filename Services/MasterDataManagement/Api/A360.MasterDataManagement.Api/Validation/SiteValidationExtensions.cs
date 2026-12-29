@@ -7,17 +7,31 @@ public static class SiteValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateSiteRequest request)
     {
-        return CoordinateValidation.With(
+        var errors = CoordinateValidation.With(
             ValidateFields(request.SiteName, request.Code, request.BusinessUnit, request.Department),
             request.Latitude, request.Longitude);
+
+        StructureValidation.ValidateParent(errors, "Organization", request.Organization);
+        StructureValidation.ValidateParent(errors, "ParentSite", request.ParentSite);
+        StructureValidation.ValidateEmail(errors, "ManagerEmail", request.Manager?.Email);
+        StructureValidation.ValidateEmail(errors, "EmergencyEmail", request.Emergency?.Email);
+
+        return errors;
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateSiteRequest request)
     {
-        return CoordinateValidation.With(
+        var errors = CoordinateValidation.With(
             ValidateFields(request.SiteName, request.Code, request.BusinessUnit, request.Department),
             request.Latitude, request.Longitude);
+
+        StructureValidation.ValidateParent(errors, "Organization", request.Organization);
+        StructureValidation.ValidateParent(errors, "ParentSite", request.ParentSite);
+        StructureValidation.ValidateEmail(errors, "ManagerEmail", request.Manager?.Email);
+        StructureValidation.ValidateEmail(errors, "EmergencyEmail", request.Emergency?.Email);
+
+        return errors;
     }
 
     public static Dictionary<string, string[]> Validate(

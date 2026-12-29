@@ -26,6 +26,12 @@ public static class WoWipIntegrationEndpoints
         root.MapGet("/transactions/{id}", GetTransactionAsync).WithName("GetWoWipTransaction");
         root.MapPost("/transactions", (PostIntegrationTransaction form, WoWipIntegration svc, InventoryActor actor, CancellationToken ct) =>
             svc.PostAsync(form, actor, ct)).WithName("PostWoWipTransaction");
+        root.MapPost("/transactions/{id}/complete", (string id, WoWipIntegration svc, InventoryActor actor, CancellationToken ct) => svc.CompleteAsync(id, actor, ct))
+            .WithName("CompleteWoWipTransaction");
+        root.MapPost("/transactions/{id}/return", (string id, WoWipIntegration svc, InventoryActor actor, CancellationToken ct) => svc.ReturnAsync(id, actor, ct))
+            .WithName("ReturnWoWipTransaction");
+        root.MapDelete("/transactions/{id}", (string id, WoWipIntegration svc, InventoryActor actor, CancellationToken ct) => svc.DiscardAsync(id, actor, ct))
+            .WithName("DiscardWoWipTransaction");
         root.MapGet("/consumption", ConsumptionAsync).WithName("WoWipConsumptionHistory");
 
         // WO Material Requests and WIP Material Requests: the same routes, filtered by source.
@@ -46,8 +52,8 @@ public static class WoWipIntegrationEndpoints
             svc.DeleteAsync(id, actor, ct)).WithName("DeleteMaterialRequest");
         root.MapPost("/material-requests/{id}/approve", (string id, DecideMaterialRequest? body, WoWipIntegration svc, InventoryActor actor, CancellationToken ct) =>
             svc.ApproveAsync(id, body ?? new DecideMaterialRequest(null), actor, ct)).WithName("ApproveMaterialRequest");
-        root.MapPost("/material-requests/{id}/reject", (string id, DecideMaterialRequest body, WoWipIntegration svc, InventoryActor actor, CancellationToken ct) =>
-            svc.RejectAsync(id, body, actor, ct)).WithName("RejectMaterialRequest");
+        root.MapPost("/material-requests/{id}/reject", (string id, DecideMaterialRequest? body, WoWipIntegration svc, InventoryActor actor, CancellationToken ct) =>
+            svc.RejectAsync(id, body ?? new DecideMaterialRequest(null), actor, ct)).WithName("RejectMaterialRequest");
         root.MapPost("/material-requests/{id}/issue", (string id, IssueMaterialRequest body, WoWipIntegration svc, InventoryActor actor, CancellationToken ct) =>
             svc.IssueReservedAsync(id, body, actor, ct)).WithName("IssueMaterialRequest");
         return routes;
@@ -66,7 +72,7 @@ public static class WoWipIntegrationEndpoints
 
     /// <param name="type">Issue, Reservation, Consumption or Return (Unused).</param>
     /// <param name="source">WO or WIP.</param>
-    /// <param name="status">Completed, Reserved, Issued, Released, Returned or Reversed.</param>
+    /// <param name="status">Pending, Completed, Reserved, Issued, Released, Returned or Reversed.</param>
     /// <param name="from">First day (inclusive).</param>
     /// <param name="to">Last day (inclusive).</param>
     public static async Task<IResult> TransactionsAsync(string? type, string? source, string? status, DateTime? from, DateTime? to, string? search, int? page,

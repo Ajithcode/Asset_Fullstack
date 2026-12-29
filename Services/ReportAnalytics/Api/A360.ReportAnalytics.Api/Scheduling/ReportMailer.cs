@@ -11,7 +11,7 @@ public interface IReportMailer
     /// <summary>Null when the SMTP settings are complete; otherwise what is missing.</summary>
     string? ConfigurationProblem { get; }
 
-    Task SendAsync(IReadOnlyCollection<string> recipients, string subject, string htmlBody, ReportFile attachment, CancellationToken cancellationToken);
+    Task SendAsync(IReadOnlyCollection<string> recipients, string subject, string htmlBody, ReportFile? attachment, CancellationToken cancellationToken);
 }
 
 public sealed class ReportMailer(SmtpSettings settings) : IReportMailer
@@ -32,7 +32,7 @@ public sealed class ReportMailer(SmtpSettings settings) : IReportMailer
         }
     }
 
-    public async Task SendAsync(IReadOnlyCollection<string> recipients, string subject, string htmlBody, ReportFile attachment, CancellationToken cancellationToken)
+    public async Task SendAsync(IReadOnlyCollection<string> recipients, string subject, string htmlBody, ReportFile? attachment, CancellationToken cancellationToken)
     {
         if (ConfigurationProblem is { } problem)
         {
@@ -49,7 +49,11 @@ public sealed class ReportMailer(SmtpSettings settings) : IReportMailer
         message.Subject = subject;
 
         var body = new BodyBuilder { HtmlBody = htmlBody };
-        body.Attachments.Add(attachment.FileName, attachment.Content, ContentType.Parse(attachment.ContentType));
+        if (attachment is not null)
+        {
+            body.Attachments.Add(attachment.FileName, attachment.Content, ContentType.Parse(attachment.ContentType));
+        }
+
         message.Body = body.ToMessageBody();
 
         using var client = new SmtpClient();

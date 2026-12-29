@@ -36,4 +36,13 @@ public class CertificationType : BaseEntity
 
     [BsonElement("settings")]
     public CertificationTypeSettings? Settings { get; set; }
+
+    [BsonElement("standard_code")]
+    public string? StandardCode { get; set; }
+
+    [BsonElement("inspection_required")]
+    public bool InspectionRequired { get; set; }
+
+    [BsonElement("notify_owner")]
+    public bool NotifyOwner { get; set; }
 }

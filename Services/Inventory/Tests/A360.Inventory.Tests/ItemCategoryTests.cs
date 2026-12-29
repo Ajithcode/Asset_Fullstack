@@ -23,13 +23,13 @@ public sealed class ItemCategoryTests(MongoFixture mongo)
         new(code, name, $"{name} items.", null, null, null, status, ParentCategoryId: parentId, DefaultUom: uom, GlAccount: gl);
 
     private static async Task<ItemCategoryDetailResponse> CreateAsync(InventoryHarness h, SaveItemCategoryRequest form) =>
-        ValueOf<ItemCategoryDetailResponse>(await ItemCategoryEndpoints.CreateAsync(form, h.Lists, h.Items, h.Balances, Actor, h.Log, default));
+        ValueOf<ItemCategoryDetailResponse>(await ItemCategoryEndpoints.CreateAsync(form, h.Lists, h.Items, h.Balances, h.Preferences, Actor, h.Log, default));
 
     private static Task<IResult> UpdateAsync(InventoryHarness h, string id, SaveItemCategoryRequest form) =>
-        ItemCategoryEndpoints.UpdateAsync(id, form, h.Lists, h.Items, h.Balances, Actor, h.Log, default);
+        ItemCategoryEndpoints.UpdateAsync(id, form, h.Lists, h.Items, h.Balances, h.Preferences, Actor, h.Log, default);
 
     private static async Task<List<ItemCategoryResponse>> ListAsync(InventoryHarness h, string? search = null, string? status = null, string? parentId = null) =>
-        ValueOf<PagedResult<ItemCategoryResponse>>(await ItemCategoryEndpoints.ListAsync(search, status, parentId, null, null, h.Lists, Actor, default)).Items.ToList();
+        ValueOf<PagedResult<ItemCategoryResponse>>(await ItemCategoryEndpoints.ListAsync(search, status, parentId, null, null, h.Lists, h.Items, h.Balances, Actor, default)).Items.ToList();
 
     [Fact]
     public async Task The_eight_screen_categories_come_first_and_codes_are_made_from_names()
@@ -46,9 +46,9 @@ public sealed class ItemCategoryTests(MongoFixture mongo)
         Assert.Equal("CAT-HYD-2", (await CreateAsync(h, Form(null, "Hydraulic Hoses"))).Category.Code);
         Assert.Equal("CAT-IOT", (await CreateAsync(h, Form("cat-iot", "Sensors"))).Category.Code);
 
-        Assert.Equal(409, StatusOf(await ItemCategoryEndpoints.CreateAsync(Form(null, "mechanical"), h.Lists, h.Items, h.Balances, Actor, h.Log, default)));
-        Assert.Equal(409, StatusOf(await ItemCategoryEndpoints.CreateAsync(Form("CAT-MEC", "Mech 2"), h.Lists, h.Items, h.Balances, Actor, h.Log, default)));
-        Assert.Equal(400, StatusOf(await ItemCategoryEndpoints.CreateAsync(Form(null, "Bad unit", uom: "Parsecs"), h.Lists, h.Items, h.Balances, Actor, h.Log, default)));
+        Assert.Equal(409, StatusOf(await ItemCategoryEndpoints.CreateAsync(Form(null, "mechanical"), h.Lists, h.Items, h.Balances, h.Preferences, Actor, h.Log, default)));
+        Assert.Equal(409, StatusOf(await ItemCategoryEndpoints.CreateAsync(Form("CAT-MEC", "Mech 2"), h.Lists, h.Items, h.Balances, h.Preferences, Actor, h.Log, default)));
+        Assert.Equal(400, StatusOf(await ItemCategoryEndpoints.CreateAsync(Form(null, "Bad unit", uom: "Parsecs"), h.Lists, h.Items, h.Balances, h.Preferences, Actor, h.Log, default)));
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class ItemCategoryTests(MongoFixture mongo)
 
         // Mechanical cannot move under its own grandchild; the form leaves the category's own branch out of "Parent".
         Assert.Equal(400, StatusOf(await UpdateAsync(h, mechanical.Id, Form("CAT-MEC", "Mechanical", parentId: roller.Id))));
-        var options = ValueOf<ItemCategoryFormOptions>(await ItemCategoryEndpoints.FormOptionsAsync(mechanical.Id, h.Lists, Actor, default));
+        var options = ValueOf<ItemCategoryFormOptions>(await ItemCategoryEndpoints.FormOptionsAsync(mechanical.Id, h.Lists, h.Preferences, Actor, default));
         Assert.Equal("-- None (Top Level) --", options.ParentCategories[0].Label);
         Assert.DoesNotContain(options.ParentCategories, o => o.Value == roller.Id || o.Value == mechanical.Id);
 
@@ -85,7 +85,7 @@ public sealed class ItemCategoryTests(MongoFixture mongo)
 
         async Task ItemAsync(string code, double stock, double reorder, string? group, string? status = null) =>
             await ItemMasterEndpoints.CreateAsync(new SaveItemMasterRequest(code, code, "Electrical", null, "Nos", stock, reorder, null, null, 10, null, null, null, null,
-                status), h.Catalog, Actor, h.Log, default);
+                status), h.Catalog, h.Insights, Actor, h.Log, default);
         await ItemAsync("EL-1", 50, 10, null);
         await ItemAsync("EL-2", 5, 10, null);      // low
         await ItemAsync("EL-3", 0, 10, null);      // out
@@ -98,7 +98,7 @@ public sealed class ItemCategoryTests(MongoFixture mongo)
         Assert.Equal(550, updated.Summary.StockValue);
 
         var assigned = ValueOf<PagedResult<ItemMasterResponse>>(await ItemCategoryEndpoints.AssignedItemsAsync(electrical.Id, null, "Low Stock", null, null, h.Lists,
-            h.Items, h.Balances, Actor, default));
+            h.Items, h.Balances, h.Insights, Actor, default));
         Assert.Equal("EL-2", Assert.Single(assigned.Items).ItemCode);
 
         // A category with items cannot be deleted.
@@ -117,7 +117,7 @@ public sealed class ItemCategoryTests(MongoFixture mongo)
             new SaveItemAttributeRequest(null, "Colour", "Text", null, null, ["Mechanical"], false, null, null, null), h.Lists.Attributes, h.Lists, Actor, h.Log,
             ItemAttributeResponse.From, default));
         var item = ValueOf<ItemMasterResponse>(await ItemMasterEndpoints.CreateAsync(new SaveItemMasterRequest("AC-1", "Split AC filter", "HVAC", null, "Nos", 0, 1,
-            null, null, 10, null, null, null, null, null), h.Catalog, Actor, h.Log, default));
+            null, null, 10, null, null, null, null, null), h.Catalog, h.Insights, Actor, h.Log, default));
 
         Assert.Equal(200, StatusOf(await UpdateAsync(h, hvac.Id, Form("CAT-HVAC", "Air Conditioning"))));
         Assert.Equal("Air Conditioning", (await h.Items.GetByIdAsync(item.Id))!.Category);

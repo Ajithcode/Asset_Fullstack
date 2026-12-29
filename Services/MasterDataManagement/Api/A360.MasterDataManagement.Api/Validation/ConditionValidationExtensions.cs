@@ -15,7 +15,7 @@ public static class ConditionValidationExtensions
     {
         var errors = ValidateFields(request.ConditionName, request.Code, request.Color, request.HealthScore);
         ValidateTabs(errors, request.Type, request.Color, request.Status, request.ImageUrl, request.Icon, request.Visual, request.UsageRules);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(
@@ -23,7 +23,7 @@ public static class ConditionValidationExtensions
     {
         var errors = ValidateFields(request.ConditionName, request.Code, request.Color, request.HealthScore);
         ValidateTabs(errors, request.Type, request.Color, request.Status, request.ImageUrl, request.Icon, request.Visual, request.UsageRules);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(

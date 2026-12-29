@@ -14,6 +14,11 @@ public sealed record CreateFloorRequest(
     double? Area,
     string? ImageUrl,
     List<string>? Images,
+    bool AllowAssetAssignment,
+    bool EnableTracking,
+    bool RestrictedAccess,
+    bool ShowOnMap,
+    int? LevelNumber,
     double? Latitude,
     double? Longitude,
     string? Status,
@@ -36,6 +41,11 @@ public sealed record CreateFloorRequest(
             Area = Area,
             ImageUrl = string.IsNullOrWhiteSpace(ImageUrl) ? null : ImageUrl.Trim(),
             Images = FloorImageList.Clean(Images),
+            AllowAssetAssignment = AllowAssetAssignment,
+            EnableTracking = EnableTracking,
+            RestrictedAccess = RestrictedAccess,
+            ShowOnMap = ShowOnMap,
+            LevelNumber = LevelNumber,
             Latitude = Latitude,
             Longitude = Longitude,
 
@@ -61,6 +71,11 @@ public sealed record UpdateFloorRequest(
     double? Area,
     string? ImageUrl,
     List<string>? Images,
+    bool AllowAssetAssignment,
+    bool EnableTracking,
+    bool RestrictedAccess,
+    bool ShowOnMap,
+    int? LevelNumber,
     double? Latitude,
     double? Longitude,
     string? Status,
@@ -78,6 +93,11 @@ public sealed record UpdateFloorRequest(
         floor.Area = Area;
         floor.ImageUrl = string.IsNullOrWhiteSpace(ImageUrl) ? null : ImageUrl.Trim();
         floor.Images = FloorImageList.Clean(Images);
+        floor.AllowAssetAssignment = AllowAssetAssignment;
+        floor.EnableTracking = EnableTracking;
+        floor.RestrictedAccess = RestrictedAccess;
+        floor.ShowOnMap = ShowOnMap;
+        floor.LevelNumber = LevelNumber;
         floor.Latitude = Latitude;
         floor.Longitude = Longitude;
 
@@ -108,6 +128,11 @@ public sealed record FloorResponse(
     double? Area,
     string? ImageUrl,
     IReadOnlyList<string>? Images,
+    bool AllowAssetAssignment,
+    bool EnableTracking,
+    bool RestrictedAccess,
+    bool ShowOnMap,
+    int? LevelNumber,
     double? Latitude,
     double? Longitude,
     string? CreatedBy,
@@ -136,6 +161,11 @@ public sealed record FloorResponse(
             floor.Area,
             floor.ImageUrl,
             floor.Images,
+            floor.AllowAssetAssignment,
+            floor.EnableTracking,
+            floor.RestrictedAccess,
+            floor.ShowOnMap,
+            floor.LevelNumber,
             floor.Latitude,
             floor.Longitude,
             floor.CreatedBy,

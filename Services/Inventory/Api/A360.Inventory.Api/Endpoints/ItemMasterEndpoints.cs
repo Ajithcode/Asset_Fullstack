@@ -28,6 +28,9 @@ public static class ItemMasterEndpoints
         group.MapGet("/by-code/{code}", GetByCodeAsync).WithName("GetItemMasterByCode");
         group.MapGet("/{id}", GetAsync).WithName("GetItemMaster");
         group.MapPost("", CreateAsync).WithName("CreateItemMaster");
+        group.MapPut("/status", SetStatusAsync).WithName("SetItemMasterStatus");
+        group.MapPost("/{id}/documents", AttachDocumentAsync).WithName("AttachItemMasterDocument");
+        group.MapDelete("/{id}/documents/{documentId}", RemoveDocumentAsync).WithName("RemoveItemMasterDocument");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateItemMaster");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteItemMaster");
 
@@ -39,8 +42,9 @@ public static class ItemMasterEndpoints
     public static async Task<IResult> ListAsync(
         string? search, string? category, string? itemGroup, string? uom, string? status, string? warehouseId, string? sortBy, string? sortDir,
         int? page, int? pageSize,
-        IInventoryItemRepository items, IStockBalanceRepository balances, InventoryActor actor, CancellationToken ct)
+        IInventoryItemRepository items, IStockBalanceRepository balances, ItemInsights insights, InventoryActor actor, CancellationToken ct)
     {
+        var view = await insights.ForAsync(actor, ct);
         var f = Builders<InventoryItem>.Filter;
         var filter = ItemsOf(actor);
         if (Text.Clean(category) is { } c) filter &= f.Regex(x => x.Category, Exact(c));
@@ -54,7 +58,7 @@ public static class ItemMasterEndpoints
         var rows = (await items.FindAsync(filter, cancellationToken: ct))
             .Where(i => Text.Matches(search_, i.ItemCode, i.ItemName, i.Category, i.ItemGroup, i.Brand, i.Model, i.PartNumber, i.Barcode))
             .Where(i => Text.Clean(warehouseId) is null || stock.ContainsKey(i.Id))
-            .Select(i => ItemMasterResponse.From(i, stock.GetValueOrDefault(i.Id)))
+            .Select(i => ItemMasterResponse.From(i, stock.GetValueOrDefault(i.Id), view))
             .Where(r => wanted is null || Text.Is(r.DisplayStatus, wanted));
 
         var descending = Text.Is(sortDir, "desc");
@@ -72,11 +76,13 @@ public static class ItemMasterEndpoints
         return Results.Ok(Paging.Slice(rows.ToList(), page, pageSize));
     }
 
-    public static async Task<IResult> SummaryAsync(IInventoryItemRepository items, IStockBalanceRepository balances, InventoryActor actor, CancellationToken ct)
+    public static async Task<IResult> SummaryAsync(IInventoryItemRepository items, IStockBalanceRepository balances, ItemInsights insights, InventoryActor actor,
+        CancellationToken ct)
     {
+        var view = await insights.ForAsync(actor, ct);
         var rows = await items.FindAsync(ItemsOf(actor), cancellationToken: ct);
         var stock = await StockByItemAsync(balances, actor, null, ct);
-        var statuses = rows.Select(i => ItemDisplayStatuses.Of(i, stock.GetValueOrDefault(i.Id)?.OnHand ?? 0)).ToList();
+        var statuses = rows.Select(i => ItemDisplayStatuses.Of(i, stock.GetValueOrDefault(i.Id)?.OnHand ?? 0, view.LowOnlyBelow)).ToList();
 
         return Results.Ok(new ItemMasterSummary(
             rows.Count,
@@ -116,38 +122,99 @@ public static class ItemMasterEndpoints
     }
 
     public static async Task<IResult> GetAsync(
-        string id, IInventoryItemRepository items, IStockBalanceRepository balances, IStockTransactionRepository transactions, InventoryActor actor,
-        IEventLogger log, CancellationToken ct)
+        string id, IInventoryItemRepository items, IStockBalanceRepository balances, IStockTransactionRepository transactions, ItemInsights insights,
+        InventoryActor actor, IEventLogger log, CancellationToken ct)
     {
         var item = await items.GetByIdAsync(id, ct);
         if (!Visible(actor, item)) return NotFound("Item");
         await log.LogAsync(Entity, item!.Id, item.ItemCode, EventAction.Viewed, ct);
-        return Results.Ok(await DetailAsync(item, balances, transactions, ct));
+        return Results.Ok(await DetailAsync(item, balances, transactions, await insights.ForAsync(actor, ct), ct));
     }
 
     public static async Task<IResult> GetByCodeAsync(
-        string code, IInventoryItemRepository items, IStockBalanceRepository balances, IStockTransactionRepository transactions, InventoryActor actor,
-        CancellationToken ct)
+        string code, IInventoryItemRepository items, IStockBalanceRepository balances, IStockTransactionRepository transactions, ItemInsights insights,
+        InventoryActor actor, CancellationToken ct)
     {
         var item = await items.FindOneAsync(ItemsOf(actor) & Builders<InventoryItem>.Filter.Eq(x => x.ItemCode, code.Trim().ToUpperInvariant()), ct);
-        return item is null ? NotFound("Item") : Results.Ok(await DetailAsync(item, balances, transactions, ct));
+        return item is null ? NotFound("Item") : Results.Ok(await DetailAsync(item, balances, transactions, await insights.ForAsync(actor, ct), ct));
     }
 
-    public static async Task<IResult> CreateAsync(SaveItemMasterRequest request, ItemCatalog catalog, InventoryActor actor, IEventLogger log, CancellationToken ct)
+    public static async Task<IResult> CreateAsync(SaveItemMasterRequest request, ItemCatalog catalog, ItemInsights insights, InventoryActor actor, IEventLogger log,
+        CancellationToken ct)
     {
         var write = await catalog.CreateAsync(request, actor, null, ct);
         if (write.Problem is not null) return write.Problem;
         await log.LogAsync(Entity, write.Item!.Id, write.Item.ItemCode, EventAction.Created, ct);
-        return Results.Created($"{Route}/{write.Item.Id}", ItemMasterResponse.From(write.Item, write.Stock));
+        return Results.Created($"{Route}/{write.Item.Id}", ItemMasterResponse.From(write.Item, write.Stock, await insights.ForAsync(actor, ct)));
     }
 
-    public static async Task<IResult> UpdateAsync(string id, SaveItemMasterRequest request, ItemCatalog catalog, InventoryActor actor, IEventLogger log,
+    public static async Task<IResult> UpdateAsync(string id, SaveItemMasterRequest request, ItemCatalog catalog, ItemInsights insights, InventoryActor actor, IEventLogger log,
         CancellationToken ct)
     {
         var write = await catalog.UpdateAsync(id, request, actor, ct);
         if (write.Problem is not null) return write.Problem;
         await log.LogAsync(Entity, write.Item!.Id, write.Item.ItemCode, EventAction.Updated, ct);
-        return Results.Ok(ItemMasterResponse.From(write.Item, write.Stock));
+        return Results.Ok(ItemMasterResponse.From(write.Item, write.Stock, await insights.ForAsync(actor, ct)));
+    }
+
+    /// <summary>Activates or deactivates items without sending the whole form; all of them or none.</summary>
+    public static async Task<IResult> SetStatusAsync(ItemStatusRequest request, IInventoryItemRepository items, InventoryActor actor, IEventLogger log, CancellationToken ct)
+    {
+        var ids = (request.ItemIds ?? []).Select(Text.Clean).OfType<string>().Distinct().ToList();
+        var errors = Text.Errors();
+        if (ids.Count is 0 or > 500) errors["ItemIds"] = ["Give 1 to 500 items."];
+        if (!Text.Is(request.Status, RecordStatuses.Active) && !Text.Is(request.Status, RecordStatuses.Inactive)) errors["Status"] = ["Status must be Active or Inactive."];
+        if (errors.Count > 0) return Invalid(errors);
+
+        var rows = await items.FindAsync(ItemsOf(actor) & Builders<InventoryItem>.Filter.In(x => x.Id, ids), cancellationToken: ct);
+        if (rows.Count < ids.Count) return Problem(404, "Some items were not found.", ids.Except(rows.Select(r => r.Id)).ToList());
+        var status = RecordStatuses.Of(request.Status);
+        foreach (var item in rows.Where(i => i.Status != status))
+        {
+            item.Status = status;
+            item.UpdatedBy = actor.UserName;
+            item.UpdatedAt = DateTime.UtcNow;
+            await items.UpdateAsync(item.Id, item, ct);
+            await log.LogDetailedAsync(Entity, item.Id, item.ItemCode, EventAction.Updated, $"Status: {status}", ct);
+        }
+
+        return Results.Ok(new { updated = rows.Count, status });
+    }
+
+    /// <summary>Documents tab: attach.</summary>
+    public static async Task<IResult> AttachDocumentAsync(string id, ItemDocumentRequest request, IInventoryItemRepository items, InventoryActor actor, IEventLogger log,
+        CancellationToken ct)
+    {
+        var errors = request.Validate();
+        if (errors.Count > 0) return Invalid(errors);
+        var item = await items.GetByIdAsync(id, ct);
+        if (!Visible(actor, item)) return NotFound("Item");
+        if (item!.Documents.Count >= 100) return Problem(409, $"{item.ItemCode} already has 100 documents.");
+
+        item.Documents.Add(new ItemDocument { Name = request.Name!.Trim(), Type = Text.Clean(request.Type) ?? "Attachment", Url = Text.Clean(request.Url),
+            SizeBytes = request.SizeBytes, AddedBy = actor.UserName, AddedAt = DateTime.UtcNow });
+        await SaveDocumentsAsync(item, $"Document attached: {request.Name.Trim()}", items, actor, log, ct);
+        return Results.Ok(item.Documents);
+    }
+
+    public static async Task<IResult> RemoveDocumentAsync(string id, string documentId, IInventoryItemRepository items, InventoryActor actor, IEventLogger log,
+        CancellationToken ct)
+    {
+        var item = await items.GetByIdAsync(id, ct);
+        if (!Visible(actor, item)) return NotFound("Item");
+        if (item!.Documents.Find(d => d.Id == documentId) is not { } document) return NotFound("Document");
+        item.Documents.Remove(document);
+        await SaveDocumentsAsync(item, $"Document removed: {document.Name}", items, actor, log, ct);
+        return Results.Ok(item.Documents);
+    }
+
+    private static async Task SaveDocumentsAsync(InventoryItem item, string change, IInventoryItemRepository items, InventoryActor actor, IEventLogger log,
+        CancellationToken ct)
+    {
+        item.UpdatedBy = actor.UserName;
+        item.UpdatedAt = DateTime.UtcNow;
+        await items.UpdateAsync(item.Id, item, ct);
+        await log.LogDetailedAsync(Entity, item.Id, item.ItemCode, EventAction.Updated, change, ct);
     }
 
     /// <summary>
@@ -174,7 +241,7 @@ public static class ItemMasterEndpoints
         new($"^{System.Text.RegularExpressions.Regex.Escape(text)}$", "i");
 
     public static async Task<ItemMasterDetailResponse> DetailAsync(InventoryItem item, IStockBalanceRepository balances, IStockTransactionRepository transactions,
-        CancellationToken ct)
+        ItemView view, CancellationToken ct)
     {
         var rows = await balances.FindAsync(Builders<StockBalance>.Filter.Eq(x => x.ItemId, item.Id),
             Builders<StockBalance>.Sort.Ascending(x => x.WarehouseCode).Ascending(x => x.BinCode), cancellationToken: ct);
@@ -182,7 +249,7 @@ public static class ItemMasterEndpoints
             Builders<StockTransaction>.Sort.Descending(x => x.TransactionDate).Descending(x => x.CreatedAt), limit: 10, cancellationToken: ct);
 
         var stock = new ItemStock(rows.Sum(b => b.QuantityOnHand), rows.Sum(b => b.QuantityReserved), rows.Sum(b => b.QuantityOnHand * b.AverageCost));
-        return new ItemMasterDetailResponse(ItemMasterResponse.From(item, stock),
+        return new ItemMasterDetailResponse(ItemMasterResponse.From(item, stock, view),
             rows.Where(b => b.QuantityOnHand != 0 || b.QuantityReserved != 0).Select(StockBalanceResponse.From).ToList(),
             recent.Select(t => StockTransactionResponse.From(t)).ToList());
     }

@@ -29,7 +29,15 @@ public static class SparePartEndpoints
         group.MapGet("/summary", SummaryAsync).WithName("SparePartSummary");
         group.MapGet("/form-options", FormOptionsAsync).WithName("SparePartFormOptions");
         group.MapGet("/{id}", GetAsync).WithName("GetSparePart");
+        group.MapGet("/purchase-requests", ListPurchaseRequestsAsync).WithName("ListSparePartPurchaseRequests");
+        group.MapPost("/purchase-requests", (CreateItemPurchaseRequests request, ReorderLevels svc, InventoryActor actor, CancellationToken ct) =>
+            svc.CreateItemRequestsAsync(request, actor, ct)).WithName("CreateSparePartPurchaseRequests");
+        group.MapPut("/purchase-requests/{id}/status", (string id, PurchaseRequestStatusRequest request, ReorderLevels svc, InventoryActor actor, CancellationToken ct) =>
+            svc.SetRequestStatusAsync(id, request, actor, ct)).WithName("SetSparePartPurchaseRequestStatus");
         group.MapPost("", CreateAsync).WithName("CreateSparePart");
+        group.MapPut("/status", ItemMasterEndpoints.SetStatusAsync).WithName("SetSparePartStatus");
+        group.MapPost("/{id}/documents", ItemMasterEndpoints.AttachDocumentAsync).WithName("AttachSparePartDocument");
+        group.MapDelete("/{id}/documents/{documentId}", ItemMasterEndpoints.RemoveDocumentAsync).WithName("RemoveSparePartDocument");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateSparePart");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteSparePart");
 
@@ -45,7 +53,7 @@ public static class SparePartEndpoints
     /// <param name="sortBy">itemCode, itemName, type, category, currentStock, reorderLevel, unitCost or createdAt (default: newest first).</param>
     public static async Task<IResult> ListAsync(
         string? type, string? search, string? category, string? status, string? supplier, string? sortBy, string? sortDir, int? page, int? pageSize,
-        IInventoryItemRepository items, IStockBalanceRepository balances, InventoryActor actor, CancellationToken ct)
+        IInventoryItemRepository items, IStockBalanceRepository balances, ItemInsights insights, InventoryActor actor, CancellationToken ct)
     {
         string? wantedType = null;
         if (Text.Clean(type) is { } t && !Text.Is(t, "All") && !Text.Is(t, "All Types") && !Text.Is(t, "All Items"))
@@ -54,6 +62,7 @@ public static class SparePartEndpoints
             if (wantedType is null) return Problem(400, "Type must be All, Spare Part or Consumable.");
         }
 
+        var view = await insights.ForAsync(actor, ct);
         var stock = await StockByItemAsync(balances, actor, null, ct);
         var search_ = Text.Search(search);
         var wanted = Text.Clean(status);
@@ -64,7 +73,7 @@ public static class SparePartEndpoints
             .Where(x => Text.Clean(category) is not { } c || Text.Is(x.Item.Category, c))
             .Where(x => Text.Clean(supplier) is not { } s || Text.Is(x.Item.PreferredSupplier, s))
             .Where(x => Text.Matches(search_, x.Item.ItemCode, x.Item.ItemName, x.Item.PartNumber))
-            .Select(x => SparePartResponse.From(x.Item, x.Type!, stock.GetValueOrDefault(x.Item.Id)))
+            .Select(x => SparePartResponse.From(x.Item, x.Type!, stock.GetValueOrDefault(x.Item.Id), view))
             .Where(r => wanted is null || Text.Is(r.DisplayStatus, wanted));
 
         var descending = Text.Is(sortDir, "desc");
@@ -135,8 +144,8 @@ public static class SparePartEndpoints
     }
 
     public static async Task<IResult> GetAsync(
-        string id, ItemCatalog catalog, IStockBalanceRepository balances, IStockTransactionRepository transactions, InventoryActor actor, IEventLogger log,
-        CancellationToken ct)
+        string id, ItemCatalog catalog, IStockBalanceRepository balances, IStockTransactionRepository transactions, ItemInsights insights, InventoryActor actor,
+        IEventLogger log, CancellationToken ct)
     {
         var item = await catalog.FindAsync(id, actor, ct);
         if (item is null || TypeOf(item) is not { } type) return NotFound("Item");
@@ -163,7 +172,7 @@ public static class SparePartEndpoints
 
         await log.LogAsync(Entity, item.Id, item.ItemCode, EventAction.Viewed, ct);
         return Results.Ok(new SparePartDetailResponse(
-            SparePartResponse.From(item, type, stock),
+            SparePartResponse.From(item, type, stock, await insights.ForAsync(actor, ct)),
             consumption,
             average,
             daysOfCover,
@@ -172,7 +181,8 @@ public static class SparePartEndpoints
             recent.Select(t => StockTransactionResponse.From(t)).ToList()));
     }
 
-    public static async Task<IResult> CreateAsync(SaveSparePartRequest request, ItemCatalog catalog, InventoryNumbers numbers, InventoryActor actor, IEventLogger log,
+    public static async Task<IResult> CreateAsync(SaveSparePartRequest request, ItemCatalog catalog, InventoryNumbers numbers, ItemInsights insights, InventoryActor actor,
+        IEventLogger log,
         CancellationToken ct)
     {
         var errors = request.Validate();
@@ -183,10 +193,10 @@ public static class SparePartEndpoints
         if (write.Problem is not null) return write.Problem;
 
         await log.LogAsync(Entity, write.Item!.Id, write.Item.ItemCode, EventAction.Created, ct);
-        return Results.Created($"{Route}/{write.Item.Id}", SparePartResponse.From(write.Item, type, write.Stock));
+        return Results.Created($"{Route}/{write.Item.Id}", SparePartResponse.From(write.Item, type, write.Stock, await insights.ForAsync(actor, ct)));
     }
 
-    public static async Task<IResult> UpdateAsync(string id, SaveSparePartRequest request, ItemCatalog catalog, InventoryActor actor, IEventLogger log,
+    public static async Task<IResult> UpdateAsync(string id, SaveSparePartRequest request, ItemCatalog catalog, ItemInsights insights, InventoryActor actor, IEventLogger log,
         CancellationToken ct)
     {
         var errors = request.Validate();
@@ -199,7 +209,30 @@ public static class SparePartEndpoints
         if (write.Problem is not null) return write.Problem;
 
         await log.LogAsync(Entity, write.Item!.Id, write.Item.ItemCode, EventAction.Updated, ct);
-        return Results.Ok(SparePartResponse.From(write.Item, request.CanonicalType!, write.Stock));
+        return Results.Ok(SparePartResponse.From(write.Item, request.CanonicalType!, write.Stock, await insights.ForAsync(actor, ct)));
+    }
+
+    /// <summary>Purchase Requests: every requested line, newest first. Cancelled ones only when asked for.</summary>
+    /// <param name="status">Pending, Approved, Ordered, Received or Cancelled.</param>
+    public static async Task<IResult> ListPurchaseRequestsAsync(string? itemId, string? status, int? page, int? pageSize, IPurchaseRequestRepository requests,
+        InventoryActor actor, CancellationToken ct)
+    {
+        var filter = actor.Filter<InventoryPurchaseRequest>();
+        if (Text.Clean(status) is { } s && !Text.Is(s, "All"))
+        {
+            if (PurchaseRequestStatuses.Of(s) is not { } wanted) return Problem(400, $"Status must be Pending or one of: {string.Join(", ", PurchaseRequestStatuses.All)}.");
+            filter &= Builders<InventoryPurchaseRequest>.Filter.Eq(x => x.RequestStatus, wanted);
+        }
+        else
+        {
+            filter &= Builders<InventoryPurchaseRequest>.Filter.Ne(x => x.RequestStatus, PurchaseRequestStatuses.Cancelled);
+        }
+
+        var rows = (await requests.FindAsync(filter, Builders<InventoryPurchaseRequest>.Sort.Descending(x => x.CreatedAt), cancellationToken: ct))
+            .SelectMany(ItemPurchaseRequestRow.From)
+            .Where(r => Text.Clean(itemId) is not { } id || r.ItemId == id)
+            .ToList();
+        return Results.Ok(Paging.Slice(rows, page, pageSize));
     }
 
     public static async Task<IResult> DeleteAsync(string id, ItemCatalog catalog, InventoryActor actor, IEventLogger log, CancellationToken ct)

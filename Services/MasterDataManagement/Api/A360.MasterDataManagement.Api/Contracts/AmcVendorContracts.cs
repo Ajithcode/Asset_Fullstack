@@ -11,7 +11,7 @@ public static class AmcVendorChoices
         "On-call Support", "Warranty Extension"
     ];
 
-    public static readonly string[] BillingFrequencies = ["Monthly", "Quarterly", "Half-Yearly", "Yearly", "One-Time"];
+    public static readonly string[] BillingFrequencies = ["Monthly", "Quarterly", "Half-yearly", "Yearly", "One-Time", "Upfront"];
 
     public static readonly string[] SupportHours = ["24x7", "Business Hours", "Extended Hours"];
 
@@ -212,7 +212,7 @@ public sealed record CreateAmcVendorRequest(
     AmcVendorSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : AmcVendorScreenFields
 {
     public AmcVendorEntity ToEntity()
     {
@@ -235,6 +235,8 @@ public sealed record CreateAmcVendorRequest(
         vendor.Contacts = VendorContactDto.ToEntities(Contacts);
         vendor.Documents = VendorDocumentDto.ToEntities(Documents);
         vendor.Settings = (Settings ?? AmcVendorSettingsDto.Defaults).ToEntity();
+
+        Apply(vendor);
 
         return vendor;
     }
@@ -261,7 +263,7 @@ public sealed record UpdateAmcVendorRequest(
     List<VendorContactDto>? Contacts,
     List<VendorDocumentDto>? Documents,
     AmcVendorSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : AmcVendorScreenFields
 {
     public void ApplyTo(AmcVendorEntity vendor)
     {
@@ -285,7 +287,7 @@ public sealed record UpdateAmcVendorRequest(
 
         if (Address is not null)
         {
-            vendor.Address = Address.ToEntity();
+            vendor.Address = Address.ToEntity(vendor.Address);
         }
 
         if (Contacts is not null)
@@ -310,6 +312,8 @@ public sealed record UpdateAmcVendorRequest(
         {
             vendor.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(vendor);
     }
 }
 
@@ -401,7 +405,7 @@ public sealed record AmcVendorResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : AmcVendorScreenFields
 {
     public static AmcVendorResponse FromEntity(AmcVendorEntity vendor)
     {
@@ -417,7 +421,7 @@ public sealed record AmcVendorResponse(
 
         assetTypes.AddRange(vendor.AssetCoverage?.AdditionalAssetTypes ?? []);
 
-        return new AmcVendorResponse(
+        var response = new AmcVendorResponse(
             vendor.Id ?? string.Empty,
             vendor.AmcVendorName ?? string.Empty,
             vendor.Code ?? string.Empty,
@@ -455,5 +459,9 @@ public sealed record AmcVendorResponse(
             vendor.Status,
             vendor.IsDeleted
         );
+
+        response.Fill(vendor);
+
+        return response;
     }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using A360.MasterDataManagement.Domain.ValueObjects;
 using EmployeeEntity = A360.MasterDataManagement.Domain.Entities.Employee;
 
@@ -12,7 +13,10 @@ public static class EmployeeStatuses
     public const string Resigned = "Resigned";
     public const string Terminated = "Terminated";
 
-    public static readonly string[] All = [Active, Inactive, OnLeave, Resigned, Terminated];
+    /// <summary>Set for technicians.</summary>
+    public const string OnDuty = "On Duty";
+
+    public static readonly string[] All = [Active, OnDuty, Inactive, OnLeave, Resigned, Terminated];
 
     /// <summary>The known spelling of a status, or null when it is not one of them.</summary>
     public static string? Normalize(string? status) =>
@@ -26,7 +30,7 @@ public static class EmployeeStatuses
 
 public static class EmployeeOptions
 {
-    public static readonly string[] EmploymentTypes = ["Full-Time", "Part-Time", "Contract", "Temporary", "Intern"];
+    public static readonly string[] EmploymentTypes = ["Permanent", "Full-Time", "Part-Time", "Contract", "Temporary", "Intern"];
 
     public static string? Match(string[] options, string? value) => PeopleOptions.Match(options, value);
 }
@@ -143,16 +147,16 @@ public sealed record CreateEmployeeRequest(
     string? PhotoUrl,
     EmployeeEmploymentDto? Employment,
     PersonContactDto? Contact,
-    List<PersonSkillDto>? Skills,
+    [property: JsonConverter(typeof(SkillListConverter))] List<PersonSkillDto>? Skills,
     List<PersonCertificationDto>? Certifications,
     EmployeeAccessSettingsDto? AccessSettings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : EmployeeScreenFields
 {
     public EmployeeEntity ToEntity()
     {
-        return new EmployeeEntity
+        var employee = new EmployeeEntity
         {
             EmployeeName = EmployeeName!.Trim(),
             EmployeeId = EmployeeId!.Trim(),
@@ -175,6 +179,10 @@ public sealed record CreateEmployeeRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(employee);
+
+        return employee;
     }
 
     private static readonly EmployeeAccessSettingsDto DefaultAccessSettings =
@@ -196,10 +204,10 @@ public sealed record UpdateEmployeeRequest(
     string? PhotoUrl,
     EmployeeEmploymentDto? Employment,
     PersonContactDto? Contact,
-    List<PersonSkillDto>? Skills,
+    [property: JsonConverter(typeof(SkillListConverter))] List<PersonSkillDto>? Skills,
     List<PersonCertificationDto>? Certifications,
     EmployeeAccessSettingsDto? AccessSettings,
-    string? UpdatedBy)
+    string? UpdatedBy) : EmployeeScreenFields
 {
     public void ApplyTo(EmployeeEntity employee)
     {
@@ -223,7 +231,7 @@ public sealed record UpdateEmployeeRequest(
 
         if (Skills is not null)
         {
-            employee.Skills = PersonSkillDto.ToEntities(Skills);
+            employee.Skills = PersonSkillDto.ToEntities(Skills, employee.Skills);
         }
 
         if (Certifications is not null)
@@ -243,6 +251,8 @@ public sealed record UpdateEmployeeRequest(
         {
             employee.Status = status;
         }
+
+        Apply(employee);
     }
 }
 
@@ -271,7 +281,8 @@ public sealed record EmployeeResponse(
     string? PhotoUrl,
     EmployeeEmploymentDto? Employment,
     PersonContactDto? Contact,
-    List<PersonSkillDto> Skills,
+    List<string> Skills,
+    List<PersonSkillDto> SkillDetails,
     List<PersonCertificationDto> Certifications,
     EmployeeAccessSettingsDto? AccessSettings,
     string? CreatedBy,
@@ -281,11 +292,11 @@ public sealed record EmployeeResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : EmployeeScreenFields
 {
     public static EmployeeResponse FromEntity(EmployeeEntity employee)
     {
-        return new EmployeeResponse(
+        var response = new EmployeeResponse(
             employee.Id ?? string.Empty,
             employee.EmployeeName ?? string.Empty,
             employee.EmployeeId ?? string.Empty,
@@ -298,6 +309,7 @@ public sealed record EmployeeResponse(
             employee.PhotoUrl,
             EmployeeEmploymentDto.FromEntity(employee.Employment),
             PersonContactDto.FromEntity(employee.Contact),
+            (employee.Skills ?? []).Select(skill => skill.Skill.Name).ToList(),
             PersonSkillDto.FromEntities(employee.Skills),
             PersonCertificationDto.FromEntities(employee.Certifications),
             EmployeeAccessSettingsDto.FromEntity(employee.AccessSettings),
@@ -310,5 +322,9 @@ public sealed record EmployeeResponse(
             employee.Status,
             employee.IsDeleted
         );
+
+        response.Fill(employee);
+
+        return response;
     }
 }

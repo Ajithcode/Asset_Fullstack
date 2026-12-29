@@ -164,6 +164,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.ReportAnalytics.Reposi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.ReportAnalytics.Api", "Services\ReportAnalytics\Api\A360.ReportAnalytics.Api\A360.ReportAnalytics.Api.csproj", "{9238DE40-DF81-418A-9194-50AD51449405}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.ReportAnalytics.Tests", "Services\ReportAnalytics\Tests\A360.ReportAnalytics.Tests\A360.ReportAnalytics.Tests.csproj", "{5B0E7C52-8E0F-4B0B-9C0D-6A1F2D3E4B57}"
+EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "MovementCustody", "MovementCustody", "{07764BCE-32DD-4C20-8726-396D27EB19C2}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.MovementCustody.Domain", "Services\MovementCustody\Domain\A360.MovementCustody.Domain\A360.MovementCustody.Domain.csproj", "{3CC8663B-9BBD-42FF-8E16-6D798181491D}"
@@ -460,6 +462,10 @@ Global
 		{19196599-DF67-4AF4-BDED-87E385EC1663}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{19196599-DF67-4AF4-BDED-87E385EC1663}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{19196599-DF67-4AF4-BDED-87E385EC1663}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5B0E7C52-8E0F-4B0B-9C0D-6A1F2D3E4B57}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5B0E7C52-8E0F-4B0B-9C0D-6A1F2D3E4B57}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5B0E7C52-8E0F-4B0B-9C0D-6A1F2D3E4B57}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5B0E7C52-8E0F-4B0B-9C0D-6A1F2D3E4B57}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -557,6 +563,7 @@ Global
 		{051EF51D-D651-4C0D-BB38-345331E808FB} = {4C77FAC5-30CE-489A-A136-B875E8109164}
 		{090B17C4-3FF4-4BE8-A8B9-71944C2765D4} = {4C77FAC5-30CE-489A-A136-B875E8109164}
 		{19196599-DF67-4AF4-BDED-87E385EC1663} = {4C77FAC5-30CE-489A-A136-B875E8109164}
+		{5B0E7C52-8E0F-4B0B-9C0D-6A1F2D3E4B57} = {29C6109D-1002-4AE6-9373-36882DEE75D1}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {5E515CFC-B33D-4789-BB0F-DFD9C335C07B}

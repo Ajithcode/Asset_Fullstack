@@ -7,13 +7,13 @@ public static class SystemUserValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateSystemUserRequest request)
     {
-        return ValidateFields(request.FullName, request.Username, request.Email, request.Department, request.PrimaryRole, request.Phone, request.AdditionalRoles, request.PhotoUrl, request.Status);
+        return request.CheckScreen(ValidateFields(request.FullName, request.Username, request.Email, request.Department, request.PrimaryRole, request.Phone, request.AdditionalRoles, request.PhotoUrl, request.Status));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateSystemUserRequest request)
     {
-        return ValidateFields(request.FullName, request.Username, request.Email, request.Department, request.PrimaryRole, request.Phone, request.AdditionalRoles, request.PhotoUrl, request.Status);
+        return request.CheckScreen(ValidateFields(request.FullName, request.Username, request.Email, request.Department, request.PrimaryRole, request.Phone, request.AdditionalRoles, request.PhotoUrl, request.Status));
     }
 
     public static Dictionary<string, string[]> Validate(

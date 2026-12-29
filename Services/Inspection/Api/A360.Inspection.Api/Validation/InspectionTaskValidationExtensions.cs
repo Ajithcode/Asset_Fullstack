@@ -13,6 +13,8 @@ public static class InspectionTaskValidationExtensions
             errors["TaskTitle"] = ["TaskTitle is required"];
         }
 
+        if (string.IsNullOrWhiteSpace(request.ResponseType)) errors["ResponseType"] = ["Response type is required"];
+        if (request.MinValue > request.MaxValue) errors["MinValue"] = ["Minimum must not be greater than maximum"];
         return errors;
     }
 
@@ -25,6 +27,7 @@ public static class InspectionTaskValidationExtensions
             errors["TaskTitle"] = ["TaskTitle is required"];
         }
 
+        if (request.MinValue > request.MaxValue) errors["MinValue"] = ["Minimum must not be greater than maximum"];
         return errors;
     }
 }

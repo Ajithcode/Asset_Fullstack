@@ -8,13 +8,27 @@ public static class LocationValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateLocationRequest request)
     {
-        return ValidateFields(request.LocationName, request.Code, request.Type, request.ParentLocationId);
+        var errors = ValidateFields(request.LocationName, request.Code, request.Type, request.ParentLocationId);
+
+        StructureValidation.ValidateParent(errors, "Site", request.Site);
+        StructureValidation.ValidateNotNegative(errors, "Area", request.Area < 0);
+        StructureValidation.ValidateNotNegative(errors, "Capacity", request.Capacity < 0);
+        CoordinateValidation.With(errors, request.Latitude, request.Longitude);
+
+        return errors;
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateLocationRequest request)
     {
-        return ValidateFields(request.LocationName, request.Code, request.Type, request.ParentLocationId);
+        var errors = ValidateFields(request.LocationName, request.Code, request.Type, request.ParentLocationId);
+
+        StructureValidation.ValidateParent(errors, "Site", request.Site);
+        StructureValidation.ValidateNotNegative(errors, "Area", request.Area < 0);
+        StructureValidation.ValidateNotNegative(errors, "Capacity", request.Capacity < 0);
+        CoordinateValidation.With(errors, request.Latitude, request.Longitude);
+
+        return errors;
     }
 
     public static Dictionary<string, string[]> Validate(

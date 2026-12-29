@@ -6,6 +6,16 @@ namespace A360.Inspection.Api.Contracts;
 /// <summary>Editable fields shared by the create and update requests for InspectionFinding.</summary>
 public abstract record InspectionFindingFields
 {
+    // Pages may save only the fields they change: a date left out is kept, a date sent as null is cleared.
+    private readonly string? _dueDate;
+    private readonly bool _dueDateSent;
+    private readonly string? _inspectorSignedAt;
+    private readonly bool _inspectorSignedAtSent;
+    private readonly string? _verifierSignedAt;
+    private readonly bool _verifierSignedAtSent;
+    private readonly string? _stampedAt;
+    private readonly bool _stampedAtSent;
+
     public string? Title { get; init; }
 
     public string? InspectionCode { get; init; }
@@ -20,7 +30,7 @@ public abstract record InspectionFindingFields
 
     public string? Owner { get; init; }
 
-    public string? DueDate { get; init; }
+    public string? DueDate { get => _dueDate; init { _dueDate = value; _dueDateSent = true; } }
 
     public string? RecordedValue { get; init; }
 
@@ -55,10 +65,30 @@ public abstract record InspectionFindingFields
     /// <summary>Target date of the corrective action (yyyy-MM-dd).</summary>
     public string? ActionTargetDate { get; init; }
 
+    public string? InspectorName { get; init; }
+
+    public string? InspectorRole { get; init; }
+
+    public string? InspectorSignedAt { get => _inspectorSignedAt; init { _inspectorSignedAt = value; _inspectorSignedAtSent = true; } }
+
+    public string? VerifierName { get; init; }
+
+    public string? VerifierRole { get; init; }
+
+    public string? VerifierSignedAt { get => _verifierSignedAt; init { _verifierSignedAt = value; _verifierSignedAtSent = true; } }
+
+    public string? StampName { get; init; }
+
+    public string? StampedAt { get => _stampedAt; init { _stampedAt = value; _stampedAtSent = true; } }
+
+    public string? SignRemarks { get; init; }
+
     public string? Status { get; init; }
 
     protected void ApplyFields(InspectionFindingEntity finding)
     {
+        var previousLevel = FindingRules.Severity(finding.Severity);
+        var previousPriority = finding.Priority;
         finding.Title = Title ?? finding.Title;
         finding.InspectionCode = InspectionCode ?? finding.InspectionCode;
         finding.AssetCode = AssetCode ?? finding.AssetCode;
@@ -66,7 +96,7 @@ public abstract record InspectionFindingFields
         finding.SourceTask = SourceTask ?? finding.SourceTask;
         finding.Severity = Severity ?? finding.Severity;
         finding.Owner = Owner ?? finding.Owner;
-        finding.DueDate = DueDate;
+        if (_dueDateSent) finding.DueDate = DueDate;
         finding.RecordedValue = RecordedValue ?? finding.RecordedValue;
         finding.Acceptance = Acceptance ?? finding.Acceptance;
         finding.Observation = Observation ?? finding.Observation;
@@ -79,11 +109,30 @@ public abstract record InspectionFindingFields
         finding.Activity = Activity ?? finding.Activity;
         finding.Severity = FindingRules.Severity(finding.Severity)?.Level ?? finding.Severity;
         finding.Priority = FindingRules.Priority(Priority) ?? Priority ?? finding.Priority;
+        // A new severity brings its own priority, unless another priority was chosen with it.
+        if (previousLevel is not null && FindingRules.Severity(finding.Severity) is { } newLevel && newLevel != previousLevel && finding.Priority == previousPriority)
+        {
+            finding.Priority = newLevel.DefaultPriority;
+        }
+
         finding.Location = Location ?? finding.Location;
         finding.ActionType = FindingRules.ActionType(ActionType) ?? finding.ActionType;
         finding.ActionPriority = FindingRules.Priority(ActionPriority) ?? ActionPriority ?? finding.ActionPriority;
         finding.ActionTargetDate = ActionTargetDate ?? finding.ActionTargetDate;
-        if (!string.IsNullOrWhiteSpace(finding.CorrectiveAction) && string.IsNullOrWhiteSpace(finding.ActionStatus))
+        finding.InspectorName = InspectorName ?? finding.InspectorName;
+        finding.InspectorRole = InspectorRole ?? finding.InspectorRole;
+        if (_inspectorSignedAtSent) finding.InspectorSignedAt = InspectorSignedAt;
+        finding.VerifierName = VerifierName ?? finding.VerifierName;
+        finding.VerifierRole = VerifierRole ?? finding.VerifierRole;
+        if (_verifierSignedAtSent) finding.VerifierSignedAt = VerifierSignedAt;
+        finding.StampName = StampName ?? finding.StampName;
+        if (_stampedAtSent) finding.StampedAt = StampedAt;
+        finding.SignRemarks = SignRemarks ?? finding.SignRemarks;
+        if (string.IsNullOrWhiteSpace(finding.CorrectiveAction))
+        {
+            finding.ActionStatus = string.Empty;
+        }
+        else if (string.IsNullOrWhiteSpace(finding.ActionStatus))
         {
             finding.ActionStatus = FindingRules.ActionStatus(finding) is { Length: > 0 } derived ? derived : FindingActionStatuses.Initiated;
             finding.ActionCreatedAt ??= DateTime.UtcNow;
@@ -143,7 +192,12 @@ public sealed record UpdateInspectionFindingRequest : InspectionFindingFields
     public void ApplyTo(InspectionFindingEntity finding)
     {
         ApplyFields(finding);
-        finding.Status = Status is null ? finding.Status : FindingRules.Status(Status);
+        if (Status is not null && FindingRules.Status(Status) is var status && !string.Equals(status, finding.Status, StringComparison.OrdinalIgnoreCase))
+        {
+            finding.Status = status;
+            FindingRules.StatusChanged(finding, DateTime.UtcNow);
+        }
+
         finding.UpdatedBy = UpdatedBy;
         finding.UpdatedAt = DateTime.UtcNow;
     }
@@ -168,6 +222,7 @@ public sealed record InspectionFindingResponse : AuditResponse
 
     public string SourceTask { get; init; } = default!;
 
+    /// <summary>In the screens' words: Critical, High, Medium or Low (see SeverityLevel for the level).</summary>
     public string Severity { get; init; } = default!;
 
     public string Owner { get; init; } = default!;
@@ -255,6 +310,24 @@ public sealed record InspectionFindingResponse : AuditResponse
 
     public DateTime? ClosedAt { get; init; }
 
+    public string InspectorName { get; init; } = default!;
+
+    public string InspectorRole { get; init; } = default!;
+
+    public string? InspectorSignedAt { get; init; }
+
+    public string VerifierName { get; init; } = default!;
+
+    public string VerifierRole { get; init; } = default!;
+
+    public string? VerifierSignedAt { get; init; }
+
+    public string StampName { get; init; } = default!;
+
+    public string? StampedAt { get; init; }
+
+    public string SignRemarks { get; init; } = default!;
+
     public static InspectionFindingResponse FromEntity(InspectionFindingEntity finding)
     {
         var evidence = FindingRules.AllEvidence(finding);
@@ -267,7 +340,7 @@ public sealed record InspectionFindingResponse : AuditResponse
             AssetCode = finding.AssetCode,
             AssetName = finding.AssetName,
             SourceTask = finding.SourceTask,
-            Severity = finding.Severity,
+            Severity = FindingRules.ScreenSeverity(finding.Severity),
             Owner = finding.Owner,
             DueDate = finding.DueDate,
             RecordedValue = finding.RecordedValue,
@@ -307,7 +380,16 @@ public sealed record InspectionFindingResponse : AuditResponse
             ActionCompletedAt = finding.ActionCompletedAt,
             ActionRemarks = finding.ActionRemarks,
             Verifications = finding.Verifications,
-            ClosedAt = finding.ClosedAt
+            ClosedAt = finding.ClosedAt,
+            InspectorName = finding.InspectorName,
+            InspectorRole = finding.InspectorRole,
+            InspectorSignedAt = finding.InspectorSignedAt,
+            VerifierName = finding.VerifierName,
+            VerifierRole = finding.VerifierRole,
+            VerifierSignedAt = finding.VerifierSignedAt,
+            StampName = finding.StampName,
+            StampedAt = finding.StampedAt,
+            SignRemarks = finding.SignRemarks
         };
     }
 }

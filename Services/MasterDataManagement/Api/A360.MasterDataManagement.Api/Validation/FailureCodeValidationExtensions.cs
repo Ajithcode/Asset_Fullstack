@@ -7,13 +7,13 @@ public static class FailureCodeValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateFailureCodeRequest request)
     {
-        return ValidateFields(request.FailureCodeName, request.Code, request.Category, request.Severity, request.Description, request.Status, request.Classification);
+        return request.CheckScreen(ValidateFields(request.FailureCodeName, request.Code, request.Category, request.Severity, request.Description, request.Status, request.Classification));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateFailureCodeRequest request)
     {
-        return ValidateFields(request.FailureCodeName, request.Code, request.Category, request.Severity, request.Description, request.Status, request.Classification);
+        return request.CheckScreen(ValidateFields(request.FailureCodeName, request.Code, request.Category, request.Severity, request.Description, request.Status, request.Classification));
     }
 
     public static Dictionary<string, string[]> Validate(

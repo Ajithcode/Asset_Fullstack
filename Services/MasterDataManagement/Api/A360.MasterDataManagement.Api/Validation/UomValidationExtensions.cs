@@ -7,13 +7,13 @@ public static class UomValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateUomRequest request)
     {
-        return ValidateFields(request.UomName, request.Code, request.Type, request.Symbol, request.ConversionFactor, request.Description, request.Status, request.Conversion, request.Settings);
+        return request.CheckScreen(ValidateFields(request.UomName, request.Code, request.Type, request.Symbol, request.ConversionFactor, request.Description, request.Status, request.Conversion, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateUomRequest request)
     {
-        return ValidateFields(request.UomName, request.Code, request.Type, request.Symbol, request.ConversionFactor, request.Description, request.Status, request.Conversion, request.Settings);
+        return request.CheckScreen(ValidateFields(request.UomName, request.Code, request.Type, request.Symbol, request.ConversionFactor, request.Description, request.Status, request.Conversion, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

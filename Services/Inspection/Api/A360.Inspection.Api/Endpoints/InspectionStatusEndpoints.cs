@@ -67,7 +67,7 @@ public static class InspectionStatusEndpoints
                 last is null ? null : Item(last),
                 overdue.Select(Item).ToList(),
                 findings.Where(x => string.Equals(x.AssetCode, id, StringComparison.OrdinalIgnoreCase))
-                    .Select(x => new FindingSummaryItem(x.FindingCode, x.Title, x.Severity, x.Status, x.InspectionCode)).ToList(),
+                    .Select(x => new FindingSummaryItem(x.FindingCode, x.Title, Contracts.FindingRules.ScreenSeverity(x.Severity), x.Status, x.InspectionCode)).ToList(),
                 instruments.Where(x => string.Equals(x.AssetId, id, StringComparison.OrdinalIgnoreCase)).Select(x =>
                 {
                     var next = InspectionResults.ParseDate(x.NextDue);

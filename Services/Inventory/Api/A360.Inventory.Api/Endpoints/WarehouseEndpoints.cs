@@ -30,6 +30,7 @@ public static class WarehouseEndpoints
         warehouses.MapGet("/capacity", CapacityAsync).WithName("InventoryCapacityUtilization");
         warehouses.MapGet("/{id}", GetAsync).WithName("GetInventoryWarehouse");
         warehouses.MapPost("", CreateAsync).WithName("CreateInventoryWarehouse");
+        warehouses.MapPut("/{id}/status", SetStatusAsync).WithName("SetInventoryWarehouseStatus");
         warehouses.MapPut("/{id}", UpdateAsync).WithName("UpdateInventoryWarehouse");
         warehouses.MapDelete("/{id}", DeleteAsync).WithName("DeleteInventoryWarehouse");
         warehouses.MapGet("/{id}/stores", (string id, string? search, string? status, string? storeType, int? page, int? pageSize, Places places, InventoryActor actor,
@@ -186,6 +187,25 @@ public static class WarehouseEndpoints
         return Results.Ok(map.Warehouse(warehouse));
     }
 
+    /// <summary>Active or Inactive, without the form's other fields (a warehouse made automatically has no capacity yet).</summary>
+    public static async Task<IResult> SetStatusAsync(string id, WarehouseStatusRequest request, IWarehouseRepository warehouses, Places places, InventoryActor actor,
+        IEventLogger log, CancellationToken ct)
+    {
+        if (!Text.Is(request.Status, RecordStatuses.Active) && !Text.Is(request.Status, RecordStatuses.Inactive))
+        {
+            return Invalid(new() { ["Status"] = ["Status must be Active or Inactive."] });
+        }
+
+        var warehouse = await warehouses.GetByIdAsync(id, ct);
+        if (!actor.CanSee(warehouse)) return NotFound("Warehouse");
+        warehouse!.Status = RecordStatuses.Of(request.Status);
+        warehouse.UpdatedBy = actor.UserName;
+        warehouse.UpdatedAt = DateTime.UtcNow;
+        await warehouses.UpdateAsync(id, warehouse, ct);
+        await log.LogDetailedAsync("InventoryWarehouse", id, warehouse.Code, EventAction.Updated, warehouse.Status, ct);
+        return Results.Ok((await places.LoadAsync(actor, ct)).Warehouse(warehouse));
+    }
+
     /// <summary>Deletes a warehouse never used for stock, with its stores and bins; one with stock history is refused (set it Inactive).</summary>
     public static async Task<IResult> DeleteAsync(
         string id, IWarehouseRepository warehouses, IInventoryStoreRepository stores, IStorageBinRepository bins, IStockBalanceRepository balances,
@@ -272,7 +292,7 @@ public static class WarehouseEndpoints
             warehouseRows.Any(r => r.Utilization.CapacityItems is > 0) ? warehouseRows.Sum(r => r.Utilization.CapacityItems ?? 0) : null,
             warehouseRows.Sum(r => r.Utilization.ItemsStored),
             warehouseRows.Any(r => r.Utilization.CapacityVolume is > 0) ? warehouseRows.Sum(r => r.Utilization.CapacityVolume ?? 0) : null,
-            warehouseRows.Sum(r => r.Utilization.OccupiedVolume));
+            warehouseRows.Sum(r => r.Utilization.OccupiedVolume), map.NearFull);
 
         var shown = rows.Where(r => Text.Clean(level) is not { } l || Text.Is(r.Level, l))
             .Where(r => Text.Clean(utilization) is not { } u || Text.Is(r.Utilization.Status, u))

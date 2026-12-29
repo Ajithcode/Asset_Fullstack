@@ -13,6 +13,10 @@ public static class ReportTemplateValidationExtensions
             errors["ReportTitle"] = ["ReportTitle is required"];
         }
 
+        if (string.IsNullOrWhiteSpace(request.Format)) errors["Format"] = ["Format is required"];
+        if (string.IsNullOrWhiteSpace(request.PageSize)) errors["PageSize"] = ["Page size is required"];
+        if (string.IsNullOrWhiteSpace(request.Orientation)) errors["Orientation"] = ["Orientation is required"];
+        if (string.IsNullOrWhiteSpace(request.Language)) errors["Language"] = ["Language is required"];
         return errors;
     }
 

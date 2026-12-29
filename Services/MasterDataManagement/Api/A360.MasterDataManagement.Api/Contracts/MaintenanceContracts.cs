@@ -35,10 +35,12 @@ public static class MaintenanceChoices
     ];
 
     public static readonly string[] ResponseTypes =
-        ["Yes/No", "Pass/Fail", "Pass/Fail/N/A", "Reading", "Text", "Multiple Choice", "Photo", "Signature", "Date"];
+        ["Yes / No", PassFail, "Pass / Fail / N/A", "Number", "Reading", "Text", "Multiple Choice", "Photo", "Signature", "Date"];
+
+    public const string PassFail = "Pass / Fail";
 
     public static readonly string[] UsageAreas =
-        ["Work Orders", "Issues", "Preventive Maintenance", "Service Requests", "Inspections"];
+        ["Work Orders", "Issues", "Preventive Maintenance", "Service Requests", "Inspections", "Work Requests", "Incidents", "Preventive Schedules"];
 
     public static readonly string[] EscalationTargets = ["Supervisor", "Manager", "Head of Department", "Administrator"];
 
@@ -228,15 +230,37 @@ public sealed record TaskTemplateTaskDto(
     bool RequiresPhoto,
     string? SafetyNote)
 {
+    /// <summary>The screens' names for EstimatedMinutes and IsMandatory.</summary>
+    public int? DurationMinutes { get => EstimatedMinutes; init { EstimatedMinutes ??= value; FromScreen = true; } }
+
+    public bool? IsRequired { get => IsMandatory; init { IsMandatory ??= value; FromScreen = true; } }
+
+    private bool FromScreen { get; init; }
+
     public static List<TaskTemplateTask> ToEntities(IEnumerable<TaskTemplateTaskDto?>? tasks, IEnumerable<TaskTemplateTask>? existing = null)
     {
-        var knownIds = (existing ?? []).Select(task => task.Id).OfType<string>().ToHashSet();
+        var stored = (existing ?? []).ToList();
+        var knownIds = stored.Select(task => task.Id).OfType<string>().ToHashSet();
 
         return (tasks ?? [])
             .Where(task => task is not null && !string.IsNullOrWhiteSpace(task.Name))
+            .Select(task =>
+            {
+                var known = task!.FromScreen && string.IsNullOrWhiteSpace(task.Id) ? ScreenText.Take(stored, task.Name, entry => entry.Name) : null;
+
+                return known is null ? task : task with
+                {
+                    Id = known.Id,
+                    Description = task.Description ?? known.Description,
+                    RequiredSkill = task.RequiredSkill ?? AssetMasterText.ReferenceDtoOrNull(known.RequiredSkill),
+                    Checklist = task.Checklist ?? AssetMasterText.ReferenceDtoOrNull(known.Checklist),
+                    RequiresPhoto = known.RequiresPhoto,
+                    SafetyNote = task.SafetyNote ?? known.SafetyNote
+                };
+            })
             .Select(task => new TaskTemplateTask
             {
-                Id = AssetMasterText.KeepOrNewId(task!.Id, knownIds),
+                Id = AssetMasterText.KeepOrNewId(task.Id, knownIds),
                 Name = task.Name!.Trim(),
                 Description = AssetMasterText.TrimOrNull(task.Description),
                 EstimatedMinutes = task.EstimatedMinutes,
@@ -285,15 +309,38 @@ public sealed record ChecklistItemDto(
     bool RequiresPhotoOnFail,
     bool RequiresCommentOnFail)
 {
+    /// <summary>The screens' name for IsMandatory.</summary>
+    public bool? IsRequired { get => IsMandatory; init { IsMandatory ??= value; FromScreen = true; } }
+
+    private bool FromScreen { get; init; }
+
     public static List<ChecklistItem> ToEntities(IEnumerable<ChecklistItemDto?>? items, IEnumerable<ChecklistItem>? existing = null)
     {
-        var knownIds = (existing ?? []).Select(item => item.Id).OfType<string>().ToHashSet();
+        var stored = (existing ?? []).ToList();
+        var knownIds = stored.Select(item => item.Id).OfType<string>().ToHashSet();
 
         return (items ?? [])
             .Where(item => item is not null && !string.IsNullOrWhiteSpace(item.Name))
             .Select(item =>
             {
-                var responseType = PeopleOptions.Match(MaintenanceChoices.ResponseTypes, item!.ResponseType) ?? "Pass/Fail";
+                var known = item!.FromScreen && string.IsNullOrWhiteSpace(item.Id) ? ScreenText.Take(stored, item.Name, entry => entry.Name) : null;
+
+                return known is null ? item : item with
+                {
+                    Id = known.Id,
+                    Description = item.Description ?? known.Description,
+                    Section = item.Section ?? known.Section,
+                    Options = item.Options ?? known.Options,
+                    Unit = item.Unit ?? known.Unit,
+                    MinValue = item.MinValue ?? known.MinValue,
+                    MaxValue = item.MaxValue ?? known.MaxValue,
+                    RequiresPhotoOnFail = known.RequiresPhotoOnFail,
+                    RequiresCommentOnFail = known.RequiresCommentOnFail
+                };
+            })
+            .Select(item =>
+            {
+                var responseType = PeopleOptions.Match(MaintenanceChoices.ResponseTypes, item.ResponseType) ?? MaintenanceChoices.PassFail;
                 var isReading = responseType == "Reading";
 
                 return new ChecklistItem
@@ -324,7 +371,8 @@ public sealed record ChecklistItemDto(
                 item.Name,
                 item.Description,
                 item.Section,
-                item.ResponseType,
+                // Records saved with the earlier spelling ("Pass/Fail") are shown in the listed one.
+                MaintenanceChoices.MatchOrText(MaintenanceChoices.ResponseTypes, item.ResponseType),
                 item.Options,
                 item.Unit,
                 item.MinValue,

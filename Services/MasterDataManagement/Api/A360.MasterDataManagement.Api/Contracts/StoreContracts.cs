@@ -10,11 +10,11 @@ public sealed record CreateStoreRequest(
     string? Status,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : StoreScreenFields
 {
     public StoreEntity ToEntity()
     {
-        return new StoreEntity
+        var store = new StoreEntity
         {
             StoreName = StoreName!.Trim(),
             Code = Code!.Trim(),
@@ -29,6 +29,10 @@ public sealed record CreateStoreRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(store);
+
+        return store;
     }
 }
 
@@ -38,7 +42,7 @@ public sealed record UpdateStoreRequest(
     MasterDataReferenceDto? Warehouse,
     string? Description,
     string? Status,
-    string? UpdatedBy)
+    string? UpdatedBy) : StoreScreenFields
 {
     public void ApplyTo(StoreEntity store)
     {
@@ -54,6 +58,8 @@ public sealed record UpdateStoreRequest(
         {
             store.Status = Status;
         }
+
+        Apply(store);
     }
 }
 
@@ -74,11 +80,11 @@ public sealed record StoreResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : StoreScreenFields
 {
     public static StoreResponse FromEntity(StoreEntity store)
     {
-        return new StoreResponse(
+        var response = new StoreResponse(
             store.Id ?? string.Empty,
             store.StoreName ?? string.Empty,
             store.Code ?? string.Empty,
@@ -95,5 +101,9 @@ public sealed record StoreResponse(
             store.Status,
             store.IsDeleted
         );
+
+        response.Fill(store);
+
+        return response;
     }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using A360.MasterDataManagement.Domain.ValueObjects;
 
 namespace A360.MasterDataManagement.Api.Contracts;
@@ -73,17 +74,25 @@ public sealed record PersonSkillDto(
     string? ProficiencyLevel,
     double? YearsOfExperience)
 {
-    public static List<PersonSkill> ToEntities(IEnumerable<PersonSkillDto>? skills)
+    /// <summary>A skill given by name only (as the screens do) keeps the id, level and years already stored for it.</summary>
+    public static List<PersonSkill> ToEntities(IEnumerable<PersonSkillDto>? skills, IEnumerable<PersonSkill>? existing = null)
     {
+        var stored = existing?.ToList() ?? [];
+
         return (skills ?? [])
-            .Select(skill => new PersonSkill
-            {
-                Skill = skill.Skill!.ToReference(),
-                ProficiencyLevel = PeopleOptions.Match(PeopleOptions.ProficiencyLevels, skill.ProficiencyLevel),
-                YearsOfExperience = skill.YearsOfExperience
-            })
+            .Select(skill =>
+                (string.IsNullOrWhiteSpace(skill.Skill!.Id) ? ScreenText.Take(stored, skill.Skill.Name, entry => entry.Skill.Name) : null)
+                ?? new PersonSkill
+                {
+                    Skill = skill.Skill.ToReference(),
+                    ProficiencyLevel = PeopleOptions.Match(PeopleOptions.ProficiencyLevels, skill.ProficiencyLevel),
+                    YearsOfExperience = skill.YearsOfExperience
+                })
             .ToList();
     }
+
+    public static List<PersonSkill> Named(IEnumerable<string>? names, IEnumerable<PersonSkill>? existing) =>
+        ToEntities(AssetMasterText.CleanOptions(names).Select(name => new PersonSkillDto(new MasterDataReferenceDto(null, name), null, null)), existing);
 
     public static List<PersonSkillDto> FromEntities(IEnumerable<PersonSkill>? skills)
     {
@@ -106,13 +115,38 @@ public sealed record PersonCertificationDto(
     DateTime? ExpiryDate,
     string? DocumentUrl)
 {
+    /// <summary>The screens' names for the certification type's name and ExpiryDate.</summary>
+    public string? Name { get => CertificationType?.Name; init { CertificationType ??= new MasterDataReferenceDto(null, value); FromScreen = true; } }
+
+    [JsonConverter(typeof(CalendarDateConverter))]
+    public DateTime? Expiry { get => ExpiryDate; init { ExpiryDate ??= value; FromScreen = true; } }
+
+    private bool FromScreen { get; init; }
+
     public static List<PersonCertification> ToEntities(
         IEnumerable<PersonCertificationDto>? certifications,
         IEnumerable<PersonCertification>? existing = null)
     {
-        var existingIds = existing?.Select(certification => certification.Id).ToHashSet() ?? [];
+        var stored = existing?.ToList() ?? [];
+        var existingIds = stored.Select(certification => certification.Id).ToHashSet();
 
         return (certifications ?? [])
+            .Select(certification =>
+            {
+                var known = certification.FromScreen && string.IsNullOrWhiteSpace(certification.Id)
+                    ? ScreenText.Take(stored, certification.CertificationType!.Name, entry => entry.CertificationType.Name)
+                    : null;
+
+                return known is null ? certification : certification with
+                {
+                    Id = known.Id,
+                    CertificationType = MasterDataReferenceDto.FromReference(known.CertificationType),
+                    CertificateNumber = certification.CertificateNumber ?? known.CertificateNumber,
+                    IssuedBy = certification.IssuedBy ?? known.IssuedBy,
+                    IssueDate = certification.IssueDate ?? known.IssueDate,
+                    DocumentUrl = certification.DocumentUrl ?? known.DocumentUrl
+                };
+            })
             .Select(certification => new PersonCertification
             {
                 Id = AssetMasterText.KeepOrNewId(certification.Id, existingIds),

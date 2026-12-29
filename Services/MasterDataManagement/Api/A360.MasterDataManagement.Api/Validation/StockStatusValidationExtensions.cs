@@ -7,13 +7,13 @@ public static class StockStatusValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateStockStatusRequest request)
     {
-        return ValidateFields(request.StatusName, request.Code, request.Type, request.Color, request.Description, request.Usage, request.Status, request.Rules, request.Settings);
+        return request.CheckScreen(ValidateFields(request.StatusName, request.Code, request.Type, request.Color, request.Description, request.Usage, request.Status, request.Rules, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateStockStatusRequest request)
     {
-        return ValidateFields(request.StatusName, request.Code, request.Type, request.Color, request.Description, request.Usage, request.Status, request.Rules, request.Settings);
+        return request.CheckScreen(ValidateFields(request.StatusName, request.Code, request.Type, request.Color, request.Description, request.Usage, request.Status, request.Rules, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

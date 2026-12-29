@@ -25,4 +25,7 @@ public class WorkType : BaseEntity
 
     [BsonElement("details")]
     public WorkTypeDetails? Details { get; set; }
+
+    [BsonElement("checklist_code")]
+    public string? ChecklistCode { get; set; }
 }

@@ -50,4 +50,11 @@ public class Technician : BaseEntity
 
     [BsonElement("settings")]
     public TechnicianSettings? Settings { get; set; }
+
+    [BsonElement("skill_level")]
+    public string? SkillLevel { get; set; }
+
+    // "In-house" or "Contractor".
+    [BsonElement("source")]
+    public string? Source { get; set; }
 }

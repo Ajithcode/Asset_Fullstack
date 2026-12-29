@@ -73,6 +73,11 @@ public static class UnitCostSources
     public const string Return = "Return";
     public const string Adjustment = "Stock Adjustment";
     public const string ItemMaster = "Item Master";
+    public const string Import = "Import";
+    public const string Initial = "Initial Cost";
 
-    public static readonly string[] All = [Manual, MethodChange, Purchase, Return, Adjustment, ItemMaster];
+    /// <summary>Costs set by a person rather than by the ledger.</summary>
+    public static readonly string[] Entered = [Manual, Import, Initial];
+
+    public static readonly string[] All = [Manual, Import, Initial, MethodChange, Purchase, Return, Adjustment, ItemMaster];
 }

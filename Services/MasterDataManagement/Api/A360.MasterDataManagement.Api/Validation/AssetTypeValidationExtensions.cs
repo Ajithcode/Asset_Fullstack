@@ -10,7 +10,7 @@ public static class AssetTypeValidationExtensions
     {
         var errors = ValidateFields(request.AssetTypeName, request.Code, request.Category, request.DefaultLifetime, request.Description, request.Status);
         ValidateTabs(errors, request.ImageUrl, request.Icon, request.Classification, request.Lifecycle, request.Financial, request.Defaults, request.CustomFields);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(
@@ -18,7 +18,7 @@ public static class AssetTypeValidationExtensions
     {
         var errors = ValidateFields(request.AssetTypeName, request.Code, request.Category, request.DefaultLifetime, request.Description, request.Status);
         ValidateTabs(errors, request.ImageUrl, request.Icon, request.Classification, request.Lifecycle, request.Financial, request.Defaults, request.CustomFields);
-        return errors;
+        return request.CheckScreen(errors);
     }
 
     public static Dictionary<string, string[]> Validate(

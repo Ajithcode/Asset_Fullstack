@@ -422,6 +422,8 @@ public static class CriticalityEndpoints
             DefaultCriticality = false,
             ImageUrl = source.ImageUrl,
             Icon = source.Icon,
+            ConditionMonitoring = source.ConditionMonitoring,
+            RootCauseRequired = source.RootCauseRequired,
             Status = source.Status,
             CreatedBy = request.CreatedBy,
             ClientId = source.ClientId,

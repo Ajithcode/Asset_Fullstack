@@ -19,11 +19,11 @@ public sealed record CreateConditionRequest(
     string? Icon = null,
     ConditionVisualDto? Visual = null,
     ConditionUsageRulesDto? UsageRules = null,
-    ConditionSettingsDto? Settings = null)
+    ConditionSettingsDto? Settings = null) : ConditionScreenFields
 {
     public ConditionEntity ToEntity()
     {
-        return new ConditionEntity
+        var condition = new ConditionEntity
         {
             ConditionName = ConditionName!.Trim(),
             Code = Code!.Trim(),
@@ -46,6 +46,10 @@ public sealed record CreateConditionRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(condition);
+
+        return condition;
     }
 }
 
@@ -63,7 +67,7 @@ public sealed record UpdateConditionRequest(
     string? Icon = null,
     ConditionVisualDto? Visual = null,
     ConditionUsageRulesDto? UsageRules = null,
-    ConditionSettingsDto? Settings = null)
+    ConditionSettingsDto? Settings = null) : ConditionScreenFields
 {
     // The image, icon and tabs are replaced only when sent (null keeps what is stored; "" clears the image or icon).
     public void ApplyTo(ConditionEntity condition)
@@ -108,6 +112,8 @@ public sealed record UpdateConditionRequest(
         {
             condition.Status = Status;
         }
+
+        Apply(condition);
     }
 }
 
@@ -137,12 +143,12 @@ public sealed record ConditionResponse(
     ConditionVisualDto? Visual,
     ConditionUsageRulesDto? UsageRules,
     ConditionSettingsDto? Settings,
-    long AssetCount)
+    long AssetCount) : ConditionScreenFields
 {
     /// <param name="assetCounts">Registered assets per condition name; null leaves AssetCount at 0.</param>
     public static ConditionResponse FromEntity(ConditionEntity condition, IReadOnlyDictionary<string, long>? assetCounts = null)
     {
-        return new ConditionResponse(
+        var response = new ConditionResponse(
             condition.Id ?? string.Empty,
             condition.ConditionName ?? string.Empty,
             condition.Code ?? string.Empty,
@@ -166,6 +172,10 @@ public sealed record ConditionResponse(
             ConditionSettingsDto.FromEntity(condition.Settings),
             assetCounts?.GetValueOrDefault(condition.ConditionName ?? string.Empty) ?? 0
         );
+
+        response.Fill(condition);
+
+        return response;
     }
 }
 

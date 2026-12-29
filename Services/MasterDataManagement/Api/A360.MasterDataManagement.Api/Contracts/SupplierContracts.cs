@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using A360.MasterDataManagement.Domain.ValueObjects;
 using SupplierEntity = A360.MasterDataManagement.Domain.Entities.Supplier;
 
@@ -27,9 +28,15 @@ public sealed record SupplierProductDto(
 {
     public static List<SupplierProduct> ToEntities(IEnumerable<SupplierProductDto>? products, IEnumerable<SupplierProduct>? existing = null)
     {
-        var existingIds = existing?.Select(product => product.Id).ToHashSet() ?? [];
+        var stored = existing?.ToList() ?? [];
+        var existingIds = stored.Select(product => product.Id).ToHashSet();
 
         return (products ?? [])
+            // A product given by name only keeps the prices and terms already stored for it.
+            .Select(product => product == new SupplierProductDto(null, null, product.ProductName, null, null, null, null)
+                && ScreenText.Take(stored, product.ProductName, entry => entry.ProductName) is { } known
+                    ? FromEntities([known])[0]
+                    : product)
             .Select(product => new SupplierProduct
             {
                 Id = AssetMasterText.KeepOrNewId(product.Id, existingIds),
@@ -150,13 +157,13 @@ public sealed record CreateSupplierRequest(
     List<VendorContactDto>? Contacts,
     List<string>? AdditionalCategories,
     List<MasterDataReferenceDto>? ItemCategories,
-    List<SupplierProductDto>? Products,
+    [property: JsonConverter(typeof(SupplierProductListConverter))] List<SupplierProductDto>? Products,
     SupplierFinancialDto? Financial,
     List<VendorDocumentDto>? Documents,
     SupplierSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : SupplierScreenFields
 {
     public SupplierEntity ToEntity()
     {
@@ -180,6 +187,8 @@ public sealed record CreateSupplierRequest(
         supplier.Documents = VendorDocumentDto.ToEntities(Documents);
         supplier.Settings = (Settings ?? SupplierSettingsDto.Defaults).ToEntity();
 
+        Apply(supplier);
+
         return supplier;
     }
 }
@@ -201,11 +210,11 @@ public sealed record UpdateSupplierRequest(
     List<VendorContactDto>? Contacts,
     List<string>? AdditionalCategories,
     List<MasterDataReferenceDto>? ItemCategories,
-    List<SupplierProductDto>? Products,
+    [property: JsonConverter(typeof(SupplierProductListConverter))] List<SupplierProductDto>? Products,
     SupplierFinancialDto? Financial,
     List<VendorDocumentDto>? Documents,
     SupplierSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : SupplierScreenFields
 {
     public void ApplyTo(SupplierEntity supplier)
     {
@@ -214,7 +223,7 @@ public sealed record UpdateSupplierRequest(
 
         if (Address is not null)
         {
-            supplier.Address = Address.ToEntity();
+            supplier.Address = Address.ToEntity(supplier.Address);
         }
 
         if (Contacts is not null)
@@ -256,6 +265,8 @@ public sealed record UpdateSupplierRequest(
         {
             supplier.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(supplier);
     }
 }
 
@@ -336,7 +347,8 @@ public sealed record SupplierResponse(
     List<VendorContactDto> Contacts,
     List<string> AdditionalCategories,
     List<MasterDataReferenceDto> ItemCategories,
-    List<SupplierProductDto> Products,
+    List<string> Products,
+    List<SupplierProductDto> ProductDetails,
     SupplierFinancialDto? Financial,
     List<VendorDocumentDto> Documents,
     int ExpiringDocuments,
@@ -348,7 +360,7 @@ public sealed record SupplierResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : SupplierScreenFields
 {
     public static SupplierResponse FromEntity(SupplierEntity supplier)
     {
@@ -356,7 +368,7 @@ public sealed record SupplierResponse(
             supplier.Documents,
             supplier.Settings?.DocumentExpiryReminderDays ?? VendorOptions.DefaultExpiryReminderDays);
 
-        return new SupplierResponse(
+        var response = new SupplierResponse(
             supplier.Id ?? string.Empty,
             supplier.SupplierName ?? string.Empty,
             supplier.Code ?? string.Empty,
@@ -373,6 +385,7 @@ public sealed record SupplierResponse(
             VendorContactDto.FromEntities(supplier.Contacts),
             supplier.AdditionalCategories ?? [],
             PeopleContractText.ReferenceDtos(supplier.ItemCategories),
+            (supplier.Products ?? []).Select(product => product.ProductName).ToList(),
             SupplierProductDto.FromEntities(supplier.Products),
             SupplierFinancialDto.FromEntity(supplier.Financial),
             documents,
@@ -387,5 +400,9 @@ public sealed record SupplierResponse(
             supplier.Status,
             supplier.IsDeleted
         );
+
+        response.Fill(supplier);
+
+        return response;
     }
 }

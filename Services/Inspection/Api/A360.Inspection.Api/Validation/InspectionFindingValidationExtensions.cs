@@ -3,14 +3,18 @@ using A360.Inspection.Domain.Entities;
 
 namespace A360.Inspection.Api.Validation;
 
-/// <summary>New Finding: Finding title, Severity and Owner are required; the rest is optional.</summary>
+/// <summary>
+/// New Finding: Finding title, Severity and Owner are required (a finding raised from an inspection may have no owner yet).
+/// An update may send only the fields it changes.
+/// </summary>
 public static class InspectionFindingValidationExtensions
 {
     public static Dictionary<string, string[]> Validate(this CreateInspectionFindingRequest request)
     {
         var errors = Common(request);
+        if (request.Title is null) errors["Title"] = ["Title is required"];
         if (string.IsNullOrWhiteSpace(request.Severity)) errors["Severity"] = ["Severity is required"];
-        if (string.IsNullOrWhiteSpace(request.Owner)) errors["Owner"] = ["Owner is required"];
+        if (string.IsNullOrWhiteSpace(request.Owner) && string.IsNullOrWhiteSpace(request.InspectionCode)) errors["Owner"] = ["Owner is required"];
         return errors;
     }
 
@@ -19,11 +23,11 @@ public static class InspectionFindingValidationExtensions
     private static Dictionary<string, string[]> Common(InspectionFindingFields request)
     {
         var errors = new Dictionary<string, string[]>();
-        if (string.IsNullOrWhiteSpace(request.Title))
+        if (request.Title is not null && string.IsNullOrWhiteSpace(request.Title))
         {
             errors["Title"] = ["Title is required"];
         }
-        else if (request.Title.Trim().Length > 200)
+        else if (request.Title?.Trim().Length > 200)
         {
             errors["Title"] = ["Title is at most 200 characters"];
         }

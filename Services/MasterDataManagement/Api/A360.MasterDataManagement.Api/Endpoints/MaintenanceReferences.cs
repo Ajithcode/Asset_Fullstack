@@ -204,6 +204,9 @@ public sealed record MaintenanceLookups(
             return null;
         }
 
+        await ScreenLinks.SkillsAsync(lookups.Database, workType.ClientId, details.RequiredSkills, cancellationToken);
+        await ScreenLinks.PriorityAsync(lookups.Database, workType.ClientId, details.DefaultPriority, cancellationToken);
+
         return await PeopleReferences.ResolveAllAsync(details.RequiredSkills, "Skill", lookups.Skills.GetByIdAsync, skill => skill.SkillName, cancellationToken)
             ?? await MaintenanceReferences.ResolvePriorityAsync(details.DefaultPriority, "Default priority", lookups.Priorities, cancellationToken)
             ?? await PeopleReferences.ResolveAsync(details.DefaultTaskTemplate, "Task template", lookups.TaskTemplates.GetByIdAsync, template => template.TemplateName, cancellationToken)

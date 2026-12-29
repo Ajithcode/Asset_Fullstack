@@ -31,11 +31,13 @@ public sealed record CreatePrioritySeverityRequest(
     PrioritySeverityRulesDto? Rules,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : PrioritySeverityScreenFields
 {
+    protected override string? ResponseTimeText => ResponseTime;
+
     public PrioritySeverityEntity ToEntity()
     {
-        return new PrioritySeverityEntity
+        var prioritySeverity = new PrioritySeverityEntity
         {
             Name = Name!.Trim(),
             Code = Code!.Trim(),
@@ -53,6 +55,10 @@ public sealed record CreatePrioritySeverityRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(prioritySeverity);
+
+        return prioritySeverity;
     }
 }
 
@@ -65,8 +71,10 @@ public sealed record UpdatePrioritySeverityRequest(
     string? Description,
     string? Status,
     PrioritySeverityRulesDto? Rules,
-    string? UpdatedBy)
+    string? UpdatedBy) : PrioritySeverityScreenFields
 {
+    protected override string? ResponseTimeText => ResponseTime;
+
     public void ApplyTo(PrioritySeverityEntity prioritySeverity)
     {
         prioritySeverity.Name = Name!.Trim();
@@ -88,6 +96,8 @@ public sealed record UpdatePrioritySeverityRequest(
         {
             prioritySeverity.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(prioritySeverity);
     }
 }
 
@@ -123,11 +133,11 @@ public sealed record PrioritySeverityResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : PrioritySeverityScreenFields
 {
     public static PrioritySeverityResponse FromEntity(PrioritySeverityEntity prioritySeverity)
     {
-        return new PrioritySeverityResponse(
+        var response = new PrioritySeverityResponse(
             prioritySeverity.Id ?? string.Empty,
             prioritySeverity.Name ?? string.Empty,
             prioritySeverity.Code ?? string.Empty,
@@ -147,5 +157,9 @@ public sealed record PrioritySeverityResponse(
             prioritySeverity.Status,
             prioritySeverity.IsDeleted
         );
+
+        response.Fill(prioritySeverity);
+
+        return response;
     }
 }

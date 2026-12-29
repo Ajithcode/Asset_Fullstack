@@ -41,15 +41,15 @@ public static class StockManagementEndpoints
             var group = routes.MapGroup($"{Root}/{path}").WithTags($"Inventory · Stock Management · {screen}");
             var name = screen.Replace(" ", string.Empty);
 
-            group.MapGet("", (string? search, string? status, string? type, string? warehouseId, string? itemId, DateTime? from, DateTime? to, int? page, int? pageSize,
-                    IStockDocumentRepository documents, InventoryActor actor, CancellationToken ct) =>
-                ListAsync(kind, search, status, type, warehouseId, itemId, from, to, page, pageSize, documents, actor, ct)).WithName($"List{name}");
+            group.MapGet("", (string? search, string? status, string? type, string? warehouseId, string? itemId, DateTime? from, DateTime? to, int? page, int? pageSize, bool? details,
+                    StockDocuments service, IStockDocumentRepository documents, InventoryActor actor, CancellationToken ct) =>
+                ListAsync(kind, search, status, type, warehouseId, itemId, from, to, page, pageSize, documents, actor, ct, details == true ? service : null)).WithName($"List{name}");
             group.MapGet("/summary", (IStockDocumentRepository documents, InventoryActor actor, CancellationToken ct) => SummaryAsync(kind, documents, actor, ct))
                 .WithName($"{name}Summary");
             group.MapGet("/form-options", (string? warehouseId, string? storeId, IWarehouseRepository warehouses, IInventoryStoreRepository stores,
                     IStorageBinRepository bins, IInventoryItemRepository items, IStockDocumentRepository documents, InventoryNumbers numbers, InventoryActor actor,
-                    CancellationToken ct) =>
-                FormOptionsAsync(kind, warehouseId, storeId, warehouses, stores, bins, items, documents, numbers, actor, ct)).WithName($"{name}FormOptions");
+                    WorkSources sources, CancellationToken ct) =>
+                FormOptionsAsync(kind, warehouseId, storeId, warehouses, stores, bins, items, documents, numbers, actor, ct, sources)).WithName($"{name}FormOptions");
             group.MapGet("/{id}", (string id, StockDocuments service, IEventLogger log, InventoryActor actor, CancellationToken ct) =>
                 GetAsync(kind, id, service, log, actor, ct)).WithName($"Get{name}");
             group.MapPost("", (SaveStockDocumentRequest request, StockDocuments service, IEventLogger log, InventoryActor actor, CancellationToken ct) =>
@@ -79,6 +79,8 @@ public static class StockManagementEndpoints
             group.MapPost("/{id}/reject", (string id, StockDocumentActionRequest? request, StockDocuments service, IEventLogger log, InventoryActor actor,
                 CancellationToken ct) => RespondAsync(service, service.RejectAsync(kind, id, request?.Comment, actor, ct), log, EventAction.Rejected, ct))
                 .WithName($"Reject{name}");
+            group.MapPost("/{id}/withdraw", (string id, StockDocuments service, IEventLogger log, InventoryActor actor, CancellationToken ct) =>
+                RespondAsync(service, service.WithdrawAsync(kind, id, actor, ct), log, "Withdrawn", ct)).WithName($"Withdraw{name}");
             group.MapPost("/{id}/cancel", (string id, StockDocumentActionRequest? request, StockDocuments service, IEventLogger log, InventoryActor actor,
                 CancellationToken ct) => RespondAsync(service, service.CancelAsync(kind, id, request?.Comment, actor, ct), log, "Cancelled", ct))
                 .WithName($"Cancel{name}");
@@ -113,25 +115,27 @@ public static class StockManagementEndpoints
 
     // ================================================================ documents
 
+    /// <param name="details">Given: each row is the whole document (its lines, attachments and workflow) instead of a summary.</param>
     public static async Task<IResult> ListAsync(
         string kind, string? search, string? status, string? type, string? warehouseId, string? itemId, DateTime? from, DateTime? to, int? page, int? pageSize,
-        IStockDocumentRepository documents, InventoryActor actor, CancellationToken ct)
+        IStockDocumentRepository documents, InventoryActor actor, CancellationToken ct, StockDocuments? details = null)
     {
         var filter = actor.Filter<StockDocument>() & Builders<StockDocument>.Filter.Eq(x => x.Kind, kind);
-        if (Text.Clean(status) is { } s) filter &= Builders<StockDocument>.Filter.Eq(x => x.DocumentStatus, StockDocumentStatuses.All.FirstOrDefault(v => Text.Is(v, s)) ?? s);
         if (from is { } f) filter &= Builders<StockDocument>.Filter.Gte(x => x.DocumentDate, f.Date);
         if (to is { } t) filter &= Builders<StockDocument>.Filter.Lt(x => x.DocumentDate, t.Date.AddDays(1));
         if (Text.Clean(itemId) is { } item) filter &= Builders<StockDocument>.Filter.ElemMatch(x => x.Lines, l => l.ItemId == item);
 
         var search_ = Text.Search(search);
         var rows = (await documents.FindAsync(filter, Builders<StockDocument>.Sort.Descending(x => x.DocumentDate).Descending(x => x.DocumentNumber), cancellationToken: ct))
+            .Where(d => Text.Clean(status) is not { } s || Text.Is(s, "All") || Text.Is(DisplayStatus(d), s) || (kind != StockDocumentKinds.Receipt && Text.Is(d.DocumentStatus, s)))
             .Where(d => Text.Clean(type) is not { } wanted || Text.Is(d.DocumentType, wanted))
             .Where(d => Text.Clean(warehouseId) is not { } w || d.Warehouse?.WarehouseId == w || d.ToWarehouse?.WarehouseId == w)
             .Where(d => search_ is null || Text.Matches(search_, d.DocumentNumber, d.ReferenceNo, d.Supplier, d.IssueTo, d.RequestedBy, d.Project, d.Remarks)
                         || d.Lines.Any(l => Text.Matches(search_, l.ItemCode, l.ItemName)))
-            .Select(Row)
             .ToList();
-        return Results.Ok(Paging.Slice(rows, page, pageSize));
+        if (details is null) return Results.Ok(Paging.Slice(rows.Select(Row).ToList(), page, pageSize));
+        var slice = Paging.Slice(rows, page, pageSize);
+        return Results.Ok(new PagedResult<StockDocumentResponse>(await ResponsesAsync(slice.Items, details, ct), slice.Total, slice.Page, slice.PageSize));
     }
 
     public static async Task<IResult> SummaryAsync(string kind, IStockDocumentRepository documents, InventoryActor actor, CancellationToken ct)
@@ -140,7 +144,7 @@ public static class StockManagementEndpoints
         var monthStart = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
         return Results.Ok(new StockDocumentListSummary(
             rows.Count,
-            StockDocumentStatuses.All.ToDictionary(s => s, s => rows.Count(d => d.DocumentStatus == s)),
+            StockDocumentStatuses.All.ToDictionary(s => s, s => rows.Count(d => DisplayStatus(d) == s)),
             Math.Round(rows.Where(d => d.DocumentStatus is StockDocumentStatuses.Posted or StockDocumentStatuses.Issued).Sum(d => Totals(d).TotalValue), 2),
             rows.Count(d => d.DocumentDate >= monthStart)));
     }
@@ -160,7 +164,7 @@ public static class StockManagementEndpoints
 
     public static async Task<IResult> FormOptionsAsync(
         string kind, string? warehouseId, string? storeId, IWarehouseRepository warehouses, IInventoryStoreRepository stores, IStorageBinRepository bins,
-        IInventoryItemRepository items, IStockDocumentRepository documents, InventoryNumbers numbers, InventoryActor actor, CancellationToken ct)
+        IInventoryItemRepository items, IStockDocumentRepository documents, InventoryNumbers numbers, InventoryActor actor, CancellationToken ct, WorkSources? sources = null)
     {
         var storeRows = Text.Clean(warehouseId) is { } w
             ? await stores.FindAsync(actor.Filter<InventoryStore>() & Builders<InventoryStore>.Filter.Eq(x => x.WarehouseId, w)
@@ -168,9 +172,10 @@ public static class StockManagementEndpoints
             : [];
         var binFilter = actor.Filter<StorageBin>() & Builders<StorageBin>.Filter.Ne(x => x.Status, RecordStatuses.Inactive);
         binFilter &= Text.Clean(storeId) is { } s ? Builders<StorageBin>.Filter.Eq(x => x.StoreId, s)
-            : Text.Clean(warehouseId) is { } wh ? Builders<StorageBin>.Filter.Eq(x => x.WarehouseId, wh)
-            : Builders<StorageBin>.Filter.Eq(x => x.Id, "-");
-        var binRows = await bins.FindAsync(binFilter, Builders<StorageBin>.Sort.Ascending(x => x.Code), cancellationToken: ct);
+            : Builders<StorageBin>.Filter.Eq(x => x.WarehouseId, Text.Clean(warehouseId));
+        // Bins are listed once a warehouse or store is chosen
+        var binRows = Text.Clean(storeId) is null && Text.Clean(warehouseId) is null ? []
+            : await bins.FindAsync(binFilter, Builders<StorageBin>.Sort.Ascending(x => x.Code), cancellationToken: ct);
 
         var suppliers = kind == StockDocumentKinds.Receipt
             ? (await items.FindAsync(actor.Filter<InventoryItem>(), cancellationToken: ct)).Select(i => i.PreferredSupplier)
@@ -199,7 +204,10 @@ public static class StockManagementEndpoints
             binRows.Select(b => new Option(b.Id, b.Name is null ? b.Code : $"{b.Code} – {b.Name}")).ToList(),
             StockDocumentStatuses.All,
             StepNames(kind),
-            "INR"));
+            "INR",
+            sources is null || kind is not (StockDocumentKinds.Issue or StockDocumentKinds.Reservation) ? [] : await sources.ProjectsAsync(actor, ct),
+            sources is null || kind is not (StockDocumentKinds.Issue or StockDocumentKinds.Reservation) ? [] : await sources.WorkOrdersAsync(actor, ct),
+            sources is null || kind != StockDocumentKinds.Issue ? [] : await sources.PeopleAsync(actor, ct)));
     }
 
     public static async Task<IResult> GetAsync(string kind, string id, StockDocuments service, IEventLogger log, InventoryActor actor, CancellationToken ct)
@@ -219,7 +227,7 @@ public static class StockManagementEndpoints
         return Results.Created($"{Root}/{path}/{result.Document.Id}", await ResponseAsync(result.Document, service, ct));
     }
 
-    private static async Task<IResult> RespondAsync(StockDocuments service, Task<DocumentResult> action, IEventLogger log, string logAction, CancellationToken ct)
+    internal static async Task<IResult> RespondAsync(StockDocuments service, Task<DocumentResult> action, IEventLogger log, string logAction, CancellationToken ct)
     {
         var result = await action;
         if (result.Problem is not null) return result.Problem;
@@ -233,9 +241,10 @@ public static class StockManagementEndpoints
     /// <summary>Add Items: items with their stock where the form takes stock from (warehouse, store or bin).</summary>
     public static async Task<IResult> ItemsAsync(
         string? search, string? warehouseId, string? storeId, string? binId, string? category, bool? inStockOnly, int? page, int? pageSize,
-        IInventoryItemRepository items, IStockBalanceRepository balances, IStorageBinRepository bins, InventoryActor actor, CancellationToken ct)
+        IInventoryItemRepository items, IStockBalanceRepository balances, IStorageBinRepository bins, ItemInsights insights, InventoryActor actor, CancellationToken ct)
     {
         var search_ = Text.Search(search);
+        var onOrder = await insights.OnOrderAsync(actor, ct);
         var rows = (await items.FindAsync(ItemMasterEndpoints.ItemsOf(actor), Builders<InventoryItem>.Sort.Ascending(x => x.ItemCode), cancellationToken: ct))
             .Where(i => Text.Matches(search_, i.ItemCode, i.ItemName, i.PartNumber, i.Barcode))
             .Where(i => Text.Clean(category) is not { } c || Text.Is(i.Category, c))
@@ -251,7 +260,7 @@ public static class StockManagementEndpoints
                 var onHand = here.Sum(b => b.QuantityOnHand);
                 var cost = onHand > 0 ? here.Sum(b => b.QuantityOnHand * b.AverageCost) / onHand : i.UnitCost;
                 return new StockPickerItem(i.Id, i.ItemCode, i.ItemName, i.Description, i.Category, i.Uom, Math.Round(cost, 2), onHand, here.Sum(b => b.QuantityReserved),
-                    here.Sum(b => b.QuantityAvailable), i.BatchTracked, ItemDisplayStatuses.IconOf(i.Category));
+                    here.Sum(b => b.QuantityAvailable), i.BatchTracked, ItemDisplayStatuses.IconOf(i.Category), onOrder.GetValueOrDefault(i.Id));
             })
             .Where(p => inStockOnly != true || p.Available > 0)
             .ToList();
@@ -261,7 +270,7 @@ public static class StockManagementEndpoints
     /// <summary>The Stock Availability panel: available now, the quantity asked for, and what would be left.</summary>
     public static async Task<IResult> AvailabilityAsync(
         string? itemId, string? warehouseId, string? storeId, string? binId, double? quantity, IInventoryItemRepository items, IStockBalanceRepository balances,
-        IStorageBinRepository bins, InventoryActor actor, CancellationToken ct)
+        IStorageBinRepository bins, ItemInsights insights, InventoryActor actor, CancellationToken ct)
     {
         var item = Text.Clean(itemId) is { } id ? await items.GetByIdAsync(id, ct) : null;
         if (!actor.CanSee(item)) return NotFound("Item");
@@ -274,7 +283,8 @@ public static class StockManagementEndpoints
         var available = here.Sum(b => b.QuantityAvailable);
         var asked = quantity ?? 0;
         return Results.Ok(new StockAvailabilityResponse(item.Id, item.ItemCode, item.ItemName, item.Uom, here.Sum(b => b.QuantityOnHand), here.Sum(b => b.QuantityReserved),
-            available, asked, available - asked, available <= 0 ? "Out of Stock" : asked > available ? "Insufficient" : "Sufficient"));
+            available, asked, available - asked, available <= 0 ? "Out of Stock" : asked > available ? "Insufficient" : "Sufficient",
+            (await insights.OnOrderAsync(actor, ct)).GetValueOrDefault(item.Id)));
     }
 
     /// <summary>
@@ -349,28 +359,55 @@ public static class StockManagementEndpoints
             Math.Round(value, 2), Math.Round(increase, 2), Math.Round(decrease, 2), Math.Round(increase + decrease, 2), period);
     }
 
+    /// <summary>The status as the screens word it; the stock itself moved when the document was Posted.</summary>
+    public static string DisplayStatus(StockDocument d) => d.DocumentStatus != StockDocumentStatuses.Posted ? d.DocumentStatus
+        : d.Kind == StockDocumentKinds.Issue ? StockDocumentStatuses.Issued
+        : d.Kind == StockDocumentKinds.Receipt && d.SignedOffAt is not null ? StockDocumentStatuses.Approved
+        : d.DocumentStatus;
+
+    private static int? Stage(StockDocument d) => d.Kind != StockDocumentKinds.Receipt ? null
+        : d.DocumentStatus is not (StockDocumentStatuses.Posted or StockDocumentStatuses.Reversed) ? 0
+        : d.SignedOffAt is not null ? 3 : d.VerifiedAt is not null ? 2 : 1;
+
     private static StockDocumentListRow Row(StockDocument d)
     {
         var totals = Totals(d);
         return new StockDocumentListRow(d.Id, d.DocumentNumber, d.DocumentDate, d.DocumentType, d.ReferenceNo, d.Supplier, StockPlaceResponse.From(d.Warehouse)?.Label,
             StockPlaceResponse.From(d.ToWarehouse)?.Label, d.IssueTo is null ? null : $"{d.IssueToType}: {d.IssueTo}", d.RequestedBy, totals.TotalItems,
-            totals.TotalQuantity, d.Kind == StockDocumentKinds.Adjustment ? totals.NetValueChange : totals.TotalValue, d.DocumentStatus, d.CreatedBy, d.CreatedAt);
+            totals.TotalQuantity, d.Kind == StockDocumentKinds.Adjustment ? totals.NetValueChange : totals.TotalValue, d.DocumentStatus, d.CreatedBy, d.CreatedAt, DisplayStatus(d),
+            Stage(d));
     }
 
-    public static async Task<StockDocumentResponse> ResponseAsync(StockDocument d, StockDocuments service, CancellationToken ct)
+    public static async Task<StockDocumentResponse> ResponseAsync(StockDocument d, StockDocuments service, CancellationToken ct) =>
+        (await ResponsesAsync([d], service, ct))[0];
+
+    /// <summary>Whole documents with the stock behind their lines, which is read once for all of them.</summary>
+    public static async Task<IReadOnlyList<StockDocumentResponse>> ResponsesAsync(IReadOnlyList<StockDocument> documents, StockDocuments service, CancellationToken ct)
+    {
+        var places = documents.SelectMany(d => new[] { d.Warehouse, d.ToWarehouse }).OfType<StockPlace>().ToList();
+        var stock = await service.BalancesAsync(documents.SelectMany(d => d.Lines).Select(l => l.ItemId), places.Select(p => p.WarehouseId), ct);
+        var scopes = new Dictionary<(string, string?, string?), HashSet<string>?>();
+        foreach (var p in places)
+        {
+            if (!scopes.ContainsKey((p.WarehouseId, p.StoreId, p.BinId))) scopes[(p.WarehouseId, p.StoreId, p.BinId)] = await service.ScopeAsync(p, null, ct);
+        }
+
+        HashSet<string>? Scope(StockPlace p) => scopes[(p.WarehouseId, p.StoreId, p.BinId)];
+        var byItem = stock.ToLookup(b => b.ItemId);
+        return documents.Select(d => Response(d, byItem, Scope(d.Warehouse!), d.ToWarehouse is null ? null : Scope(d.ToWarehouse))).ToList();
+    }
+
+    private static StockDocumentResponse Response(StockDocument d, ILookup<string, StockBalance> stock, HashSet<string>? scope, HashSet<string>? toScope)
     {
         var place = d.Warehouse!;
-        var stock = await service.BalancesAsync(d.Lines.Select(l => l.ItemId), new[] { place.WarehouseId, d.ToWarehouse?.WarehouseId }.OfType<string>(), ct);
-        var scope = await service.ScopeAsync(place, null, ct);
-        var toScope = d.ToWarehouse is null ? null : await service.ScopeAsync(d.ToWarehouse, null, ct);
         var live = StockDocumentStatuses.IsEditable(d.DocumentStatus) || d.DocumentStatus == StockDocumentStatuses.PendingApproval;
 
         var lines = d.Lines.Select(l =>
         {
-            var here = StockDocuments.InScope(stock, l.ItemId, place.WarehouseId, l.BinId is null ? scope : [l.BinId], l.BatchNo).ToList();
+            var here = StockDocuments.InScope(stock[l.ItemId], l.ItemId, place.WarehouseId, l.BinId is null ? scope : [l.BinId], l.BatchNo).ToList();
             var available = here.Sum(b => b.QuantityAvailable);
             double? availableTo = d.ToWarehouse is null ? null
-                : StockDocuments.InScope(stock, l.ItemId, d.ToWarehouse.WarehouseId, l.ToBinId is null ? toScope : [l.ToBinId], l.BatchNo).Sum(b => b.QuantityOnHand);
+                : StockDocuments.InScope(stock[l.ItemId], l.ItemId, d.ToWarehouse.WarehouseId, l.ToBinId is null ? toScope : [l.ToBinId], l.BatchNo).Sum(b => b.QuantityOnHand);
             double? system = d.Kind == StockDocumentKinds.Adjustment ? live ? here.Sum(b => b.QuantityOnHand) : l.SystemQty : null;
             var adjustment = d.Kind == StockDocumentKinds.Adjustment && l.CountedQty is { } counted && live ? counted - (system ?? 0) : l.Quantity;
             var outbound = d.Kind is StockDocumentKinds.Issue or StockDocumentKinds.Transfer or StockDocumentKinds.Reservation
@@ -398,12 +435,14 @@ public static class StockManagementEndpoints
         return new StockDocumentResponse(d.Id, d.Kind, d.DocumentNumber, d.DocumentDate, d.DocumentType, d.ReasonCategory, d.ReferenceNo, d.Supplier,
             StockPlaceResponse.From(d.Warehouse), StockPlaceResponse.From(d.ToWarehouse), d.IssueToType, d.IssueTo, d.RequestedBy, d.Department, d.Project,
             d.RequiredFrom, d.RequiredTo, d.Remarks, d.DocumentStatus, lines, summary, d.Attachments, Workflow(d), d.History, Actions(d), d.PostedAt, d.PostedBy,
-            d.CreatedBy, d.CreatedAt, d.UpdatedBy, d.UpdatedAt);
+            d.CreatedBy, d.CreatedAt, d.UpdatedBy, d.UpdatedAt, DisplayStatus(d), Stage(d),
+            d.Kind == StockDocumentKinds.Receipt && d.DocumentStatus == StockDocumentStatuses.Posted ? d.GrnStatus ?? GrnStatuses.PendingQc : null);
     }
 
     public static string[] StepNames(string kind) => kind switch
     {
-        StockDocumentKinds.Receipt or StockDocumentKinds.Issue => ["Created", "Posted"],
+        StockDocumentKinds.Receipt => ["Received (Stores)", "Verified (Supervisor)", "Approved (Inventory)"],
+        StockDocumentKinds.Issue => ["Created (Requester)", "Approved (Supervisor)", "Issued (Inventory)"],
         StockDocumentKinds.Transfer => ["Created", "Pending", "Approved"],
         StockDocumentKinds.Adjustment => ["Created (Initiator)", "Pending (Manager)", "Approved (Inventory)"],
         _ => ["Requested (Requester)", "Approved (Operations Manager)", "Material Issuance (Stores)"],
@@ -421,16 +460,34 @@ public static class StockManagementEndpoints
 
         WorkflowStep Step(int index, string state, StockDocumentEvent? e, string? note = null) => new(names[index], state, e?.By, e?.At, note ?? e?.Comment);
 
-        if (d.Kind is StockDocumentKinds.Receipt or StockDocumentKinds.Issue)
+        if (d.Kind == StockDocumentKinds.Receipt)
+        {
+            var verified = d.VerifiedAt is null ? null : Last("Verified");
+            return status switch
+            {
+                StockDocumentStatuses.Posted when d.SignedOffAt is not null => [Step(0, "Done", Last("Posted")), Step(1, "Done", verified), Step(2, "Done", decided)],
+                StockDocumentStatuses.Posted when verified is not null => [Step(0, "Done", Last("Posted")), Step(1, "Done", verified), Step(2, "Current", null, "Awaiting approval")],
+                StockDocumentStatuses.Posted => [Step(0, "Done", Last("Posted")), Step(1, "Current", null, "Awaiting verification"), Step(2, "Pending", null)],
+                StockDocumentStatuses.Reversed => [Step(0, "Done", Last("Posted")), Step(1, verified is null ? "Pending" : "Done", verified), Step(2, "Reversed", Last("Reversed"))],
+                StockDocumentStatuses.PendingApproval => [Step(0, "Current", submitted, "Awaiting approval to post"), Step(1, "Pending", null), Step(2, "Pending", null)],
+                StockDocumentStatuses.Cancelled => [Step(0, "Cancelled", Last("Cancelled")), Step(1, "Pending", null), Step(2, "Pending", null)],
+                StockDocumentStatuses.Rejected => [Step(0, "Rejected", decided), Step(1, "Pending", null), Step(2, "Pending", null)],
+                _ => [Step(0, "Current", null, "Not posted"), Step(1, "Pending", null), Step(2, "Pending", null)],
+            };
+        }
+
+        if (d.Kind == StockDocumentKinds.Issue)
         {
             var posted = Last("Posted");
             return status switch
             {
-                StockDocumentStatuses.Posted or StockDocumentStatuses.Reversed => [Step(0, "Done", created), Step(1, "Done", posted)],
-                StockDocumentStatuses.PendingApproval => [Step(0, "Done", created), Step(1, "Current", submitted, "Awaiting approval")],
-                StockDocumentStatuses.Cancelled => [Step(0, "Done", created), Step(1, "Cancelled", Last("Cancelled"))],
-                StockDocumentStatuses.Rejected => [Step(0, "Done", created), Step(1, "Rejected", decided)],
-                _ => [Step(0, "Done", created), Step(1, "Current", null, "Not posted")],
+                // An issue may be posted without asking for approval first; whoever posts it then stands for both steps.
+                StockDocumentStatuses.Posted => [Step(0, "Done", created), Step(1, "Done", decided ?? posted), Step(2, "Done", posted)],
+                StockDocumentStatuses.Reversed => [Step(0, "Done", created), Step(1, "Done", decided ?? posted), Step(2, "Reversed", Last("Reversed"))],
+                StockDocumentStatuses.PendingApproval => [Step(0, "Done", created), Step(1, "Current", submitted, "Awaiting approval"), Step(2, "Pending", null)],
+                StockDocumentStatuses.Cancelled => [Step(0, "Done", created), Step(1, "Cancelled", Last("Cancelled")), Step(2, "Pending", null)],
+                StockDocumentStatuses.Rejected => [Step(0, "Done", created), Step(1, "Rejected", decided), Step(2, "Pending", null)],
+                _ => [Step(0, "Done", created), Step(1, "Current", null, "Not issued"), Step(2, "Pending", null)],
             };
         }
 
@@ -467,6 +524,9 @@ public static class StockManagementEndpoints
                 ? new List<string> { "edit", "delete", "submit", "cancel" }
                 : ["edit", "delete", "post", "submit", "cancel"],
             StockDocumentStatuses.PendingApproval => ["approve", "reject", "cancel"],
+            StockDocumentStatuses.Posted when d.Kind == StockDocumentKinds.Receipt && d.VerifiedAt is null => ["verify", "reverse"],
+            StockDocumentStatuses.Posted when d.Kind == StockDocumentKinds.Receipt && d.SignedOffAt is null => ["approve", "reverse"],
+            StockDocumentStatuses.Posted when d.Kind == StockDocumentKinds.Issue => ["return", "reverse"],
             StockDocumentStatuses.Posted => ["reverse"],
             StockDocumentStatuses.Reserved => ["issue", "release", "cancel"],
             StockDocumentStatuses.Cancelled => ["delete"],

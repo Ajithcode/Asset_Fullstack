@@ -24,11 +24,11 @@ public sealed record CreateFailureCodeRequest(
     FailureCodeClassificationDto? Classification,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : FailureCodeScreenFields
 {
     public FailureCodeEntity ToEntity()
     {
-        return new FailureCodeEntity
+        var failureCode = new FailureCodeEntity
         {
             FailureCodeName = FailureCodeName!.Trim(),
             Code = Code!.Trim(),
@@ -45,6 +45,10 @@ public sealed record CreateFailureCodeRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(failureCode);
+
+        return failureCode;
     }
 }
 
@@ -56,7 +60,7 @@ public sealed record UpdateFailureCodeRequest(
     string? Description,
     string? Status,
     FailureCodeClassificationDto? Classification,
-    string? UpdatedBy)
+    string? UpdatedBy) : FailureCodeScreenFields
 {
     public void ApplyTo(FailureCodeEntity failureCode)
     {
@@ -78,6 +82,8 @@ public sealed record UpdateFailureCodeRequest(
         {
             failureCode.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(failureCode);
     }
 }
 
@@ -110,11 +116,11 @@ public sealed record FailureCodeResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : FailureCodeScreenFields
 {
     public static FailureCodeResponse FromEntity(FailureCodeEntity failureCode)
     {
-        return new FailureCodeResponse(
+        var response = new FailureCodeResponse(
             failureCode.Id ?? string.Empty,
             failureCode.FailureCodeName ?? string.Empty,
             failureCode.Code ?? string.Empty,
@@ -131,5 +137,9 @@ public sealed record FailureCodeResponse(
             failureCode.Status,
             failureCode.IsDeleted
         );
+
+        response.Fill(failureCode);
+
+        return response;
     }
 }

@@ -7,13 +7,13 @@ public static class TeamValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateTeamRequest request)
     {
-        return ValidateFields(request.TeamName, request.Code, request.Department, request.TeamLeader, request.Members, request.Description, request.Status, request.Roles, request.Settings);
+        return request.CheckScreen(ValidateFields(request.TeamName, request.Code, request.Department, request.TeamLeader, request.Members, request.Description, request.Status, request.Roles, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateTeamRequest request)
     {
-        return ValidateFields(request.TeamName, request.Code, request.Department, request.TeamLeader, request.Members, request.Description, request.Status, request.Roles, request.Settings);
+        return request.CheckScreen(ValidateFields(request.TeamName, request.Code, request.Department, request.TeamLeader, request.Members, request.Description, request.Status, request.Roles, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
@@ -21,7 +21,7 @@ public static class TeamValidationExtensions
     {
         var errors = new Dictionary<string, string[]>();
 
-        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
+        TeamStatuses.Validate(errors, request.Status, required: true);
 
         return errors;
     }
@@ -54,7 +54,7 @@ public static class TeamValidationExtensions
         // Department, leader and members are records in this service, so they are picked by id.
         AssetMasterSectionValidation.Reference(errors, "Department", department, "Department", required: true);
         AssetMasterSectionValidation.Description(errors, description);
-        AssetMasterSectionValidation.Status(errors, status);
+        TeamStatuses.Validate(errors, status);
 
         if (teamLeader is not null && string.IsNullOrWhiteSpace(teamLeader.Id))
         {

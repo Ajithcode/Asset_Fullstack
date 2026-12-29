@@ -75,13 +75,27 @@ public sealed record StockTransactionResponse(
     string? ReversedBy,
     string? CreatedBy,
     DateTime? CreatedAt,
-    bool Duplicate = false)
+    bool Duplicate = false,
+    double SignedQuantity = 0)
 {
     public static StockTransactionResponse From(StockTransaction t, bool duplicate = false) =>
         new(t.Id, t.TransactionNumber, t.TransactionType, DirectionOf(t.TransactionType), t.TransactionDate, t.ItemId, t.ItemCode, t.ItemName, t.Uom,
             t.Quantity, t.UnitCost, t.TotalCost, t.WarehouseId, t.WarehouseCode, t.BinId, t.BinCode, t.ToWarehouseId, t.ToWarehouseCode, t.ToBinId, t.ToBinCode,
             t.BatchNo, t.ReferenceType, t.ReferenceId, t.ReferenceNumber, t.SourceModule, t.ExternalReference, t.ReservationId, t.Supplier, t.Reason, t.Remarks,
-            t.BalanceAfter, t.Status ?? StockTransactionStatuses.Posted, t.ReversalOfId, t.ReversedById, t.ReversedAt, t.ReversedBy, t.CreatedBy, t.CreatedAt, duplicate);
+            t.BalanceAfter, t.Status ?? StockTransactionStatuses.Posted, t.ReversalOfId, t.ReversedById, t.ReversedAt, t.ReversedBy, t.CreatedBy, t.CreatedAt, duplicate,
+            SignedOf(t));
+
+    /// <summary>
+    /// What the entry did to the item's total on hand: + in, − out, 0 for a transfer. A reversal does the opposite of the
+    /// entry it undoes, whose type it names in its remarks ("Reversal of ISS-000004 (Issue)").
+    /// </summary>
+    private static double SignedOf(StockTransaction t)
+    {
+        var reversal = t.TransactionType == StockTransactionTypes.Reversal;
+        var type = reversal ? t.Remarks?[(t.Remarks.LastIndexOf('(') + 1)..].TrimEnd(')') ?? string.Empty : t.TransactionType;
+        if (type == StockTransactionTypes.Transfer) return 0;
+        return StockTransactionTypes.IsInbound(type) != reversal ? t.Quantity : -t.Quantity;
+    }
 
     /// <summary>In, Out, Transfer or Reversal, for the list's direction badge.</summary>
     public static string DirectionOf(string type) =>

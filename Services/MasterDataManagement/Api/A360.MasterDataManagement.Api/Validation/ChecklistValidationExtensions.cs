@@ -67,7 +67,7 @@ public static class ChecklistValidationExtensions
                 PeopleValidation.MaxLength(errors, $"{prefix}.Unit", item.Unit, "Unit", 30);
 
                 var responseType = string.IsNullOrWhiteSpace(item.ResponseType)
-                    ? "Pass/Fail"
+                    ? MaintenanceChoices.PassFail
                     : PeopleOptions.Match(MaintenanceChoices.ResponseTypes, item.ResponseType);
 
                 if (responseType is null)

@@ -143,6 +143,35 @@ public sealed class InspectionFinding : BaseEntity
 
     [BsonElement("closed_at")]
     public DateTime? ClosedAt { get; set; }
+
+    // ------------------------------------------------ sign-off and official stamp (Finding Sign-off page; empty until signed)
+
+    [BsonElement("inspector_name")]
+    public string InspectorName { get; set; } = string.Empty;
+
+    [BsonElement("inspector_role")]
+    public string InspectorRole { get; set; } = string.Empty;
+
+    [BsonElement("inspector_signed_at")]
+    public string? InspectorSignedAt { get; set; }
+
+    [BsonElement("verifier_name")]
+    public string VerifierName { get; set; } = string.Empty;
+
+    [BsonElement("verifier_role")]
+    public string VerifierRole { get; set; } = string.Empty;
+
+    [BsonElement("verifier_signed_at")]
+    public string? VerifierSignedAt { get; set; }
+
+    [BsonElement("stamp_name")]
+    public string StampName { get; set; } = string.Empty;
+
+    [BsonElement("stamped_at")]
+    public string? StampedAt { get; set; }
+
+    [BsonElement("sign_remarks")]
+    public string SignRemarks { get; set; } = string.Empty;
 }
 
 [BsonIgnoreExtraElements]

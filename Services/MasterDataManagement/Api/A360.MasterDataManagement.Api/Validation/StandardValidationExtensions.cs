@@ -7,13 +7,13 @@ public static class StandardValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateStandardRequest request)
     {
-        return ValidateFields(request.StandardName, request.Code, request.Organization, request.Category, request.Version, request.Description, request.Status, request.Details);
+        return request.CheckScreen(ValidateFields(request.StandardName, request.Code, request.Organization, request.Category, request.Version, request.Description, request.Status, request.Details));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateStandardRequest request)
     {
-        return ValidateFields(request.StandardName, request.Code, request.Organization, request.Category, request.Version, request.Description, request.Status, request.Details);
+        return request.CheckScreen(ValidateFields(request.StandardName, request.Code, request.Organization, request.Category, request.Version, request.Description, request.Status, request.Details));
     }
 
     public static Dictionary<string, string[]> Validate(

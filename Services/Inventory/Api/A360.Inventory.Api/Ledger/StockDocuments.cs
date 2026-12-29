@@ -28,7 +28,10 @@ public sealed class StockDocuments(
     IStockReservationRepository reservations,
     IInventoryItemRepository items,
     StockLedger ledger,
-    InventoryNumbers numbers)
+    InventoryNumbers numbers,
+    InventoryPreferences preferences,
+    IStockReturnRepository returns,
+    IItemBatchRepository batches)
 {
     /// <summary>SourceModule of the ledger entries and reservations documents make.</summary>
     public const string SourceModule = "Inventory Stock Management";
@@ -122,7 +125,10 @@ public sealed class StockDocuments(
 
     // ================================================================ workflow
 
-    /// <summary>Submit for Approval: Draft / Rejected → Pending Approval, once every line can be met.</summary>
+    /// <summary>
+    /// Submit for Approval: Draft / Rejected → Pending Approval, once every line can be met. When Settings switch approval
+    /// off for transfers, adjustments or reservations, submitting one approves it and moves (or holds) its stock at once.
+    /// </summary>
     public async Task<DocumentResult> SubmitAsync(string kind, string id, InventoryActor actor, CancellationToken ct)
     {
         var document = await FindAsync(kind, id, actor, ct);
@@ -132,8 +138,33 @@ public sealed class StockDocuments(
             return DocumentResult.Refused(409, $"{document.DocumentNumber} is {document.DocumentStatus}; only a draft can be submitted.");
         }
 
+        var settings = await preferences.GetAsync(document.ClientId, ct);
+        if (kind == StockDocumentKinds.Adjustment && settings.StockAdjustment.RequireLineRemarks
+            && document.Lines.Where(l => l.Remarks is null).Select(l => l.ItemCode).ToList() is { Count: > 0 } silent)
+        {
+            return DocumentResult.Refused(400, $"Give a remark on every line: {string.Join(", ", silent)}.");
+        }
+
         var (_, problem) = await PlanAsync(document, ct);
         if (problem is not null) return problem;
+
+        var needsApproval = kind switch
+        {
+            StockDocumentKinds.Transfer => settings.StockTransfer.RequireApproval,
+            StockDocumentKinds.Adjustment => settings.StockAdjustment.RequireApproval,
+            StockDocumentKinds.Reservation => settings.Reservation.RequireApproval,
+            _ => true,
+        };
+        if (!needsApproval)
+        {
+            var submitted = Event("Submitted", actor);
+            document.History.Add(submitted);
+            var moved = await MoveStockAsync(document, "Approved", "Approval is switched off in Settings", actor, ct);
+            if (moved.Problem is null) return moved;
+            document.History.Remove(submitted);
+            await SaveAsync(document, actor, ct);
+            return moved;
+        }
 
         document.DocumentStatus = StockDocumentStatuses.PendingApproval;
         document.History.Add(Event("Submitted", actor));
@@ -142,18 +173,55 @@ public sealed class StockDocuments(
     }
 
     /// <summary>
-    /// Approve: Pending Approval → Posted (stock moves), or for a reservation → Reserved (stock is held).
+    /// Approve: Pending Approval → Posted (stock moves), or for a reservation → Reserved (stock is held). For a posted and
+    /// verified receipt: Inventory's sign-off, the last step of its workflow.
     /// </summary>
     public async Task<DocumentResult> ApproveAsync(string kind, string id, string? comment, InventoryActor actor, CancellationToken ct)
     {
         var document = await FindAsync(kind, id, actor, ct);
         if (document is null) return DocumentResult.Refused(404, $"Stock {kind.ToLowerInvariant()} not found.");
+        if (kind == StockDocumentKinds.Receipt && document.DocumentStatus == StockDocumentStatuses.Posted)
+        {
+            if (document.SignedOffAt is not null) return DocumentResult.Refused(409, $"{document.DocumentNumber} is already approved.");
+            if (document.VerifiedAt is null) return DocumentResult.Refused(409, $"{document.DocumentNumber} has to be verified before it is approved.");
+            (document.SignedOffAt, document.SignedOffBy) = (DateTime.UtcNow, actor.UserName);
+            document.History.Add(Event("Approved", actor, comment));
+            await SaveAsync(document, actor, ct);
+            return new DocumentResult(document, null);
+        }
+
         if (document.DocumentStatus != StockDocumentStatuses.PendingApproval)
         {
             return DocumentResult.Refused(409, $"{document.DocumentNumber} is {document.DocumentStatus}; only a document awaiting approval can be approved.");
         }
 
         return await MoveStockAsync(document, "Approved", comment, actor, ct);
+    }
+
+    /// <summary>The supervisor's check of a posted receipt, before Inventory approves it. Stock is already in.</summary>
+    public async Task<DocumentResult> VerifyAsync(string id, string? comment, InventoryActor actor, CancellationToken ct)
+    {
+        var document = await FindAsync(StockDocumentKinds.Receipt, id, actor, ct);
+        if (document is null) return DocumentResult.Refused(404, "Stock receipt not found.");
+        if (document.DocumentStatus != StockDocumentStatuses.Posted) return DocumentResult.Refused(409, $"{document.DocumentNumber} is {document.DocumentStatus}; only a posted receipt can be verified.");
+        if (document.VerifiedAt is not null) return DocumentResult.Refused(409, $"{document.DocumentNumber} is already verified.");
+        (document.VerifiedAt, document.VerifiedBy) = (DateTime.UtcNow, actor.UserName);
+        document.History.Add(Event("Verified", actor, comment));
+        await SaveAsync(document, actor, ct);
+        return new DocumentResult(document, null);
+    }
+
+    /// <summary>GRN (Inbound): Pending QC → Inspected → Completed.</summary>
+    public async Task<DocumentResult> AdvanceGrnAsync(string id, string? comment, InventoryActor actor, CancellationToken ct)
+    {
+        var document = await FindAsync(StockDocumentKinds.Receipt, id, actor, ct);
+        if (document is null) return DocumentResult.Refused(404, "Stock receipt not found.");
+        if (document.DocumentStatus != StockDocumentStatuses.Posted) return DocumentResult.Refused(409, $"{document.DocumentNumber} is {document.DocumentStatus}; only a posted receipt has a GRN.");
+        if (document.GrnStatus == GrnStatuses.Completed) return DocumentResult.Refused(409, $"The GRN of {document.DocumentNumber} is already Completed.");
+        document.GrnStatus = document.GrnStatus == GrnStatuses.Inspected ? GrnStatuses.Completed : GrnStatuses.Inspected;
+        document.History.Add(Event($"GRN {document.GrnStatus}", actor, comment));
+        await SaveAsync(document, actor, ct);
+        return new DocumentResult(document, null);
     }
 
     public async Task<DocumentResult> RejectAsync(string kind, string id, string? comment, InventoryActor actor, CancellationToken ct)
@@ -165,10 +233,24 @@ public sealed class StockDocuments(
             return DocumentResult.Refused(409, $"{document.DocumentNumber} is {document.DocumentStatus}; only a document awaiting approval can be rejected.");
         }
 
-        if (Text.Clean(comment) is null) return DocumentResult.Invalid(new() { ["Comment"] = ["Give a reason for rejecting."] });
-
         document.DocumentStatus = StockDocumentStatuses.Rejected;
         document.History.Add(Event("Rejected", actor, comment));
+        await SaveAsync(document, actor, ct);
+        return new DocumentResult(document, null);
+    }
+
+    /// <summary>Withdraw: a document awaiting approval goes back to Draft, so that it can be edited again.</summary>
+    public async Task<DocumentResult> WithdrawAsync(string kind, string id, InventoryActor actor, CancellationToken ct)
+    {
+        var document = await FindAsync(kind, id, actor, ct);
+        if (document is null) return DocumentResult.Refused(404, $"Stock {kind.ToLowerInvariant()} not found.");
+        if (document.DocumentStatus != StockDocumentStatuses.PendingApproval)
+        {
+            return DocumentResult.Refused(409, $"{document.DocumentNumber} is {document.DocumentStatus}; only a document awaiting approval can be withdrawn.");
+        }
+
+        document.DocumentStatus = StockDocumentStatuses.Draft;
+        document.History.Add(Event("Withdrawn", actor));
         await SaveAsync(document, actor, ct);
         return new DocumentResult(document, null);
     }
@@ -226,6 +308,10 @@ public sealed class StockDocuments(
         }
 
         if (Text.Clean(reason) is null) return DocumentResult.Invalid(new() { ["Comment"] = ["Give a reason for the reversal."] });
+        if (kind == StockDocumentKinds.Issue && await returns.FindOneAsync(Builders<StockReturn>.Filter.Eq(x => x.IssueId, document.Id), ct) is { } back)
+        {
+            return DocumentResult.Refused(409, $"Material was already returned from {document.DocumentNumber} ({back.ReturnNumber}); reversing it would put that stock back twice.");
+        }
 
         foreach (var posting in document.Lines.SelectMany(l => l.Postings).Where(p => p.TransactionId is not null && !p.Reversed))
         {
@@ -452,16 +538,20 @@ public sealed class StockDocuments(
             var (line, item) = resolved[i];
             var field = $"Items[{i}]";
             double quantity;
+            var counts = false;
             if (kind == StockDocumentKinds.Adjustment)
             {
-                if (adjustmentType == "Physical Count")
+                if (adjustmentType == PhysicalCount || (adjustmentType == CountVariance && line.CountedQty is not null))
                 {
+                    counts = true;
                     if (line.CountedQty is not { } counted || counted < 0) { errors[$"{field}.CountedQty"] = ["Counted Qty is required for a physical count and cannot be negative."]; continue; }
                     quantity = 0;
                 }
                 else
                 {
-                    quantity = Math.Abs(line.Quantity ?? 0) * (adjustmentType == "Decrease" ? -1 : 1);
+                    var entered = line.Quantity ?? 0;
+                    quantity = adjustmentType switch { "Increase" => Math.Abs(entered), "Decrease" => -Math.Abs(entered), _ => entered };
+                    if (adjustmentType == WriteOff && quantity > 0) { errors[$"{field}.Quantity"] = ["A write-off removes stock: give a negative quantity."]; continue; }
                 }
             }
             else
@@ -497,7 +587,7 @@ public sealed class StockDocuments(
                 OrderedQty = kind == StockDocumentKinds.Receipt ? line.OrderedQty : null,
                 Quantity = quantity,
                 SystemQty = kind == StockDocumentKinds.Adjustment ? onHand : null,
-                CountedQty = kind == StockDocumentKinds.Adjustment && adjustmentType == "Physical Count" ? line.CountedQty : null,
+                CountedQty = counts ? line.CountedQty : null,
                 UnitCost = Math.Round(line.UnitCost ?? (takesIn ? item.UnitCost : averageCost ?? item.UnitCost), 4),
                 BinId = Text.Clean(line.BinId),
                 ToBinId = Text.Clean(line.ToBinId),
@@ -534,10 +624,19 @@ public sealed class StockDocuments(
         return null;
     }
 
+    private const string PhysicalCount = "Physical Count";
+    private const string CountVariance = "Physical Count Variance";
+    private const string WriteOff = "Write-off";
+
+    /// <summary>
+    /// How the lines' quantities are read. Increase / Decrease: the size, whatever its sign. Physical Count: from the counted
+    /// quantity. Quantity Adjustment, Value Adjustment, Write-off and Physical Count Variance: signed, as entered.
+    /// </summary>
     private static string? AdjustmentTypeOf(string type)
     {
+        if (new[] { "Quantity Adjustment", "Value Adjustment", WriteOff, CountVariance }.FirstOrDefault(t => Text.Is(t, type)) is { } signed) return signed;
         var key = type.ToLowerInvariant();
-        return key.Contains("count") || key.Contains("physical") ? "Physical Count"
+        return key.Contains("count") || key.Contains("physical") ? PhysicalCount
             : key.Contains("decrease") || key.Contains("out") || key.Contains("negative") || key.Contains("write") ? "Decrease"
             : key.Contains("increase") || key.Contains("in") || key.Contains("positive") ? "Increase"
             : null;
@@ -604,6 +703,7 @@ public sealed class StockDocuments(
     /// </summary>
     private async Task<(List<Step> Steps, DocumentResult? Problem)> PlanAsync(StockDocument document, CancellationToken ct)
     {
+        await AssignBatchesAsync(document, ct);
         var kind = document.Kind;
         var lines = document.Lines.Where(l => l.Quantity > 0 || l.Quantity < 0 || l.CountedQty is not null).ToList();
         if (lines.Count == 0) return ([], DocumentResult.Refused(400, $"{document.DocumentNumber} has no items with a quantity."));
@@ -615,10 +715,16 @@ public sealed class StockDocuments(
         var itemRows = (await items.FindAsync(Builders<InventoryItem>.Filter.In(x => x.Id, lines.Select(l => l.ItemId).Distinct()), cancellationToken: ct))
             .ToDictionary(i => i.Id);
         var storeScope = await ScopeAsync(place, null, ct);
+        // Warehouse → one of its own stores: what already lies in that store is not moved again.
+        if (kind == StockDocumentKinds.Transfer && document.ToWarehouse is { } target && target.WarehouseId == place.WarehouseId && place.BinId is null
+            && await ScopeAsync(target, null, ct) is { } there)
+        {
+            stock = stock.Where(b => b.WarehouseId != target.WarehouseId || !there.Contains(b.BinId)).ToList();
+        }
+
         var taken = new Dictionary<string, double>();   // planned outflow per balance
         var steps = new List<Step>();
         var shortages = new List<string>();
-        var adjustmentType = kind == StockDocumentKinds.Adjustment ? AdjustmentTypeOf(document.DocumentType ?? string.Empty) : null;
 
         foreach (var line in lines)
         {
@@ -634,7 +740,7 @@ public sealed class StockDocuments(
             if (kind == StockDocumentKinds.Adjustment)
             {
                 line.SystemQty = here.Sum(b => b.QuantityOnHand);
-                if (adjustmentType == "Physical Count") quantity = line.Quantity = Math.Round((line.CountedQty ?? 0) - line.SystemQty.Value, 6);
+                if (line.CountedQty is { } counted) quantity = line.Quantity = Math.Round(counted - line.SystemQty.Value, 6);
                 if (Math.Abs(quantity) < 1e-9) continue;   // count matches the system: nothing to post
             }
             else if (quantity <= 0)
@@ -711,6 +817,71 @@ public sealed class StockDocuments(
         }
 
         return (steps, null);
+    }
+
+    /// <summary>
+    /// The screens ask for no batch number. Stock coming in for a batch-tracked item without one goes to the batch an
+    /// adjustment finds in stock there, else to a new LOT number.
+    /// </summary>
+    private async Task AssignBatchesAsync(StockDocument document, CancellationToken ct)
+    {
+        var place = document.Warehouse!;
+        var lines = document.Lines.Where(l => l.BatchNo is null
+            && (document.Kind == StockDocumentKinds.Receipt || (document.Kind == StockDocumentKinds.Adjustment && (l.Quantity > 0 || l.CountedQty > 0)))).ToList();
+        if (lines.Count == 0) return;
+        var tracked = (await items.FindAsync(Builders<InventoryItem>.Filter.In(x => x.Id, lines.Select(l => l.ItemId).Distinct())
+            & Builders<InventoryItem>.Filter.Eq(x => x.BatchTracked, true), cancellationToken: ct)).Select(i => i.Id).ToHashSet();
+        lines = lines.Where(l => tracked.Contains(l.ItemId)).ToList();
+        if (lines.Count == 0) return;
+
+        var stock = await BalancesAsync(lines.Select(l => l.ItemId), [place.WarehouseId], ct);
+        var scope = await ScopeAsync(place, null, ct);
+        var known = await batches.FindAsync(Builders<ItemBatch>.Filter.Eq(x => x.ClientId, document.ClientId), cancellationToken: ct);
+        foreach (var line in lines)
+        {
+            var held = InScope(stock, line.ItemId, place.WarehouseId, line.BinId is null ? scope : [line.BinId]).Where(b => b.BatchNo != string.Empty && b.QuantityOnHand > 0).ToList();
+            if (document.Kind == StockDocumentKinds.Adjustment)
+            {
+                // A count covers every batch there, so with several of them it is only added to one when stock was found.
+                if (line.CountedQty is { } counted && counted <= held.Sum(b => b.QuantityOnHand)) continue;
+                if (held.MaxBy(b => b.QuantityOnHand) is { } largest && line.CountedQty is null)
+                {
+                    line.BatchNo = largest.BatchNo;
+                    continue;
+                }
+
+                if (held.Count == 1) line.BatchNo = held[0].BatchNo;
+                if (held.Count > 0) continue;
+            }
+
+            line.BatchNo = Endpoints.BatchSerialEndpoints.NextBatchNo(known);
+            known.Add(new ItemBatch { ItemId = line.ItemId, BatchNo = line.BatchNo });
+        }
+    }
+
+    /// <summary>A received batch gets its record, so that its dates and serial numbers can be filled in under Batch / Lot / Serial.</summary>
+    private async Task RecordBatchesAsync(StockDocument document, InventoryActor actor, CancellationToken ct)
+    {
+        if (document.Kind is not (StockDocumentKinds.Receipt or StockDocumentKinds.Adjustment)) return;
+        foreach (var lot in document.Lines.Where(l => l.BatchNo is not null && l.Quantity > 0).GroupBy(l => (l.ItemId, l.BatchNo)))
+        {
+            if (await batches.CountAsync(Builders<ItemBatch>.Filter.Eq(x => x.ItemId, lot.Key.ItemId) & Builders<ItemBatch>.Filter.Eq(x => x.BatchNo, lot.Key.BatchNo), ct) > 0) continue;
+            var line = lot.First();
+            var quantity = lot.Sum(l => l.Quantity);
+            try
+            {
+                await batches.CreateAsync(new ItemBatch
+                {
+                    ItemId = line.ItemId, ItemCode = line.ItemCode, ItemName = line.ItemName, BatchNo = line.BatchNo!, ReceivedQty = quantity, AvailableQty = quantity,
+                    Supplier = document.Supplier, PoNo = document.ReferenceNo?.ToUpperInvariant(), Remarks = $"Received on {document.DocumentNumber}", ClientId = document.ClientId,
+                    TenantId = document.TenantId, CreatedBy = actor.UserName, CreatedAt = DateTime.UtcNow, Status = BatchStatuses.Active,
+                }, ct);
+            }
+            catch (MongoWriteException exception) when (exception.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+            {
+                // Recorded in the meantime.
+            }
+        }
     }
 
     private Step TransferStep(StockDocument document, StockDocumentLine line, StockPlace from, string? fromBin, string? fromBinCode, string? batch, double quantity,
@@ -799,6 +970,7 @@ public sealed class StockDocuments(
         document.History.Add(Event(action, actor, comment));
         if (action == "Approved" && document.Kind != StockDocumentKinds.Reservation) document.History.Add(Event("Posted", actor));
         await SaveAsync(document, actor, ct);
+        await RecordBatchesAsync(document, actor, ct);
         return new DocumentResult(document, null);
     }
 
@@ -836,6 +1008,7 @@ public sealed class StockDocuments(
             "Released" => StockDocumentStatuses.Released,
             "Cancelled" => StockDocumentStatuses.Cancelled,
             "Reversed" => StockDocumentStatuses.Reversed,
+            _ when action == "Verified" || action.StartsWith("GRN ", StringComparison.Ordinal) => StockDocumentStatuses.Posted,
             _ => StockDocumentStatuses.Draft,
         },
         By = actor.UserName,

@@ -34,4 +34,7 @@ public class Skill : BaseEntity
 
     [BsonElement("settings")]
     public SkillSettings? Settings { get; set; }
+
+    [BsonElement("certification_validity_months")]
+    public int? CertificationValidityMonths { get; set; }
 }

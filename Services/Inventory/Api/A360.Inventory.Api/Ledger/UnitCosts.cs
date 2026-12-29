@@ -82,7 +82,7 @@ public sealed class UnitCosts(
 
         if (manual is not null && (methodCost is null || lastReceipt is null || manual.EffectiveDate.Date >= lastReceipt.TransactionDate.Date))
         {
-            return (manual.UnitCost, UnitCostSources.Manual, manual.EffectiveDate, manual.Source);
+            return (manual.UnitCost, UnitCostSources.Entered.Contains(manual.Source) ? manual.Source : UnitCostSources.Manual, manual.EffectiveDate, manual.Source);
         }
 
         if (methodCost is { } cost) return (cost, method, lastReceipt?.TransactionDate, lastReceipt is null ? null : SourceOf(lastReceipt));
@@ -100,10 +100,13 @@ public sealed class UnitCosts(
     private static UnitCostRow Row(InventoryItem item, Book book, string? warehouseId, DateTime today)
     {
         var (cost, source, at, atSource) = Current(item, book, today);
-        var stock = (book.Stock.GetValueOrDefault(item.Id) ?? []).Where(b => warehouseId is null || b.WarehouseId == warehouseId).Sum(b => b.QuantityOnHand);
+        var held = (book.Stock.GetValueOrDefault(item.Id) ?? []).Where(b => warehouseId is null || b.WarehouseId == warehouseId).ToList();
+        var stock = held.Sum(b => b.QuantityOnHand);
+        var main = held.Where(b => b.QuantityOnHand > 0).GroupBy(b => b.WarehouseId).MaxBy(g => g.Sum(b => b.QuantityOnHand))?.First();
         var method = ValuationMethods.Of(item);
         return new UnitCostRow(item.Id, item.ItemCode, item.ItemName, item.Description, item.Category, ItemDisplayStatuses.IconOf(item.Category), item.Uom, method,
-            ValuationMethods.Short(method), Math.Round(cost, 2), source, item.Currency ?? "INR", stock, Math.Round(cost * stock, 2), at, atSource);
+            ValuationMethods.Short(method), Math.Round(cost, 2), source, item.Currency ?? "INR", stock, Math.Round(cost * stock, 2), at, atSource,
+            main?.WarehouseId, main?.WarehouseCode);
     }
 
     // ================================================================ reads
@@ -236,7 +239,7 @@ public sealed class UnitCosts(
 
         if (costChanges)
         {
-            await history.CreateAsync(Entry(UnitCostSources.Manual, request.UnitCost!.Value), ct);
+            await history.CreateAsync(Entry(request.CanonicalSource!, request.UnitCost!.Value), ct);
             if (day <= today) item.UnitCost = request.UnitCost.Value;
         }
 
@@ -247,6 +250,63 @@ public sealed class UnitCosts(
         await log.LogDetailedAsync("InventoryItem", item.Id, item.ItemCode, EventAction.Updated,
             $"Unit cost {current:0.##} → {(costChanges ? request.UnitCost!.Value : current):0.##} from {day:dd MMM yyyy} ({method}){(remarks is null ? "" : $": {remarks}")}", ct);
         return Results.Ok(await DetailAsync(item.Id, actor, ct));
+    }
+
+    /// <summary>Imports unit costs effective today, item by item: a row that cannot be used is reported and the others still count.</summary>
+    public async Task<IResult> ImportAsync(ImportUnitCostsRequest request, InventoryActor actor, CancellationToken ct)
+    {
+        var rows = (request.Rows ?? []).Select((r, i) => (Row: i + 1, Data: r, Problem: (string?)null)).ToList();
+        if (Text.Clean(request.Csv) is { } csv)
+        {
+            var lines = csv.TrimStart('\uFEFF').Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+            var header = ReorderLevels.SplitCsv(lines[0]).Select(h => h.Trim()).ToList();
+            var (code, cost, method) = (header.FindIndex(h => Text.Is(h, "Item Code")), header.FindIndex(h => h.StartsWith("Unit Cost", StringComparison.OrdinalIgnoreCase)),
+                header.FindIndex(h => Text.Is(h, "Valuation Method")));
+            if (code < 0 || cost < 0) return Invalid(new() { ["Csv"] = ["The file needs Item Code and Unit Cost columns."] });
+            for (var i = 1; i < lines.Count; i++)
+            {
+                if (string.IsNullOrWhiteSpace(lines[i])) continue;
+                var cells = ReorderLevels.SplitCsv(lines[i]);
+                string? Cell(int index) => index >= 0 && index < cells.Count ? Text.Clean(cells[index]) : null;
+                var number = double.TryParse(Cell(cost), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : (double?)null;
+                rows.Add((i + 1, new ImportUnitCostRow(Cell(code), number, Cell(method)), number is null ? "Unit Cost is not a number." : null));
+            }
+        }
+
+        if (rows.Count is 0 or > 2000) return Invalid(new() { ["Rows"] = ["Give 1 to 2000 rows."] });
+
+        var known = (await items.FindAsync(Endpoints.ItemMasterEndpoints.ItemsOf(actor), cancellationToken: ct)).ToLookup(i => i.ItemCode.ToUpperInvariant());
+        var skipped = new List<ImportProblem>();
+        var seen = new HashSet<string>();
+        int updated = 0, unchanged = 0;
+        foreach (var (row, data, unreadable) in rows)
+        {
+            var code = Text.Clean(data.ItemCode)?.ToUpperInvariant();
+            var item = code is null ? null : known[code].FirstOrDefault();
+            var reason = code is null ? "Item Code is missing."
+                : item is null ? "Item not found."
+                : unreadable ?? (data.UnitCost is not > 0 ? "Unit Cost must be more than zero." : !seen.Add(code) ? "The item is in the file twice; the first row was used." : null);
+            if (reason is not null)
+            {
+                skipped.Add(new ImportProblem(row, code, reason));
+                continue;
+            }
+
+            var method = Text.Clean(data.ValuationMethod) ?? ValuationMethods.Of(item!);
+            var same = ValuationMethods.Parse(method) == ValuationMethods.Of(item!)
+                && Math.Abs(Current(item!, await ReadAsync([item!.Id], ct), DateTime.UtcNow.Date).Cost - data.UnitCost!.Value) <= 1e-9;
+            if (same)
+            {
+                unchanged++;
+                continue;
+            }
+
+            var result = await UpdateAsync(item!.Id, new UpdateUnitCostRequest(method, data.UnitCost, DateTime.UtcNow.Date, null, UnitCostSources.Import), actor, ct);
+            if (result is IStatusCodeHttpResult { StatusCode: 200 }) updated++;
+            else skipped.Add(new ImportProblem(row, code, string.Join(" ", ReorderLevels.Messages(result))));
+        }
+
+        return Results.Ok(new ImportUnitCostsResult(updated, unchanged, skipped));
     }
 
     /// <summary>
@@ -281,11 +341,35 @@ public sealed class UnitCosts(
         return Results.NoContent();
     }
 
+    /// <summary>
+    /// Remove Unit Cost: takes the entered costs off an item, which is then listed without one. An item with stock or
+    /// receipts gets its cost from those, so it is refused (set a new cost instead).
+    /// </summary>
+    public async Task<IResult> RemoveAsync(string itemId, InventoryActor actor, CancellationToken ct)
+    {
+        var item = await items.GetByIdAsync(itemId, ct);
+        if (!actor.CanSee(item) || item!.IsDeleted) return NotFound("Item");
+        var book = await ReadAsync([item.Id], ct);
+        if (book.Layers.ContainsKey(item.Id) || (book.Stock.GetValueOrDefault(item.Id) ?? []).Any(b => b.QuantityOnHand > 0))
+        {
+            return Problem(409, $"The unit cost of {item.ItemCode} comes from its stock receipts and cannot be removed. Set a new cost instead.");
+        }
+
+        var (before, _, _, _) = Current(item, book, DateTime.UtcNow.Date);
+        foreach (var entry in book.Entries.GetValueOrDefault(item.Id) ?? []) await history.DeleteAsync(entry.Id, ct);
+        item.UnitCost = 0;
+        item.CostUpdatedAt = item.UpdatedAt = DateTime.UtcNow;
+        item.UpdatedBy = actor.UserName;
+        await items.UpdateAsync(item.Id, item, ct);
+        await log.LogDetailedAsync("InventoryItem", item.Id, item.ItemCode, EventAction.Updated, $"Unit cost {before:0.##} removed", ct);
+        return Results.NoContent();
+    }
+
     /// <summary>Scheduled costs whose day has come become the Item Master cost (run on every read; idempotent).</summary>
     public async Task ApplyDueAsync(InventoryActor actor, CancellationToken ct)
     {
         var today = DateTime.UtcNow.Date;
-        var due = await history.FindAsync(actor.Filter<UnitCostEntry>() & Builders<UnitCostEntry>.Filter.Eq(x => x.Source, UnitCostSources.Manual)
+        var due = await history.FindAsync(actor.Filter<UnitCostEntry>() & Builders<UnitCostEntry>.Filter.In(x => x.Source, UnitCostSources.Entered)
             & Builders<UnitCostEntry>.Filter.Lte(x => x.EffectiveDate, today) & Builders<UnitCostEntry>.Filter.Gte(x => x.EffectiveDate, today.AddDays(-400)),
             Builders<UnitCostEntry>.Sort.Descending(x => x.EffectiveDate).Descending(x => x.CreatedAt), cancellationToken: ct);
         foreach (var latest in due.GroupBy(e => e.ItemId).Select(g => g.First()))

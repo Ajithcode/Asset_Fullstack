@@ -157,6 +157,10 @@ public sealed record OrganizationResponse(
 internal static class OrganizationText
 {
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>Trimmed, non-blank entries in their original order.</summary>
+    public static List<string> CleanList(IEnumerable<string?>? values) =>
+        values?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()).ToList() ?? [];
 }
 
 public sealed record OrganizationAddressDto(

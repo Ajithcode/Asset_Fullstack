@@ -37,4 +37,7 @@ public class StockStatus : BaseEntity
 
     [BsonElement("settings")]
     public StockStatusSettings? Settings { get; set; }
+
+    [BsonElement("show_in_reports")]
+    public bool ShowInReports { get; set; } = true;
 }

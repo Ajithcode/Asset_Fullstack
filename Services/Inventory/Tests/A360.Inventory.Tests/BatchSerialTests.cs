@@ -37,11 +37,11 @@ public sealed class BatchSerialTests(MongoFixture mongo)
             WarehouseId: wh?.Id, BinId: bin?.Id);
 
     private static Task<IResult> CreateBatchAsync(InventoryHarness h, SaveBatchRequest form) =>
-        BatchSerialEndpoints.CreateBatchAsync(form, h.Items, h.Batches, h.Serials, h.Balances, h.Transactions, h.Warehouses, h.Bins, Actor, h.Log, default);
+        BatchSerialEndpoints.CreateBatchAsync(form, h.Items, h.Batches, h.Serials, h.Balances, h.Transactions, h.Warehouses, h.Bins, h.Preferences, Actor, h.Log, default);
 
     private static async Task<List<BatchResponse>> BatchesAsync(InventoryHarness h, string itemId, string? expiry = null, string? status = null) =>
         ValueOf<PagedResult<BatchResponse>>(await BatchSerialEndpoints.ListBatchesAsync(itemId, null, expiry, status, null, null, h.Batches, h.Serials, h.Balances,
-            h.Transactions, Actor, default)).Items.ToList();
+            h.Transactions, h.Preferences, Actor, default)).Items.ToList();
 
     [Fact]
     public async Task A_serial_tracked_batch_generates_a_serial_per_unit()
@@ -62,12 +62,16 @@ public sealed class BatchSerialTests(MongoFixture mongo)
         Assert.Equal(80, serials.Total);
         Assert.Equal(("BB6205-001-0001", "WH-01 / BIN-A11"), (serials.Items[0].SerialNumber, serials.Items[0].Location));
 
-        // The batch is full: no more serials can be registered for it.
-        Assert.Equal(409, StatusOf(await BatchSerialEndpoints.CreateSerialAsync(new SaveSerialRequest(batch.Id, "BB6205-001-0101", null, wh.Id, bin.Id, null,
-            new DateTime(2028, 10, 9)), h.Items, h.Batches, h.Serials, h.Warehouses, h.Bins, Actor, h.Log, default)));
+        // One unit more than the batch holds adds to its quantities, until the ledger has entries for the batch.
+        Task<IResult> Extra(string number) => BatchSerialEndpoints.CreateSerialAsync(new SaveSerialRequest(batch.Id, number, null, wh.Id, bin.Id, null,
+            new DateTime(2028, 10, 9)), h.Items, h.Batches, h.Serials, h.Warehouses, h.Bins, h.Transactions, Actor, h.Log, default);
+        Assert.Equal(201, StatusOf(await Extra("BB6205-001-0101")));
+        Assert.Equal((101d, 81d), (Assert.Single(await BatchesAsync(h, item.Id)).ReceivedQty, Assert.Single(await BatchesAsync(h, item.Id)).AvailableQty));
+        await h.PostAsync("Receipt", (await h.Items.GetByIdAsync(item.Id, default))!, wh, 5, bin: bin, unitCost: 10, batch: "LOT-2026-001");
+        Assert.Equal(409, StatusOf(await Extra("BB6205-001-0102")));
         Assert.Equal(409, StatusOf(await CreateBatchAsync(h, Batch(item.Id, "LOT-2026-001", 1, 1, wh: wh))));
         Assert.Equal(409, StatusOf(await BatchSerialEndpoints.UpdateBatchAsync(batch.Id, Batch(item.Id, "LOT-2026-001", 50, 40), h.Batches, h.Serials, h.Balances,
-            h.Transactions, Actor, h.Log, default)));
+            h.Transactions, h.Preferences, Actor, h.Log, default)));
     }
 
     [Fact]
@@ -81,12 +85,12 @@ public sealed class BatchSerialTests(MongoFixture mongo)
         Assert.Equal("BB6205-002-0001", next);
 
         var form = new SaveSerialRequest(batch.Id, next, "In Stock", $"{wh.Id}|{bin.Id}", null, null, new DateTime(2028, 10, 9));
-        var serial = ValueOf<SerialResponse>(await BatchSerialEndpoints.CreateSerialAsync(form, h.Items, h.Batches, h.Serials, h.Warehouses, h.Bins, Actor, h.Log,
+        var serial = ValueOf<SerialResponse>(await BatchSerialEndpoints.CreateSerialAsync(form, h.Items, h.Batches, h.Serials, h.Warehouses, h.Bins, h.Transactions, Actor, h.Log,
             default));
         Assert.Equal(("WH-01 / BIN-A11", "Under Warranty"), (serial.Location, serial.WarrantyState));
-        Assert.Equal(409, StatusOf(await BatchSerialEndpoints.CreateSerialAsync(form, h.Items, h.Batches, h.Serials, h.Warehouses, h.Bins, Actor, h.Log, default)));
+        Assert.Equal(409, StatusOf(await BatchSerialEndpoints.CreateSerialAsync(form, h.Items, h.Batches, h.Serials, h.Warehouses, h.Bins, h.Transactions, Actor, h.Log, default)));
         Assert.Equal(400, StatusOf(await BatchSerialEndpoints.CreateSerialAsync(form with { SerialNumber = "X-1", WarehouseId = null }, h.Items, h.Batches, h.Serials,
-            h.Warehouses, h.Bins, Actor, h.Log, default)));
+            h.Warehouses, h.Bins, h.Transactions, Actor, h.Log, default)));
 
         var installed = ValueOf<SerialResponse>(await BatchSerialEndpoints.UpdateSerialAsync(serial.Id, form with { Status = "Installed", WarehouseId = null,
             LinkedTo = "wo-000123" }, h.Serials, h.Warehouses, h.Bins, Actor, h.Log, default));
@@ -121,7 +125,7 @@ public sealed class BatchSerialTests(MongoFixture mongo)
         // Used by the ledger: kept, and its number is fixed; batch tracking can no longer be switched off.
         Assert.Equal(409, StatusOf(await BatchSerialEndpoints.DeleteBatchAsync(batch.Id, h.Batches, h.Serials, h.Balances, h.Transactions, Actor, h.Log, default)));
         Assert.Equal(409, StatusOf(await BatchSerialEndpoints.UpdateBatchAsync(batch.Id, Batch(item.Id, "LOT-RENAMED", 100, 80), h.Batches, h.Serials, h.Balances,
-            h.Transactions, Actor, h.Log, default)));
+            h.Transactions, h.Preferences, Actor, h.Log, default)));
         Assert.Equal(409, StatusOf(await BatchSerialEndpoints.SetTrackingAsync(item.Id, new ItemTrackingRequest("None", null), h.Items, h.Balances, h.Batches, Actor,
             h.Log, default)));
         var old = rows.Single(b => b.BatchNo == "LOT-OLD");

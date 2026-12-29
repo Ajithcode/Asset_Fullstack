@@ -7,13 +7,13 @@ public static class StoreValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateStoreRequest request)
     {
-        return ValidateFields(request.StoreName, request.Code, request.Warehouse);
+        return request.CheckScreen(ValidateFields(request.StoreName, request.Code, request.Warehouse));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateStoreRequest request)
     {
-        return ValidateFields(request.StoreName, request.Code, request.Warehouse);
+        return request.CheckScreen(ValidateFields(request.StoreName, request.Code, request.Warehouse));
     }
 
     public static Dictionary<string, string[]> Validate(

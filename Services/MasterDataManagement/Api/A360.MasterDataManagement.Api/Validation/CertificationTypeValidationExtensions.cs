@@ -7,13 +7,13 @@ public static class CertificationTypeValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateCertificationTypeRequest request)
     {
-        return ValidateFields(request.CertificationTypeName, request.Code, request.Category, request.ApplicableTo, request.ValidityMonths, request.RenewalReminderDays, request.Description, request.Status, request.Requirements, request.Settings);
+        return request.CheckScreen(ValidateFields(request.CertificationTypeName, request.Code, request.Category, request.ApplicableTo, request.ValidityMonths, request.RenewalReminderDays, request.Description, request.Status, request.Requirements, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateCertificationTypeRequest request)
     {
-        return ValidateFields(request.CertificationTypeName, request.Code, request.Category, request.ApplicableTo, request.ValidityMonths, request.RenewalReminderDays, request.Description, request.Status, request.Requirements, request.Settings);
+        return request.CheckScreen(ValidateFields(request.CertificationTypeName, request.Code, request.Category, request.ApplicableTo, request.ValidityMonths, request.RenewalReminderDays, request.Description, request.Status, request.Requirements, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

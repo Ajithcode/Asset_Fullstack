@@ -44,6 +44,18 @@ public class ItemCategory : ItemMasterListEntry
     /// <summary>Settings: ledger account the category's stock posts to in Finance / ERP (e.g. "5200 – Spares &amp; Parts").</summary>
     [BsonElement("gl_account")]
     public string? GlAccount { get; set; }
+
+    /// <summary>Settings: Track batch / lot numbers. Kept on the category; an item's own tracking is set on the item.</summary>
+    [BsonElement("track_batch")]
+    public bool TrackBatch { get; set; }
+
+    /// <summary>Settings: Track serial numbers. Kept on the category; an item's own tracking is set on the item.</summary>
+    [BsonElement("track_serial")]
+    public bool TrackSerial { get; set; }
+
+    /// <summary>Settings: send low stock alerts for items of the category.</summary>
+    [BsonElement("low_stock_alerts")]
+    public bool LowStockAlerts { get; set; } = true;
 }
 
 /// <summary>Item Master › Units of Measure: Nos, Ltr, Kg, Box …</summary>

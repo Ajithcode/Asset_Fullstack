@@ -7,13 +7,13 @@ public static class ItemCategoryValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateItemCategoryRequest request)
     {
-        return ValidateFields(request.CategoryName, request.Code, request.ParentCategory, request.Description, request.Status, request.Hierarchy, request.Settings);
+        return request.CheckScreen(ValidateFields(request.CategoryName, request.Code, request.ParentCategory, request.Description, request.Status, request.Hierarchy, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateItemCategoryRequest request)
     {
-        return ValidateFields(request.CategoryName, request.Code, request.ParentCategory, request.Description, request.Status, request.Hierarchy, request.Settings);
+        return request.CheckScreen(ValidateFields(request.CategoryName, request.Code, request.ParentCategory, request.Description, request.Status, request.Hierarchy, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

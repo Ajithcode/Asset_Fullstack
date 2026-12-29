@@ -7,13 +7,13 @@ public static class BinValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateBinRequest request)
     {
-        return ValidateFields(request.BinName, request.Code, request.Store);
+        return request.CheckScreen(ValidateFields(request.BinName, request.Code, request.Store));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateBinRequest request)
     {
-        return ValidateFields(request.BinName, request.Code, request.Store);
+        return request.CheckScreen(ValidateFields(request.BinName, request.Code, request.Store));
     }
 
     public static Dictionary<string, string[]> Validate(

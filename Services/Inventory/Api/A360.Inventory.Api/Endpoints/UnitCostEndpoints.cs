@@ -24,8 +24,12 @@ public static class UnitCostEndpoints
         root.MapGet("/summary", SummaryAsync).WithName("UnitCostSummary");
         root.MapGet("/form-options", FormOptionsAsync).WithName("UnitCostFormOptions");
         root.MapGet("/export", ExportAsync).WithName("ExportUnitCosts");
+        root.MapPost("/import", (ImportUnitCostsRequest request, UnitCosts costs, InventoryActor actor, CancellationToken ct) => costs.ImportAsync(request, actor, ct))
+            .WithName("ImportUnitCosts");
         root.MapGet("/{itemId}", GetAsync).WithName("GetUnitCost");
         root.MapPut("/{itemId}", UpdateAsync).WithName("UpdateUnitCost");
+        root.MapDelete("/{itemId}", (string itemId, UnitCosts costs, InventoryActor actor, CancellationToken ct) => costs.RemoveAsync(itemId, actor, ct))
+            .WithName("RemoveUnitCost");
         root.MapGet("/{itemId}/history", HistoryAsync).WithName("UnitCostHistory");
         root.MapPost("/{itemId}/history", UpdateAsync).WithName("AddUnitCostEntry");
         root.MapDelete("/{itemId}/history/{entryId}", (string itemId, string entryId, UnitCosts costs, InventoryActor actor, CancellationToken ct) =>

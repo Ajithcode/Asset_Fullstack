@@ -55,6 +55,8 @@ public static class ExpiryManagementEndpoints
     {
         var rows = await FilteredAsync(new Stores(records, settings, items, batches, serials, balances), actor, search, warehouseId, state, disposition, category, itemId,
             ct);
+        // Settings: Hide closed items. Asking for a disposition shows it all the same.
+        if (Text.Clean(disposition) is null && (await SettingsAsync(settings, actor, ct)).HideClosed) rows = rows.Where(r => IsOpen(r.Disposition)).ToList();
         return Results.Ok(Paging.Slice(rows, page, pageSize));
     }
 
@@ -177,6 +179,7 @@ public static class ExpiryManagementEndpoints
         if (request.AlertDays is { } alertDays && alertDays.Any(d => d is < -365 or > 3650)) errors[nameof(request.AlertDays)] = ["Alert days: between -365 and 3650."];
         var channels = request.Channels?.Select(c => AlertChannels.All.FirstOrDefault(a => Text.Is(a, c))).ToList();
         if (channels?.Any(c => c is null) == true) errors[nameof(request.Channels)] = [$"Channels: {string.Join(", ", AlertChannels.All)}."];
+        if (request.RowsPerPage is < 1 or > Paging.MaxPageSize) errors[nameof(request.RowsPerPage)] = [$"Rows per page: 1 to {Paging.MaxPageSize}."];
         if (errors.Count > 0) return Invalid(errors);
 
         (s.CriticalDays, s.WarningDays, s.NoticeDays) = (critical, warning, notice);
@@ -188,6 +191,8 @@ public static class ExpiryManagementEndpoints
         s.DailyDigest = request.DailyDigest ?? s.DailyDigest;
         s.AutoQuarantineExpired = request.AutoQuarantineExpired ?? s.AutoQuarantineExpired;
         s.Fefo = request.Fefo ?? s.Fefo;
+        s.RowsPerPage = request.RowsPerPage ?? s.RowsPerPage;
+        s.HideClosed = request.HideClosed ?? s.HideClosed;
         s.UpdatedBy = actor.UserName;
         s.UpdatedAt = DateTime.UtcNow;
 
@@ -391,7 +396,20 @@ public static class ExpiryManagementEndpoints
             default: // Reopen
                 if (record.Disposition is ExpiryDispositions.Disposed or ExpiryDispositions.Returned && view.AvailableQty <= 1e-9)
                 {
-                    return Problem(409, $"Batch {record.BatchNo} at {view.Location} has nothing left to reopen; reverse its stock entry first.");
+                    // Restore to Active: what the disposal or return took comes back.
+                    var taken = record.History.LastOrDefault(e => e.Action is "Dispose" or "Return");
+                    if (taken?.TransactionNumber is not null)
+                    {
+                        var reversed = await ledger.ReverseAsync(record.TransactionIds[^1], $"Batch {record.BatchNo} restored to active stock", actor, ct);
+                        if (!reversed.Ok) return Problem(reversed.StatusCode, reversed.Error ?? "The stock entry could not be reversed.", reversed.Detail);
+                        entry.TransactionNumber = reversed.Value!.TransactionNumber;
+                    }
+                    else
+                    {
+                        record.AvailableQty += taken?.Quantity ?? 0;
+                    }
+
+                    entry.Quantity = taken?.Quantity;
                 }
 
                 record.Disposition = ExpiryDispositions.Open;

@@ -27,7 +27,7 @@ public sealed class ItemMasterListTests(MongoFixture mongo)
         new(code, $"{code} name", category, group, uom, 0, 5, null, null, 100, null, null, null, attributes, null);
 
     private static Task<IResult> CreateItemAsync(InventoryHarness h, SaveItemMasterRequest form) =>
-        ItemMasterEndpoints.CreateAsync(form, h.Catalog, Actor, h.Log, default);
+        ItemMasterEndpoints.CreateAsync(form, h.Catalog, h.Insights, Actor, h.Log, default);
 
     private static Task<IResult> CreateCategoryAsync(InventoryHarness h, SaveItemCategoryRequest request) =>
         ItemMasterListEndpoints.CreateAsync(ItemMasterListKind.Category, request, h.Lists.Categories, h.Lists, Actor, h.Log, ItemCategoryResponse.From, default);

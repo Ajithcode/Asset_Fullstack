@@ -7,13 +7,13 @@ public static class PrioritySeverityValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreatePrioritySeverityRequest request)
     {
-        return ValidateFields(request.Name, request.Code, request.Type, request.Color, request.ResponseTime, request.Description, request.Status, request.Rules);
+        return request.CheckScreen(ValidateFields(request.Name, request.Code, request.Type, request.Color, request.ResponseTime, request.Description, request.Status, request.Rules));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdatePrioritySeverityRequest request)
     {
-        return ValidateFields(request.Name, request.Code, request.Type, request.Color, request.ResponseTime, request.Description, request.Status, request.Rules);
+        return request.CheckScreen(ValidateFields(request.Name, request.Code, request.Type, request.Color, request.ResponseTime, request.Description, request.Status, request.Rules));
     }
 
     public static Dictionary<string, string[]> Validate(

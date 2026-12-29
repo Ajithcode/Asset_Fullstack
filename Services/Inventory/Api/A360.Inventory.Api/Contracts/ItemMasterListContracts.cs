@@ -38,16 +38,20 @@ internal static class ListEntryRules
 
 /// <summary>
 /// The New / Edit Category form: Details (code, name, parent, status, icon, description) and Settings (default UoM,
-/// GL account). A blank code, or just "CAT-", gets one made from the name (Mechanical → CAT-MEC, Safety (PPE) → CAT-PPE).
+/// GL account). Attributes is the list on the form, by name: a new name becomes a Text attribute of this category; left out, the
+/// links stay. A blank code, or just "CAT-", gets one made from the name (Mechanical → CAT-MEC, Safety (PPE) → CAT-PPE).
 /// </summary>
 public sealed record SaveItemCategoryRequest(string? Code, string? Name, string? Description, string? Color, string? Icon, int? SortOrder, string? Status,
-    string? ClientId = null, string? ParentCategoryId = null, string? DefaultUom = null, string? GlAccount = null) : ISaveListEntry<ItemCategory>
+    string? ClientId = null, string? ParentCategoryId = null, string? DefaultUom = null, string? GlAccount = null, bool? TrackBatch = null,
+    bool? TrackSerial = null, bool? LowStockAlerts = null, List<string>? Attributes = null) : ISaveListEntry<ItemCategory>
 {
     public Dictionary<string, string[]> Validate()
     {
         var errors = ListEntryRules.Common(Code, Name, Status);
         if (Text.Clean(Color) is not null && ListEntryRules.Color(Color) is null) errors[nameof(Color)] = ["Color must be a hex colour like #6366F1."];
         if (Text.Clean(GlAccount) is { Length: > 100 }) errors[nameof(GlAccount)] = ["GlAccount must be at most 100 characters."];
+        if (Attributes is { Count: > 50 }) errors[nameof(Attributes)] = ["At most 50 attributes."];
+        else if (Attributes?.Any(a => a?.Trim().Length > 100) == true) errors[nameof(Attributes)] = ["An attribute name must be at most 100 characters."];
         return errors;
     }
 
@@ -62,14 +66,18 @@ public sealed record SaveItemCategoryRequest(string? Code, string? Name, string?
         entry.ParentCategoryId = Parent;
         entry.DefaultUom = Text.Clean(DefaultUom);
         entry.GlAccount = Text.Clean(GlAccount);
+        entry.TrackBatch = TrackBatch ?? entry.TrackBatch;
+        entry.TrackSerial = TrackSerial ?? entry.TrackSerial;
+        entry.LowStockAlerts = LowStockAlerts ?? entry.LowStockAlerts;
     }
 }
 
-/// <summary>One row of the Item Categories list.</summary>
+/// <summary>One row of the Item Categories list. The item figures, groups and attributes are filled on the Item Category screen.</summary>
 public sealed record ItemCategoryResponse(string Id, string Code, string Name, string? Description, string? Color, string Icon, int SortOrder, string Status,
     long ItemCount, string? CreatedBy, DateTime? CreatedAt, string? UpdatedBy, DateTime? UpdatedAt,
     string? ParentCategoryId = null, string? ParentCategoryName = null, string? Path = null, int Level = 0, int ChildCount = 0,
-    string? DefaultUom = null, string? GlAccount = null)
+    string? DefaultUom = null, string? GlAccount = null, bool TrackBatch = false, bool TrackSerial = false, bool LowStockAlerts = true,
+    int InactiveItems = 0, int MinStockAlerts = 0, int ReorderItems = 0, IReadOnlyList<string>? ItemGroups = null, IReadOnlyList<string>? Attributes = null)
 {
     public static ItemCategoryResponse From(ItemCategory c, long itemCount) => From(c, itemCount, null, 0);
 
@@ -79,7 +87,7 @@ public sealed record ItemCategoryResponse(string Id, string Code, string Name, s
             c.CreatedBy, c.CreatedAt, c.UpdatedBy, c.UpdatedAt,
             c.ParentCategoryId, ancestors is { Count: > 0 } ? ancestors[0].Name : null,
             string.Join(" › ", (ancestors ?? []).Reverse().Select(a => a.Name).Append(c.Name)), ancestors?.Count ?? 0, childCount,
-            c.DefaultUom, c.GlAccount);
+            c.DefaultUom, c.GlAccount, c.TrackBatch, c.TrackSerial, c.LowStockAlerts);
 }
 
 /// <summary>The Category Summary panel.</summary>

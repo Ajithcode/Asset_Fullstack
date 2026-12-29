@@ -251,6 +251,10 @@ public static class EmployeeEndpoints
             await PeopleReferenceUsage.RenameAsync(database, TechnicianRepository.CollectionName, "employment.supervisor", id, employee.EmployeeName, cancellationToken);
             await PeopleReferenceUsage.RenameInListAsync(database, ShiftRepository.CollectionName, "assignments.employees", null, id, employee.EmployeeName, cancellationToken);
 
+            await PeopleReferenceUsage.RenameAsync(database, TeamRepository.CollectionName, "team_leader", id, employee.EmployeeName, cancellationToken);
+            await PeopleReferenceUsage.RenameInListAsync(database, TeamRepository.CollectionName, "employee_members", null, id, employee.EmployeeName, cancellationToken);
+            await PeopleReferenceUsage.RenameAsync(database, StoreRepository.CollectionName, "keeper", id, employee.EmployeeName, cancellationToken);
+
             await warehouses.UpdateManagerNameAsync(
                 id,
                 employee.EmployeeName,
@@ -356,6 +360,18 @@ public static class EmployeeEndpoints
                 new { message = "This employee manages a warehouse. Choose another manager for that warehouse first." });
         }
 
+        if (await PeopleReferenceUsage.AnyAsync(database, StoreRepository.CollectionName, "keeper", id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "This employee is a store keeper. Choose another keeper for that store first." });
+        }
+
+        if (await PeopleReferenceUsage.AnyAsync(database, TeamRepository.CollectionName, "team_leader", id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "This employee leads a team. Choose another leader for that team first." });
+        }
+
         if (await repository.AnyWithReportingManagerAsync(id, cancellationToken))
         {
             return Results.Conflict(
@@ -384,6 +400,7 @@ public static class EmployeeEndpoints
         }
 
         await PeopleReferenceUsage.RemoveFromListAsync(database, ShiftRepository.CollectionName, "assignments.employees", null, id, cancellationToken);
+        await PeopleReferenceUsage.RemoveFromListAsync(database, TeamRepository.CollectionName, "employee_members", null, id, cancellationToken);
 
         await eventLogger.LogAsync(
             "Employee",
@@ -404,6 +421,10 @@ public static class EmployeeEndpoints
         EmployeeLookups lookups,
         CancellationToken cancellationToken)
     {
+        await ScreenLinks.SiteAsync(lookups.Database, employee.ClientId, employee.Employment?.Site, cancellationToken);
+        await ScreenLinks.SkillsAsync(lookups.Database, employee.ClientId, employee.Skills.Select(skill => skill.Skill), cancellationToken);
+        await ScreenLinks.CertificationsAsync(lookups.Database, employee.ClientId, employee.Certifications, cancellationToken);
+
         if (employee.Department is not null)
         {
             var error = await MasterDataReferenceResolver.ResolveDepartmentsAsync(
@@ -469,4 +490,5 @@ public sealed record EmployeeLookups(
     ITeamRepository Teams,
     ISkillRepository Skills,
     ICertificationTypeRepository CertificationTypes,
-    IRoleRepository Roles);
+    IRoleRepository Roles,
+    IMongoDatabase Database);

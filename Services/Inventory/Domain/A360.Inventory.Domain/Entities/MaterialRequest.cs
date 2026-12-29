@@ -101,6 +101,10 @@ public class MaterialRequest : BaseEntity
     [BsonElement("reservation_number")]
     public string? ReservationNumber { get; set; }
 
+    /// <summary>Approved while automatic stock updates were off: nothing is posted until it is completed.</summary>
+    [BsonElement("posting_pending")]
+    public bool PostingPending { get; set; }
+
     /// <summary>The calling system's id for the request; the same one twice returns the first request.</summary>
     [BsonElement("external_reference")]
     public string? ExternalReference { get; set; }
@@ -164,5 +168,5 @@ public static class IntegrationTransactionTypes
     public const string Return = "Return (Unused)";
 
     public static readonly string[] All = [Issue, Reservation, Consumption, Return];
-    public static readonly string[] Statuses = ["Completed", "Reserved", "Issued", "Released", "Returned", "Reversed"];
+    public static readonly string[] Statuses = ["Pending", "Completed", "Reserved", "Issued", "Released", "Returned", "Reversed"];
 }

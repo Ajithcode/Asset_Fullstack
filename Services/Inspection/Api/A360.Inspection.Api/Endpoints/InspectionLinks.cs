@@ -1,3 +1,4 @@
+using A360.Inspection.Api.Contracts;
 using A360.Inspection.Domain.Entities;
 using A360.Inspection.Repository.Repositories;
 using MongoDB.Driver;
@@ -76,7 +77,7 @@ public static class InspectionLinks
             plan.InspectionTypeCode = type.InspectionTypeCode;
             plan.InspectionTypeName = type.InspectionTypeName;
             if (string.IsNullOrWhiteSpace(plan.Category)) plan.Category = type.Category;
-            if (string.IsNullOrWhiteSpace(plan.Frequency)) plan.Frequency = type.DefaultFrequency;
+            if (string.IsNullOrWhiteSpace(plan.Frequency)) plan.Frequency = InspectionScreenValues.Frequency(type.DefaultFrequency) ?? string.Empty;
             if (string.IsNullOrWhiteSpace(plan.ChecklistCode) && string.IsNullOrWhiteSpace(plan.ChecklistName))
             {
                 plan.ChecklistCode = type.DefaultChecklistCode;
@@ -162,6 +163,12 @@ public static class InspectionLinks
                     : string.Empty;
             }
         }
+    }
+
+    /// <summary>A link the record already had may point to something deleted since; that must not stop the record from being saved.</summary>
+    public static void KeepUnchanged(Dictionary<string, string[]> errors, string field, string? before, string? after)
+    {
+        if (string.Equals(before?.Trim() ?? string.Empty, after?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase)) errors.Remove(field);
     }
 
     private static async Task<InspectionTypeEntity?> TypeAsync(IMongoDatabase database, string? code, string? name, CancellationToken ct)

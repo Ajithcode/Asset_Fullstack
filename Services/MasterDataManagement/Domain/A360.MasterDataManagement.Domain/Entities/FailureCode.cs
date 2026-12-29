@@ -25,4 +25,7 @@ public class FailureCode : BaseEntity
 
     [BsonElement("classification")]
     public FailureCodeClassification? Classification { get; set; }
+
+    [BsonElement("asset_categories")]
+    public List<string> AssetCategories { get; set; } = [];
 }

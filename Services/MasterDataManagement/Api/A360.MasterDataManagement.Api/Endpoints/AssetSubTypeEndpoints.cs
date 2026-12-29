@@ -351,6 +351,7 @@ public static class AssetSubTypeEndpoints
             Lifecycle = AssetLifecycleSettingsDto.FromEntity(source.Lifecycle)?.ToEntity(),
             Defaults = AssetDefaultSettingsDto.FromEntity(source.Defaults)?.ToEntity(),
             CustomFields = AssetCustomFieldDto.ToEntities(AssetCustomFieldDto.FromEntities(source.CustomFields)),
+            SettingsJson = source.SettingsJson,
             Status = source.Status,
             CreatedBy = request.CreatedBy,
             ClientId = source.ClientId,

@@ -142,6 +142,8 @@ internal static class InventoryReferences
 
         if (item.Additional is { } additional)
         {
+            await ScreenLinks.ManufacturerAsync(lookups.Database, item.ClientId, additional.Manufacturer, cancellationToken);
+
             if ((await FindAsync(additional.Manufacturer, "Manufacturer", lookups.Manufacturers.GetByIdAsync, m => m.ManufacturerName, cancellationToken)).Error is { } manufacturerError)
             {
                 return manufacturerError;

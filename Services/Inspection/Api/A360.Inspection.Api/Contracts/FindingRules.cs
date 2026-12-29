@@ -48,6 +48,41 @@ public static class FindingRules
             : Severities.FirstOrDefault(s => s.Level.Equals(value.Trim(), StringComparison.OrdinalIgnoreCase)
                                              || s.Aliases.Contains(value.Trim(), StringComparer.OrdinalIgnoreCase));
 
+    /// <summary>The severity in the words the Findings forms offer: Critical, High, Medium or Low (Major reads as High, Minor as Medium, Trivial as Low).</summary>
+    public static string ScreenSeverity(string? value) =>
+        Severity(value) is { } level ? level.Aliases.FirstOrDefault() ?? level.Level : value ?? string.Empty;
+
+    /// <summary>Keeps the closing date and the corrective action's progress in step after the finding's status changed.</summary>
+    public static void StatusChanged(InspectionFindingEntity finding, DateTime now)
+    {
+        var closed = FindingStatuses.IsClosed(finding.Status);
+        finding.ClosedAt = closed ? finding.ClosedAt ?? now : null;
+        if (string.IsNullOrWhiteSpace(finding.CorrectiveAction)) return;
+
+        switch (Status(finding.Status))
+        {
+            case FindingStatuses.Open:
+                finding.ActionStatus = FindingActionStatuses.Initiated;
+                finding.ActionStartedAt = finding.ActionCompletedAt = null;
+                break;
+            case FindingStatuses.InProgress:
+                finding.ActionStatus = FindingActionStatuses.InProgress;
+                finding.ActionStartedAt ??= now;
+                finding.ActionCompletedAt = null;
+                break;
+            case FindingStatuses.PendingVerification:
+                finding.ActionStatus = FindingActionStatuses.Completed;
+                finding.ActionStartedAt ??= now;
+                finding.ActionCompletedAt ??= now;
+                break;
+            case FindingStatuses.Closed:
+                finding.ActionStatus = FindingActionStatuses.Verified;
+                finding.ActionStartedAt ??= now;
+                finding.ActionCompletedAt ??= now;
+                break;
+        }
+    }
+
     /// <summary>The stored values that count as this level (the level and its aliases).</summary>
     public static string[] StoredValues(SeverityLevel level) => [level.Level, .. level.Aliases];
 

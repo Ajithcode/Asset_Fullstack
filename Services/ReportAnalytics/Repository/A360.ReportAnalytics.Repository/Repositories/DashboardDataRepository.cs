@@ -11,11 +11,13 @@ public sealed record DashboardDataScope(
     string? Organization,
     string? Location,
     string? AssetCategory,
-    string? AssetType = null)
+    string? AssetType = null,
+    string? BusinessUnit = null)
 {
     public bool FiltersAssets =>
         !string.IsNullOrWhiteSpace(Organization) || !string.IsNullOrWhiteSpace(Location)
-        || !string.IsNullOrWhiteSpace(AssetCategory) || !string.IsNullOrWhiteSpace(AssetType);
+        || !string.IsNullOrWhiteSpace(AssetCategory) || !string.IsNullOrWhiteSpace(AssetType)
+        || !string.IsNullOrWhiteSpace(BusinessUnit);
 }
 
 public sealed record DashboardAsset(
@@ -329,6 +331,11 @@ public sealed class DashboardDataRepository : IDashboardDataRepository
         if (!string.IsNullOrWhiteSpace(scope.AssetType))
         {
             match["classification.asset_type"] = ExactIgnoreCase(scope.AssetType);
+        }
+
+        if (!string.IsNullOrWhiteSpace(scope.BusinessUnit))
+        {
+            match["classification.business_unit"] = ExactIgnoreCase(scope.BusinessUnit);
         }
 
         if (!string.IsNullOrWhiteSpace(scope.Organization))

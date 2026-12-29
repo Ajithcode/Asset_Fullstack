@@ -13,11 +13,11 @@ public sealed record CreateWorkTypeRequest(
     WorkTypeDetailsDto? Details,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : WorkTypeScreenFields
 {
     public WorkTypeEntity ToEntity()
     {
-        return new WorkTypeEntity
+        var workType = new WorkTypeEntity
         {
             WorkTypeName = WorkTypeName!.Trim(),
             Code = Code!.Trim(),
@@ -34,6 +34,10 @@ public sealed record CreateWorkTypeRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(workType);
+
+        return workType;
     }
 }
 
@@ -45,7 +49,7 @@ public sealed record UpdateWorkTypeRequest(
     double? EstimatedDuration,
     string? Status,
     WorkTypeDetailsDto? Details,
-    string? UpdatedBy)
+    string? UpdatedBy) : WorkTypeScreenFields
 {
     public void ApplyTo(WorkTypeEntity workType)
     {
@@ -67,6 +71,8 @@ public sealed record UpdateWorkTypeRequest(
         {
             workType.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(workType);
     }
 }
 
@@ -89,11 +95,11 @@ public sealed record WorkTypeResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : WorkTypeScreenFields
 {
     public static WorkTypeResponse FromEntity(WorkTypeEntity workType)
     {
-        return new WorkTypeResponse(
+        var response = new WorkTypeResponse(
             workType.Id ?? string.Empty,
             workType.WorkTypeName ?? string.Empty,
             workType.Code ?? string.Empty,
@@ -110,5 +116,9 @@ public sealed record WorkTypeResponse(
             workType.Status,
             workType.IsDeleted
         );
+
+        response.Fill(workType);
+
+        return response;
     }
 }

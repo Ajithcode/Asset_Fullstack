@@ -51,6 +51,17 @@ public abstract record InspectionPlanFields
     protected void ApplyFields(InspectionPlanEntity plan)
     {
         plan.PlanName = PlanName ?? plan.PlanName;
+        // The screens pick the type by name and send the old code back: a new name with an unchanged code means another type.
+        if (InspectionTypeName is not null && InspectionTypeName != plan.InspectionTypeName
+            && (InspectionTypeCode is null || InspectionTypeCode == plan.InspectionTypeCode))
+        {
+            plan.InspectionTypeCode = string.Empty;
+        }
+        else
+        {
+            plan.InspectionTypeCode = InspectionTypeCode ?? plan.InspectionTypeCode;
+        }
+
         plan.InspectionTypeName = InspectionTypeName ?? plan.InspectionTypeName;
         plan.Category = Category ?? plan.Category;
         plan.Frequency = InspectionScreenValues.Frequency(Frequency) ?? Frequency ?? plan.Frequency;
@@ -62,7 +73,6 @@ public abstract record InspectionPlanFields
         plan.LeadTimeDays = LeadTimeDays ?? plan.LeadTimeDays;
         plan.AutoGenerate = AutoGenerate ?? plan.AutoGenerate;
         plan.IsActive = IsActive ?? plan.IsActive;
-        plan.InspectionTypeCode = InspectionTypeCode ?? plan.InspectionTypeCode;
         plan.StartDate = StartDate ?? plan.StartDate;
         plan.EndDate = EndDate ?? plan.EndDate;
         plan.ScopeType = InspectionScreenValues.Scope(ScopeType) ?? plan.ScopeType;
@@ -100,6 +110,9 @@ public sealed record CreateInspectionPlanRequest : InspectionPlanFields
         };
 
         ApplyFields(plan);
+        // The form has a next due date instead of a start date: the plan starts there.
+        if (string.IsNullOrWhiteSpace(plan.StartDate) && PlanSchedule.Date(plan.NextDueDate) is { } first) plan.StartDate = PlanSchedule.Text(first);
+        if (string.IsNullOrWhiteSpace(plan.ScopeType)) plan.ScopeType = PlanScopeTypes.Asset;
         plan.Status ??= plan.IsActive ? "Active" : "Inactive";
         return plan;
     }
@@ -175,7 +188,8 @@ public sealed record InspectionPlanResponse : AuditResponse
             Frequency = plan.Frequency,
             AssetCount = plan.AssetCount,
             NextDueDate = plan.NextDueDate,
-            InspectorName = plan.InspectorName,
+            // Blank means nobody is assigned; the screens write "Unassigned" themselves
+            InspectorName = "Unassigned".Equals(plan.InspectorName, StringComparison.OrdinalIgnoreCase) ? string.Empty : plan.InspectorName,
             ChecklistCode = plan.ChecklistCode,
             ChecklistName = plan.ChecklistName,
             LeadTimeDays = plan.LeadTimeDays,

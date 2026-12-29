@@ -9,19 +9,19 @@ public static class ServiceProviderValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateServiceProviderRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.ServiceProviderName, request.Code, request.Website, request.PrimaryContact, request.ServiceType, request.Email,
             request.Country, request.Phone, request.Description, request.Status, request.Logo, request.BadgeColor, request.Rating,
-            request.Capabilities, request.Address, request.Contacts, request.Compliance, request.Documents, request.Settings);
+            request.Capabilities, request.Address, request.Contacts, request.Compliance, request.Documents, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateServiceProviderRequest request)
     {
-        return ValidateFields(
+        return request.CheckScreen(ValidateFields(
             request.ServiceProviderName, request.Code, request.Website, request.PrimaryContact, request.ServiceType, request.Email,
             request.Country, request.Phone, request.Description, request.Status, request.Logo, request.BadgeColor, request.Rating,
-            request.Capabilities, request.Address, request.Contacts, request.Compliance, request.Documents, request.Settings);
+            request.Capabilities, request.Address, request.Contacts, request.Compliance, request.Documents, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(

@@ -64,4 +64,10 @@ public class Shift : BaseEntity
 
     [BsonElement("settings")]
     public ShiftSettings? Settings { get; set; }
+
+    [BsonElement("rotation_pattern")]
+    public string? RotationPattern { get; set; }
+
+    [BsonElement("night_allowance")]
+    public bool NightAllowance { get; set; }
 }

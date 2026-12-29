@@ -12,11 +12,11 @@ public sealed record CreateMaintenanceTypeRequest(
     MaintenanceTypeSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId) : MaintenanceTypeScreenFields
 {
     public MaintenanceTypeEntity ToEntity()
     {
-        return new MaintenanceTypeEntity
+        var maintenanceType = new MaintenanceTypeEntity
         {
             MaintenanceTypeName = MaintenanceTypeName!.Trim(),
             Code = Code!.Trim(),
@@ -32,6 +32,10 @@ public sealed record CreateMaintenanceTypeRequest(
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
         };
+
+        Apply(maintenanceType);
+
+        return maintenanceType;
     }
 }
 
@@ -42,7 +46,7 @@ public sealed record UpdateMaintenanceTypeRequest(
     string? Color,
     string? Status,
     MaintenanceTypeSettingsDto? Settings,
-    string? UpdatedBy)
+    string? UpdatedBy) : MaintenanceTypeScreenFields
 {
     public void ApplyTo(MaintenanceTypeEntity maintenanceType)
     {
@@ -63,6 +67,8 @@ public sealed record UpdateMaintenanceTypeRequest(
         {
             maintenanceType.Status = PeopleContractText.ActiveInactive(Status);
         }
+
+        Apply(maintenanceType);
     }
 }
 
@@ -86,11 +92,11 @@ public sealed record MaintenanceTypeResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted) : MaintenanceTypeScreenFields
 {
     public static MaintenanceTypeResponse FromEntity(MaintenanceTypeEntity maintenanceType)
     {
-        return new MaintenanceTypeResponse(
+        var response = new MaintenanceTypeResponse(
             maintenanceType.Id ?? string.Empty,
             maintenanceType.MaintenanceTypeName ?? string.Empty,
             maintenanceType.Code ?? string.Empty,
@@ -106,5 +112,9 @@ public sealed record MaintenanceTypeResponse(
             maintenanceType.Status,
             maintenanceType.IsDeleted
         );
+
+        response.Fill(maintenanceType);
+
+        return response;
     }
 }

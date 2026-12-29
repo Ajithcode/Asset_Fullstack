@@ -7,13 +7,13 @@ public static class WarehouseValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateWarehouseRequest request)
     {
-        return ValidateFields(request.WarehouseName, request.Code, request.Location, request.Manager, request.Description, request.Status, request.Address, request.Contacts, request.Settings);
+        return request.CheckScreen(ValidateFields(request.WarehouseName, request.Code, request.Location, request.Manager, request.Description, request.Status, request.Address, request.Contacts, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateWarehouseRequest request)
     {
-        return ValidateFields(request.WarehouseName, request.Code, request.Location, request.Manager, request.Description, request.Status, request.Address, request.Contacts, request.Settings);
+        return request.CheckScreen(ValidateFields(request.WarehouseName, request.Code, request.Location, request.Manager, request.Description, request.Status, request.Address, request.Contacts, request.Settings));
     }
 
     public static Dictionary<string, string[]> Validate(
