@@ -60,6 +60,8 @@ export const environment = {
   movementCustodyApiUrl: svc(5510),
   // Inventory service (5550)
   inventoryApiUrl: svc(5550),
+  // Financial service (5560)
+  financialApiUrl: svc(5560),
   // Project / site-hierarchy endpoints: gateway
   projectApiUrl: svc(5296),
 

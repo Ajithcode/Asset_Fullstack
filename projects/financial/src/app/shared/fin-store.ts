@@ -14,6 +14,9 @@ export interface ReportRun {
   format: 'PDF' | 'XLSX' | 'CSV';
   /** Sub module whose register the report exports */
   slug?: string;
+  /** Live data: the stored report */
+  id?: string;
+  fileName?: string;
 }
 
 export interface ReportSchedule {
@@ -22,6 +25,8 @@ export interface ReportSchedule {
   recipients: string;
   format: 'PDF' | 'XLSX' | 'CSV';
   nextRun: string;
+  /** Live data: the stored schedule */
+  id?: string;
 }
 
 /**

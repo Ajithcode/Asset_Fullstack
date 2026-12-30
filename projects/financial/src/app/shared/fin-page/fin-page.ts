@@ -50,10 +50,10 @@ export class FinPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   readonly store = inject(FinStore);
   /** Date range chosen in the header: filters registers with a `dateKey` and the report history */
-  private readonly dateScope = inject(DateScopeService);
-  private readonly siteScope = inject(SiteScopeService);
-  private slug = '';
-  private loadedSite = '';
+  protected readonly dateScope = inject(DateScopeService);
+  protected readonly siteScope = inject(SiteScopeService);
+  protected slug = '';
+  protected loadedSite = '';
 
   @ViewChild('importInput') importInput?: ElementRef<HTMLInputElement>;
 
@@ -94,7 +94,9 @@ export class FinPage implements OnInit {
   layout: ResolvedRow[] = [];
   drawer: Drawer | null = null;
   toast = '';
-  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Shown in an empty register */
+  emptyText = 'No records match the search or filters.';
+  protected toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Custom report builder
   builderSlug = '';
@@ -108,7 +110,7 @@ export class FinPage implements OnInit {
       untracked(() => {
         if (!this.config) return;
         // New header site: rebuild the page (KPIs, charts, register) for that site
-        if (site !== this.loadedSite) this.load();
+        this.scopeChanged(site);
         this.page = 1;
         const inScope = new Set(this.scopedRows.map((r) => this.idOf(r)));
         this.checked = new Set([...this.checked].filter((id) => inScope.has(id)));
@@ -126,8 +128,16 @@ export class FinPage implements OnInit {
     this.refresh();
   }
 
+  protected scopeChanged(site: string): void {
+    if (site !== this.loadedSite) this.load();
+  }
+
+  onPeriod(period: string): void {
+    this.notify('Showing ' + (this.config.period?.prefix ?? '') + period);
+  }
+
   /** The page for the site chosen in the header (rebuilt from the sample ledger), with its register rows */
-  private load(): void {
+  protected load(): void {
     const site = this.siteScope.selected();
     this.loadedSite = site;
     this.config = finPage(this.slug, site) ?? FIN_PAGES[this.slug];
@@ -146,7 +156,7 @@ export class FinPage implements OnInit {
     return `${slug}|${this.siteScope.selected()}`;
   }
 
-  private pageOf(slug: string): FinPageConfig | undefined {
+  protected pageOf(slug: string): FinPageConfig | undefined {
     return finPage(slug, this.siteScope.selected());
   }
 
@@ -238,7 +248,7 @@ export class FinPage implements OnInit {
     this.layout = this.resolve(this.layoutForTab());
   }
 
-  private layoutForTab(): LayoutRow[] {
+  protected layoutForTab(): LayoutRow[] {
     const view = this.activeTab?.view ?? { kind: 'main' };
     if (view.kind === 'layout') return view.rows;
     if (view.kind === 'widgets') {
@@ -253,11 +263,11 @@ export class FinPage implements OnInit {
   }
 
   /** Every widget of the main layout, with pairs opened up */
-  private allWidgets(): Widget[] {
+  protected allWidgets(): Widget[] {
     return this.resolve(this.config.layout).flatMap((r) => r.cells.flat()).flatMap((w) => (w.type === 'pair' ? w.items : [w]));
   }
 
-  private resolve(rows: LayoutRow[]): ResolvedRow[] {
+  protected resolve(rows: LayoutRow[]): ResolvedRow[] {
     const row = this.selected;
     return rows.map((r) => ({
       cols: r.cols,
@@ -420,7 +430,7 @@ export class FinPage implements OnInit {
     this.notify(`Showing details for ${this.idOf(row)}`);
   }
 
-  private toInput(col: Column, value: CellValue): string {
+  protected toInput(col: Column, value: CellValue): string {
     if (value === null || value === undefined) return '';
     if (col.type === 'date') {
       const t = Date.parse(String(value));
@@ -438,7 +448,7 @@ export class FinPage implements OnInit {
     return String(value);
   }
 
-  private fromInput(col: Column, value: string): CellValue {
+  protected fromInput(col: Column, value: string): CellValue {
     if (col.type === 'date' || col.type === 'datetime') {
       if (!value) return '';
       const [date, time] = value.split('T');
@@ -516,7 +526,7 @@ export class FinPage implements OnInit {
     this.notify('Exported');
   }
 
-  private exportRows(slug: string, reg: Register, list: Row[], keys?: string[]): void {
+  protected exportRows(slug: string, reg: Register, list: Row[], keys?: string[]): void {
     const cols = keys ? reg.columns.filter((c) => keys.includes(c.key)) : reg.columns;
     downloadCsv(`${slug}-${slugify(todayLabel())}`, cols.map((c) => c.label), list.map((r) => cols.map((c) => r[c.key] ?? '')));
   }
@@ -640,6 +650,7 @@ export class FinPage implements OnInit {
 
   runRegisterReport(r: { title: string; run: () => void }): void {
     r.run();
+    this.notify(`${r.title} exported`);
     this.store.reportHistory.unshift({ name: r.title, period: this.period || 'All', generatedOn: this.nowLabel(), generatedBy: 'You', format: 'CSV', slug: this.config.slug });
   }
 
@@ -728,6 +739,10 @@ export class FinPage implements OnInit {
     this.exportRows(cfg.slug, cfg.register, this.store.rows(this.storeKey(cfg.slug), cfg.register), [...this.builderCols]);
     this.store.reportHistory.unshift({ name: `Custom: ${cfg.title}`, period: this.period || 'All', generatedOn: this.nowLabel(), generatedBy: 'You', format: 'CSV', slug: cfg.slug });
     this.notify('Custom report generated');
+  }
+
+  openDocument(doc: { title: string; url?: string }): void {
+    this.notify(`${doc.title} downloaded`);
   }
 
   // ===== Widget helpers =====

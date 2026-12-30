@@ -17,7 +17,7 @@
       @if (config.period) {
         <label class="period">
           <lucide-icon [img]="icons.CalendarDays" [size]="16" />
-          <select [(ngModel)]="period" (ngModelChange)="notify('Showing ' + (config.period.prefix ?? '') + $event)" aria-label="Period">
+          <select [(ngModel)]="period" (ngModelChange)="onPeriod($event)" aria-label="Period">
             @for (p of config.period.options; track p) { <option [value]="p">{{ config.period.prefix ?? '' }}{{ p }}</option> }
           </select>
           <lucide-icon [img]="icons.ChevronDown" [size]="14" />
@@ -67,7 +67,7 @@
             <li>
               <lucide-icon class="report-icon" [img]="icons.FileSpreadsheet" [size]="22" />
               <div class="grow"><strong>{{ r.title }}</strong><span>{{ r.desc }}</span></div>
-              <button type="button" class="btn btn-accent-outline btn-sm" (click)="runRegisterReport(r); notify(r.title + ' exported')">
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="runRegisterReport(r)">
                 <lucide-icon [img]="icons.Download" [size]="14" />Export CSV
               </button>
             </li>
@@ -249,7 +249,7 @@
               @else { <lucide-icon class="c-bad" [img]="icons.FileText" [size]="18" /> }
               <span class="grow">{{ it.title }}@if (it.desc) { <small>{{ it.desc }}</small> }</span>
               @if (w.style === 'docs') {
-                <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + it.title" (click)="notify(it.title + ' downloaded')"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + it.title" (click)="openDocument(it)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
               }
             </li>
           }
@@ -454,7 +454,7 @@
                   </td>
                 </tr>
               } @empty {
-                <tr><td [attr.colspan]="columns.length + 3" class="empty">No records match the search or filters.</td></tr>
+                <tr><td [attr.colspan]="columns.length + 3" class="empty">{{ emptyText }}</td></tr>
               }
             </tbody>
           </table>
@@ -491,7 +491,7 @@
               }
             </article>
           } @empty {
-            <p class="empty">No records match the search or filters.</p>
+            <p class="empty">{{ emptyText }}</p>
           }
         </div>
       }
