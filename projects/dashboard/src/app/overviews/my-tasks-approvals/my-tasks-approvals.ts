@@ -1,14 +1,15 @@
 import { Component } from '@angular/core';
 import { OvBoard } from '../../ov/board/ov-board';
-import { MY_TASKS_APPROVALS } from './my-tasks-approvals.data';
+import { OvLive } from '../../ov/board/ov-api';
+import { MyTasksDto, buildMyTasksApprovals } from './my-tasks-approvals.data';
 
-/** My Tasks / Approvals Dashboard: assigned tasks, pending approvals and action items across modules */
+/** My Tasks / Approvals: the signed-in user's open tasks and pending approvals (GET /api/dashboards/my-tasks-approvals) */
 @Component({
   selector: 'app-my-tasks-approvals',
   standalone: true,
   imports: [OvBoard],
-  template: `<ov-board [page]="page" />`,
+  template: `<ov-board [page]="live.page()" [live]="live" />`,
 })
 export class MyTasksApprovalsDashboard {
-  protected readonly page = MY_TASKS_APPROVALS;
+  protected readonly live = new OvLive<MyTasksDto>({ group: 'my-tasks-approvals', periodParam: 'period', build: buildMyTasksApprovals });
 }

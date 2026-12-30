@@ -1,127 +1,130 @@
 import {
-  Activity, Award, BadgeDollarSign, Box, ChartColumnIncreasing, ClipboardCheck, Coins, Layers, Package, Radio, Settings,
+  Activity, Award, BadgeDollarSign, Box, ChartColumnIncreasing, CircleCheck, ClipboardCheck, Coins, Info, Layers, Package, Radio, Settings,
   ShieldCheck, Sparkles, Square, Target, Timer, TriangleAlert, Trophy, Wrench, Settings2,
 } from 'lucide-angular';
-import type { SampleAsset, SampleSite } from 'shared-ui';
-import { OvPage } from '../../ov/board/board.model';
-import { FIG, inr, lastMonths, n, p } from '../figures';
+import { Cell, OvPage, Tone } from '../../ov/board/board.model';
+import { OvCtx } from '../../ov/board/ov-api';
+import { DASH, kpiDelta, money, pct, share, unitValue } from '../../ov/board/ov-fmt';
 
-const pmPct = p(FIG.pmCompleted, FIG.pmTotal);
-const inspPass = p(FIG.insp.completed - FIG.inspFail, FIG.insp.completed);
-/** Sources for the health and site panels. Empty until the dashboard APIs are connected (no sample data). */
-const ASSETS: SampleAsset[] = [];
-const SITES: SampleSite[] = [];
-const rated = ASSETS.filter((a) => a.status !== 'Disposed');
-const band = (lo: number, hi: number) => rated.filter((a) => a.health >= lo && a.health < hi).length;
-const siteRows = SITES.map((s) => {
-  const list = rated.filter((a) => a.siteId === s.id);
-  const avg = (f: (a: (typeof rated)[number]) => number) => Math.round((list.reduce((t, a) => t + f(a), 0) / (list.length || 1)) * 10) / 10;
-  return { name: `${s.name} (${s.city})`, health: avg((a) => a.health), util: avg((a) => a.utilization) };
-}).sort((a, b) => b.health - a.health);
+// ===== GET /api/dashboards/kpis-insights (KpisInsightsResponse) =====
+interface Card { value: number | null; unit: string; change?: number | null; changeUnit?: string | null; higherIsBetter?: boolean }
+interface Slice { key: string; name: string; count: number; percent: number }
+export interface KpisInsightsDto {
+  currency: string | null;
+  cards: { assetHealth: Card; maintenanceSla: Card; inspectionCompliance: Card; operationalEfficiency: Card; assetUtilization: Card; overallCompliance: Card };
+  kpis: { key: string; name: string; unit: string; current: number | null; comparison: string; target: number | null; status: string | null }[];
+  trends: { month: string; label: string; assetHealth: number | null; maintenanceSla: number | null; operationalEfficiency: number | null }[];
+  insights: { key: string; tone: string; message: string }[];
+  modules: { key: string; name: string; percent: number | null; measure: string }[];
+  sla: { total: number; adherence: number | null; items: Slice[] };
+  value: { maintenanceCostYtd: Card; netBookValue: Card; assetRoi: Card };
+  health: { overall: number | null; assets: number; bands: Slice[]; categories: { name: string; assets: number; rated: number; score: number | null }[] };
+  topSites: { rank: number; id: string; name: string; assetHealth: number | null; sla: number | null; utilization: number | null }[];
+  focusAreas: { rank: number; key: string; message: string }[];
+}
 
-const ok = { text: '', check: true };
-
-export const KPIS_INSIGHTS: OvPage = {
-  crumb: 'KPIs & Insights',
-  title: 'Dashboard – KPIs & Insights',
-  subtitle: 'Consolidated performance metrics, trends and actionable insights across assets, maintenance, operations and compliance.',
-  icon: ChartColumnIncreasing,
-  filters: { organization: true, site: true, period: 'Last 30 Days', periodLabel: 'Period' },
-  kpis: [
-    { label: 'Asset Health', value: `${FIG.avgHealth}%`, icon: Activity, tone: 'purple' },
-    { label: 'Maintenance SLA', value: pmPct, icon: Wrench, tone: 'purple' },
-    { label: 'Inspection Compliance', value: inspPass, icon: ShieldCheck, tone: 'purple' },
-    { label: 'Operational Efficiency', value: '0%', icon: Settings2, tone: 'purple' },
-    { label: 'Asset Utilization', value: `${FIG.utilization}%`, icon: Layers, tone: 'purple' },
-    { label: 'Overall Compliance', value: '0%', icon: Award, tone: 'purple' },
-  ],
-  panels: [
-    {
-      title: 'Key Performance Indicators', icon: Target, span: 4,
-      widgets: [{
-        kind: 'table',
-        columns: [{ label: 'KPI' }, { label: 'Current', align: 'right' }, { label: 'Target', align: 'right' }, { label: 'Status', align: 'center' }],
-        rows: [
-          ['PM Compliance', pmPct, '≥ 80.0%', ok],
-          ['Inspection Pass Rate', inspPass, '≥ 85.0%', ok],
-          ['Cost per Asset (INR)', n(FIG.total ? Math.round(FIG.woCost() / FIG.total) : 0), '≤ 6,000', ok],
-        ],
-      }],
-    },
-    {
-      title: 'KPI Trends (Last 6 Months)', icon: ChartColumnIncreasing, span: 4,
-      widgets: [{
-        kind: 'chart', mark: 'line', labels: lastMonths(6), min: 0, max: 100, format: 'pct', badge: `${FIG.avgHealth}%`, legend: true, height: 210,
-        series: [
-          { name: 'Asset Health', values: [0, 0, 0, 0, 0, FIG.avgHealth], tone: 'purple' },
-          { name: 'Maintenance SLA', values: [0, 0, 0, 0, 0, 0], tone: 'blue' },
-          { name: 'Operational Efficiency', values: [0, 0, 0, 0, 0, 0], tone: 'green', area: true },
-        ],
-      }],
-    },
-    {
-      title: 'Top Insights (AI Generated)', icon: Sparkles, span: 4,
-      widgets: [{ kind: 'alerts', items: [
-        { icon: TriangleAlert, tone: 'amber', soft: true, text: `Focus on ${FIG.wo.overdue} overdue work orders and ${FIG.insp.overdue} overdue inspections.` },
-      ] }],
-    },
-    {
-      title: 'Performance by Module', icon: ChartColumnIncreasing, span: 4,
-      widgets: [{ kind: 'hbars', ramp: true, rows: [
-        { label: 'Assets', value: `${FIG.avgHealth}%`, pct: FIG.avgHealth, icon: Box },
-        { label: 'Maintenance', value: pmPct, pct: FIG.pmTotal ? (FIG.pmCompleted / FIG.pmTotal) * 100 : 0, icon: Wrench },
-        { label: 'Inspection', value: inspPass, pct: FIG.insp.completed ? ((FIG.insp.completed - FIG.inspFail) / FIG.insp.completed) * 100 : 0, icon: ClipboardCheck },
-        { label: 'Inventory', value: '0%', pct: 0, icon: Package },
-        { label: 'WIP / Operations', value: '0%', pct: 0, icon: Settings },
-        { label: 'IoT & Tracking', value: '0%', pct: 0, icon: Radio },
-        { label: 'Compliance', value: '0%', pct: 0, icon: ShieldCheck },
-      ] }],
-    },
-    {
-      title: 'SLA Performance', icon: Timer, span: 4,
-      widgets: [{
-        kind: 'donut', center: '0%', centerLabel: 'SLA Adherence',
-        slices: [
-          { name: 'Within SLA', value: 0, tone: 'green', text: '0%', pct: '' },
-          { name: 'At Risk', value: 0, tone: 'amber', text: '0%', pct: '' },
-          { name: 'Breached', value: 0, tone: 'red', text: '0%', pct: '' },
-        ],
-      }],
-    },
-    {
-      title: 'Cost & Value Insights', icon: Coins, span: 4,
-      widgets: [{ kind: 'tiles', items: [
-        { icon: BadgeDollarSign, label: 'Maintenance Cost (YTD)', value: inr(FIG.woCost()), tone: 'purple' },
-        { icon: Layers, label: 'Net Book Value (Assets)', value: inr(FIG.bookValue), tone: 'purple' },
-        { icon: ChartColumnIncreasing, label: 'Asset ROI', value: '0%', tone: 'purple' },
-      ] }],
-    },
-    {
-      title: 'Asset Health by Category', icon: Layers, span: 4, ratio: [1, 1],
-      widgets: [
-        { kind: 'gauge', value: FIG.avgHealth, text: `${FIG.avgHealth}%`, label: 'Asset Health', style: 'health' },
-        { kind: 'stats', rows: [
-          { label: 'Healthy (≥ 90%)', value: p(band(90, 101), rated.length), icon: Square, tone: 'green' },
-          { label: 'Watch (70 – 89%)', value: p(band(70, 90), rated.length), icon: Square, tone: 'amber' },
-          { label: 'Critical (< 70%)', value: p(band(0, 70), rated.length), icon: Square, tone: 'red' },
-          { label: 'Not Rated (disposed)', value: p(FIG.disposed, FIG.total), icon: Square, tone: 'grey' },
-        ] },
-      ],
-    },
-    {
-      title: 'Top Performing Sites', icon: Trophy, span: 4,
-      widgets: [{
-        kind: 'table',
-        columns: [{ label: 'Rank', align: 'center' }, { label: 'Site' }, { label: 'Asset Health', align: 'center' }, { label: 'SLA', align: 'center' }, { label: 'Utilization', align: 'center' }],
-        rows: siteRows.map((r, i) => [{ text: '', rank: i + 1 }, r.name, { text: `${r.health}%`, status: (r.health >= 80 ? 'green' : 'amber') as 'green' | 'amber' }, { text: pmPct, status: 'green' as const }, { text: `${r.util}%`, status: (r.util >= 70 ? 'green' : 'amber') as 'green' | 'amber' }]),
-      }],
-    },
-    {
-      title: 'Focus Areas & Actions', icon: Target, span: 4,
-      widgets: [{ kind: 'alerts', items: [
-        { icon: TriangleAlert, tone: 'red', num: 1, text: `Close ${FIG.wo.overdue} overdue work orders and ${FIG.insp.overdue} overdue inspections (Priority: High)` },
-        { icon: TriangleAlert, tone: 'amber', num: 2, text: `Improve utilization from ${FIG.utilization}% to ≥ 85% (Next 30 days)` },
-      ] }],
-    },
-  ],
+const MODULE_ICONS: Record<string, typeof Box> = { assets: Box, maintenance: Wrench, inspection: ClipboardCheck, inventory: Package, wip: Settings, iot: Radio, compliance: ShieldCheck };
+const SLA_TONES: Record<string, Tone> = { within: 'green', 'at-risk': 'amber', breached: 'red' };
+const BAND_TONES: Record<string, Tone> = { healthy: 'green', watch: 'amber', critical: 'red', 'not-rated': 'grey' };
+const BAND_LABELS: Record<string, string> = { healthy: 'Healthy (≥ 90%)', watch: 'Watch (70 – 89%)', critical: 'Critical (< 70%)', 'not-rated': 'Not Rated' };
+const INSIGHT_LOOK: Record<string, { icon: typeof Info; tone: Tone }> = {
+  positive: { icon: CircleCheck, tone: 'green' },
+  negative: { icon: TriangleAlert, tone: 'amber' },
+  neutral: { icon: Info, tone: 'blue' },
 };
+
+/** A site figure as a coloured status: green from `good` up */
+const scored = (v: number | null, good: number): Cell => (v == null ? DASH : { text: pct(v), status: (v >= good ? 'green' : 'amber') as Tone });
+
+export function buildKpisInsights(d: KpisInsightsDto | null, ctx: OvCtx): OvPage {
+  const c = d?.cards;
+  const cur = d?.currency ?? null;
+  const trends = d?.trends ?? [];
+  const sla = d?.sla;
+  const health = d?.health;
+  const value = d?.value;
+  const card = (k: Card | undefined) => ({ value: unitValue(k?.value, k?.unit ?? '%', cur), ...kpiDelta(k) });
+
+  return {
+    crumb: 'KPIs & Insights',
+    title: 'Dashboard – KPIs & Insights',
+    subtitle: 'Consolidated performance metrics, trends and actionable insights across assets, maintenance, operations and compliance.',
+    icon: ChartColumnIncreasing,
+    filters: { organization: true, site: true, period: ctx.periodLabel || 'Last 30 Days', periodLabel: 'Period' },
+    kpis: [
+      { label: 'Asset Health', icon: Activity, tone: 'purple', ...card(c?.assetHealth) },
+      { label: 'Maintenance SLA', icon: Wrench, tone: 'purple', ...card(c?.maintenanceSla) },
+      { label: 'Inspection Compliance', icon: ShieldCheck, tone: 'purple', ...card(c?.inspectionCompliance) },
+      { label: 'Operational Efficiency', icon: Settings2, tone: 'purple', ...card(c?.operationalEfficiency) },
+      { label: 'Asset Utilization', icon: Layers, tone: 'purple', ...card(c?.assetUtilization) },
+      { label: 'Overall Compliance', icon: Award, tone: 'purple', ...card(c?.overallCompliance) },
+    ],
+    panels: [
+      {
+        title: 'Key Performance Indicators', icon: Target, span: 4,
+        widgets: [{
+          kind: 'table',
+          columns: [{ label: 'KPI' }, { label: 'Current', align: 'right' }, { label: 'Target', align: 'right' }, { label: 'Status', align: 'center' }],
+          rows: (d?.kpis ?? []).map((k) => [
+            k.name, unitValue(k.current, k.unit, cur),
+            k.target == null ? DASH : `${k.comparison === 'AtMost' ? '≤' : '≥'} ${unitValue(k.target, k.unit, cur)}`,
+            k.status === 'On Target' ? { text: '', check: true } : k.status ? { text: k.status, status: 'red' as Tone } : DASH,
+          ]),
+        }],
+      },
+      {
+        title: `KPI Trends (Last ${trends.length || 6} Months)`, icon: ChartColumnIncreasing, span: 4,
+        widgets: [{
+          kind: 'chart', mark: 'line', labels: trends.map((t) => t.label), min: 0, max: 100, format: 'pct', badge: pct(c?.assetHealth.value), legend: true, height: 210,
+          series: [
+            { name: 'Asset Health', values: trends.map((t) => t.assetHealth ?? 0), tone: 'purple' },
+            { name: 'Maintenance SLA', values: trends.map((t) => t.maintenanceSla ?? 0), tone: 'blue' },
+            { name: 'Operational Efficiency', values: trends.map((t) => t.operationalEfficiency ?? 0), tone: 'green', area: true },
+          ],
+        }],
+      },
+      {
+        title: 'Top Insights', icon: Sparkles, span: 4,
+        widgets: [{ kind: 'alerts', items: (d?.insights ?? []).map((i) => ({ ...(INSIGHT_LOOK[i.tone] ?? INSIGHT_LOOK['neutral']), soft: true, text: i.message })) }],
+      },
+      {
+        title: 'Performance by Module', icon: ChartColumnIncreasing, span: 4,
+        widgets: [{ kind: 'hbars', ramp: true, rows: (d?.modules ?? []).map((m) => ({ label: m.name, value: pct(m.percent), pct: Math.max(0, Math.min(100, m.percent ?? 0)), icon: MODULE_ICONS[m.key] ?? Box })) }],
+      },
+      {
+        title: 'SLA Performance', icon: Timer, span: 4,
+        widgets: [{
+          kind: 'donut', center: pct(sla?.adherence), centerLabel: 'SLA Adherence',
+          slices: (sla?.items ?? []).map((s) => ({ name: s.name, value: s.count, tone: SLA_TONES[s.key] ?? 'grey', text: pct(s.percent), pct: '' })),
+        }],
+      },
+      {
+        title: 'Cost & Value Insights', icon: Coins, span: 4,
+        widgets: [{ kind: 'tiles', items: [
+          { icon: BadgeDollarSign, label: 'Maintenance Cost (YTD)', value: money(value?.maintenanceCostYtd.value ?? (value ? null : 0), cur), tone: 'purple', ...kpiDelta(value?.maintenanceCostYtd) },
+          { icon: Layers, label: 'Net Book Value (Assets)', value: money(value?.netBookValue.value ?? (value ? null : 0), cur), tone: 'purple', ...kpiDelta(value?.netBookValue) },
+          { icon: ChartColumnIncreasing, label: 'Asset ROI', value: pct(value?.assetRoi.value), tone: 'purple' },
+        ] }],
+      },
+      {
+        title: 'Asset Health by Category', icon: Layers, span: 4, ratio: [1, 1],
+        widgets: [
+          { kind: 'gauge', value: health?.overall ?? 0, text: pct(health?.overall), label: 'Asset Health', style: 'health' },
+          { kind: 'stats', rows: (health?.bands ?? []).map((b) => ({ label: BAND_LABELS[b.key] ?? b.name, value: `${b.count} ${share(b.percent)}`, icon: Square, tone: BAND_TONES[b.key] ?? 'grey' })) },
+        ],
+      },
+      {
+        title: 'Top Performing Sites', icon: Trophy, span: 4,
+        widgets: [{
+          kind: 'table',
+          columns: [{ label: 'Rank', align: 'center' }, { label: 'Site' }, { label: 'Asset Health', align: 'center' }, { label: 'SLA', align: 'center' }, { label: 'Utilization', align: 'center' }],
+          rows: (d?.topSites ?? []).map((s) => [{ text: '', rank: s.rank }, s.name, scored(s.assetHealth, 80), scored(s.sla, 90), scored(s.utilization, 70)]),
+        }],
+      },
+      {
+        title: 'Focus Areas & Actions', icon: Target, span: 4,
+        widgets: [{ kind: 'alerts', items: (d?.focusAreas ?? []).map((f) => ({ icon: TriangleAlert, tone: (f.rank === 1 ? 'red' : 'amber') as Tone, num: f.rank, text: f.message })) }],
+      },
+    ],
+  };
+}

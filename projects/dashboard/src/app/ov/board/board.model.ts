@@ -137,7 +137,12 @@ export interface GaugeWidget {
 /** Table cell: plain text, or a styled value */
 export type Cell =
   | string
-  | { text: string; pill?: Tone; status?: Tone; tone?: Tone; bold?: boolean; icon?: LucideIconData; iconTone?: Tone; rank?: number; progress?: number; progressTone?: Tone; avatar?: string; check?: boolean; actions?: boolean; checkbox?: boolean; health?: number; healthTone?: Tone; thumb?: LucideIconData };
+  | {
+      text: string; pill?: Tone; status?: Tone; tone?: Tone; bold?: boolean; icon?: LucideIconData; iconTone?: Tone; rank?: number; progress?: number; progressTone?: Tone;
+      avatar?: string; check?: boolean; actions?: boolean; checkbox?: boolean; health?: number; healthTone?: Tone; thumb?: LucideIconData;
+      /** Approve / Reject buttons of an `actions` cell (none: the buttons are disabled) */
+      onApprove?: () => void; onReject?: () => void;
+    };
 
 export interface TableWidget {
   kind: 'table';
@@ -161,6 +166,8 @@ export interface AlertItem {
   chevron?: boolean;
   /** Soft background in the tone (AI insights) */
   soft?: boolean;
+  /** Opens the records behind the item (e.g. the overdue work orders) */
+  onClick?: () => void;
 }
 
 export interface AlertsWidget {
@@ -246,6 +253,8 @@ export interface Panel {
   span: number;
   /** "View All →" link in the header */
   viewAll?: boolean;
+  /** What "View All" opens (the full list behind the panel) */
+  onViewAll?: () => void;
   /** Change shown top-right, e.g. "+6.3%" with "vs. previous 30 days" */
   delta?: string;
   good?: boolean;

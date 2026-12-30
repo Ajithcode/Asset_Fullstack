@@ -138,8 +138,8 @@ type CellObj = Exclude<Cell, string>;
                         @if (o.icon && !o.status) { <lucide-icon class="cicon" [img]="o.icon" [size]="16" [style.color]="o.iconTone ? color(o.iconTone) : null" /> }
                         @if (o.health !== undefined) { <span class="health" [style.border-color]="color(o.healthTone ?? 'green')"></span> }
                         @if (o.actions) {
-                          <span class="acts"><button type="button" class="ok" aria-label="Approve"><lucide-icon [img]="Check" [size]="16" /></button>
-                            <button type="button" class="no" aria-label="Reject"><lucide-icon [img]="X" [size]="16" /></button></span>
+                          <span class="acts"><button type="button" class="ok" aria-label="Approve" [disabled]="live && !o.onApprove" (click)="o.onApprove?.()"><lucide-icon [img]="Check" [size]="16" /></button>
+                            <button type="button" class="no" aria-label="Reject" [disabled]="live && !o.onReject" (click)="o.onReject?.()"><lucide-icon [img]="X" [size]="16" /></button></span>
                         } @else if (o.check) {
                           <span class="tick"><lucide-icon [img]="Check" [size]="14" /></span>
                         } @else if (o.progress !== undefined) {
@@ -168,7 +168,8 @@ type CellObj = Exclude<Cell, string>;
     @if (alerts; as a) {
       <ul class="w-alerts" [class.plain]="a.plain">
         @for (it of a.items; track it.text) {
-          <li [class.soft]="it.soft" [style.--tone]="color(it.tone)">
+          <li [class.soft]="it.soft" [class.link]="!!it.onClick" [style.--tone]="color(it.tone)" [attr.role]="it.onClick ? 'button' : null"
+            [attr.tabindex]="it.onClick ? 0 : null" (click)="it.onClick?.()" (keydown.enter)="it.onClick?.()">
             @if (it.num) { <span class="num" [style.background]="color(it.tone)">{{ it.num }}</span> }
             @else { <lucide-icon class="aicon" [img]="it.icon" [size]="20" [style.color]="color(it.tone)" /> }
             <span class="atext">@if (it.strong) { <b>{{ it.strong }}</b> }{{ it.text }}</span>
@@ -249,6 +250,8 @@ type CellObj = Exclude<Cell, string>;
 })
 export class OvWidget implements OnChanges {
   @Input({ required: true }) w!: Widget;
+  /** Board fed by the API: buttons without a handler are disabled instead of doing nothing */
+  @Input() live = false;
 
   protected readonly ArrowUp = ArrowUp;
   protected readonly ArrowDown = ArrowDown;

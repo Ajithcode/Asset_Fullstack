@@ -1,116 +1,173 @@
 import {
-  BadgeDollarSign, Bell, Building2, CalendarDays, ChartColumn, ChartColumnIncreasing, ChartLine, CircleAlert, CircleCheck, Coins,
-  Database, Info, Layers, MapPin, Monitor, Settings, Target, Timer, TriangleAlert, Trophy, Truck, Wrench,
+  BadgeDollarSign, Bell, ChartColumn, ChartColumnIncreasing, ChartLine, CircleCheck, Coins,
+  Database, Layers, MapPin, Settings, Target, Timer, Trophy, Wrench,
 } from 'lucide-angular';
-import { OvPage } from '../../ov/board/board.model';
-import { FIG, assetLabel, inr, lastMonths, n, p } from '../figures';
+import { ChartWidget, OvKpi, OvPage, Tone } from '../../ov/board/board.model';
+import { OvCtx } from '../../ov/board/ov-api';
+import { DASH, alertItem, assetText, bar, day, kpiDelta, money, num, pct, share } from '../../ov/board/ov-fmt';
 
-const MONTHS = lastMonths(12);
+// ===== GET /api/dashboards/financial-overview (FinancialOverviewResponse) =====
+interface Kpi { value: number | null; unit: string; change?: number | null; changeUnit?: string | null; higherIsBetter?: boolean }
+interface Amount { key: string; name: string; amount: number; percent: number }
+/** Rows of /assets (FinancialAssetRow) */
+interface AssetRow {
+  assetId: string | null; assetTag: string | null; assetName: string | null; category: string | null; site: string | null; budget: number | null; actual: number | null;
+  overBudgetPercent: number | null; purchaseDate: string | null; lifeYears: number | null; endOfLife: string | null; netBookValue: number | null;
+}
+/** Rows of /disposals (FinancialDisposalRow) */
+interface DisposalRow {
+  id: string; requestNumber: string | null; title: string | null; status: string; requestedAt: string | null; expectedAt: string | null; assets: number;
+  cost: number | null; bookValue: number | null; currency: string | null;
+}
+export interface FinancialOverviewDto {
+  currency: string | null;
+  cards: { totalAssetValue: Kpi; netBookValue: Kpi; depreciation: Kpi; maintenanceCost: Kpi; opex: Kpi; budgetUtilization: Kpi };
+  costByCategory: { total: number; items: Amount[] };
+  monthlyTrend: { month: string; label: string; totalCost: number; maintenanceCost: number }[];
+  budget: { budget: number; actual: number; utilization: number | null };
+  assetValueByYear: { year: number; netBookValue: number; depreciation: number }[];
+  costBySite: Amount[];
+  costByAssetCategory: Amount[];
+  performance: { assetRoi: Kpi; assetUtilization: Kpi; costPerAsset: Kpi };
+  topCostDrivers: { rank: number; assetId: string | null; assetTag: string | null; assetName: string | null; category: string | null; maintenanceCost: number; percent: number }[];
+  alerts: { key: string; severity: string; count: number | null; amount: number | null; message: string }[];
+  assetsNotDepreciated: number;
+  assetsWithoutCost: number;
+  otherCurrencies: { currency: string; assets: number; assetValue: number; cost: number }[];
+}
 
-// Costs come from the work orders behind FIG; the other cost lines, budget and per-site / per-category values stay empty
-// until the finance APIs are connected to this board.
-const maint = FIG.woCost();
-const total = maint;
-const budget = 0;
-const M = (v: number) => Math.round((v / 1e6) * 100) / 100;
-const valueBySite: { name: string; value: number }[] = [];
-const valueByCat: { name: string; value: number }[] = [];
-const eol = 0;
-const topCost = FIG.topCostAssets[0]?.cost || 1;
-const dep = 0;
-const zeros = (len: number) => Array.from({ length: len }, () => 0);
+const CATEGORY_TONES: Record<string, Tone> = { maintenance: 'purple', operations: 'blue', inventory: 'green', compliance: 'amber', contracts: 'orange', other: 'grey' };
+const CATEGORY_ICONS = [Settings, Wrench, Layers, Database, Coins, ChartColumn];
 
-export const FINANCIAL_OVERVIEW: OvPage = {
-  crumb: 'Financial Overview',
-  title: 'Dashboard – Financial Overview',
-  subtitle: 'Asset investment, cost, depreciation, budget and ROI across the asset lifecycle.',
-  icon: Database,
-  filters: { organization: true, site: true, period: 'Last 12 Months' },
-  kpis: [
-    { label: 'Total Asset Value', value: inr(FIG.assetValue), icon: Layers, tone: 'purple' },
-    { label: 'Net Book Value', value: inr(FIG.bookValue), icon: ChartColumnIncreasing, tone: 'purple' },
-    { label: 'Depreciation (YTD)', value: inr(dep), icon: ChartColumn, tone: 'purple' },
-    { label: 'Maintenance Cost (YTD)', value: inr(maint), icon: Wrench, tone: 'purple' },
-    { label: 'Opex (YTD)', value: inr(0), icon: Database, tone: 'purple' },
-    { label: 'Budget Utilization', value: p(total, budget), icon: Target, tone: 'purple' },
-  ],
-  panels: [
-    {
-      title: 'Cost by Category (YTD)', icon: Database, span: 4,
-      widgets: [{
-        kind: 'donut', center: inr(total), centerLabel: 'Total Cost',
-        slices: [
-          { name: 'Maintenance', value: M(maint), tone: 'purple', text: inr(maint), pct: `(${p(maint, total)})` },
-          { name: 'Operations', value: 0, tone: 'blue', text: inr(0), pct: '(0%)' },
-          { name: 'Inventory / Spares', value: 0, tone: 'green', text: inr(0), pct: '(0%)' },
-          { name: 'Compliance & Inspection', value: 0, tone: 'amber', text: inr(0), pct: '(0%)' },
-          { name: 'Contracts / AMC', value: 0, tone: 'orange', text: inr(0), pct: '(0%)' },
-          { name: 'Other', value: 0, tone: 'grey', text: inr(0), pct: '(0%)' },
+/** Amount axis: millions when the largest figure reaches a million, else plain amounts */
+function scale(max: number, currency: string | null): Pick<ChartWidget, 'format' | 'yTitle'> & { div: number } {
+  const unit = currency ? `${currency} ` : '';
+  return max >= 1e6 ? { div: 1e6, format: 'inrM', yTitle: `${unit}(Millions)` } : { div: 1, format: 'k', yTitle: unit.trim() };
+}
+
+export function buildFinancialOverview(d: FinancialOverviewDto | null, ctx: OvCtx): OvPage {
+  const cur = d?.currency ?? null;
+  const c = d?.cards;
+  const card = (k: Kpi | undefined): Pick<OvKpi, 'value' | 'delta' | 'good'> => ({
+    value: k?.unit === '%' ? pct(k?.value) : money(k?.value ?? (k ? null : 0), cur), ...kpiDelta(k),
+  });
+  const cats = d?.costByCategory;
+  const months = d?.monthlyTrend ?? [];
+  const mScale = scale(Math.max(0, ...months.map((m) => m.totalCost)), cur);
+  const years = d?.assetValueByYear ?? [];
+  const yScale = scale(Math.max(0, ...years.map((y) => Math.max(y.netBookValue, y.depreciation))), cur);
+  const b = d?.budget;
+  const budgetMax = Math.max(b?.budget ?? 0, b?.actual ?? 0);
+  const sites = d?.costBySite ?? [];
+  const siteMax = Math.max(0, ...sites.map((s) => s.amount));
+  const assetCats = d?.costByAssetCategory ?? [];
+  const assetCatMax = Math.max(0, ...assetCats.map((s) => s.amount));
+  const perf = d?.performance;
+  const period = ctx.periodLabel || 'Last 12 Months';
+
+  const openAssets = (view: 'over-budget' | 'end-of-life') =>
+    ctx.list({
+      title: view === 'over-budget' ? 'Assets over Budget' : 'Assets Approaching End of Life', path: 'assets', params: { view },
+      columns: view === 'over-budget'
+        ? [{ label: 'Asset' }, { label: 'Category' }, { label: 'Site' }, { label: 'Budget', align: 'right' }, { label: 'Actual', align: 'right' }, { label: 'Over Budget', align: 'right' }]
+        : [{ label: 'Asset' }, { label: 'Category' }, { label: 'Site' }, { label: 'Purchased' }, { label: 'Useful Life', align: 'right' }, { label: 'End of Life' }, { label: 'Net Book Value', align: 'right' }],
+      row: (a: AssetRow) => view === 'over-budget'
+        ? [assetText(a.assetName, a.assetTag), a.category ?? DASH, a.site ?? DASH, money(a.budget, cur), money(a.actual, cur), { text: pct(a.overBudgetPercent), tone: 'red' as const }]
+        : [assetText(a.assetName, a.assetTag), a.category ?? DASH, a.site ?? DASH, day(a.purchaseDate), a.lifeYears != null ? `${num(a.lifeYears)} yrs` : DASH, day(a.endOfLife), money(a.netBookValue, cur)],
+    });
+  const openDisposals = () =>
+    ctx.list({
+      title: 'Disposal Requests', path: 'disposals',
+      columns: [{ label: 'Request No.' }, { label: 'Title' }, { label: 'Status', align: 'center' }, { label: 'Requested' }, { label: 'Expected' }, { label: 'Assets', align: 'right' }, { label: 'Book Value', align: 'right' }],
+      row: (r: DisposalRow) => [r.requestNumber ?? r.id, r.title ?? DASH, { text: r.status, status: 'amber' as const }, day(r.requestedAt), day(r.expectedAt), num(r.assets), money(r.bookValue, r.currency ?? cur)],
+    });
+  /** Alert key → its list: over-budget (and savings, its money) and end-of-life open /assets, disposals opens /disposals */
+  const openAlert = (key: string): (() => void) | undefined =>
+    key === 'over-budget' || key === 'savings' ? () => openAssets('over-budget')
+    : key === 'end-of-life' ? () => openAssets('end-of-life')
+    : key === 'disposals' ? () => openDisposals()
+    : undefined;
+
+  return {
+    crumb: 'Financial Overview',
+    title: 'Dashboard – Financial Overview',
+    subtitle: 'Asset investment, cost, depreciation, budget and ROI across the asset lifecycle.',
+    icon: Database,
+    filters: { organization: true, site: true, period },
+    kpis: [
+      { label: 'Total Asset Value', icon: Layers, tone: 'purple', ...card(c?.totalAssetValue) },
+      { label: 'Net Book Value', icon: ChartColumnIncreasing, tone: 'purple', ...card(c?.netBookValue) },
+      { label: 'Depreciation', icon: ChartColumn, tone: 'purple', ...card(c?.depreciation) },
+      { label: 'Maintenance Cost', icon: Wrench, tone: 'purple', ...card(c?.maintenanceCost) },
+      { label: 'Opex', icon: Database, tone: 'purple', ...card(c?.opex) },
+      { label: 'Budget Utilization', icon: Target, tone: 'purple', ...card(c?.budgetUtilization) },
+    ],
+    panels: [
+      {
+        title: `Cost by Category (${period})`, icon: Database, span: 4,
+        widgets: [{
+          kind: 'donut', center: money(cats?.total ?? 0, cur), centerLabel: 'Total Cost',
+          slices: (cats?.items ?? []).map((s) => ({ name: s.name, value: s.amount, tone: CATEGORY_TONES[s.key] ?? 'grey', text: money(s.amount, cur), pct: share(s.percent) })),
+        }],
+      },
+      {
+        title: 'Monthly Cost Trend', icon: ChartLine, span: 4,
+        widgets: [{
+          kind: 'chart', mark: 'bar', labels: months.map((m) => m.label), min: 0, format: mScale.format, yTitle: mScale.yTitle, legend: true, height: 200,
+          series: [
+            { name: 'Total Cost', values: months.map((m) => m.totalCost / mScale.div), tone: 'violet' },
+            { name: 'Maintenance Cost', values: months.map((m) => m.maintenanceCost / mScale.div), type: 'line', tone: 'blue' },
+          ],
+        }],
+      },
+      {
+        title: 'Budget vs Actual', icon: BadgeDollarSign, span: 4, ratio: [2, 1],
+        widgets: [
+          { kind: 'hbars', big: true, rows: [
+            { label: 'Budget', value: money(b?.budget ?? 0, cur), pct: bar(b?.budget ?? 0, budgetMax), tone: 'violet' },
+            { label: 'Actual', value: money(b?.actual ?? 0, cur), pct: bar(b?.actual ?? 0, budgetMax), tone: 'purple' },
+          ] },
+          { kind: 'badge', value: pct(b?.utilization), label: 'Utilization', icon: CircleCheck, tone: (b?.utilization ?? 0) > 100 ? 'red' : 'green' },
         ],
-      }],
-    },
-    {
-      title: 'Monthly Cost Trend', icon: ChartLine, span: 4,
-      widgets: [{
-        kind: 'chart', mark: 'bar', labels: MONTHS, min: 0, max: Math.ceil((M(total) / 12) * 1.5 * 10) / 10 || 1, format: 'inrM', yTitle: 'INR (Millions)', legend: true, height: 200,
-        series: [
-          { name: 'Total Cost', values: zeros(MONTHS.length), tone: 'violet' },
-          { name: 'Maintenance Cost', values: zeros(MONTHS.length), type: 'line', tone: 'blue' },
-        ],
-      }],
-    },
-    {
-      title: 'Budget vs Actual (YTD)', icon: BadgeDollarSign, span: 4, ratio: [2, 1],
-      widgets: [
-        { kind: 'hbars', big: true, rows: [
-          { label: 'Budget', value: inr(budget), pct: budget ? 100 : 0, tone: 'violet' },
-          { label: 'Actual', value: inr(total), pct: budget ? Math.round((total / budget) * 100) : 0, tone: 'purple' },
-        ] },
-        { kind: 'badge', value: p(total, budget), label: 'Utilization', icon: CircleCheck, tone: 'green' },
-      ],
-    },
-    {
-      title: 'Asset Value & Depreciation', icon: ChartColumnIncreasing, span: 4,
-      widgets: [{
-        kind: 'chart', mark: 'bar', labels: Array.from({ length: 5 }, (_, i) => String(new Date().getFullYear() - 4 + i)), min: 0, max: Math.ceil(M(FIG.assetValue) / 10) * 10 || 10, yTitle: 'INR (Millions)', showValues: true, legend: true, height: 200,
-        series: [
-          { name: 'Asset Value (NBV)', values: zeros(5), tone: 'purple' },
-          { name: 'Depreciation', values: zeros(5), tone: 'violet' },
-        ],
-      }],
-    },
-    {
-      title: 'Cost by Site', icon: MapPin, span: 4,
-      widgets: [{ kind: 'hbars', ramp: true, rows: valueBySite.map((x) => ({ label: x.name, value: `${inr(Math.round(total * (x.value / (FIG.assetValue || 1))))} (${p(x.value, FIG.assetValue)})`, pct: Math.round((x.value / (valueBySite[0].value || 1)) * 100) })) }],
-    },
-    {
-      title: 'Cost by Asset Category', icon: Coins, span: 4,
-      widgets: [{ kind: 'hbars', ramp: true, rows: valueByCat.slice(0, 6).map((x, i) => ({ label: x.name, value: `${inr(Math.round(total * (x.value / (FIG.assetValue || 1))))} (${p(x.value, FIG.assetValue)})`, pct: Math.round((x.value / (valueByCat[0].value || 1)) * 100), icon: [Settings, Monitor, Building2, Truck, Wrench, Layers][i] })) }],
-    },
-    {
-      title: 'ROI & Performance', icon: Target, span: 4,
-      widgets: [{ kind: 'tiles', items: [
-        { icon: ChartColumnIncreasing, label: 'Asset ROI', value: '0%', tone: 'purple' },
-        { icon: Settings, label: 'Asset Utilization', value: `${FIG.utilization}%`, tone: 'purple' },
-        { icon: Timer, label: 'Cost per Asset', value: inr(FIG.total ? Math.round(total / FIG.total) : 0), tone: 'purple' },
-      ] }],
-    },
-    {
-      title: 'Top Cost Drivers', icon: Trophy, span: 4,
-      widgets: [{
-        kind: 'table',
-        columns: [{ label: 'Rank', align: 'center' }, { label: 'Asset / Category' }, { label: 'Maintenance Cost (YTD)', align: 'right' }, { label: '% of Total', align: 'right' }],
-        rows: FIG.topCostAssets.map((a, i) => [{ text: '', rank: i + 1 }, assetLabel(a.tag), inr(a.cost), p(a.cost, maint)]),
-      }],
-    },
-    {
-      title: 'Financial Alerts & Actions', icon: Bell, span: 4, viewAll: true,
-      widgets: [{ kind: 'alerts', items: [
-        { icon: TriangleAlert, tone: 'red', strong: n(FIG.topCostAssets.filter((a) => a.cost / topCost > 0.5).length), text: 'high-cost assets are above budget by > 10%' },
-        { icon: CircleAlert, tone: 'amber', strong: n(eol), text: 'assets approaching end of useful life (older than 7 years)' },
-        { icon: Info, tone: 'blue', strong: n(FIG.disp.pending + FIG.disp.approved), text: 'disposal requests awaiting approval or execution' },
-        { icon: CalendarDays, tone: 'purple', strong: inr(0), text: 'of budget pending approval' },
-              ] }],
-    },
-  ],
-};
+      },
+      {
+        title: 'Asset Value & Depreciation', icon: ChartColumnIncreasing, span: 4,
+        widgets: [{
+          kind: 'chart', mark: 'bar', labels: years.map((y) => String(y.year)), min: 0, format: yScale.format, yTitle: yScale.yTitle, showValues: true, legend: true, height: 200,
+          series: [
+            { name: 'Asset Value (NBV)', values: years.map((y) => y.netBookValue / yScale.div), tone: 'purple' },
+            { name: 'Depreciation', values: years.map((y) => y.depreciation / yScale.div), tone: 'violet' },
+          ],
+        }],
+      },
+      {
+        title: 'Cost by Site', icon: MapPin, span: 4,
+        widgets: [{ kind: 'hbars', ramp: true, rows: sites.map((s) => ({ label: s.name, value: `${money(s.amount, cur)} ${share(s.percent)}`, pct: bar(s.amount, siteMax) })) }],
+      },
+      {
+        title: 'Cost by Asset Category', icon: Coins, span: 4,
+        widgets: [{ kind: 'hbars', ramp: true, rows: assetCats.slice(0, 6).map((s, i) => ({ label: s.name, value: `${money(s.amount, cur)} ${share(s.percent)}`, pct: bar(s.amount, assetCatMax), icon: CATEGORY_ICONS[i] })) }],
+      },
+      {
+        title: 'ROI & Performance', icon: Target, span: 4,
+        widgets: [{ kind: 'tiles', items: [
+          { icon: ChartColumnIncreasing, label: 'Asset ROI', value: pct(perf?.assetRoi.value), tone: 'purple' },
+          { icon: Settings, label: 'Asset Utilization', value: pct(perf?.assetUtilization.value), tone: 'purple', ...kpiDelta(perf?.assetUtilization) },
+          { icon: Timer, label: 'Cost per Asset', value: money(perf?.costPerAsset.value, cur), tone: 'purple', ...kpiDelta(perf?.costPerAsset) },
+        ] }],
+      },
+      {
+        title: 'Top Cost Drivers', icon: Trophy, span: 4,
+        widgets: [{
+          kind: 'table',
+          columns: [{ label: 'Rank', align: 'center' }, { label: 'Asset / Category' }, { label: 'Maintenance Cost', align: 'right' }, { label: '% of Total', align: 'right' }],
+          rows: (d?.topCostDrivers ?? []).map((a) => [{ text: '', rank: a.rank }, assetText(a.assetName, a.assetTag) + (a.category ? ` · ${a.category}` : ''), money(a.maintenanceCost, cur), pct(a.percent)]),
+        }],
+      },
+      {
+        title: 'Financial Alerts & Actions', icon: Bell, span: 4, viewAll: true, onViewAll: () => openAssets('over-budget'),
+        widgets: [{ kind: 'alerts', items: (d?.alerts ?? []).map((a) => alertItem(a, openAlert(a.key))) }],
+      },
+    ],
+  };
+}
