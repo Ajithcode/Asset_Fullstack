@@ -15,6 +15,7 @@ import {
   WIP_STAGES, WIP_STAGE_COLORS, WORK_ORDER_COLORS, WORK_ORDER_STATUSES, WorkCenter, emptyProductionView, mapProduction, toOrder
 } from './wip-production-analytics.data';
 import { OrderMenuAction, ProductionOrderTable, WorkCenterTable } from './production-tables';
+import { RaSavedViews, SavedViews, applyViewFilters } from '../shared/saved-views';
 import {
   InsightCard, InsightPick, KpiCardData, RaDashboardPage, RaDetailsDialog, RaFormDialog, RaInsightsPanel, RaKpiCard, RaListDialog, RaPageHead,
   RaWidget, fmtDate, fmtInt, sumOf
@@ -30,7 +31,7 @@ const INSIGHT_TONES: Record<string, InsightCard['tone']> = { critical: 'red', wa
   selector: 'app-ra-wip-production-analytics',
   imports: [
     FormsModule, LucideAngularModule, CartesianChart, DonutChart, RaPageHead, RaKpiCard, RaWidget, RaInsightsPanel, RaListDialog, RaDetailsDialog,
-    RaFormDialog, ProductionOrderTable, WorkCenterTable
+    RaFormDialog, ProductionOrderTable, WorkCenterTable, RaSavedViews
   ],
   templateUrl: './wip-production-analytics.html',
   styleUrls: ['../shared/analytics-page.css', './wip-production-analytics.css']
@@ -39,6 +40,8 @@ export class WipProductionAnalyticsPage extends RaDashboardPage implements OnIni
   private readonly router = inject(Router);
   private readonly api = inject(AnalyticsApiService);
   protected readonly slug = 'wip-production-analytics';
+  /** View dropdown: the built-in view and the user's saved views (GET / POST / PUT / DELETE api/production-analytics/views) */
+  readonly savedViews = new SavedViews(this.api, GROUP, (m) => this.notify(m));
 
   plants = [ALL_PLANTS];
   workCenters = [ALL_WORK_CENTERS];
@@ -79,6 +82,13 @@ export class WipProductionAnalyticsPage extends RaDashboardPage implements OnIni
       },
       error: (err) => console.warn('[production-analytics] filters failed', err)
     });
+    this.savedViews.load();
+    this.apply();
+  }
+
+  /** A view picked in the View dropdown: its period and filters (productionLine is the Line filter), then a reload. */
+  applySavedView(filters: Record<string, string>): void {
+    applyViewFilters(this, filters, { productionLine: 'line' });
     this.apply();
   }
 
@@ -304,10 +314,7 @@ export class WipProductionAnalyticsPage extends RaDashboardPage implements OnIni
       product: filterValue(this.product) ?? null,
       ...viewDates(this.period)
     };
-    this.api.createView(GROUP, name, filters).subscribe({
-      next: () => super.saveView(name),
-      error: (err) => this.notify(apiMessage(err, 'Could not save the view.'))
-    });
+    this.savedViews.create(name, filters, () => super.saveView(name));
   }
 
   // ===== Exports =====

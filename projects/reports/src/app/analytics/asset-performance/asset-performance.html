@@ -28,13 +28,7 @@
 </header>
 
 <div class="filters">
-  <label class="filter">
-    <span>View</span>
-    <select [(ngModel)]="currentView" (ngModelChange)="applyView($event)">
-      <option value="">Select Current View</option>
-      @for (v of views; track v.name) { <option [value]="v.name">{{ v.name }}</option> }
-    </select>
-  </label>
+  @if (savedViews) { <ra-saved-views [store]="savedViews" (apply)="applySavedView($event)" /> }
   <label class="filter filter--period">
     <span>Period</span>
     <select [(ngModel)]="period" (ngModelChange)="recompute()">

@@ -1,11 +1,13 @@
 import { Observable, Subscription } from 'rxjs';
 import { ActionPlanInput, AnalyticsApiService, AnalyticsGroup, AnalyticsQuery, PageData, apiMessage, viewDates } from './analytics-api.service';
 import { AnalyticsPage } from './analytics-common';
+import { SavedViews } from './saved-views';
 
 /** What a page in api mode does with its endpoint group: load, save a view, save an action plan. */
 export class LivePage<V> {
   private sub: Subscription | null = null;
   private saving = false;
+  private savedViews: SavedViews | null = null;
 
   constructor(
     private readonly api: AnalyticsApiService,
@@ -15,6 +17,15 @@ export class LivePage<V> {
     private readonly name: string
   ) {
     api.loadPeople();
+  }
+
+  /** The page's saved views (View dropdown): GET / POST / PUT / DELETE api/{group}/views, loaded on first use. */
+  get views(): SavedViews {
+    if (!this.savedViews) {
+      this.savedViews = new SavedViews(this.api, this.group, (m) => this.host.notify(m));
+      this.savedViews.load();
+    }
+    return this.savedViews;
   }
 
   /** Loads the page for the filters; a newer call replaces one still running. `show` gets null when it failed. */
@@ -35,10 +46,10 @@ export class LivePage<V> {
     });
   }
 
-  /** Saves the filters as a view of the user's own; `done` runs once it is stored. */
+  /** Saves the filters as a view of the user's own (it is added to the View dropdown); `done` runs once it is stored. */
   saveView(name: string, period: string, filters: Record<string, string | null | undefined>, done: () => void): void {
     const values = Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, v ?? null]));
-    this.once(this.api.createView(this.group, name, { ...values, ...viewDates(period) }), done, 'Could not save the view.');
+    this.views.create(name, { ...values, ...viewDates(period) }, () => done());
   }
 
   /** Saves an action plan and says its reference; `done` closes the dialog, which stays open when saving fails. */

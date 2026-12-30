@@ -313,7 +313,7 @@ export class AnalyticsApiService {
   }
 
   /** POST api/{group}/views (Save View). */
-  createView(group: AnalyticsGroup, viewName: string, filters: Record<string, string | null>): Observable<AnalyticsViewDto> {
+  createView(group: AnalyticsGroup, viewName: string, filters: Record<string, string | null | undefined>): Observable<AnalyticsViewDto> {
     return this.http.post<AnalyticsViewDto>(`${this.base}${group}/views`, {
       viewName,
       isDefault: false,
@@ -321,6 +321,25 @@ export class AnalyticsApiService {
       tenantId: environment.tenantId,
       clientId: environment.clientId
     });
+  }
+
+  /**
+   * PUT api/{group}/views/{viewId} (rename): the API replaces the view's filters with the ones sent, so the caller
+   * passes the view's current filters back unchanged.
+   */
+  updateView(group: AnalyticsGroup, view: AnalyticsViewDto, viewName: string): Observable<AnalyticsViewDto> {
+    return this.http.put<AnalyticsViewDto>(`${this.base}${group}/views/${encodeURIComponent(view.viewId)}`, {
+      viewName,
+      isDefault: view.isDefault,
+      filters: view.filters,
+      tenantId: environment.tenantId,
+      clientId: environment.clientId
+    });
+  }
+
+  /** DELETE api/{group}/views/{viewId}: only the signed-in user's own views (404 otherwise). */
+  deleteView(group: AnalyticsGroup, viewId: string): Observable<void> {
+    return this.http.delete<void>(`${this.base}${group}/views/${encodeURIComponent(viewId)}`);
   }
 
   /** The page's overview, or its comparison with the period before. */

@@ -8,6 +8,7 @@ import {
 } from '../shared/analytics-api.service';
 import { CURRENT_USER, LIVE, RA_CATEGORIES, RA_USERS, exportTable, tablesRequest } from '../shared/analytics-common';
 import { LivePage } from '../shared/live-page';
+import { RaSavedViews, applyViewFilters } from '../shared/saved-views';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, GaugeChart, RA_COLORS, compactNumber } from '../shared/charts';
 import {
   ALL_CATEGORIES, ALL_COST_CENTERS, BUDGET_TARGET, COST_CENTERS, CURRENCIES, CostAsset, CostCenterRow, Currency, FinancialView, FinancialViewDto,
@@ -28,7 +29,7 @@ const KPI_DELTAS = { assetValue: 0, maintenance: 0, capex: 0, opex: 0, nbv: 0 };
   selector: 'app-ra-financial-analytics',
   imports: [
     FormsModule, LucideAngularModule, CartesianChart, DonutChart, GaugeChart, RaPageHead, RaKpiCard, RaWidget, RaInsightsPanel, RaListDialog,
-    RaDetailsDialog, RaFormDialog, CostAssetTable, CostCenterTable
+    RaDetailsDialog, RaFormDialog, CostAssetTable, CostCenterTable, RaSavedViews
   ],
   templateUrl: './financial-analytics.html',
   styleUrls: ['../shared/analytics-page.css', './financial-analytics.css']
@@ -38,6 +39,8 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
 
   readonly icons = { CircleDollarSign, Target, ChartColumn };
   private readonly live = LIVE ? new LivePage<FinancialViewDto>(inject(AnalyticsApiService), GROUP, this, 'financial analytics') : null;
+  /** View dropdown: the built-in view and the user's saved views (api mode only) */
+  readonly savedViews = this.live?.views ?? null;
   private data: PageData<FinancialViewDto> | null = null;
   private shownCurrency: Currency = 'AED';
 
@@ -95,6 +98,12 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
   override refresh(): void {
     if (!LIVE) super.refresh();
     else if (!this.refreshing) this.apply();
+  }
+
+  /** A view picked in the View dropdown: its period and filters, then a reload. */
+  applySavedView(filters: Record<string, string>): void {
+    applyViewFilters(this, filters);
+    this.apply();
   }
 
   override saveView(name: string): void {

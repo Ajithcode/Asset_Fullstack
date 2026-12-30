@@ -11,6 +11,7 @@ import {
   AnalyticsApiService, AnalyticsGroup, PageData, PageFiltersDto, filterValue, kpiFigure, optionLabels, orDash, periodQuery
 } from '../shared/analytics-api.service';
 import { LivePage } from '../shared/live-page';
+import { RaSavedViews, applyViewFilters } from '../shared/saved-views';
 import { AnalyticsPage, LIVE, RA_CATEGORIES, exportTable, percent, tablesRequest, withExportFormat } from '../shared/analytics-common';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, GaugeChart, RA_COLORS, Sparkline } from '../shared/charts';
 import { IotActionPlanDialog, ActionPlan } from './iot-action-plan/iot-action-plan';
@@ -110,7 +111,7 @@ function round1(v: number): number {
 @Component({
   selector: 'app-ra-iot-utilization-analytics',
   standalone: true,
-  imports: [FormsModule, RouterLink, NgTemplateOutlet, LucideAngularModule, CartesianChart, DonutChart, GaugeChart, Sparkline, IotSiteMap, IotActionPlanDialog, ExportMenu],
+  imports: [FormsModule, RouterLink, NgTemplateOutlet, LucideAngularModule, CartesianChart, DonutChart, GaugeChart, Sparkline, IotSiteMap, IotActionPlanDialog, ExportMenu, RaSavedViews],
   templateUrl: './iot-utilization-analytics.html',
   styleUrls: ['../shared/analytics-page.css', './iot-utilization-analytics.css']
 })
@@ -134,6 +135,8 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   compare = false;
 
   private readonly live = LIVE ? new LivePage<IotViewDto>(inject(AnalyticsApiService), GROUP, this, 'IoT analytics') : null;
+  /** View dropdown: the built-in view and the user's saved views (api mode only) */
+  readonly savedViews = this.live?.views ?? null;
   private readonly api = inject(AnalyticsApiService);
   private data: PageData<IotViewDto> | null = null;
   private shown: IotLive | null = null;
@@ -238,6 +241,12 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   }
 
   onFilterChange(): void {
+    this.reload();
+  }
+
+  /** A view picked in the View dropdown: its period and filters, then a reload. */
+  applySavedView(filters: Record<string, string>): void {
+    applyViewFilters(this, filters);
     this.reload();
   }
 

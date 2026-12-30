@@ -18,7 +18,7 @@ import {
   ReportFrequency, ReportPeriod, ReportSchedule, ReportStatus, SR_STATUSES, StandardReport
 } from './standard-reports.data';
 import {
-  CalendarMarks, MovementRecord, NewStandardReport, SR_SORT_FIELDS, StandardReportQuery, StandardReportSummary, StandardReportsService, toApiDate
+  CalendarMarks, MovementRecord, NewStandardReport, SR_SORT_FIELDS, ScheduleOptions, StandardReportQuery, StandardReportSummary, StandardReportsService, toApiDate
 } from './standard-reports.service';
 import { formatDay, formatPeriod, formatStamp } from './standard-reports.util';
 
@@ -131,6 +131,10 @@ export class StandardReportsPage extends AnalyticsPage implements OnInit, OnDest
   // Schedule dialog (PUT /api/standard-reports/{reportId}/schedule)
   scheduleSaving = false;
   scheduleError = '';
+  /** Send now in progress */
+  scheduleSending = false;
+  /** GET /api/standard-reports/schedule-options, loaded when the dialog first opens */
+  scheduleOptions: ScheduleOptions | null = null;
 
   /** Top-right alert stack, newest first. */
   alerts: PageAlert[] = [];
@@ -549,6 +553,41 @@ export class StandardReportsPage extends AnalyticsPage implements OnInit, OnDest
   openSchedule(r: StandardReport): void {
     this.scheduleError = '';
     this.scheduling = r;
+    if (!this.scheduleOptions) {
+      this.service.scheduleOptions().subscribe({
+        next: (o) => (this.scheduleOptions = o),
+        error: (err: HttpErrorResponse) => {
+          this.scheduleError = apiMessage(err, 'Could not load the schedule options.');
+          this.showAlert('error', this.scheduleError);
+        }
+      });
+    }
+  }
+
+  /** Send now (POST …/schedule/send-now): emails the report to the saved schedule's recipients. */
+  sendScheduleNow(): void {
+    const report = this.scheduling;
+    if (!report || this.scheduleSending) return;
+    this.scheduleSending = true;
+    this.scheduleError = '';
+    this.service.sendNow(report).subscribe({
+      next: (r) => {
+        this.scheduleSending = false;
+        if (r.sent) {
+          const records = `${r.recordCount.toLocaleString('en-US')} record${r.recordCount === 1 ? '' : 's'}`;
+          this.notify(`“${report.name}” sent to ${r.recipients.join(', ')} (${records}${r.fileName ? `, ${r.fileName}` : ''}).`);
+          this.reloadAll();
+        } else {
+          this.scheduleError = r.error || `“${report.name}” could not be sent.`;
+          this.showAlert('error', this.scheduleError);
+        }
+      },
+      error: (err: HttpErrorResponse) => {
+        this.scheduleSending = false;
+        this.scheduleError = apiMessage(err, 'Could not send the report.');
+        this.showAlert('error', this.scheduleError);
+      }
+    });
   }
 
   saveSchedule(schedule: ReportSchedule): void {
@@ -645,11 +684,12 @@ function apiMessage(err: HttpErrorResponse, fallback: string): string {
   if (err.status === 0) return `${fallback} The Report Analytics service is not reachable.`;
   if (err.status === 401) return 'Sign in to continue.';
   if (err.status === 403) return 'You do not have permission for standard reports.';
-  const body = err.error as { message?: string; title?: string; errors?: Record<string, string[]> } | string | null;
+  const body = err.error as { message?: string; title?: string; detail?: string; errors?: Record<string, string[]> } | string | null;
   if (typeof body === 'string' && body) return body;
   if (body && typeof body === 'object') {
     const first = body.errors ? Object.values(body.errors).flat()[0] : '';
-    return body.message || first || body.title || fallback;
+    const problem = body.title && body.detail ? `${body.title}: ${body.detail}` : body.detail || body.title;
+    return body.message || first || problem || fallback;
   }
   return fallback;
 }

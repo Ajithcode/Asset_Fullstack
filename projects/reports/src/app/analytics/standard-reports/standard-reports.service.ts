@@ -4,7 +4,7 @@ import { Observable, catchError, map, of, tap } from 'rxjs';
 import { AuthService, ExportService, environment } from 'shared-ui';
 import { CURRENT_USER, money, percent } from '../shared/analytics-common';
 import {
-  ReportFrequency, ReportModule, ReportPeriod, ReportSchedule, ReportStatus, SR_FORMATS, SR_STATUSES, SR_TODAY, StandardReport,
+  ReportFormat, ReportFrequency, ReportModule, ReportPeriod, ReportSchedule, ReportStatus, SR_STATUSES, SR_TODAY, StandardReport,
   defaultReportPeriod
 } from './standard-reports.data';
 import { WEEKDAYS, nextRun } from './standard-reports.util';
@@ -62,6 +62,51 @@ export interface ScheduleStandardReportRequest {
   time: string;
   format: string;
   recipients: string[];
+}
+
+/** GET {reportAnalyticsApiUrl}api/standard-reports/schedule-options (StandardReportScheduleOptionsResponse). */
+export interface StandardReportScheduleOptionsDto {
+  frequencies: string[];
+  weekDays: string[];
+  monthDays: number[];
+  /** xlsx, csv, pdf */
+  formats: string[];
+}
+
+/** Schedule dialog choices from schedule-options, as the dialog shows them. */
+export interface ScheduleOptions {
+  frequencies: ReportFrequency[];
+  /** Week day names (Monday first) */
+  weekDays: string[];
+  monthDays: number[];
+  formats: ReportFormat[];
+}
+
+/** POST …/{reportId}/schedule/send-now (StandardReportSendResponse). */
+export interface StandardReportSendResponse {
+  sent: boolean;
+  error: string | null;
+  fileName: string | null;
+  recordCount: number;
+  periodStart: string;
+  periodEnd: string;
+  recipients: string[];
+}
+
+/** The API's schedule format (xlsx / csv / pdf, "excel" too) as the dialog's label. */
+export function scheduleFormat(value: string): ReportFormat | null {
+  switch (value.trim().toLowerCase()) {
+    case 'xlsx':
+    case 'xls':
+    case 'excel':
+      return 'Excel';
+    case 'csv':
+      return 'CSV';
+    case 'pdf':
+      return 'PDF';
+    default:
+      return null;
+  }
 }
 
 /** What the "New report" dialog collects. Dates are wall-clock 'YYYY-MM-DD' / 'YYYY-MM-DDTHH:mm'. */
@@ -289,6 +334,29 @@ export class StandardReportsService {
     );
   }
 
+  private scheduleOptionsCache: ScheduleOptions | null = null;
+
+  /** GET /api/standard-reports/schedule-options: the frequencies, week days, month days and formats a schedule accepts (cached). */
+  scheduleOptions(): Observable<ScheduleOptions> {
+    if (this.scheduleOptionsCache) return of(this.scheduleOptionsCache);
+    return this.http.get<StandardReportScheduleOptionsDto>(`${this.apiUrl}/schedule-options`).pipe(
+      map((o) => ({
+        frequencies: (o.frequencies ?? [])
+          .map((f): ReportFrequency | undefined => SCHEDULE_FREQUENCIES.find((x) => x.toLowerCase() === String(f).toLowerCase()))
+          .filter((f): f is ReportFrequency => !!f),
+        weekDays: (o.weekDays ?? []).filter((d) => WEEKDAYS.some((w) => w.toLowerCase() === String(d).toLowerCase())),
+        monthDays: (o.monthDays ?? []).filter((d) => Number.isInteger(d)),
+        formats: (o.formats ?? []).map(scheduleFormat).filter((f): f is ReportFormat => !!f)
+      })),
+      tap((o) => (this.scheduleOptionsCache = o))
+    );
+  }
+
+  /** POST /api/standard-reports/{reportId}/schedule/send-now: generates the report and emails it to the schedule's recipients now. */
+  sendNow(report: StandardReport): Observable<StandardReportSendResponse> {
+    return this.http.post<StandardReportSendResponse>(`${this.apiUrl}/${encodeURIComponent(report.id)}/schedule/send-now`, {});
+  }
+
   /** PUT /api/standard-reports/{id}: saves the edited definition. */
   edit(report: StandardReport, form: NewStandardReport): Observable<StandardReport> {
     const { createdBy: _c, tenantId: _t, clientId: _cl, ...body } = this.toRequest(form);
@@ -437,9 +505,9 @@ export class StandardReportsService {
       day = i >= 0 && i <= 6 ? i : 1;
     } else if (frequency !== 'Daily') {
       const n = Number(first);
-      day = Number.isInteger(n) && n >= 1 && n <= 28 ? n : 1;
+      day = Number.isInteger(n) && n >= 1 && n <= 31 ? n : 1;
     }
-    const format = SR_FORMATS.find((f) => f.toLowerCase() === str(src, 'format').toLowerCase()) ?? 'PDF';
+    const format = scheduleFormat(str(src, 'format')) ?? 'PDF';
     return { frequency, day, time, recipients, format };
   }
 

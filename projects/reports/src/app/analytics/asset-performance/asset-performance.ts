@@ -14,7 +14,8 @@ import { RaAsset } from './kit/asset-universe';
 import { RaInsight, RaInsightCard, RaKpiCard } from './kit/ra-cards';
 import { RaActionAsset, RaActionDialog, RaActionForm, RaDetailDialog, RaExpandDialog, RaRecords, RaRecordsDialog, RaSaveViewDialog } from './kit/ra-dialogs';
 import { RaMenu } from './kit/ra-menu';
-import { SavedView, ScopedAnalyticsPage, SortDir, sortRows } from './kit/scoped-page';
+import { ScopedAnalyticsPage, SortDir, sortRows } from './kit/scoped-page';
+import { RaSavedViews } from '../shared/saved-views';
 import {
   ApAssetDto, ApAssetRow, ApFiltersDto, ApInsightDto, ApLocationRow, ApOverviewDto, AssetPerformanceView, emptyAssetPerformance, insightAsset,
   mapAssetPerformance, toRaAsset
@@ -36,7 +37,7 @@ const INSIGHT_TONES: Record<string, RaInsight['tone']> = { critical: 'red', warn
   selector: 'app-ra-asset-performance',
   imports: [
     FormsModule, RouterLink, NgTemplateOutlet, LucideAngularModule, CartesianChart, HBarChart, RaMenu, RaKpiCard, RaInsightCard,
-    RaRecordsDialog, RaDetailDialog, RaActionDialog, RaSaveViewDialog, RaExpandDialog
+    RaRecordsDialog, RaDetailDialog, RaActionDialog, RaSaveViewDialog, RaExpandDialog, RaSavedViews
   , ExportMenu],
   templateUrl: './asset-performance.html',
   styleUrls: ['../shared/analytics-page.css', './kit/ra-page.css', './asset-performance.css']
@@ -58,7 +59,6 @@ export class AssetPerformancePage extends ScopedAnalyticsPage {
   insights: RaInsight[] = [];
   /** Technicians a work order can be assigned to */
   assignees: string[] = [];
-  currentView = '';
   assetSort: AssetSortKey = 'health';
   assetDir: SortDir = -1;
   locationSort: LocationSortKey = 'health';
@@ -158,16 +158,6 @@ export class AssetPerformancePage extends ScopedAnalyticsPage {
       else if (a === 'create_work_order' && i.assets.length) actions.push({ id: `${id}-wo`, label: 'Create work order', primary: true });
     }
     return { id, tone: i.count ? INSIGHT_TONES[i.severity] ?? 'blue' : 'green', icon, title: i.title, text: i.message, actions: i.count || id === 'utilization' ? actions : [] };
-  }
-
-  // ----- Saved views -----
-  override confirmSaveView(name: string): void {
-    super.confirmSaveView(name);
-    this.currentView = name;
-  }
-
-  protected override viewSaveFailed(view: SavedView): void {
-    if (this.currentView === view.name) this.currentView = '';
   }
 
   // ----- Tables -----

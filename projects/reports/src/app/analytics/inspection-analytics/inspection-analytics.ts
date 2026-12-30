@@ -11,6 +11,7 @@ import {
   AnalyticsApiService, AnalyticsGroup, AnalyticsQuery, KpiDto, apiMessage, filterValue, optionLabels, periodQuery, previousQuery, viewDates
 } from '../shared/analytics-api.service';
 import { LivePage } from '../shared/live-page';
+import { RaSavedViews, applyViewFilters } from '../shared/saved-views';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, GaugeChart, RA_COLORS } from '../shared/charts';
 import {
   ActionPlan, DetailField, RaActionPlanDialog, RaDetailDialog, RaKpiCard, RaListDialog, RaSaveViewDialog, RaWidget
@@ -80,7 +81,7 @@ const INSIGHT_CARDS: Record<string, { icon: LucideIconData; primary: Insight['pr
   selector: 'app-ra-inspection-analytics',
   imports: [
     FormsModule, RouterLink, LucideAngularModule, CartesianChart, DonutChart, GaugeChart, RaWidget, RaKpiCard, RaListDialog,
-    RaDetailDialog, RaActionPlanDialog, RaSaveViewDialog, InspectionFindingsTable, InspectorTable
+    RaDetailDialog, RaActionPlanDialog, RaSaveViewDialog, InspectionFindingsTable, InspectorTable, RaSavedViews
   , ExportMenu],
   templateUrl: './inspection-analytics.html',
   styleUrls: ['../shared/analytics-page.css', './inspection-analytics.css']
@@ -88,6 +89,8 @@ const INSIGHT_CARDS: Record<string, { icon: LucideIconData; primary: Insight['pr
 export class InspectionAnalyticsPage extends AnalyticsPage {
   private readonly api = inject(AnalyticsApiService);
   private readonly live = new LivePage<unknown>(this.api, GROUP, this, 'inspection analytics');
+  /** View dropdown: the built-in view and the user's saved views */
+  readonly savedViews = this.live.views;
   readonly icons = { ArrowUp, Bookmark, GitCompareArrows, RefreshCw, Upload };
   categories = ['All categories'];
   types = [ALL_INSPECTION_TYPES];
@@ -282,10 +285,13 @@ export class InspectionAnalyticsPage extends AnalyticsPage {
       inspector: filterValue(this.inspector) ?? null,
       ...viewDates(this.period)
     };
-    this.api.createView(GROUP, name, filters).subscribe({
-      next: () => this.saveView(name),
-      error: (err) => this.notify(apiMessage(err, 'Could not save the view.'))
-    });
+    this.savedViews.create(name, filters, () => this.saveView(name));
+  }
+
+  /** A view picked in the View dropdown: its period and filters (inspectionType is the Type filter), then a reload. */
+  applySavedView(filters: Record<string, string>): void {
+    applyViewFilters(this, filters, { inspectionType: 'type' });
+    this.apply();
   }
 
   // ===== KPI cards =====

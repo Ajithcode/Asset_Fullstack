@@ -9,6 +9,7 @@ import {
   AnalyticsApiService, AnalyticsGroup, PageData, PageFiltersDto, filterValue, kpiFigure, optionLabels, orDash, periodQuery
 } from '../shared/analytics-api.service';
 import { LivePage } from '../shared/live-page';
+import { RaSavedViews, applyViewFilters } from '../shared/saved-views';
 import { AnalyticsPage, LIVE, exportTable, percent, tablesRequest, isExportAction, withExportFormat, formatOfAction } from '../shared/analytics-common';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, GaugeChart, RA_COLORS } from '../shared/charts';
 import {
@@ -73,7 +74,7 @@ const EXPIRY_HEADER = ['ID', 'Item', 'Type', 'Regulation', 'Location', 'Expires'
   selector: 'app-ra-compliance-analytics',
   imports: [
     FormsModule, RouterLink, LucideAngularModule, CartesianChart, DonutChart, GaugeChart, RaWidget, RaKpiCard, RaListDialog,
-    RaDetailDialog, RaActionPlanDialog, RaSaveViewDialog, ComplianceFindingsTable, ComplianceLocationTable
+    RaDetailDialog, RaActionPlanDialog, RaSaveViewDialog, ComplianceFindingsTable, ComplianceLocationTable, RaSavedViews
   , ExportMenu],
   templateUrl: './compliance-analytics.html',
   styleUrls: ['../shared/analytics-page.css', './compliance-analytics.css']
@@ -81,6 +82,8 @@ const EXPIRY_HEADER = ['ID', 'Item', 'Type', 'Regulation', 'Location', 'Expires'
 export class ComplianceAnalyticsPage extends AnalyticsPage {
   private readonly api = inject(AnalyticsApiService);
   private readonly live = LIVE ? new LivePage<ComplianceViewDto>(this.api, GROUP, this, 'compliance analytics') : null;
+  /** View dropdown: the built-in view and the user's saved views (api mode only) */
+  readonly savedViews = this.live?.views ?? null;
   private data: PageData<ComplianceViewDto> | null = null;
   readonly icons = { Bookmark, GitCompareArrows, RefreshCw, Upload };
   readonly areas = AREA_OPTIONS;
@@ -305,6 +308,12 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
     tablesRequest({ title: 'Compliance Analytics', fileBase: 'compliance-analytics-open-findings', filters: this.exportFilters() }, () =>
       exportTable('compliance-analytics-open-findings', FINDING_HEADER, this.findingRows(this.view.findings))
     );
+
+  /** A view picked in the View dropdown: its period and filters, then a reload. */
+  applySavedView(filters: Record<string, string>): void {
+    applyViewFilters(this, filters);
+    this.apply();
+  }
 
   saveNamedView(name: string): void {
     if (this.live) {
