@@ -158,10 +158,50 @@ export interface HierarchyItemDto {
   assetRegistrationId?: string | null;
 }
 
+/** GET /api/locating/health: whether the Tracking service's MQTT bridge to the gateways is connected. */
+export interface LocatingHealthDto {
+  mqttConnected: boolean;
+}
+
+/**
+ * One row of GET /api/locating/tags/{tagid}/commands (LocateCommandStore, Mongo relaxed extended JSON):
+ * status sent -> accepted -> completed | failed | timeout. Dates arrive as ISO strings or {"$date": ...}.
+ */
+export interface LocateCommandDto {
+  reqId?: number | null;
+  command?: string | null;
+  tagid?: string | null;
+  gatewayid?: string | null;
+  status?: string | null;
+  code?: number | null;
+  error?: number | null;
+  gatewayMessage?: string | null;
+  sentAt?: string | { $date: string } | null;
+  completedAt?: string | { $date: string } | null;
+}
+
+/** A Mongo relaxed-JSON date ({"$date": "..."}) or a plain ISO string, as an ISO string. */
+export function locateDate(v: LocateCommandDto['sentAt']): string | null {
+  if (!v) return null;
+  return typeof v === 'string' ? v : (v.$date ?? null);
+}
+
 @Injectable({ providedIn: 'root' })
 export class RtlApi {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
+
+  /** GET /api/locating/health: is the MQTT bridge up, so LED / buzzer commands can reach a gateway. */
+  locatingHealth(): Observable<LocatingHealthDto> {
+    return this.http.get<LocatingHealthDto>(trackingUrl('locating/health')).pipe(catchError((e) => apiError(e, 'Could not check the gateway bridge.')));
+  }
+
+  /** GET /api/locating/tags/{tagid}/commands?limit=: the tag's latest LED / buzzer commands, newest first. */
+  locateCommands(tagId: string, limit = 5): Observable<LocateCommandDto[]> {
+    return this.http
+      .get<LocateCommandDto[]>(trackingUrl(`locating/tags/${encodeURIComponent(tagId)}/commands`), { params: { limit } })
+      .pipe(catchError((e) => apiError(e, 'Could not load the tag\'s recent commands.')));
+  }
 
   /** Asset Hierarchy items, flat (the same call as the Asset List sub-asset panel): one request for all assets. */
   hierarchy(): Observable<HierarchyItemDto[]> {

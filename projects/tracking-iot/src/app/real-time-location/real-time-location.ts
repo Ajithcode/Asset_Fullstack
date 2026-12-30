@@ -13,7 +13,7 @@ import {
 import { apiErrorMessage } from '../shared/tracking-api';
 import { AssetFocus, FloorPlanMap, LivePoint, MapFocus, PlanAsset } from '../geofence-alerts/floor-plan-map';
 import { FloorMapApiService, FloorOption, FloorPlanRef, GatewayFeed, PlanPlot, PlanZone } from '../geofence-alerts/floor-map-api.service';
-import { HierarchyItemDto, LiveMessage, LiveSnapshot, LiveTag, LiveTagsMessage, LocateMessage, LocateReply, LocateSocket, RtlApi, RtlAsset, RtlEventPage, RtlOverview, RtlTrail, TrailRange, TrailSegment } from './rtl-api';
+import { HierarchyItemDto, LiveMessage, LocateCommandDto, locateDate, LiveSnapshot, LiveTag, LiveTagsMessage, LocateMessage, LocateReply, LocateSocket, RtlApi, RtlAsset, RtlEventPage, RtlOverview, RtlTrail, TrailRange, TrailSegment } from './rtl-api';
 
 /** A sub asset of an asset (Asset Hierarchy child). */
 interface SubAsset { id: string; name: string; code: string; type: string }
@@ -815,6 +815,36 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     };
     this.ensureCtlSocket();
     this.ctlSock!.send({ type: 'subscribe', tagid: tag });
+    this.bridgeDown = false;
+    this.recentCommands = [];
+    this.api.locatingHealth().subscribe({ next: (h) => (this.bridgeDown = !h?.mqttConnected), error: () => (this.bridgeDown = false) });
+    this.loadCommands(tag);
+  }
+
+  /** Tracking's MQTT bridge to the gateways is down (GET /api/locating/health): commands cannot reach a gateway. */
+  bridgeDown = false;
+  /** The tag's latest LED / buzzer commands (GET /api/locating/tags/{tagid}/commands). */
+  recentCommands: { command: string; status: string; sentAt: string | null; gatewayId: string; message: string }[] = [];
+  recentCommandsError = '';
+
+  private loadCommands(tag: string): void {
+    this.recentCommandsError = '';
+    this.api.locateCommands(tag, 5).subscribe({
+      next: (rows) => {
+        if (this.ctl?.tagId !== tag) return;
+        this.recentCommands = (rows ?? []).map((r: LocateCommandDto) => ({
+          command: r.command ?? '',
+          status: r.status ?? '',
+          sentAt: locateDate(r.sentAt),
+          gatewayId: r.gatewayid ?? '',
+          message: r.gatewayMessage ?? '',
+        }));
+      },
+      error: (e: Error) => {
+        this.recentCommands = [];
+        this.recentCommandsError = e.message;
+      },
+    });
   }
 
   /** Back to the asset list (the socket stays open while a tag is signalling, so Turn off still works). */
@@ -1007,6 +1037,7 @@ export class RealTimeLocation implements OnInit, OnDestroy {
       case 'commandStatus': {
         const done = m.status !== 'accepted';
         if (done) clearTimeout(this.ctlWaitTimer);
+        if (done && c) this.loadCommands(c.tagId);
         if (c) {
           if (done) c.busy = false;
           const txt = m.message ?? m.status ?? '';
