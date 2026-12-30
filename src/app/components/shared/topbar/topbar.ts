@@ -364,7 +364,8 @@ export class Topbar {
     this.notificationService.markRead(notification.id);
     this.isNotificationsOpen = false;
     this.notificationsFlyoutPosition = null;
-    this.router.navigateByUrl(notification.link);
+    // Inbox notifications without a link (Notifications service) only get marked read
+    if (notification.link) this.router.navigateByUrl(notification.link);
   }
 
   markAllNotificationsRead(): void {

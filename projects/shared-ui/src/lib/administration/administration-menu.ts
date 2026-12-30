@@ -37,6 +37,7 @@ export const ADMINISTRATION_MENU: AdminModule[] = [
   { label: 'Module Access', slug: 'module-access', description: 'Turn modules on or off for roles and sites.' },
   { label: 'Workflow Builder', slug: 'workflow-builder', description: 'Design approval and process workflows.' },
   { label: 'Notification Templates', slug: 'notification-templates', description: 'Email, SMS and in-app message templates.' },
+  { label: 'Notification Rules', slug: 'notification-rules', description: 'Who is notified about which events, in-app or by email.' },
   { label: 'Numbering Sequence', slug: 'numbering-sequence', description: 'Prefixes and running numbers for records.' },
   { label: 'Checklist Templates', slug: 'checklist-templates', description: 'Reusable checklists for inspections and tasks.' },
   { label: 'System Configuration', slug: 'system-configuration', description: 'General system settings and defaults.' },
