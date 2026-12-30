@@ -412,8 +412,8 @@ export class Dashboard {
 
   /**
    * GET api/asset-dashboard/location-updates?days=&siteId=&assetType=&status=
-   * Returns totals per tag for the last `days` days (no per-day split); the IoT Events Timeline derives daily
-   * counts from several windows, see dailyLocationUpdates() in iot-overview-data.ts.
+   * Returns totals per tag for the last `days` days (no per-day split): moves
+   * counts per tag (used by the widgets page Top Active Assets).
    */
   getLocationUpdates(days: number, filters: { siteId?: string; assetType?: string; status?: string } = {}): Observable<LocationUpdates> {
     let params = new HttpParams().set('days', days);

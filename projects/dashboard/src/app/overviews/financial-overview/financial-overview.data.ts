@@ -14,6 +14,11 @@ interface AssetRow {
   assetId: string | null; assetTag: string | null; assetName: string | null; category: string | null; site: string | null; budget: number | null; actual: number | null;
   overBudgetPercent: number | null; purchaseDate: string | null; lifeYears: number | null; endOfLife: string | null; netBookValue: number | null;
 }
+/** Rows of /costs (FinancialCostRow) */
+interface CostRow {
+  category: string; id: string; reference: string | null; title: string | null; date: string; amount: number; assetId: string | null; assetTag: string | null;
+  assetName: string | null; site: string | null;
+}
 /** Rows of /disposals (FinancialDisposalRow) */
 interface DisposalRow {
   id: string; requestNumber: string | null; title: string | null; status: string; requestedAt: string | null; expectedAt: string | null; assets: number;
@@ -81,6 +86,13 @@ export function buildFinancialOverview(d: FinancialOverviewDto | null, ctx: OvCt
       columns: [{ label: 'Request No.' }, { label: 'Title' }, { label: 'Status', align: 'center' }, { label: 'Requested' }, { label: 'Expected' }, { label: 'Assets', align: 'right' }, { label: 'Book Value', align: 'right' }],
       row: (r: DisposalRow) => [r.requestNumber ?? r.id, r.title ?? DASH, { text: r.status, status: 'amber' as const }, day(r.requestedAt), day(r.expectedAt), num(r.assets), money(r.bookValue, r.currency ?? cur)],
     });
+  /** The cost records behind the figures: /costs?view=all (or one category key) */
+  const openCosts = (view = 'all', name = 'All Categories') =>
+    ctx.list({
+      title: `Costs – ${name}`, path: 'costs', params: { view },
+      columns: [{ label: 'Date' }, { label: 'Category' }, { label: 'Reference' }, { label: 'Title' }, { label: 'Asset' }, { label: 'Site' }, { label: 'Amount', align: 'right' }],
+      row: (r: CostRow) => [day(r.date), r.category ?? DASH, r.reference ?? r.id, r.title ?? DASH, assetText(r.assetName, r.assetTag), r.site ?? DASH, money(r.amount, cur)],
+    });
   /** Alert key → its list: over-budget (and savings, its money) and end-of-life open /assets, disposals opens /disposals */
   const openAlert = (key: string): (() => void) | undefined =>
     key === 'over-budget' || key === 'savings' ? () => openAssets('over-budget')
@@ -104,7 +116,7 @@ export function buildFinancialOverview(d: FinancialOverviewDto | null, ctx: OvCt
     ],
     panels: [
       {
-        title: `Cost by Category (${period})`, icon: Database, span: 4,
+        title: `Cost by Category (${period})`, icon: Database, span: 4, viewAll: true, onViewAll: () => openCosts(),
         widgets: [{
           kind: 'donut', center: money(cats?.total ?? 0, cur), centerLabel: 'Total Cost',
           slices: (cats?.items ?? []).map((s) => ({ name: s.name, value: s.amount, tone: CATEGORY_TONES[s.key] ?? 'grey', text: money(s.amount, cur), pct: share(s.percent) })),

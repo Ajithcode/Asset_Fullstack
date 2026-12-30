@@ -1,6 +1,6 @@
 import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, NgZone, OnDestroy, ViewChild, effect, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription, catchError, forkJoin, map, of, switchMap } from 'rxjs';
+import { Subscription, catchError, forkJoin, map, of } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
@@ -49,13 +49,14 @@ import {
   Wrench,
 } from 'lucide-angular';
 import { AGE_COLORS, CATEGORIES, HEALTH_COLORS, HealthBand, PortfolioStatus, STATUSES, STATUS_COLORS, isoDate } from './asset-overview-data';
+import {
+  ASSET_PAGE_MAX, AssetOverviewApi, AssetOverviewFilters, AssetOverviewInsight, AssetOverviewQuery, AssetOverviewResponse, AssetOverviewRow, saveBlob,
+} from './asset-overview-api';
 import { DrillDialog } from '../shared/drill-dialog/drill-dialog';
 import { Drill, DrillColumn, DrillRow, pct } from '../shared/drill-dialog/drill';
-import { AssetQuickView, QuickViewAsset, qvDate, qvDateTime, statusKey } from '../shared/asset-quick-view/quick-view';
-import {
-  AssetAging, AssetDashboardCategories, AssetDashboardKpis, AssetPerformanceSummary, AssetStatusCounts, AssetTypeOption, ConnectedAssetDetail, Dashboard,
-  HealthScores, InsightAsset, InsightAssetList, InsightEndpoint, LocationUpdateTag, LocationUpdates, MaintenanceDue, MaintenanceDueAsset, SiteOption, TopSite,
-} from '../services/dashboard/dashboard';
+import { QuickViewAsset, qvDate, qvDateTime, statusKey } from '../shared/asset-quick-view/quick-view';
+import { OverviewQuickView } from '../shared/asset-quick-view/overview-quick-view';
+import { AssetAging, Dashboard, LocationUpdateTag, LocationUpdates } from '../services/dashboard/dashboard';
 import { DateScopeService, SiteScopeService, drift } from 'shared-ui';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../../../src/environments/environment';
@@ -75,7 +76,7 @@ interface TagDetail {
   mappedAssets: { assetRegistrationId: string; assetTag: string | null; assetName: string | null; locationPath: string | null }[];
 }
 
-/** KPI window: "Last 30 days" for api/asset-performance/summary (vs. previous 30 days) and days=30 for api/asset-dashboard/kpis. */
+/** The Dashboard service compares every KPI with 30 days before. */
 const KPI_DAYS = 30;
 
 type KpiKind = 'total' | 'active' | 'maintenance' | 'critical' | 'health';
@@ -86,23 +87,34 @@ type Source<T> = T | null | 'error';
 type Insight = '' | 'critical' | 'maintenance' | 'owner' | 'documents';
 type QuickTab = 'overview' | 'location' | 'maintenance' | 'financial' | 'documents';
 
-/** A site on "Asset Distribution by Site": counts from GET api/asset-dashboard/locations, movement from
- * GET api/asset-dashboard/location-updates?siteId=, position from the master-data site (null when it has none). */
+/** The /assets `insight` value of each Quick Insight. */
+const INSIGHT_API: Record<Exclude<Insight, ''>, AssetOverviewInsight> = {
+  critical: 'critical', maintenance: 'due-maintenance', owner: 'without-custodian', documents: 'without-documents',
+};
+
+/** "As of" choices: days before today (the API takes asOf as a day). */
+const AS_OF: { days: number; label: string }[] = [
+  { days: 0, label: 'As of Today' }, { days: 30, label: '30 Days Ago' }, { days: 90, label: '90 Days Ago' },
+];
+
+/** A site on "Asset Distribution by Site": counts and position from the Dashboard service; movement from
+ * GET api/asset-dashboard/location-updates?siteId= (Asset service; not part of the dashboard response). */
 interface SiteMapRow {
+  /** Site id, or "unassigned" for assets without a site. */
   siteId: string;
   name: string;
   lat: number | null;
   lng: number | null;
   totalAssets: number;
   onlinePercent: number;
-  /** Location updates in the last KPI_DAYS days. */
-  updates: number;
+  /** Location updates in the last KPI_DAYS days; null until loaded. */
+  updates: number | null;
   tags: LocationUpdateTag[];
   /** Which side of the pin the card sits on. */
   card: 'left' | 'right';
 }
 
-/** A row of the assets table: an asset from one of the Quick Insights APIs. */
+/** A row of the assets table. */
 interface TableRow {
   id: string;
   tag: string;
@@ -111,7 +123,7 @@ interface TableRow {
   site: string | null;
   criticality: string | null;
   status: string | null;
-  /** Due date (due-for-maintenance list only). */
+  /** Maintenance due date (due-for-maintenance list only). */
   due: string | null;
   open: () => Drill;
 }
@@ -132,6 +144,7 @@ function centre(points: ([number, number] | null)[]): [number, number] | null {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Default "due for maintenance" window, until the API says its own (insights.dueDays). */
 const DUE_DAYS = 30;
 // Aging chart geometry (SVG user units); the width follows the card's width (1 unit = 1px)
 const AW = 230;
@@ -140,6 +153,8 @@ const AH = 210;
 const AP = { l: 36, r: 6, t: 22, b: 8 };
 const HEALTH_BANDS: HealthBand[] = ['Healthy', 'Warning', 'Critical', 'Unknown'];
 const CRIT_PILLS: Record<string, string> = { Critical: '#dc2626', High: '#f59e0b', Medium: '#2563eb', Low: '#16a34a' };
+const TABLE_PAGE = 8;
+const TABLE_TOP = 5;
 
 @Component({
   selector: 'app-asset-overview',
@@ -161,19 +176,17 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
   private readonly statusIconMap: Record<string, typeof Factory> = {
     Active: CirclePlay, Idle: CirclePause, 'In Transit': Truck, 'Under Maintenance': Wrench, Retired: Archive, Disposed: Trash2,
   };
-  /** "Site" dropdown, from GET api/master-data/sites?clientId=. */
-  sites: string[] = [];
-  /** Master-data sites, to turn the Site dropdown's name into the site id the dashboard APIs filter by. */
-  private masterSites: SiteOption[] = [];
-  /** Rows of GET api/master-data/asset-types behind the "Asset Type" dropdown. */
-  private assetTypes: AssetTypeOption[] = [];
-  readonly healthColors = HEALTH_COLORS;
+  readonly healthColors: Partial<Record<string, string>> = HEALTH_COLORS;
   aw = AW;
   readonly ah = AH;
   readonly ap = AP;
 
   // Filters
   asOfOpen = false;
+  readonly asOfChoices = AS_OF;
+  /** Days before today the figures are for (0 = today). */
+  asOfDays = 0;
+  /** Site id ('' = all, "unassigned" = assets without a site). */
   site = '';
   category = '';
   type = '';
@@ -185,15 +198,13 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
   insight: Insight = '';
   showAllRows = false;
   rowPage = 0;
-  readonly rowPageSize = 8;
+  readonly rowPageSize = TABLE_PAGE;
   showAllSites = false;
   quickTab: QuickTab = 'overview';
   menuOpen = '';
   /** Drill-down popup for the clicked widget element. */
   drill: Drill | null = null;
-
-  /** Registered assets (from GET api/asset-dashboard/statuses) that pass the filters; rebuilt by apply(). */
-  assets: InsightAsset[] = [];
+  exporting = false;
 
   @ViewChild('mapEl') private mapEl?: ElementRef<HTMLDivElement>;
   @ViewChild('agingEl') private agingEl?: ElementRef<HTMLDivElement>;
@@ -204,57 +215,42 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly zone = inject(NgZone);
   private readonly today = new Date();
+  private readonly api = inject(AssetOverviewApi);
+  /** Asset service calls for what the dashboard response does not carry: per-site location updates, assets per age band. */
   private readonly dashboardApi = inject(Dashboard);
   private readonly destroyRef = inject(DestroyRef);
-  /** Asset Quick View: registered assets from GET api/asset-registrations, one at a time. */
-  readonly qv = new AssetQuickView(this.dashboardApi, this.destroyRef);
+  /** Asset Quick View: GET api/dashboards/asset-overview/quick-view, one asset of the filtered list at a time. */
+  readonly qv = new OverviewQuickView(this.api, this.destroyRef);
   readonly statusKey = statusKey;
   readonly qvDate = qvDate;
   readonly qvDateTime = qvDateTime;
 
   readonly kpiDays = KPI_DAYS;
-  readonly dueDays = DUE_DAYS;
-  // Each widget's source; null until it answers and 'error' when it failed.
-  /** Total / Active / Under Maintenance and the asset list behind the filters and "Asset Status Overview": GET api/asset-dashboard/statuses (Asset service). */
-  statusData: Source<AssetStatusCounts> = null;
-  /** Total Assets change and Avg Asset Health Score: GET api/asset-performance/summary?datePreset=Last 30 days (Report Analytics). */
-  performance: Source<AssetPerformanceSummary> = null;
-  /** GET api/asset-dashboard/kpis: only its connected assets are used here (Quick View connectivity). */
-  kpiData: AssetDashboardKpis | null = null;
-  /** "Asset Portfolio by Category" from GET api/asset-dashboard/categories. */
-  categoryData: Source<AssetDashboardCategories> = null;
-  /** Quick Insights lists from the API, by insight; missing until loaded. */
-  insightData: Partial<Record<Insight, InsightAssetList>> = {};
-  /** Insight lists whose API call failed. */
-  insightFailed = new Set<Insight>();
-  /** "Asset Health Distribution": GET api/asset-dashboard/health-scores?siteId=&assetType=. */
-  healthData: Source<HealthScores> = null;
-  private healthSub?: Subscription;
-  /** "Asset Lifecycle Aging": GET api/asset-dashboard/aging. */
-  agingData: Source<AssetAging> = null;
-  /** Quick Insights "due for maintenance": GET api/asset-dashboard/assets-due-maintenance?days=30. */
-  dueData: Source<MaintenanceDue> = null;
-  /** "Asset Distribution by Site", one row per site the dashboard API knows. */
+  /** Site, Category, Asset Type and Status options: GET api/dashboards/asset-overview/filters. */
+  filterData: AssetOverviewFilters | null = null;
+  /** Every widget: GET api/dashboards/asset-overview. */
+  overview: Source<AssetOverviewResponse> = null;
+  private overviewSub?: Subscription;
+
+  /** The assets table: the default Critical Assets top 5 come with the overview, every other page from GET …/asset-overview/assets. */
+  tableItems: AssetOverviewRow[] = [];
+  tableTotal = 0;
+  tableState: KpiState = 'loading';
+  private tableSub?: Subscription;
+
+  /** "Asset Distribution by Site". */
   siteRows: SiteMapRow[] = [];
-  sitesLoading = false;
   readonly siteDays = KPI_DAYS;
-  private siteSub?: Subscription;
-  /** Asset type the site rows were fetched for; null before the first fetch. */
-  private siteMapType: string | null = null;
-  /** Site + type the health donut was fetched for; null before the first fetch. */
-  private healthKey: string | null = null;
+  /** Location updates per site + asset type, fetched once. */
+  private updates = new Map<string, LocationUpdates | null>();
+  private updatesSub?: Subscription;
+  /** Assets per age band (GET api/asset-dashboard/aging), fetched the first time a band is opened. */
+  private agingAssets: AssetAging | null = null;
 
   constructor() {
-    this.loadKpiSources();
-    this.loadConnected();
     this.loadFilterOptions();
-    this.loadCategories();
-    this.loadInsights();
-    this.loadAging();
-    this.loadMaintenanceDue();
-    this.qv.load();
-    this.apply();
-    // the Dashboard service answers for the header's site and date range: refetch every widget when they change
+    this.reload();
+    // the header's site narrows the Site dropdown: refetch every widget when it or the date range changes
     let first = true;
     effect(() => {
       this.siteScope.selected();
@@ -264,25 +260,17 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
         return;
       }
       untracked(() => {
-        if (this.site && !this.siteScope.matches(this.site)) this.site = '';
-        // force the site map and health donut to refetch on the next apply()
-        this.siteMapType = null;
-        this.healthKey = null;
-        this.loadConnected();
-        this.loadCategories();
-        this.loadInsights();
-        this.loadAging();
-        this.loadMaintenanceDue();
-        this.loadKpiSources();
-        this.apply();
-        this.qv.load(this.qv.asset?.registrationId);
+        if (this.site && !this.siteOptions.some((s) => s.id === this.site)) this.site = '';
+        this.updates.clear();
+        this.agingAssets = null;
+        this.reload();
       });
     });
   }
 
   /** Site chosen in the header */
   private readonly siteScope = inject(SiteScopeService);
-  /** Date range chosen in the header (limits the site map's location updates) */
+  /** Date range chosen in the header */
   private readonly dateScope = inject(DateScopeService);
 
   ngAfterViewInit(): void {
@@ -298,34 +286,51 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
 
   // ===== Filters =====
 
-  /** Only "today" exists: no API keeps the portfolio's history, so the earlier dates are disabled in the menu. */
-  readonly asOfLabel = 'As of Today';
-
-  /** Site dropdown: master-data sites plus any site the registered assets are mapped to, within the header's site. */
-  get siteOptions(): string[] {
-    const names = [...this.sites, ...this.portfolio.map((a) => a.siteName ?? '')].filter((n) => !!n && this.siteScope.matches(n));
-    return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+  get asOfLabel(): string {
+    return AS_OF.find((a) => a.days === this.asOfDays)?.label ?? AS_OF[0].label;
   }
 
-  /** Category dropdown: the categories the API counted plus those of the master-data asset types. */
+  pickAsOf(days: number): void {
+    this.asOfOpen = false;
+    if (days === this.asOfDays) return;
+    this.asOfDays = days;
+    this.apply();
+  }
+
+  /** The filters as the API's query (AssetOverviewQuery). */
+  private get query(): AssetOverviewQuery {
+    const asOf = this.asOfDays ? isoDate(new Date(this.today.getTime() - this.asOfDays * 86_400_000)) : undefined;
+    return { asOf, siteId: this.site || undefined, category: this.category || undefined, assetType: this.type || undefined, status: this.status || undefined };
+  }
+
+  /** Site dropdown: the API's sites within the header's site. */
+  get siteOptions(): { id: string; name: string }[] {
+    return (this.filterData?.sites ?? []).filter((s) => this.siteScope.matches(s.name)).map((s) => ({ id: s.id, name: s.name }));
+  }
+
+  siteName(id: string): string {
+    return this.filterData?.sites.find((s) => s.id === id)?.name ?? this.siteRows.find((s) => s.siteId === id)?.name ?? id;
+  }
+
+  /** Category dropdown, from the API. */
   get categories(): string[] {
-    const names = [
-      ...(this.ok(this.categoryData)?.categories ?? []).map((c) => c.category),
-      ...this.assetTypes.map((t) => t.category?.name ?? ''),
-    ].filter(Boolean);
-    return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+    return (this.filterData?.categories ?? []).map((c) => c.name);
   }
 
-  /** Types offered in the dropdown: the API types of the chosen category, or all when none belong to it. */
+  /** Asset Type dropdown: the API's types of the chosen category (all when none is chosen). */
   get types(): string[] {
-    const inCategory = this.assetTypes.filter((t) => t.category?.name === this.category);
-    const list = this.category && inCategory.length ? inCategory : this.assetTypes;
-    return [...new Set(list.map((t) => t.assetTypeName))].sort((a, b) => a.localeCompare(b));
+    const list = (this.filterData?.assetTypes ?? []).filter((t) => !this.category || this.same(t.category, this.category));
+    return [...new Set(list.map((t) => t.name))].sort((a, b) => a.localeCompare(b));
   }
 
-  /** Statuses for the dropdown and "Asset Status Overview": the standard ones plus any other status the API returned. */
+  /** Status dropdown, from the API. */
+  get statusOptions(): string[] {
+    return (this.filterData?.statuses ?? []).map((s) => s.name);
+  }
+
+  /** "Asset Status Overview": the standard statuses plus any other the API counted. */
   get statuses(): string[] {
-    const extra = (this.ok(this.statusData)?.statuses ?? []).map((s) => s.status).filter((s) => !STATUSES.some((x) => this.same(x, s)));
+    const extra = (this.ok(this.overview)?.statuses ?? []).map((s) => s.name).filter((s) => !STATUSES.some((x) => this.same(x, s)));
     return [...STATUSES, ...new Set(extra)];
   }
 
@@ -334,49 +339,24 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.apply();
   }
 
+  /** Reloads every widget for the filters. */
   apply(): void {
-    this.assets = this.portfolio.filter((a) => this.inScope(a));
     this.rowPage = 0;
-    // location-updates filters by asset type; site / category / status only highlight on the map
-    if (this.siteMapType !== this.type) {
-      this.siteMapType = this.type;
-      this.loadSiteMap();
-    }
-    const healthKey = `${this.site}|${this.type}`;
-    if (this.healthKey !== healthKey) {
-      this.healthKey = healthKey;
-      this.loadHealth();
-    }
-    this.drawSites();
+    this.reload();
   }
 
-  /** Every registered asset, from GET api/asset-dashboard/statuses (empty until it loads). */
-  private get portfolio(): InsightAsset[] {
-    return (this.ok(this.statusData)?.statuses ?? []).flatMap((s) => s.assets ?? []);
-  }
-
-  private inScope(a: { siteName: string | null; category: string | null; assetType?: string | null; assetStatus: string | null }): boolean {
-    const eq = (v: string | null | undefined, f: string) => !f || this.same(v ?? '', f);
-    return eq(a.siteName, this.site) && eq(a.category, this.category) && eq(a.assetType, this.type) && eq(a.assetStatus, this.status);
-  }
-
-  /** Ids of the assets passing the filters; null when no filter is set or the asset list has not loaded (lists are then shown whole). */
-  private get scopeIds(): Set<string> | null {
-    if (!this.filtered || !this.ok(this.statusData)) return null;
-    return new Set(this.assets.map((a) => a.assetRegistrationId));
-  }
-
-  private inScopeId(id: string): boolean {
-    const ids = this.scopeIds;
-    return !ids || ids.has(id);
+  private reload(): void {
+    this.loadOverview();
+    this.qv.load(this.query);
+    if (this.insight || this.showAllRows) this.loadTable();
   }
 
   get filtered(): boolean {
-    return !!(this.site || this.category || this.type || this.status);
+    return !!(this.site || this.category || this.type || this.status || this.asOfDays);
   }
 
-  private same(a: string, b: string): boolean {
-    return a.trim().toLowerCase() === b.trim().toLowerCase();
+  private same(a: string | null | undefined, b: string): boolean {
+    return (a ?? '').trim().toLowerCase() === b.trim().toLowerCase();
   }
 
   /** The value of a loaded source, or null while loading / on error. */
@@ -386,156 +366,68 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
 
   // ===== Loading =====
 
-  /** Fills the Site and Asset Type dropdowns from master data (active, non-deleted rows). */
+  /** GET api/dashboards/asset-overview/filters: the dropdowns' options. */
   loadFilterOptions(): void {
-    const live = <T extends { status: string; isDeleted: boolean }>(rows: T[] | null) => (rows ?? []).filter((r) => !r.isDeleted && r.status !== 'Inactive');
-    this.dashboardApi
-      .getSites()
+    this.api
+      .filters()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({ next: (res) => (this.filterData = res), error: () => (this.filterData = { sites: [], categories: [], assetTypes: [], statuses: [] }) });
+  }
+
+  /** GET api/dashboards/asset-overview: every widget for the filters. */
+  private loadOverview(): void {
+    this.overviewSub?.unsubscribe();
+    this.overview = null;
+    this.overviewSub = this.api
+      .overview(this.query)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          this.masterSites = live(res);
-          this.sites = [...new Set(this.masterSites.map((s) => s.siteName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+          this.overview = res;
+          this.buildSites(res);
+          if (!this.insight && !this.showAllRows) this.loadTable();
         },
-        error: () => (this.sites = []),
-      });
-    this.dashboardApi
-      .getAssetTypes()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (res) => (this.assetTypes = live(res).filter((t) => !!t.assetTypeName)),
-        error: () => (this.assetTypes = []),
-      });
-  }
-
-  /** Fetches the Quick Insights lists: critical assets, assets without custodian, assets without documents. */
-  loadInsights(): void {
-    const endpoints: [Insight, InsightEndpoint][] = [['critical', 'critical-assets'], ['owner', 'assets-without-custodian'], ['documents', 'assets-without-documents']];
-    for (const [key, endpoint] of endpoints) {
-      this.dashboardApi
-        .getInsightAssets(endpoint)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (res) => (this.insightData = { ...this.insightData, [key]: res }),
-          error: () => (this.insightFailed = new Set([...this.insightFailed, key])),
-        });
-    }
-  }
-
-  /** Fetches the assets due for maintenance in the next DUE_DAYS days (Quick Insights). */
-  loadMaintenanceDue(): void {
-    this.dashboardApi
-      .getMaintenanceDue(DUE_DAYS)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (res) => (this.dueData = res), error: () => (this.dueData = 'error') });
-  }
-
-  /** Fetches the assets by age band. */
-  loadAging(): void {
-    this.dashboardApi
-      .getAging()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (res) => (this.agingData = res), error: () => (this.agingData = 'error') });
-  }
-
-  /** Fetches the health donut for the Site and Asset Type filters (the API cannot narrow by category or asset status). */
-  loadHealth(): void {
-    this.healthSub?.unsubscribe();
-    this.healthData = null;
-    const siteId = this.site ? this.siteIdOf(this.site) : undefined;
-    // a site with no id in master data has no assets the API could count
-    if (this.site && !siteId) {
-      this.healthData = { total: 0, centrePercent: 0, bands: [] };
-      return;
-    }
-    this.healthSub = this.dashboardApi
-      .getHealthScores({ siteId, assetType: this.type || undefined })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (res) => (this.healthData = res), error: () => (this.healthData = 'error') });
-  }
-
-  private siteIdOf(name: string): string | undefined {
-    return this.masterSites.find((s) => this.same(s.siteName ?? '', name))?.id ?? this.siteRows.find((s) => this.same(s.name, name))?.siteId;
-  }
-
-  /** Fetches the asset counts per category once, when the page opens. */
-  loadCategories(): void {
-    this.dashboardApi
-      .getCategories()
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (res) => (this.categoryData = res), error: () => (this.categoryData = 'error') });
-  }
-
-  /** Fetches the KPI cards' sources: asset statuses with their assets (Asset service) and the asset performance summary (Report Analytics). */
-  loadKpiSources(): void {
-    this.dashboardApi
-      .getStatusCounts(undefined, true)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (res) => {
-          this.statusData = res;
-          this.apply();
+        error: () => {
+          this.overview = 'error';
+          this.siteRows = [];
+          this.drawSites();
+          if (!this.insight && !this.showAllRows) this.loadTable();
         },
-        error: () => (this.statusData = 'error'),
-      });
-    this.dashboardApi
-      .getAssetPerformanceSummary(`Last ${KPI_DAYS} days`)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (res) => (this.performance = res), error: () => (this.performance = 'error') });
-  }
-
-  /** Connected assets (GET api/asset-dashboard/kpis) for the Quick View's connectivity; not shown as cards here. */
-  loadConnected(): void {
-    this.dashboardApi
-      .getKpis(KPI_DAYS)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (res) => {
-          this.kpiData = res;
-          this.qv.setConnected(res?.connectedAssetDetails ?? []);
-        },
-        error: () => (this.kpiData = null),
       });
   }
 
   // ===== KPIs =====
 
-  /**
-   * The KPI cards' figures from the existing APIs. A figure is null while its source loads or when it failed;
-   * the matching *State says which ('loading' shows …, 'error' shows – with "Could not load").
-   * Lifecycle Value = book value from the same summary.
-   */
+  /** The KPI cards from the dashboard response; a figure is null while it loads or when the call failed. */
   get kpis() {
-    const st = this.ok(this.statusData);
-    const perf = this.ok(this.performance)?.data ?? null;
-    const crit = this.insightData.critical;
-    const state = (src: unknown, failed: boolean): KpiState => (src ? 'ok' : failed ? 'error' : 'loading');
-    const statusState = state(st, this.statusData === 'error');
-    const perfState = state(perf, this.performance === 'error');
-    const count = (status: string) => st?.statuses.find((s) => s.status.toLowerCase() === status.toLowerCase())?.count ?? 0;
+    const o = this.ok(this.overview);
+    const c = o?.cards;
+    const state: KpiState = o ? 'ok' : this.overview === 'error' ? 'error' : 'loading';
     const round = (v: number | null | undefined) => (v === null || v === undefined ? null : Math.round(v * 10) / 10);
-    const active = st ? count('Active') : null;
-    const maintenance = st ? count('Under Maintenance') : null;
-    const health = perf?.averageHealthScore;
+    const share = (v: number | null | undefined) => round(v) ?? 0;
+    const health = c?.averageHealthScore;
     return {
-      total: st?.totalAssets ?? null, totalState: statusState,
-      // Report Analytics: assets in service vs. the previous 30 days
-      totalChange: round(perf?.totalAssets.change),
-      active, activePct: st && active !== null ? pct(active, st.totalAssets) : 0, activeState: statusState,
-      maintenance, maintenancePct: st && maintenance !== null ? pct(maintenance, st.totalAssets) : 0, maintenanceState: statusState,
-      critical: crit?.count ?? null, criticalPct: crit ? pct(crit.count, crit.totalAssets) : 0, criticalState: state(crit, this.insightFailed.has('critical')),
-      // null value with the summary loaded = no asset has a condition assessment yet
+      total: c?.totalAssets.value ?? null, totalState: state, totalChange: round(c?.totalAssets.change),
+      active: c?.activeAssets.value ?? null, activePct: share(c?.activeAssets.percent), activeState: state,
+      maintenance: c?.underMaintenance.value ?? null, maintenancePct: share(c?.underMaintenance.percent), maintenanceState: state,
+      critical: c?.criticalAssets.value ?? null, criticalPct: share(c?.criticalAssets.percent), criticalState: state,
+      // null value with the overview loaded = no asset has a health score yet
       // live reading: moves a little while the header is Live (asset counts are a register and stay as they are)
-      health: health?.value === null || health?.value === undefined ? null : drift('ao.health', round(health.value) ?? 0, { step: 0.3, spread: 0.9, min: 0, max: 100 }), healthState: perfState,
-      healthChange: round(health?.change), healthUnit: health?.changeUnit === 'points' ? ' pts' : '%',
-      // book value of the register (Report Analytics summary), shown compact: ₹21.4L
-      lifecycle: perf?.lifecycleValue?.value ?? null, lifecycleChange: round(perf?.lifecycleValue?.change), lifecycleState: perfState,
+      health: health?.value === null || health?.value === undefined ? null : drift('ao.health', round(health.value) ?? 0, { step: 0.3, spread: 0.9, min: 0, max: 100 }), healthState: state,
+      healthChange: round(health?.change), healthUnit: health?.changeUnit === 'pts' ? ' pts' : '%',
+      assessed: c?.assessedAssets ?? 0,
+      lifecycle: c?.lifecycleValue?.value ?? null, lifecycleChange: round(c?.lifecycleValue?.change), lifecycleState: state,
+      lifecycleCurrency: c?.lifecycleValue?.currency || 'INR',
     };
   }
 
-  /** Compact rupee amount for the Lifecycle Value tile (₹21.4L, ₹1.2Cr); follows the page language's digits. */
-  money(v: number): string {
-    return new Intl.NumberFormat(document.documentElement.lang || 'en', { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 1 }).format(v);
+  /** Compact amount for the Lifecycle Value tile (₹21.4L, ₹1.2Cr); follows the page language's digits. */
+  money(v: number, currency = 'INR'): string {
+    try {
+      return new Intl.NumberFormat(document.documentElement.lang || 'en', { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(v);
+    } catch {
+      return `${currency} ${new Intl.NumberFormat(document.documentElement.lang || 'en', { notation: 'compact', maximumFractionDigits: 1 }).format(v)}`;
+    }
   }
 
   /** Placeholder for a figure that is not there: … while loading, – when it could not be loaded or has no data. */
@@ -543,24 +435,18 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     return s === 'loading' ? '…' : '–';
   }
 
-  /** Connected assets returned with the KPIs. */
-  get connectedAssets(): ConnectedAssetDetail[] {
-    return this.kpiData?.connectedAssetDetails ?? [];
-  }
-
   // ===== Portfolio, health, status =====
 
   get byCategory() {
-    const rows = this.ok(this.categoryData)?.categories ?? [];
+    const rows = this.ok(this.overview)?.categories ?? [];
     const max = Math.max(1, ...rows.map((r) => r.count));
     return rows.map((r, i) => {
       // icon and colour from the local catalogue when the name matches, else cycle through it
-      const local = CATEGORIES.find((c) => c.name.toLowerCase() === r.category.toLowerCase()) ?? CATEGORIES[i % CATEGORIES.length] ?? { color: '#94a3b8', icon: 'factory' };
+      const local = CATEGORIES.find((c) => this.same(c.name, r.name)) ?? CATEGORIES[i % CATEGORIES.length] ?? { color: '#94a3b8', icon: 'factory' };
       return {
-        name: r.category, color: local.color, icon: local.icon, count: r.count,
-        pct: Math.round(r.percent * 10) / 10, bar: (r.count / max) * 100, subCategories: r.subCategories ?? [],
+        name: r.name, color: local.color, icon: local.icon, count: r.count, pct: Math.round(r.percent * 10) / 10, bar: (r.count / max) * 100,
         // sub-category lines under the row: bar on the same scale as categories, % is the share of this category
-        subs: (r.subCategories ?? []).map((sc) => ({ name: sc.subCategory, count: sc.count, pct: pct(sc.count, r.count), bar: (sc.count / max) * 100 })),
+        subs: (r.subCategories ?? []).map((sc) => ({ name: sc.name, count: sc.count, pct: Math.round(sc.percent * 10) / 10, bar: (sc.count / max) * 100 })),
       };
     });
   }
@@ -570,15 +456,15 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.onCategory();
   }
 
-  /** Health donut from GET api/asset-dashboard/health-scores; null while loading or on error. */
+  /** Health donut from the dashboard response; null while loading or on error. */
   get health() {
-    const api = this.ok(this.healthData);
-    if (!api) return null;
-    const total = api.total;
+    const slices = this.ok(this.overview)?.health;
+    if (!slices) return null;
+    const total = slices.reduce((s, x) => s + x.count, 0);
     const C = 2 * Math.PI * 46;
     let acc = 0;
     const rows = HEALTH_BANDS.map((b) => {
-      const count = api.bands.find((x) => this.same(x.name, b))?.count ?? 0;
+      const count = slices.find((x) => this.same(x.name, b))?.count ?? 0;
       const len = total ? (count / total) * C : 0;
       const mid = (acc + len / 2) / C;
       const row = {
@@ -600,14 +486,11 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     return STATUS_COLORS[STATUSES.find((x) => this.same(x, s)) as PortfolioStatus] ?? '#94a3b8';
   }
 
-  private statusCount(s: string): number {
-    return this.assets.filter((a) => this.same(a.assetStatus ?? '', s)).length;
-  }
-
   get byStatus() {
-    const total = this.assets.length;
+    const api = this.ok(this.overview)?.statuses ?? [];
+    const total = api.reduce((s, x) => s + x.count, 0);
     return this.statuses.map((s) => {
-      const count = this.statusCount(s);
+      const count = api.find((x) => this.same(x.name, s))?.count ?? 0;
       return { status: s, count, pct: pct(count, total), color: this.statusColor(s) };
     });
   }
@@ -619,30 +502,23 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
 
   // ===== Insights =====
 
-  /** The insight's assets from its API, narrowed to the filters. */
-  private insightAssets(key: Insight): InsightAsset[] {
-    return (this.insightData[key]?.assets ?? []).filter((a) => this.inScopeId(a.assetRegistrationId));
+  private get dueDays(): number {
+    return this.ok(this.overview)?.insights.dueDays ?? DUE_DAYS;
   }
 
-  private dueAssets(): MaintenanceDueAsset[] {
-    return (this.ok(this.dueData)?.assets ?? []).filter((a) => this.inScopeId(a.assetRegistrationId));
-  }
-
-  /** Count shown in Quick Insights; null while loading or when the API failed. */
+  /** Count shown in Quick Insights; null while loading or when the call failed. */
   private insightCount(key: Insight): number | null {
-    if (key === 'maintenance') return this.ok(this.dueData) ? this.dueAssets().length : null;
-    return this.insightData[key] ? this.insightAssets(key).length : null;
-  }
-
-  private insightFailedFor(key: Insight): boolean {
-    return key === 'maintenance' ? this.dueData === 'error' : this.insightFailed.has(key);
+    const i = this.ok(this.overview)?.insights;
+    if (!i) return null;
+    return { '': i.criticalAssets, critical: i.criticalAssets, maintenance: i.dueForMaintenance, owner: i.withoutCustodian, documents: i.withoutDocuments }[key];
   }
 
   get insights(): { key: Insight; count: number | null; failed: boolean; label: string; icon: typeof Factory; tone: string }[] {
-    const row = (key: Insight, label: string, icon: typeof Factory, tone: string) => ({ key, count: this.insightCount(key), failed: this.insightFailedFor(key), label, icon, tone });
+    const failed = this.overview === 'error';
+    const row = (key: Insight, label: string, icon: typeof Factory, tone: string) => ({ key, count: this.insightCount(key), failed, label, icon, tone });
     return [
       row('critical', 'critical assets', TriangleAlert, 'red'),
-      row('maintenance', `due for maintenance (${DUE_DAYS} days)`, Wrench, 'amber'),
+      row('maintenance', `due for maintenance (${this.dueDays} days)`, Wrench, 'amber'),
       row('owner', 'assets without custodian', Users, 'blue'),
       row('documents', 'assets with missing documents', FileText, 'violet'),
     ];
@@ -652,51 +528,79 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.insight = this.insight === key ? '' : key;
     this.showAllRows = !!this.insight;
     this.rowPage = 0;
+    this.loadTable();
+  }
+
+  toggleAllRows(): void {
+    this.showAllRows = !this.showAllRows;
+    this.rowPage = 0;
+    this.loadTable();
+  }
+
+  setRowPage(page: number): void {
+    this.rowPage = Math.max(0, Math.min(page, this.rowPages - 1));
+    this.loadTable();
   }
 
   get tableTitle(): string {
     return {
-      '': 'Critical Assets', critical: 'Critical Assets', maintenance: `Due for Maintenance (next ${DUE_DAYS} days)`, owner: 'Assets Without Custodian', documents: 'Assets With Missing Documents',
+      '': 'Critical Assets', critical: 'Critical Assets', maintenance: `Due for Maintenance (next ${this.dueDays} days)`, owner: 'Assets Without Custodian', documents: 'Assets With Missing Documents',
     }[this.insight];
   }
 
-  /** The table's source: the selected insight's API (the critical-assets API by default). */
-  private get tableKey(): Insight {
+  /** The table's insight: the selected one, Critical Assets by default. */
+  private get tableKey(): Exclude<Insight, ''> {
     return this.insight || 'critical';
   }
 
-  get tableLoading(): boolean {
-    const key = this.tableKey;
-    return this.insightCount(key) === null && !this.insightFailedFor(key);
+  /**
+   * The table's rows. Critical Assets' top 5 come with the overview; other pages and insights come from
+   * GET api/dashboards/asset-overview/assets?insight=&page=&pageSize= for the same filters.
+   */
+  private loadTable(): void {
+    this.tableSub?.unsubscribe();
+    const o = this.ok(this.overview);
+    if (!this.insight && !this.showAllRows) {
+      this.tableItems = (o?.criticalAssets ?? []).slice(0, TABLE_TOP);
+      this.tableTotal = o?.insights.criticalAssets ?? this.tableItems.length;
+      this.tableState = o ? 'ok' : this.overview === 'error' ? 'error' : 'loading';
+      return;
+    }
+    this.tableState = 'loading';
+    const size = this.showAllRows ? TABLE_PAGE : TABLE_TOP;
+    this.tableSub = this.api
+      .assets(this.query, INSIGHT_API[this.tableKey], this.showAllRows ? this.rowPage + 1 : 1, size)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.tableItems = res.items ?? [];
+          this.tableTotal = res.total ?? this.tableItems.length;
+          this.tableState = 'ok';
+        },
+        error: () => {
+          this.tableItems = [];
+          this.tableTotal = 0;
+          this.tableState = 'error';
+        },
+      });
   }
 
   get tableEmpty(): string {
-    const key = this.tableKey;
-    if (this.insightFailedFor(key)) return 'Could not load the assets.';
-    if (this.tableLoading) return 'Loading…';
+    if (this.tableState === 'error') return 'Could not load the assets.';
+    if (this.tableState === 'loading') return 'Loading…';
     return 'No data available';
   }
 
-  get tableRows(): TableRow[] {
-    if (this.tableKey === 'maintenance') {
-      return this.dueAssets().map((a) => ({
-        id: a.assetRegistrationId, tag: a.assetTag ?? a.assetRegistrationId, name: a.assetName ?? '-', category: a.category, site: a.siteName,
-        criticality: a.criticality, status: a.assetStatus, due: a.dueDate, open: () => this.dueDrill(a),
-      }));
-    }
-    return this.insightAssets(this.tableKey).map((a) => ({
-      id: a.assetRegistrationId, tag: a.assetTag, name: a.assetName, category: a.category, site: a.siteName,
-      criticality: a.criticality, status: a.assetStatus, due: null, open: () => this.insightAssetDrill(a),
+  get pageRows(): TableRow[] {
+    const due = this.tableKey === 'maintenance';
+    return this.tableItems.map((a) => ({
+      id: a.id, tag: a.assetTag || a.assetRegistrationId || a.id, name: a.assetName || '-', category: a.category, site: a.site,
+      criticality: a.criticality, status: a.status, due: due ? a.maintenanceDue : null, open: () => this.rowDrill(a),
     }));
   }
 
-  get pageRows(): TableRow[] {
-    const list = this.tableRows;
-    return this.showAllRows ? list.slice(this.rowPage * this.rowPageSize, (this.rowPage + 1) * this.rowPageSize) : list.slice(0, 5);
-  }
-
   get rowPages(): number {
-    return Math.max(1, Math.ceil(this.tableRows.length / this.rowPageSize));
+    return Math.max(1, Math.ceil(this.tableTotal / TABLE_PAGE));
   }
 
   /** Pill class for an API criticality (Critical / High / Medium / Low). */
@@ -708,65 +612,46 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.drill = r.open();
   }
 
-  /** Details of one dashboard-API asset row (also opened from the KPI card lists); shows it in Quick View too. */
-  private insightAssetDrill(a: InsightAsset): Drill {
-    this.showQuick(a.assetRegistrationId);
+  /** Details of one asset row of the dashboard; shows it in Quick View too. */
+  private rowDrill(a: AssetOverviewRow): Drill {
+    this.showQuick(a.assetRegistrationId || a.id);
+    const due = a.maintenanceDue;
+    const overdue = !!due && new Date(due).getTime() < this.today.getTime();
     return {
-      title: `${a.assetTag} · ${a.assetName}`,
-      subtitle: [[a.category, a.subCategory].filter(Boolean).join(' / '), a.assetType, a.siteName].filter(Boolean).join(' · ') || 'Asset',
+      title: `${a.assetTag || a.assetRegistrationId || a.id} · ${a.assetName ?? ''}`,
+      subtitle: [[a.category, a.subCategory].filter(Boolean).join(' / '), a.assetType, a.site].filter(Boolean).join(' · ') || 'Asset',
       stats: [
         { label: 'Criticality', value: a.criticality ?? '-', color: (a.criticality ?? '').toLowerCase() === 'critical' ? '#dc2626' : undefined },
-        { label: 'Status', value: a.assetStatus ?? '-' },
-        { label: 'Documents', value: a.documentCount },
-      ],
-      columns: [{ key: 'field', label: 'Field' }, { key: 'value', label: 'Value' }],
-      rows: [
-        ['Asset Tag', a.assetTag], ['Asset Name', a.assetName], ['Category', a.category], ['Sub-category', a.subCategory], ['Asset Type', a.assetType],
-        ['Site', a.siteName], ['Location', a.locationPath],
-        ['Custodian', a.custodianName ? `${a.custodianName}${a.custodianDepartment ? ' (' + a.custodianDepartment + ')' : ''}` : 'Not assigned'],
-      ].map(([field, value]) => ({ cells: { field: field as string, value: (value as string | null) || '-' } })),
-    };
-  }
-
-  /** Details of an asset due for maintenance. */
-  private dueDrill(a: MaintenanceDueAsset): Drill {
-    this.showQuick(a.assetRegistrationId);
-    const overdue = new Date(a.dueDate).getTime() < this.today.getTime();
-    return {
-      title: `${a.assetTag ?? a.assetRegistrationId} · ${a.assetName ?? ''}`,
-      subtitle: [[a.category, a.subCategory].filter(Boolean).join(' / '), a.assetType, a.siteName].filter(Boolean).join(' · ') || 'Asset',
-      stats: [
-        { label: overdue ? 'Overdue since' : 'Due', value: this.fmtDate(a.dueDate), color: overdue ? '#dc2626' : '#d97706' },
-        { label: 'Open work orders', value: a.openWorkOrders },
-        { label: 'Criticality', value: a.criticality ?? '-' },
+        { label: 'Health', value: a.healthScore === null ? a.health : `${a.health} (${Math.round(a.healthScore)})`, color: HEALTH_COLORS[a.health as HealthBand] },
+        { label: 'Documents', value: a.documents },
       ],
       fields: [
-        { label: 'Due from', value: a.dueSource }, { label: 'Work order', value: a.workOrderId ?? '-' },
-        { label: 'Status', value: a.assetStatus ?? '-' }, { label: 'Site', value: a.siteName ?? '-' },
+        { label: 'Status', value: a.status || '-' }, { label: 'Site', value: a.site ?? '-' },
+        { label: 'Custodian', value: a.custodian || 'Not assigned', color: a.custodian ? undefined : '#dc2626' },
+        { label: overdue ? 'Maintenance overdue since' : 'Maintenance due', value: due ? this.fmtDate(due) : '-', color: overdue ? '#dc2626' : undefined },
       ],
     };
   }
 
   // ===== Aging =====
 
-  /** Age bands from GET api/asset-dashboard/aging, narrowed to the filters; null while loading or on error. */
+  /** Age bands from the dashboard response; null while loading or on error. */
   get aging() {
-    const api = this.ok(this.agingData);
+    const api = this.ok(this.overview)?.aging;
     if (!api) return null;
-    const bands = api.bands.map((b) => ({ ...b, assets: b.assets.filter((a) => this.inScopeId(a.assetRegistrationId)) }));
-    const counts = bands.map((b) => b.assets.length);
+    const counts = api.bands.map((b) => b.count);
     const total = counts.reduce((s, n) => s + n, 0);
     const max = Math.max(1, ...counts);
     const step = max > 1200 ? 400 : max > 600 ? 200 : max > 120 ? 50 : 10;
     const top = Math.ceil(max / step) * step;
     const plotH = AH - AP.t - AP.b;
-    const slot = (this.aw - AP.l - AP.r) / Math.max(1, bands.length);
+    const slot = (this.aw - AP.l - AP.r) / Math.max(1, api.bands.length);
     const barW = slot * 0.66;
-    const bars = bands.map((b, i) => {
+    const bars = api.bands.map((b, i) => {
       const h = (counts[i] / top) * plotH;
       return {
-        band: b.band, label: b.label, color: AGE_COLORS[b.band] ?? '#94a3b8', assets: b.assets,
-        count: counts[i], pct: pct(counts[i], total), x: AP.l + slot * i + (slot - barW) / 2, y: AH - AP.b - h, h,
+        band: b.name, label: b.label, color: AGE_COLORS[b.name] ?? '#94a3b8',
+        count: counts[i], pct: Math.round(b.percent * 10) / 10, x: AP.l + slot * i + (slot - barW) / 2, y: AH - AP.b - h, h,
       };
     });
     const ticks = Array.from({ length: top / step + 1 }, (_, i) => ({ y: AH - AP.b - (i * step / top) * plotH, label: (i * step).toLocaleString() }));
@@ -786,7 +671,6 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.agingResize.observe(el);
   }
 
-
   // ===== Sites & map =====
 
   /** Sites that can be pinned on the map. */
@@ -794,55 +678,62 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     return this.siteRows.filter((r) => r.lat !== null && r.lng !== null);
   }
 
-  /**
-   * Sites (GET api/asset-dashboard/locations) with their location updates for the last KPI_DAYS days
-   * (GET api/asset-dashboard/location-updates?siteId=, one call per site) and map position (master-data sites).
-   */
-  loadSiteMap(): void {
-    this.siteSub?.unsubscribe();
-    this.sitesLoading = true;
+  get sitesLoading(): boolean {
+    return this.overview === null;
+  }
+
+  /** Site rows from the dashboard response, then each site's location updates (Asset service) for the site popup and table. */
+  private buildSites(o: AssetOverviewResponse): void {
+    const rows: SiteMapRow[] = (o.sites ?? []).map((s) => {
+      const id = s.id ?? 'unassigned';
+      const u = this.updates.get(this.updatesKey(id));
+      const tags = u?.tags ?? [];
+      const pos = point(s.latitude, s.longitude) ?? centre(tags.map((t) => point(t.lastToLatitude, t.lastToLongitude)));
+      return {
+        siteId: id, name: s.name || id, lat: pos?.[0] ?? null, lng: pos?.[1] ?? null, totalAssets: s.assets ?? 0,
+        onlinePercent: Math.round((s.onlinePercent ?? 0) * 10) / 10, updates: u === undefined ? null : u?.totalCount ?? 0, tags, card: 'right',
+      };
+    });
+    // cards sit right of their pin, except the easternmost site's, which opens to the left
+    const east = rows.filter((r) => r.lng !== null).sort((a, b) => b.lng! - a.lng!)[0];
+    if (east && rows.filter((r) => r.lng !== null).length > 1) east.card = 'left';
+    this.siteRows = rows.sort((a, b) => b.totalAssets - a.totalAssets || a.name.localeCompare(b.name));
+    this.fitSites();
+    this.drawSites();
+    this.loadSiteUpdates();
+  }
+
+  private updatesKey(siteId: string): string {
+    return `${siteId}|${this.type}`;
+  }
+
+  /** GET api/asset-dashboard/location-updates?days=&siteId=&assetType= for the sites not fetched yet (assets without a site have none). */
+  private loadSiteUpdates(): void {
+    this.updatesSub?.unsubscribe();
+    const missing = this.siteRows.filter((r) => r.siteId !== 'unassigned' && !this.updates.has(this.updatesKey(r.siteId)));
+    if (!missing.length) return;
     const assetType = this.type || undefined;
-    this.siteSub = forkJoin({
-      master: this.dashboardApi.getSites().pipe(catchError(() => of([] as SiteOption[]))),
-      locations: this.dashboardApi.getLocations(0).pipe(catchError(() => of(null))),
-    })
-      .pipe(
-        switchMap(({ master, locations }) => {
-          const sites = locations?.topSites ?? [];
-          if (!sites.length) return of([] as SiteMapRow[]);
-          return forkJoin(
-            sites.map((site) =>
-              this.dashboardApi.getLocationUpdates(KPI_DAYS, { siteId: site.siteId, assetType }).pipe(
-                catchError(() => of(null)),
-                map((u) => this.siteRow(site, u, master ?? [])),
-              ),
-            ),
-          );
-        }),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((rows) => {
-        // cards sit right of their pin, except the easternmost site's, which opens to the left
-        const east = rows.filter((r) => r.lng !== null).sort((a, b) => b.lng! - a.lng!)[0];
-        if (east && rows.filter((r) => r.lng !== null).length > 1) east.card = 'left';
-        this.siteRows = rows.sort((a, b) => b.totalAssets - a.totalAssets || a.name.localeCompare(b.name));
-        this.sitesLoading = false;
+    this.updatesSub = forkJoin(
+      missing.map((r) =>
+        this.dashboardApi.getLocationUpdates(KPI_DAYS, { siteId: r.siteId, assetType }).pipe(
+          catchError(() => of(null)),
+          map((u) => [r.siteId, u] as const),
+        ),
+      ),
+    )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((list) => {
+        for (const [id, u] of list) this.updates.set(this.updatesKey(id), u);
+        this.siteRows = this.siteRows.map((r) => {
+          const u = this.updates.get(this.updatesKey(r.siteId));
+          if (u === undefined) return r;
+          const tags = u?.tags ?? [];
+          const pos = r.lat !== null ? null : centre(tags.map((t) => point(t.lastToLatitude, t.lastToLongitude)));
+          return { ...r, updates: u?.totalCount ?? 0, tags, lat: pos?.[0] ?? r.lat, lng: pos?.[1] ?? r.lng };
+        });
         this.fitSites();
         this.drawSites();
       });
-  }
-
-  private siteRow(site: TopSite, u: LocationUpdates | null, master: SiteOption[]): SiteMapRow {
-    const name = site.siteName || site.siteId;
-    const m = master.find((x) => x.id === site.siteId) ?? master.find((x) => x.siteName?.trim().toLowerCase() === name.trim().toLowerCase());
-    const tags = u?.tags ?? [];
-    // the master-data site's position; without one, the centre of where the site's tags last moved to
-    const pos = point(m?.latitude, m?.longitude) ?? centre(tags.map((t) => point(t.lastToLatitude, t.lastToLongitude)));
-    return {
-      siteId: site.siteId, name, lat: pos?.[0] ?? null, lng: pos?.[1] ?? null,
-      totalAssets: site.totalAssets ?? 0, onlinePercent: Math.round((site.onlinePercent ?? 0) * 10) / 10,
-      updates: u?.totalCount ?? 0, tags, card: 'right',
-    };
   }
 
   private initMap(): void {
@@ -884,7 +775,7 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.siteLayer.clearLayers();
     const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
     for (const s of this.pinnedSites) {
-      const on = this.site === s.name;
+      const on = this.site === s.siteId;
       const dim = !!this.site && !on;
       const C = 2 * Math.PI * 9;
       const ring = `<svg viewBox="0 0 24 24" width="24" height="24"><circle cx="12" cy="12" r="9" fill="none" stroke="#e5e7eb" stroke-width="4"/><circle cx="12" cy="12" r="9" fill="none" stroke="#16a34a" stroke-width="4" stroke-dasharray="${(C * s.onlinePercent) / 100} ${C}" transform="rotate(-90 12 12)"/></svg>`;
@@ -897,10 +788,11 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     }
   }
 
-  pickSite(name: string): void {
-    this.site = this.site === name ? '' : name;
+  pickSite(siteId: string): void {
+    this.site = this.site === siteId ? '' : siteId;
     this.apply();
   }
+
   // ===== Quick view =====
 
   // Tag signal for the Quick View asset (Location tab), loaded on demand.
@@ -910,6 +802,7 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
   tagLoading = false;
   tagError = '';
 
+  /** GET api/asset-dashboard/tags/{tagId} (Asset service): the tag's network signal, which the dashboard response does not carry. */
   loadTagDetail(tag: string): void {
     const id = tag?.trim();
     if (!id || this.tagLoading) return;
@@ -933,16 +826,22 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
       });
   }
 
-  /** Shows a registered asset in the Quick View. */
-  showQuick(assetRegistrationId: string): void {
+  /** Shows an asset of the filtered list in the Quick View. */
+  showQuick(assetId: string): void {
     this.quickTab = 'overview';
-    this.qv.show(assetRegistrationId);
+    this.qv.show(assetId);
+  }
+
+  stepQuick(by: -1 | 1): void {
+    this.quickTab = 'overview';
+    this.qv.step(by);
   }
 
   // ===== Drill-down popup =====
 
   private get scope(): string {
-    return [this.site, this.category, this.type, this.status].filter(Boolean).join(' · ') || 'All sites, categories, types and statuses';
+    const asOf = this.asOfDays ? this.asOfLabel : '';
+    return [this.site ? this.siteName(this.site) : '', this.category, this.type, this.status, asOf].filter(Boolean).join(' · ') || 'All sites, categories, types and statuses';
   }
 
   private readonly assetColumns: DrillColumn[] = [
@@ -950,54 +849,83 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     { key: 'site', label: 'Site' }, { key: 'criticality', label: 'Criticality', pill: CRIT_PILLS }, { key: 'status', label: 'Status' },
   ];
 
-  private assetRows(list: InsightAsset[]): DrillRow[] {
+  private assetRows(list: AssetOverviewRow[]): DrillRow[] {
     return list.map((a) => ({
       cells: {
-        tag: a.assetTag, name: a.assetName, category: [a.category, a.subCategory].filter(Boolean).join(' / ') || '-', type: a.assetType ?? '-',
-        site: a.siteName ?? '-', criticality: a.criticality ?? '-', status: a.assetStatus ?? '-',
+        tag: a.assetTag || a.assetRegistrationId || a.id, name: a.assetName || '-', category: [a.category, a.subCategory].filter(Boolean).join(' / ') || '-',
+        type: a.assetType ?? '-', site: a.site ?? '-', criticality: a.criticality ?? '-', status: a.status || '-',
+        custodian: a.custodian || 'Not assigned', docs: a.documents, due: a.maintenanceDue ? this.fmtDate(a.maintenanceDue) : '-',
       },
-      open: () => this.insightAssetDrill(a),
+      open: () => this.rowDrill(a),
     }));
   }
 
-  /** Drill-down of a KPI card; asset lists come from GET api/asset-dashboard/statuses and /critical-assets. */
+  /**
+   * Opens a popup and fills its asset table from GET api/dashboards/asset-overview/assets (first ASSET_PAGE_MAX rows).
+   * The popup is replaced only while it is still the one on show.
+   */
+  private openAssetList(base: Drill, insight: AssetOverviewInsight | null, query: AssetOverviewQuery, columns: DrillColumn[] = this.assetColumns): void {
+    const shown: Drill = { ...base, columns, rows: [], empty: 'Loading assets…' };
+    this.drill = shown;
+    this.api
+      .assets(query, insight, 1, ASSET_PAGE_MAX)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          if (this.drill !== shown) return;
+          const more = res.total > res.items.length ? ` (first ${res.items.length} of ${res.total.toLocaleString()})` : '';
+          this.drill = { ...shown, tableTitle: `${base.tableTitle ?? 'Assets'}${more}`, rows: this.assetRows(res.items ?? []), empty: base.empty ?? 'No data available' };
+        },
+        error: () => {
+          if (this.drill === shown) this.drill = { ...shown, empty: 'Could not load the assets.' };
+        },
+      });
+  }
+
+  /** Drill-down of a KPI card. */
   openKpi(kind: KpiKind): void {
     const k = this.kpis;
-    const change = (v: number | null, unit = '%') => (v === null ? [] : [{ label: `vs. previous ${KPI_DAYS} days`, value: `${v > 0 ? '+' : ''}${v}${unit}` }]);
-    const st = this.ok(this.statusData);
-    const byStatus = (title: string, status: string, stats: Drill['stats']) => {
-      const assets = st?.statuses.find((s) => this.same(s.status, status))?.assets ?? [];
-      this.drill = {
-        title, subtitle: 'Registered assets by status', stats, tableTitle: `${status} assets`, columns: this.assetColumns, rows: this.assetRows(assets),
-        empty: st ? `No ${status.toLowerCase()} assets.` : this.statusData === 'error' ? 'Could not load the assets.' : 'Loading assets…',
-      };
-    };
+    const change = (v: number | null, unit = '%') => (v === null ? [] : [{ label: `vs. ${KPI_DAYS} days before`, value: `${v > 0 ? '+' : ''}${v}${unit}` }]);
+    const o = this.ok(this.overview);
 
     if (kind === 'total') {
+      const total = (o?.statuses ?? []).reduce((s, x) => s + x.count, 0);
       this.drill = {
-        title: 'Total Assets', subtitle: 'Registered assets by status',
+        title: 'Total Assets', subtitle: `Registered assets by status · ${this.scope}`,
         stats: [{ label: 'Registered', value: k.total ?? '-' }, ...change(k.totalChange)],
         tableTitle: 'Assets by status',
         columns: [{ key: 'status', label: 'Status' }, { key: 'count', label: 'Assets', num: true }, { key: 'pct', label: 'Of total', num: true }],
-        rows: (st?.statuses ?? []).map((s) => ({ cells: { status: s.status, count: s.count, pct: `${s.percent}%` } })),
-        empty: st ? 'No assets.' : this.statusData === 'error' ? 'Could not load the statuses.' : 'Loading statuses…',
+        rows: (o?.statuses ?? []).map((s) => ({ cells: { status: s.name, count: s.count, pct: `${Math.round(s.percent * 10) / 10 || pct(s.count, total)}%` } })),
+        empty: o ? 'No assets.' : this.overview === 'error' ? 'Could not load the statuses.' : 'Loading statuses…',
       };
     } else if (kind === 'active') {
-      byStatus('Active Assets', 'Active', [{ label: 'Active', value: k.active ?? '-', color: '#16a34a' }, { label: 'Of total assets', value: `${k.activePct}%` }]);
+      this.openStatusList('Active Assets', 'Active', [{ label: 'Active', value: k.active ?? '-', color: '#16a34a' }, { label: 'Of total assets', value: `${k.activePct}%` }]);
     } else if (kind === 'maintenance') {
-      byStatus('Assets Under Maintenance', 'Under Maintenance', [{ label: 'Under maintenance', value: k.maintenance ?? '-', color: '#d97706' }, { label: 'Of total assets', value: `${k.maintenancePct}%` }]);
+      this.openStatusList('Assets Under Maintenance', 'Under Maintenance', [
+        { label: 'Under maintenance', value: k.maintenance ?? '-', color: '#d97706' }, { label: 'Of total assets', value: `${k.maintenancePct}%` },
+      ]);
     } else if (kind === 'critical') {
-      this.drill = {
-        title: 'Critical Assets', subtitle: 'Assets with criticality Critical',
-        stats: [{ label: 'Critical', value: k.critical ?? '-', color: '#dc2626' }, { label: 'Of total assets', value: `${k.criticalPct}%` }],
-        tableTitle: 'Critical assets', columns: this.assetColumns, rows: this.assetRows(this.insightData.critical?.assets ?? []), empty: 'No critical assets.',
-      };
+      this.openAssetList(
+        {
+          title: 'Critical Assets', subtitle: `Assets with criticality Critical · ${this.scope}`,
+          stats: [{ label: 'Critical', value: k.critical ?? '-', color: '#dc2626' }, { label: 'Of total assets', value: `${k.criticalPct}%` }],
+          tableTitle: 'Critical assets', empty: 'No critical assets.',
+        },
+        'critical',
+        this.query,
+      );
     } else {
       this.drill = {
-        title: 'Avg Asset Health Score', subtitle: `Latest condition assessment of each asset · last ${KPI_DAYS} days`,
-        stats: [{ label: 'Average score', value: k.health === null ? '-' : `${k.health}%` }, ...change(k.healthChange, k.healthUnit)],
+        title: 'Avg Asset Health Score', subtitle: `Average health score of the assessed assets · ${this.scope}`,
+        stats: [{ label: 'Average score', value: k.health === null ? '-' : `${k.health}%` }, { label: 'Assessed assets', value: k.assessed }, ...change(k.healthChange, k.healthUnit)],
+        actions: [{ label: 'Open Asset Health Review', run: () => this.go('/assets/health-score') }],
       };
     }
+  }
+
+  /** The assets with this status (and the other filters). */
+  private openStatusList(title: string, status: string, stats: Drill['stats']): void {
+    this.openAssetList({ title, subtitle: `Asset status · ${this.scope}`, stats, tableTitle: `${status} assets`, empty: `No ${status.toLowerCase()} assets.` }, null, { ...this.query, status });
   }
 
   openCategory(name: string): void {
@@ -1006,10 +934,10 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     const on = this.category === name;
     this.drill = {
       title: name, subtitle: 'Asset category',
-      stats: [{ label: 'Assets', value: c.count }, { label: 'Of portfolio', value: `${c.pct}%` }, { label: 'Sub-categories', value: c.subCategories.length }],
+      stats: [{ label: 'Assets', value: c.count }, { label: 'Of portfolio', value: `${c.pct}%` }, { label: 'Sub-categories', value: c.subs.length }],
       tableTitle: 'Sub-categories',
       columns: [{ key: 'sub', label: 'Sub-category' }, { key: 'count', label: 'Assets', num: true }, { key: 'pct', label: 'Of category', num: true }],
-      rows: c.subCategories.map((s) => ({ cells: { sub: s.subCategory, count: s.count, pct: `${pct(s.count, c.count)}%` } })),
+      rows: c.subs.map((s) => ({ cells: { sub: s.name, count: s.count, pct: `${s.pct}%` } })),
       empty: 'No sub-categories.',
       actions: [{ label: on ? 'Clear category filter' : `Filter dashboard to ${name}`, run: () => this.pickCategory(name) }],
     };
@@ -1022,7 +950,7 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     if (!h || !row) return;
     this.drill = {
       title: `${band} Assets`,
-      subtitle: `Latest condition assessment per asset · ${[this.site, this.type].filter(Boolean).join(' · ') || 'All sites and types'}`,
+      subtitle: `Health score per asset · ${this.scope}`,
       stats: [
         { label: band, value: row.count, color: HEALTH_COLORS[band] }, { label: 'Of assets', value: `${row.pct}%` },
         { label: band === 'Unknown' ? 'Rule' : 'Score', value: { Healthy: '70-100', Warning: '40-69', Critical: 'below 40', Unknown: 'never assessed' }[band] },
@@ -1032,62 +960,51 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
   }
 
   openStatus(s: string): void {
-    const list = this.assets.filter((a) => this.same(a.assetStatus ?? '', s));
+    const row = this.byStatus.find((x) => x.status === s);
     const on = this.status === s;
-    this.drill = {
-      title: `${s} Assets`, subtitle: `Asset status · ${this.scope}`,
-      stats: [{ label: s, value: list.length, color: this.statusColor(s) }, { label: 'Of portfolio', value: `${pct(list.length, this.assets.length)}%` }],
-      columns: this.assetColumns, rows: this.assetRows(list), empty: 'No assets.',
-      actions: [{ label: on ? 'Clear status filter' : `Filter dashboard to ${s}`, run: () => this.pickStatus(s) }],
-    };
+    this.openAssetList(
+      {
+        title: `${s} Assets`, subtitle: `Asset status · ${this.scope}`,
+        stats: [{ label: s, value: row?.count ?? 0, color: this.statusColor(s) }, { label: 'Of portfolio', value: `${row?.pct ?? 0}%` }],
+        tableTitle: `${s} assets`, empty: 'No assets.',
+        actions: [{ label: on ? 'Clear status filter' : `Filter dashboard to ${s}`, run: () => this.pickStatus(s) }],
+      },
+      null,
+      { ...this.query, status: s },
+    );
   }
 
   openInsightDrill(key: Insight): void {
+    if (!key) return;
     const i = this.insights.find((x) => x.key === key);
-    const total = this.assets.length || this.ok(this.statusData)?.totalAssets || 0;
-    if (key === 'maintenance') {
-      const list = this.dueAssets();
-      this.drill = {
-        title: this.capitalize(i?.label ?? ''), subtitle: `Next maintenance date or open work order due within ${DUE_DAYS} days (overdue included) · ${this.scope}`,
-        stats: [{ label: 'Assets', value: list.length }, { label: 'Of portfolio', value: `${pct(list.length, total)}%` }],
-        columns: [...this.assetColumns.filter((c) => c.key !== 'type'), { key: 'due', label: 'Due' }, { key: 'source', label: 'From' }],
-        rows: list.map((a) => ({
-          cells: {
-            tag: a.assetTag ?? a.assetRegistrationId, name: a.assetName ?? '-', category: [a.category, a.subCategory].filter(Boolean).join(' / ') || '-',
-            site: a.siteName ?? '-', criticality: a.criticality ?? '-', status: a.assetStatus ?? '-', due: this.fmtDate(a.dueDate), source: a.dueSource,
-          },
-          open: () => this.dueDrill(a),
-        })),
-        empty: this.dueData === 'error' ? 'Could not load the assets.' : 'No data available',
+    const total = this.kpis.total ?? 0;
+    const count = i?.count ?? 0;
+    const columns: DrillColumn[] =
+      key === 'maintenance'
+        ? [...this.assetColumns.filter((c) => c.key !== 'type'), { key: 'due', label: 'Due' }]
+        : [...this.assetColumns, { key: 'custodian', label: 'Custodian' }, { key: 'docs', label: 'Documents', num: true }];
+    this.openAssetList(
+      {
+        title: this.capitalize(i?.label ?? ''),
+        subtitle: key === 'maintenance' ? `Next maintenance or open work order due within ${this.dueDays} days (overdue included) · ${this.scope}` : this.scope,
+        stats: [{ label: 'Assets', value: count }, { label: 'Of portfolio', value: `${pct(count, total)}%` }],
+        tableTitle: 'Assets', empty: 'No data available',
         actions: [{ label: this.insight === key ? 'Clear table filter' : 'Show in table', run: () => this.openInsight(key) }],
-      };
-      return;
-    }
-    const list = this.insightAssets(key);
-    this.drill = {
-      title: this.capitalize(i?.label ?? ''), subtitle: this.scope,
-      stats: [{ label: 'Assets', value: list.length }, { label: 'Of portfolio', value: `${pct(list.length, total)}%` }],
-      columns: [...this.assetColumns, { key: 'custodian', label: 'Custodian' }, { key: 'docs', label: 'Documents', num: true }],
-      rows: list.map((a) => ({
-        ...this.assetRows([a])[0],
-        cells: {
-          ...this.assetRows([a])[0].cells,
-          custodian: a.custodianName ? `${a.custodianName}${a.custodianDepartment ? ' (' + a.custodianDepartment + ')' : ''}` : 'Not assigned', docs: a.documentCount,
-        },
-      })),
-      empty: this.insightFailed.has(key) ? 'Could not load the assets.' : 'No data available',
-      actions: [{ label: this.insight === key ? 'Clear table filter' : 'Show in table', run: () => this.openInsight(key) }],
-    };
+      },
+      INSIGHT_API[key],
+      this.query,
+      columns,
+    );
   }
 
   openSite(s: SiteMapRow): void {
-    const on = this.site === s.name;
+    const on = this.site === s.siteId;
     const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '-');
     this.drill = {
       title: s.name, subtitle: `Site · last ${KPI_DAYS} days${this.type ? ` · ${this.type}` : ''}`,
       stats: [
         { label: 'Assets', value: s.totalAssets }, { label: 'Online', value: `${s.onlinePercent}%`, color: HEALTH_COLORS.Healthy },
-        { label: 'Location Updates', value: s.updates }, { label: 'Tags Moved', value: s.tags.length },
+        { label: 'Location Updates', value: s.updates ?? '-' }, { label: 'Tags Moved', value: s.tags.length },
       ],
       tableTitle: 'Location updates per tag',
       columns: [
@@ -1100,30 +1017,70 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
           pos: point(t.lastToLatitude, t.lastToLongitude)?.map((v) => v.toFixed(5)).join(', ') ?? '-',
         },
       })),
-      empty: `No location updates in the last ${KPI_DAYS} days.`,
-      actions: [{ label: on ? 'Clear site filter' : `Filter dashboard to ${s.name}`, run: () => this.pickSite(s.name) }],
+      empty: s.updates === null ? (s.siteId === 'unassigned' ? 'Assets without a site have no location updates.' : 'Loading location updates…') : `No location updates in the last ${KPI_DAYS} days.`,
+      actions: [{ label: on ? 'Clear site filter' : `Filter dashboard to ${s.name}`, run: () => this.pickSite(s.siteId) }],
     };
   }
 
+  /**
+   * An age band: count and share from the dashboard response; its assets from GET api/asset-dashboard/aging (Asset service, today's ages),
+   * narrowed to the Site, Category and Status filters (that list has no asset type).
+   */
   openAge(i: number): void {
     const b = this.aging?.bars[i];
     if (!b) return;
-    const total = this.aging?.total ?? 0;
-    this.drill = {
+    const shown: Drill = {
       title: `${b.band} Assets (${b.label})`, subtitle: `Asset lifecycle aging, from purchase date · ${this.scope}`,
-      stats: [{ label: 'Assets', value: b.count, color: b.color }, { label: 'Of dated assets', value: `${pct(b.count, total)}%` }],
+      stats: [{ label: 'Assets', value: b.count, color: b.color }, { label: 'Of dated assets', value: `${b.pct}%` }],
       columns: [
         { key: 'tag', label: 'Asset Tag' }, { key: 'name', label: 'Asset Name' }, { key: 'category', label: 'Category' }, { key: 'site', label: 'Site' },
         { key: 'status', label: 'Status' }, { key: 'purchased', label: 'Purchased' }, { key: 'age', label: 'Age (yrs)', num: true },
       ],
-      rows: b.assets.map((a) => ({
-        cells: {
-          tag: a.assetTag ?? a.assetRegistrationId, name: a.assetName ?? '-', category: a.category ?? '-', site: a.siteName ?? '-',
-          status: a.assetStatus ?? '-', purchased: this.fmtDate(a.purchaseDate), age: a.ageYears,
-        },
-      })),
-      empty: 'No assets in this band.',
+      rows: [],
+      empty: 'Loading assets…',
     };
+    this.drill = shown;
+    const fill = (aging: AssetAging | null) => {
+      if (this.drill !== shown) return;
+      if (!aging) {
+        this.drill = { ...shown, empty: 'Could not load the assets.' };
+        return;
+      }
+      const siteName = this.site ? this.siteName(this.site) : '';
+      const eq = (v: string | null, f: string) => !f || this.same(v, f);
+      const assets = (aging.bands.find((x) => this.same(x.band, b.band))?.assets ?? []).filter(
+        (a) => eq(a.siteName, siteName) && eq(a.category, this.category) && eq(a.assetStatus, this.status),
+      );
+      this.drill = {
+        ...shown,
+        tableTitle: this.type ? 'Assets (asset type not applied to this list)' : undefined,
+        rows: assets.map((a) => ({
+          cells: {
+            tag: a.assetTag ?? a.assetRegistrationId, name: a.assetName ?? '-', category: a.category ?? '-', site: a.siteName ?? '-',
+            status: a.assetStatus ?? '-', purchased: this.fmtDate(a.purchaseDate), age: a.ageYears,
+          },
+          open: () => {
+            this.showQuick(a.assetRegistrationId);
+            return { title: `${a.assetTag ?? a.assetRegistrationId} · ${a.assetName ?? ''}`, subtitle: 'Shown in Asset Quick View' };
+          },
+        })),
+        empty: 'No assets in this band.',
+      };
+    };
+    if (this.agingAssets) {
+      fill(this.agingAssets);
+      return;
+    }
+    this.dashboardApi
+      .getAging()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.agingAssets = res;
+          fill(res);
+        },
+        error: () => fill(null),
+      });
   }
 
   private capitalize(v: string): string {
@@ -1141,28 +1098,23 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.router.navigate(['/assets/overview'], { queryParams: { id: a.registrationId, tag: a.tag } });
   }
 
-  async exportReport(): Promise<void> {
-    const XLSX = await import('xlsx');
-    const k = this.kpis;
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet([
-      { Metric: 'As of', Value: isoDate(this.today) },
-      { Metric: 'Filters', Value: `Site: ${this.site || 'All'}; Category: ${this.category || 'All'}; Type: ${this.type || 'All'}; Status: ${this.status || 'All'}` },
-      { Metric: `KPI window`, Value: `Last ${KPI_DAYS} days` },
-      { Metric: 'Total Assets', Value: k.total ?? '' }, { Metric: 'Active Assets', Value: k.active ?? '' },
-      { Metric: 'Assets Under Maintenance', Value: k.maintenance ?? '' }, { Metric: 'Critical Assets', Value: k.critical ?? '' },
-      { Metric: 'Avg Asset Health Score %', Value: k.health ?? '' },
-    ]), 'Summary');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.byCategory.map((c) => ({ Category: c.name, Assets: c.count, '%': c.pct }))), 'By Category');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.byStatus.map((s) => ({ Status: s.status, Assets: s.count, '%': s.pct }))), 'By Status');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet((this.health?.rows ?? []).map((r) => ({ Health: r.band, Assets: r.count, '%': r.pct }))), 'By Health');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet((this.aging?.bars ?? []).map((b) => ({ Age: `${b.band} (${b.label})`, Assets: b.count, '%': b.pct }))), 'By Age');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.siteRows.map((s) => ({ Site: s.name, Assets: s.totalAssets, 'Online %': s.onlinePercent, [`Location Updates (${KPI_DAYS}d)`]: s.updates }))), 'By Site');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.tableRows.map((r) => ({
-      'Asset Tag': r.tag, 'Asset Name': r.name, Category: r.category ?? '', Site: r.site ?? '', Criticality: r.criticality ?? '', Status: r.status ?? '',
-      ...(r.due ? { Due: r.due.slice(0, 10) } : {}),
-    }))), this.tableTitle.slice(0, 31));
-    XLSX.writeFile(book, `Asset_Overview_${isoDate(this.today)}.xlsx`);
+  /** Export Report: GET api/dashboards/asset-overview/export (the dashboard and its assets as an Excel file) for the filters. */
+  exportReport(): void {
+    if (this.exporting) return;
+    this.exporting = true;
+    this.api
+      .export(this.query)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.exporting = false;
+          saveBlob(res, `asset-overview-${this.query.asOf ?? isoDate(this.today)}.xlsx`);
+        },
+        error: () => {
+          this.exporting = false;
+          alert('Could not export the report.');
+        },
+      });
   }
 
   // ===== Formatting =====

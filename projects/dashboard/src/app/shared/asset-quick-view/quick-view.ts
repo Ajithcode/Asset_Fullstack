@@ -135,6 +135,13 @@ export interface QuickViewAsset {
   lastUpdate: string;
   /** IoT link from the KPIs' connected assets; null when the asset has no device. */
   iot: { network: string; gateway: string; lastSeen: string; readings: number } | null;
+  /** Dashboard quick view only: health band and score (Healthy, Warning, Critical, Unknown). */
+  health?: string;
+  healthScore?: number | null;
+  /** Dashboard quick view only: book value today. */
+  currentValue?: number | null;
+  /** Dashboard quick view only: the asset's open work orders. */
+  openWorkOrders?: { id: string; title: string; status: string; priority: string; due: string }[];
 }
 
 /** URL of an asset file: demo images and pages are served by the shell from the site root. */

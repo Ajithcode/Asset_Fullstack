@@ -251,21 +251,21 @@ export class MainDashboard implements OnInit {
     forkJoin({
       kpis: safe(this.api.getKpis(ALERT_DAYS)),
       locations: safe(this.api.getLocations(0)),
-      statuses: safe(this.api.getStatusCounts(undefined, false)),
-      categories: safe(this.api.getCategories()),
+      // Total Assets, Asset Status and Assets by Type: GET {dashboard}api/dashboards/mobile/asset-overview
+      overview: safe(this.widgetsApi.getAssetOverview()),
       alerts: safe(this.api.getAlerts(ALERT_DAYS, 5)),
       updates: safe(this.api.getLocationUpdates(1)),
       geofences: safe(this.widgetsApi.getGeofenceSummary()),
       realTime: safe(this.widgetsApi.getRealTimeOverview()),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(({ kpis, locations, statuses, categories, alerts, updates, geofences, realTime }) => {
-        // Stat cards: total and alerts from the KPIs, network status per asset from the map legend
-        const total = kpis?.totalAssets ?? statuses?.totalAssets ?? 0;
+      .subscribe(({ kpis, locations, overview, alerts, updates, geofences, realTime }) => {
+        // Stat cards: total from the asset overview, alerts from the KPIs, network status per asset from the map legend
+        const total = overview?.totalAssets ?? 0;
         const legend = locations?.legend ?? {};
         const share = (n: number) => (total ? `${Math.round((n / total) * 1000) / 10}% of total` : undefined);
         const values: Record<string, { value: number; subLabel?: string; badge?: string } | null> = {
-          'Total Assets': kpis || statuses ? { value: total } : null,
+          'Total Assets': overview ? { value: total } : null,
           'Online / Moving': locations ? { value: legend['Online'] ?? 0, subLabel: share(legend['Online'] ?? 0) } : null,
           'Idle Assets': locations ? { value: legend['Idle'] ?? 0, subLabel: share(legend['Idle'] ?? 0) } : null,
           Offline: locations ? { value: legend['Offline'] ?? 0, subLabel: share(legend['Offline'] ?? 0) } : null,
@@ -276,19 +276,17 @@ export class MainDashboard implements OnInit {
           return v ? { ...card, value: v.value.toLocaleString(), subLabel: v.subLabel, badge: v.badge ?? card.badge } : card;
         });
 
-        if (statuses) {
-          const donut = buildDonut(
-            statuses.statuses.map((s, i) => ({ label: s.status, count: s.count, color: STATUS_COLORS[s.status] ?? PALETTE[i % PALETTE.length] })),
-            statuses.totalAssets,
+        if (overview) {
+          const statusDonut = buildDonut(
+            (overview.byStatus ?? []).map((s, i) => ({ label: s.label, count: s.count, color: STATUS_COLORS[s.label] ?? PALETTE[i % PALETTE.length] })),
+            overview.totalAssets,
           );
-          this.assetStatusDonut = { total: statuses.totalAssets.toLocaleString(), totalLabel: 'Total', ...donut };
-        }
-        if (categories) {
-          const donut = buildDonut(
-            categories.categories.map((c, i) => ({ label: c.category, count: c.count, color: PALETTE[i % PALETTE.length] })),
-            categories.totalAssets,
+          this.assetStatusDonut = { total: overview.totalAssets.toLocaleString(), totalLabel: 'Total', ...statusDonut };
+          const typeDonut = buildDonut(
+            (overview.byType ?? []).map((t, i) => ({ label: t.label, count: t.count, color: PALETTE[i % PALETTE.length] })),
+            overview.totalAssets,
           );
-          this.assetsByTypeDonut = { total: categories.totalAssets.toLocaleString(), totalLabel: 'Total', ...donut };
+          this.assetsByTypeDonut = { total: overview.totalAssets.toLocaleString(), totalLabel: 'Total', ...typeDonut };
         }
 
         this.recentAlerts = (alerts ?? []).map((a) => ({
