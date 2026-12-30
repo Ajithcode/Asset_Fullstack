@@ -12,6 +12,9 @@ namespace A360.Financial.Api.Reports;
 /// <summary>A title, a few "label: value" lines and one table. Cells are string, decimal, DateTime or null.</summary>
 public sealed record ReportTable(string Title, IReadOnlyList<(string Label, string Value)> Details, IReadOnlyList<Field> Columns, IReadOnlyList<IReadOnlyList<object?>> Rows);
 
+/// <summary>Part of a register: these rows only, one year of the replacement plan, or totals per value of a column.</summary>
+public sealed record ReportSelection(IReadOnlyList<string>? Keys = null, string? GroupBy = null, int? Year = null);
+
 public sealed record ReportFile(string FileName, string ContentType, byte[] Content);
 
 /// <summary>Writes a <see cref="ReportTable"/> as PDF, Excel or CSV.</summary>
@@ -22,7 +25,7 @@ public static class ReportFiles
     /// <summary>A PDF this long is already hard to read; Excel and CSV have every row.</summary>
     private const int MaxPdfRows = 3000;
 
-    public static ReportTable Table(FinancialLedger ledger, string title, string slug, IReadOnlyCollection<string>? columns, string scope)
+    public static ReportTable Table(FinancialLedger ledger, string title, string slug, IReadOnlyCollection<string>? columns, string scope, ReportSelection? selection = null)
     {
         List<(string, string)> details = [("Period", ledger.Period.Label), ("Currency", ledger.Rates.Currency), ("Sites", scope), ("Generated", $"{ledger.Now:yyyy-MM-dd HH:mm} UTC")];
         if (RegisterCatalog.Find(slug) is not { } definition)
@@ -38,12 +41,41 @@ public static class ReportFiles
         }
 
         var fields = definition.Fields.Where(f => columns is not { Count: > 0 } || columns.Contains(f.Key, StringComparer.OrdinalIgnoreCase)).ToList();
-        var rows = ledger.InPeriod(slug);
+        var rows = selection?.Year is { } year && slug == RegisterCatalog.ReplacementPlanning ? LedgerSummaries.DueIn(ledger.Rows(slug), year) : ledger.InPeriod(slug);
+        if (selection?.Keys is { } keys)
+        {
+            // Exactly the rows on the screen, in its order; one deleted meanwhile is left out.
+            var known = rows.ToDictionary(r => r.Key, StringComparer.OrdinalIgnoreCase);
+            rows = keys.Where(k => k is not null).Distinct(StringComparer.OrdinalIgnoreCase).Select(k => known.GetValueOrDefault(k)).OfType<FinancialRow>().ToList();
+        }
+
         if (definition.DateField is null && slug is RegisterCatalog.AccumulatedDepreciation or RegisterCatalog.NetBookValue) details[0] = ("As of", $"{ledger.AsOf:yyyy-MM-dd}");
         details.Add(("Records", rows.Count.ToString(CultureInfo.InvariantCulture)));
         Notes(ledger, details);
+        if (selection?.GroupBy is { } by && definition.Find(by) is { } group) return Grouped(title, details, definition, group, rows);
         return new ReportTable(title, details, fields, rows.Select(r => (IReadOnlyList<object?>)fields.Select(f => r[f.Key]).ToList()).ToList());
     }
+
+    /// <summary>Amounts that can be added up: not the price of one hour or piece.</summary>
+    public static List<Field> Amounts(RegisterDefinition definition) =>
+        definition.Fields.Where(f => f.Type == FieldType.Money && f.Key is not ("unitCost" or "laborRate" or "costPerHour")).ToList();
+
+    private static ReportTable Grouped(string title, IReadOnlyList<(string, string)> details, RegisterDefinition definition, Field by, IReadOnlyList<FinancialRow> rows)
+    {
+        var amounts = Amounts(definition);
+        decimal? Total(IEnumerable<FinancialRow> of, Field field) => FinancialLedger.SumOrNull(of.Select(r => r.Number(field.Key)));
+        var first = amounts.FirstOrDefault();
+        var whole = first is null ? rows.Count : Total(rows, first);
+        var groups = rows.GroupBy(r => r.Text(by.Key) ?? "-", StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.Key, Count: g.Count(), Totals: amounts.Select(a => Total(g, a)).ToList()))
+            .OrderByDescending(g => first is null ? g.Count : g.Totals[0] ?? 0).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+        return new ReportTable(title, details, [by, new("records", "Records", FieldType.Int), .. amounts, new("share", "% of Total", FieldType.Percent)],
+            groups.Select(g => (IReadOnlyList<object?>)[g.Key, (decimal)g.Count, .. g.Totals.Cast<object?>(), FinancialLedger.Percent(first is null ? g.Count : g.Totals[0], whole)]).ToList());
+    }
+
+    /// <summary>The headings and first rows as text.</summary>
+    public static (List<string> Columns, List<List<string>> Rows) Preview(ReportTable table, int rows = 10) =>
+        (table.Columns.Select(c => c.Label).ToList(), table.Rows.Take(rows).Select(r => r.Select((value, i) => Text(table.Columns[i], value, true)).ToList()).ToList());
 
     private static void Notes(FinancialLedger ledger, List<(string, string)> details)
     {

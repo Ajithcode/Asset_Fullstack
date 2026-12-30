@@ -44,11 +44,11 @@ public sealed class ReportRunner(LedgerLoader loader, IFinancialReportRepository
 
     public async Task<FinancialReportRun> RunAsync(
         string name, string slug, string format, LedgerScope scope, LedgerPeriod period, DateTime? asOf, IReadOnlyCollection<string>? columns, string? by, string? tenantId,
-        CancellationToken cancellationToken)
+        ReportSelection? selection, CancellationToken cancellationToken)
     {
-        var (file, count, _) = await BuildAsync(name, slug, format, scope, period, asOf, columns, cancellationToken);
-        var run = NewRun(name, slug, format, scope, period.Label, by, tenantId, "Completed");
-        Attach(run, file, count);
+        var (file, table, _) = await BuildAsync(name, slug, format, scope, period, asOf, columns, selection, cancellationToken);
+        var run = NewRun(name, slug, format, scope, table.Details[0].Value, by, tenantId, "Completed");
+        Attach(run, file, table);
         await reports.AddRunAsync(run, cancellationToken);
         return run;
     }
@@ -61,10 +61,10 @@ public sealed class ReportRunner(LedgerLoader loader, IFinancialReportRepository
         (run.ScheduleId, run.Recipients) = (schedule.Id, schedule.Recipients);
         try
         {
-            var (file, count, currency) = await BuildAsync(schedule.Name, schedule.Slug, schedule.Format, scope, period, period.Before!.Value.AddTicks(-1), null, cancellationToken);
-            Attach(run, file, count);
+            var (file, table, currency) = await BuildAsync(schedule.Name, schedule.Slug, schedule.Format, scope, period, period.Before!.Value.AddTicks(-1), null, null, cancellationToken);
+            Attach(run, file, table);
             await mailer.SendAsync(schedule.Recipients, $"{schedule.Name} ({period.Label})",
-                $"The scheduled report {schedule.Name} is attached.\n\nPeriod: {period.Label}\nCurrency: {currency}\nRecords: {count}\n\nSent automatically by Asset360 Financial.", file, cancellationToken);
+                $"The scheduled report {schedule.Name} is attached.\n\nPeriod: {period.Label}\nCurrency: {currency}\nRecords: {table.Rows.Count}\n\nSent automatically by Asset360 Financial.", file, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -75,14 +75,15 @@ public sealed class ReportRunner(LedgerLoader loader, IFinancialReportRepository
         await reports.AddRunAsync(run, CancellationToken.None);
     }
 
-    private async Task<(ReportFile File, int Count, string Currency)> BuildAsync(
-        string name, string slug, string format, LedgerScope scope, LedgerPeriod period, DateTime? asOf, IReadOnlyCollection<string>? columns, CancellationToken cancellationToken)
+    private async Task<(ReportFile File, ReportTable Table, string Currency)> BuildAsync(
+        string name, string slug, string format, LedgerScope scope, LedgerPeriod period, DateTime? asOf, IReadOnlyCollection<string>? columns,
+        ReportSelection? selection, CancellationToken cancellationToken)
     {
         var ledger = await loader.LoadAsync(slug, scope, period, asOf, cancellationToken);
         var sites = scope.Site ?? (scope.AllowedSites is { } allowed ? string.Join(", ", allowed) : "All");
-        var table = ReportFiles.Table(ledger, name, slug, columns, sites);
+        var table = ReportFiles.Table(ledger, name, slug, columns, sites, selection);
         var file = ReportFiles.Build(table, format, ReportFiles.FileName(name, ledger.Now));
-        return (file, table.Rows.Count, ledger.Rates.Currency);
+        return (file, table, ledger.Rates.Currency);
     }
 
     private static FinancialReportRun NewRun(string name, string slug, string format, LedgerScope scope, string period, string? by, string? tenantId, string status) => new()
@@ -91,9 +92,10 @@ public sealed class ReportRunner(LedgerLoader loader, IFinancialReportRepository
         TenantId = tenantId, CreatedAt = DateTime.UtcNow, CreatedBy = by, Status = status
     };
 
-    private static void Attach(FinancialReportRun run, ReportFile file, int count)
+    private static void Attach(FinancialReportRun run, ReportFile file, ReportTable table)
     {
-        (run.RecordCount, run.FileName, run.ContentType) = (count, file.FileName, file.ContentType);
+        (run.RecordCount, run.FileName, run.ContentType) = (table.Rows.Count, file.FileName, file.ContentType);
+        (run.PreviewColumns, run.PreviewRows) = ReportFiles.Preview(table);
         if (file.Content.Length <= MaxFileBytes) run.Content = file.Content;
         else run.Error = "The file was too large to keep.";
     }

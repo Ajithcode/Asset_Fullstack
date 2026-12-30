@@ -35,6 +35,13 @@ public static class RowInput
 
         Order("startDate", "endDate");
         Order("startTime", "endTime");
+        void Within(params string[] parts)
+        {
+            if (value("cost") is decimal whole && parts.Sum(p => value(p) as decimal? ?? 0) > whole) errors.TryAdd("cost", ["The parts of the cost add up to more than the cost"]);
+        }
+
+        if (definition.Slug == RegisterCatalog.AcquisitionCost) Within("deliveryCost", "commissioningCost", "otherCharges");
+        if (definition.Slug == RegisterCatalog.InstallationCost) Within("sitePreparation", "laborComponent", "testing", "misc");
         if (definition.Slug == RegisterCatalog.DowntimeCost && value("status") is "Closed" && value("endTime") is null)
         {
             errors.TryAdd("endTime", ["Give the end time of a closed event"]);

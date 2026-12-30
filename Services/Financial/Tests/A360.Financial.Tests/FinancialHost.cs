@@ -135,7 +135,7 @@ public sealed class FinancialHost : IAsyncLifetime
             { "asset_registration_id", id }, { "basic_information", new BsonDocument { { "asset_tag", tag }, { "asset_name", name }, { "status", "Active" }, { "condition", "Good" } } },
             { "classification", new BsonDocument { { "category", "HVAC" }, { "asset_type", "Chiller" }, { "criticality", "Critical" } } },
             { "location_assignment", new BsonDocument("location", new BsonDocument { { "site_id", "S-" + site }, { "site_name", site } }) },
-            { "purchase_warranty", new BsonDocument("purchase", new BsonDocument { { "total_cost", cost }, { "currency", "INR" }, { "purchase_date", now.AddDays(-730.5) }, { "purchase_order_number", "PO-1" } }) }
+            { "purchase_warranty", new BsonDocument { { "documents", new BsonArray { new BsonDocument { { "file_name", "invoice.pdf" }, { "url", "/media/invoice.pdf" } } } }, { "purchase", new BsonDocument { { "total_cost", cost }, { "currency", "INR" }, { "purchase_date", now.AddDays(-730.5) }, { "purchase_order_number", "PO-1" } } } } }
         };
         await Add("master_asset_types", "c1", new BsonDocument { { "asset_type_name", "chiller" }, { "default_lifetime", 10 }, { "depreciation_method", "Straight Line" }, { "financial", new BsonDocument("salvage_value_percent", 0) } });
         await Add("AssetRegistration", "c1", Asset("AR1", "AC-001", "Chiller", "Dubai", 100_000), Asset("AR2", "AC-002", "Fan", "Sharjah", 20_000), Asset("AR3", "AC-003", "Pump", "Dubai", 5_000));

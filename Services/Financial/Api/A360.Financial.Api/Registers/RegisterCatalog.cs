@@ -71,7 +71,13 @@ public static class RegisterCatalog
         [
             AssetId, AssetName, Category, new("poNo", "PO No.", Required: true), new("acquisitionDate", "Acquisition Date", Date, Required: true),
             new("cost", "Acquisition Cost", Money, Required: true), new("status", "Status", Options: ["Capitalized", "In Review", "Pending"]),
-            new("vendor", "Vendor"), new("invoiceNo", "Invoice No."), Period
+            new("vendor", "Vendor"), new("invoiceNo", "Invoice No."), Period,
+            // Parts of the cost; the base price is what is left of it.
+            new("deliveryCost", "Delivery & Transportation", Money), new("commissioningCost", "Installation & Commissioning", Money),
+            new("otherCharges", "Other Charges (Testing, Training)", Money), new("basePrice", "Base Purchase Price", Money, Computed: true),
+            new("usefulLife", "Useful Life (Years)", Number, Computed: true), new("method", "Depreciation Method", Computed: true),
+            new("residualValue", "Residual Value", Money, Computed: true), new("residualPercent", "Residual Value (%)", Percent, Computed: true),
+            new("purchaseCurrency", "Purchase Currency", Computed: true), new("exchangeRate", "Exchange Rate", Number, Computed: true)
         ])
         { AssetField = "assetId", AssetRequired = true, DateField = "acquisitionDate", Defaults = new Dictionary<string, object?> { ["status"] = "In Review" } },
         new(InstallationCost, "Installation Cost", "installationId",

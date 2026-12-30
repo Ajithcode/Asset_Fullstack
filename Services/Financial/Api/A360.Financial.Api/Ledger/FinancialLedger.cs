@@ -251,7 +251,19 @@ public sealed class FinancialLedger
                 ["status"] = status, ["vendor"] = s.Vendor, ["invoiceNo"] = s.Invoice
             });
         }));
-        foreach (var row in rows) row["period"] = row.Date("acquisitionDate")?.Year.ToString();
+        foreach (var row in rows)
+        {
+            row["period"] = row.Date("acquisitionDate")?.Year.ToString();
+            var parts = new[] { "deliveryCost", "commissioningCost", "otherCharges" }.Select(row.Number).ToList();
+            row["basePrice"] = parts.All(p => p is null) ? null : row.Number("cost") - parts.Sum(p => p ?? 0);
+            // A cost entered here is in the currency of the entry.
+            var currency = row.Entry?.Values.Contains("cost") == true ? row.Entry.Currency : row.Asset?.Source.Currency;
+            (row["purchaseCurrency"], row["exchangeRate"]) = (currency?.Trim().ToUpperInvariant() ?? Rates.Currency, Rates.RateOf(currency));
+            if (row.Asset is not { } asset || RuleOf(asset) is not { Problem: null } rule) continue;
+            (row["method"], row["usefulLife"]) = (rule.Method, rule.LifeYears > 0 ? (decimal)rule.LifeYears : null);
+            (row["residualPercent"], row["residualValue"]) = ((decimal)rule.SalvagePercent, Round(row.Number("cost") * (decimal)rule.SalvagePercent / 100));
+        }
+
         return rows;
     }
 

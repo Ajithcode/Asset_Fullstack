@@ -44,6 +44,13 @@ public sealed class FinancialReportRun : BaseEntity
 
     [BsonElement("content")]
     public byte[]? Content { get; set; }
+
+    /// <summary>The headings and first rows of the report, for a look without opening the file.</summary>
+    [BsonElement("preview_columns")]
+    public List<string> PreviewColumns { get; set; } = [];
+
+    [BsonElement("preview_rows")]
+    public List<List<string>> PreviewRows { get; set; } = [];
 }
 
 [BsonIgnoreExtraElements]

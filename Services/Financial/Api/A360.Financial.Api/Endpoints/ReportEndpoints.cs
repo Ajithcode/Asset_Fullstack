@@ -11,7 +11,12 @@ namespace A360.Financial.Api.Endpoints;
 
 /// <param name="Slug">The screen whose register the report shows; financial-reports for the cost overview.</param>
 /// <param name="Columns">Custom report: only these columns.</param>
-public sealed record RunReportRequest(string? Name, string? Slug, string? Format, string? Site, string? From, string? To, string? Period, string? AsOf, List<string>? Columns);
+/// <param name="Keys">Only these rows, in this order: what the screen shows after its search and filters.</param>
+/// <param name="GroupBy">Totals per value of this text column instead of the rows.</param>
+/// <param name="Year">One year of the replacement plan.</param>
+public sealed record RunReportRequest(
+    string? Name, string? Slug, string? Format, string? Site, string? From, string? To, string? Period, string? AsOf, List<string>? Columns,
+    List<string>? Keys = null, string? GroupBy = null, int? Year = null);
 
 /// <param name="Recipients">Email addresses.</param>
 /// <param name="Start">Date of the first run, yyyy-MM-dd.</param>
@@ -41,6 +46,7 @@ public static class ReportEndpoints
         group.MapGet("/runs", GetRunsAsync).WithName("GetFinancialReportRuns");
         group.MapPost("/runs", RunAsync).WithName("RunFinancialReport");
         group.MapGet("/runs/{id}/file", DownloadAsync).WithName("DownloadFinancialReport");
+        group.MapGet("/runs/{id}/preview", PreviewAsync).WithName("PreviewFinancialReport");
         group.MapGet("/schedules", GetSchedulesAsync).WithName("GetFinancialReportSchedules");
         group.MapPost("/schedules", AddScheduleAsync).WithName("AddFinancialReportSchedule");
         group.MapDelete("/schedules/{id}", RemoveScheduleAsync).WithName("DeleteFinancialReportSchedule");
@@ -87,9 +93,11 @@ public static class ReportEndpoints
         foreach (var (field, messages) in wrong ?? []) errors[field] = messages;
         var asOf = AsOf(request.AsOf, errors);
         if (request.Columns is { Count: > 0 } columns && RegisterCatalog.Find(slug) is { } definition && columns.All(c => definition.Find(c ?? string.Empty) is null)) errors["columns"] = ["Choose at least one column of the register"];
+        if (request.GroupBy is not null && RegisterCatalog.Find(slug)?.Find(request.GroupBy) is not { Type: FieldType.Text }) errors["groupBy"] = ["Name a text column to group by"];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
-        var run = await runner.RunAsync(name, slug, format, caller.Scope(request.Site), period!, asOf, request.Columns, caller.UserName, caller.TenantId, cancellationToken);
+        var run = await runner.RunAsync(name, slug, format, caller.Scope(request.Site), period!, asOf, request.Columns, caller.UserName, caller.TenantId,
+            new ReportSelection(request.Keys, request.GroupBy, request.Year), cancellationToken);
         await events.LogDetailedAsync("FinancialReport", run.Id, run.Name, EventAction.Exported, $"{run.Format}, {run.Period}, {run.RecordCount} records", cancellationToken);
         return Results.Created($"/api/financial/reports/runs/{run.Id}/file", Response(run));
     }
@@ -100,6 +108,14 @@ public static class ReportEndpoints
         return await reports.GetRunAsync(id, caller.ClientId, cancellationToken) is { Content: { } content } run && MaySee(caller, run.CreatedBy)
             ? Results.File(content, run.ContentType, run.FileName)
             : Results.NotFound(new { message = "The report was not found or has no file." });
+    }
+
+    private static async Task<IResult> PreviewAsync(string id, FinancialCallerAccessor callers, IFinancialReportRepository reports, CancellationToken cancellationToken)
+    {
+        if (await callers.GetAsync(cancellationToken) is not { } caller) return AccessUnknown;
+        return await reports.GetRunAsync(id, caller.ClientId, cancellationToken) is { } run && MaySee(caller, run.CreatedBy)
+            ? Results.Ok(new { Columns = run.PreviewColumns, Rows = run.PreviewRows, run.RecordCount })
+            : Results.NotFound(new { message = "The report was not found." });
     }
 
     private static async Task<IResult> GetSchedulesAsync(FinancialCallerAccessor callers, IFinancialReportRepository reports, CancellationToken cancellationToken)

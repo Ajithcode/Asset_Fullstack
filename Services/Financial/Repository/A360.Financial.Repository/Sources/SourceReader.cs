@@ -38,7 +38,7 @@ public sealed class SourceReader(IMongoDatabase database) : ISourceReader
         const string purchase = "purchase_warranty.purchase.", technical = "additional_information.technical.", location = "location_assignment.location.";
         var typesTask = FindAsync("master_asset_types", Visible(clientId), ["asset_type_name", "asset_class", "depreciation_method", "default_lifetime", "financial"], ct);
         var assetsTask = FindAsync("AssetRegistration", Visible(clientId),
-            ["asset_registration_id", "status", "basic_information", "classification", "location_assignment", "purchase_warranty.purchase",
+            ["asset_registration_id", "status", "basic_information", "classification", "location_assignment", "purchase_warranty.purchase", "purchase_warranty.documents",
              technical + "expected_lifespan", technical + "expected_lifespan_unit"], ct);
         await Task.WhenAll(typesTask, assetsTask);
 
@@ -63,7 +63,9 @@ public sealed class SourceReader(IMongoDatabase database) : ISourceReader
                     ?? (double?)Number(type, "default_lifetime") ?? (double?)Number(d, "classification.useful_life_years"),
                 (double?)Number(type, "financial.salvage_value_percent"), (double?)Number(type, "financial.depreciation_rate_percent"), Text(type, "depreciation_method"),
                 Value(type, "financial.capitalize") is { IsBoolean: true } capitalize && capitalize.AsBoolean, Number(type, "financial.capitalization_threshold"),
-                Text(type, "financial.asset_gl_account"), Text(type, "financial.depreciation_gl_account"), Text(type, "financial.accumulated_depreciation_gl_account"));
+                Text(type, "financial.asset_gl_account"), Text(type, "financial.depreciation_gl_account"), Text(type, "financial.accumulated_depreciation_gl_account"),
+                Items(d, "purchase_warranty.documents").Where(f => Text(f, "file_name") is not null && Text(f, "url") is not null)
+                    .Select(f => new SourceDocument(Text(f, "file_name")!, Text(f, "url")!)).ToList());
         }).ToList();
     }
 

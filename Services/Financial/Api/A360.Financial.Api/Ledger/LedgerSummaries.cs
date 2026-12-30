@@ -41,7 +41,7 @@ public static class LedgerSummaries
         Revaluation => Revaluations(ledger),
         Impairment => Impairments(ledger),
         Tco or RegisterCatalog.Reports => Costs(ledger),
-        ReplacementPlanning => Replacement(ledger),
+        ReplacementPlanning => Replacement(ledger, year),
         Budget or OpexBudgets => BudgetPlan(ledger, year ?? ledger.Now.Year + 1),
         _ => new { }
     };
@@ -195,7 +195,7 @@ public static class LedgerSummaries
         return new
         {
             TotalCost = total, Preventive = Of("Preventive"), Corrective = Of("Corrective"), ConditionBased = Of("Condition-based"),
-            AveragePerAsset = Average(total, assets), PercentOfAssetValue = Percent(total, value), ByType = By(rows, "maintenanceType", "cost"),
+            AveragePerAsset = Average(total, assets), AssetValue = value, PercentOfAssetValue = Percent(total, value), ByType = By(rows, "maintenanceType", "cost"),
             Monthly = Months(ledger, rows.Min(r => r.Date("date"))).Select(m => new NamedAmount(m.Label, Sum(rows.Where(r => m.Period.Contains(r.Date("date"))), "cost"))).ToList(),
             TopAssets = rows.Where(r => r.Asset is not null).GroupBy(r => r.Asset!.Key)
                 .Select(g => new { AssetId = g.Key, AssetName = g.First().Asset!.Source.Name, g.First().Asset!.Source.Category, Cost = Sum(g, "cost") })
@@ -259,9 +259,9 @@ public static class LedgerSummaries
             EmissionsTonnes = emissions, PercentOfOpex = Percent(total, Totals(ledger).Opex),
             VsLastYearPercent = compared.Count == 0 ? null : (decimal?)Math.Round(compared.Sum(r => r.Number("vsLastYear")!.Value * r.Number("energyCost")!.Value) / Sum(compared, "energyCost"), 1),
             ByCategory = By(rows, "category", "energyCost"), Monthly = Monthly(ledger).Select(m => new { m.Month, Cost = m.Energy, Consumption = m.EnergyUnits }).ToList(),
-            ByAsset = readings.GroupBy(r => r.Asset!.Key).Select(g => new
+            ByAsset = readings.GroupBy(r => (r.Asset!.Key, Source: r.Text("energySource"))).Select(g => new
             {
-                AssetId = g.Key,
+                AssetId = g.Key.Key, EnergySource = g.Key.Source, Unit = UnitOf(g.Key.Source),
                 Months = g.GroupBy(r => r.Date("date")!.Value.ToString("yyyy-MM")).OrderBy(m => m.Key)
                     .Select(m => new { Month = m.Key, Consumption = Sum(m, "consumption"), Cost = Total(m, "energyCost") }).ToList()
             }).ToList()
@@ -384,9 +384,13 @@ public static class LedgerSummaries
 
     private static int? YearOf(string? planned) => planned is { Length: >= 4 } && int.TryParse(planned[^4..], out var year) ? year : null;
 
-    private static object Replacement(FinancialLedger ledger)
+    /// <summary>The assets to replace, or only those of one year.</summary>
+    public static IReadOnlyList<FinancialRow> DueIn(IReadOnlyList<FinancialRow> rows, int? year) => year is null ? rows : rows.Where(r => YearOf(r.Text("replacementYear")) == year).ToList();
+
+    private static object Replacement(FinancialLedger ledger, int? chosen)
     {
-        var rows = ledger.Rows(ReplacementPlanning);
+        var all = ledger.Rows(ReplacementPlanning);
+        var rows = DueIn(all, chosen);
         var fleet = ledger.Assets.Count(a => !a.Disposed);
         var approved = ledger.Rows(Budget).Where(r => r.Text("status") == "Approved").ToList();
         var ages = rows.Select(r => r.Number("age")).OfType<decimal>().ToList();
@@ -397,7 +401,7 @@ public static class LedgerSummaries
             ByCondition = rows.GroupBy(r => r.Text("condition") ?? "Not assessed").Select(g => new { Condition = g.Key, Assets = g.Count(), Percent = Percent(g.Count(), rows.Count) }).ToList(),
             Years = Enumerable.Range(ledger.Now.Year + 1, 3).Select(year =>
             {
-                var due = rows.Where(r => YearOf(r.Text("replacementYear")) == year).ToList();
+                var due = DueIn(all, year);
                 var plans = approved.Where(r => YearOf(r.Text("plannedDate")) == year).ToList();
                 var (cost, budget) = (Total(due, "estCost"), plans.Count == 0 ? null : Total(plans, "budget"));
                 return new { Year = FiscalYear(year), Assets = due.Count, Cost = cost, ApprovedCapex = budget, Variance = budget - cost };

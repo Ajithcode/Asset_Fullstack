@@ -108,6 +108,31 @@ public sealed class ScreenEndpointTests(FinancialHost host) : IClassFixture<Fina
     }
 
     [Fact]
+    public async Task A_screen_says_what_its_form_asks_and_what_it_refuses()
+    {
+        var disposal = await _full.Json("disposal-value");
+        var fields = disposal.GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("key").GetString()!);
+        Assert.True(fields["assetName"].GetProperty("readOnly").GetBoolean());
+        Assert.Equal(3, fields["disposalType"].GetProperty("options").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, disposal.GetProperty("refusals").GetProperty("add").ValueKind);
+        Assert.Contains("calculated", (await _full.Json("total-cost-of-ownership")).GetProperty("refusals").GetProperty("add").GetString());
+        var part = (await _full.Json("spare-parts-costs")).GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("key").GetString()).ToList();
+        Assert.Contains("date", part); // a new row is a consumption
+        Assert.DoesNotContain("consumptionId", part);
+        Assert.Equal("HVAC", (await _full.Json("maintenance-cost")).GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("key").GetString() == "category").GetProperty("options")[0].GetString());
+    }
+
+    [Fact]
+    public async Task The_parts_of_a_purchase_cost_leave_the_base_price()
+    {
+        await _full.Put("acquisition-cost/rows/AC-002", new { deliveryCost = 15000, otherCharges = 6000 }, 400);
+        var row = await _full.Put("acquisition-cost/rows/AC-002", new { deliveryCost = 1500, otherCharges = 500 });
+        Assert.Equal((18_000m, 10m, 0m, 1m), (row.Amount("basePrice"), row.Amount("usefulLife"), row.Amount("residualValue"), row.Amount("exchangeRate")));
+        Assert.Equal("invoice.pdf", row.GetProperty("documents")[0].GetProperty("name").GetString());
+        await _full.Put("acquisition-cost/restore/AC-002", new { });
+    }
+
+    [Fact]
     public async Task Only_an_approver_approves_a_budget()
     {
         var planner = host.As("omar|c1|view-edit");
@@ -209,6 +234,23 @@ public sealed class ReportEndpointTests(FinancialHost host) : IClassFixture<Fina
         Assert.Contains((await _full.Json("reports/runs")).EnumerateArray(), r => r.GetProperty("id").GetString() == id);
         await _full.Post("reports/runs", new { name = "Anything", slug = "nope" }, 400);
         foreach (var report in (await _full.Json("reports/available")).EnumerateArray()) await _full.Post("reports/runs", new { name = report.GetProperty("name").GetString() });
+    }
+
+    [Fact]
+    public async Task A_report_can_show_just_the_rows_on_the_screen_or_their_totals()
+    {
+        var some = await _full.Post("reports/runs", new { name = "Two", slug = "acquisition-cost", format = "csv", keys = new[] { "AC-003", "AC-001", "gone" }, columns = new[] { "assetId", "cost" } });
+        Assert.Equal(2m, some.Amount("recordCount"));
+        var preview = await _full.Json($"reports/runs/{some.GetProperty("id").GetString()}/preview");
+        Assert.Equal(["Asset ID", "Acquisition Cost"], preview.GetProperty("columns").EnumerateArray().Select(c => c.GetString()));
+        Assert.Equal(["AC-003", "5,000"], preview.GetProperty("rows")[0].EnumerateArray().Select(c => c.GetString()));
+
+        var grouped = await _full.Post("reports/runs", new { name = "By vendor", slug = "acquisition-cost", format = "csv", groupBy = "category" });
+        var text = System.Text.Encoding.UTF8.GetString(await _full.GetByteArrayAsync($"reports/runs/{grouped.GetProperty("id").GetString()}/file"));
+        Assert.StartsWith("\uFEFFCategory,Records,Acquisition Cost", text, StringComparison.Ordinal);
+        Assert.Contains("HVAC,3,125000", text);
+        await _full.Post("reports/runs", new { name = "x", slug = "acquisition-cost", groupBy = "cost" }, 400);
+        await Http.Read(await host.As("eve|c2|full").GetAsync($"reports/runs/{grouped.GetProperty("id").GetString()}/preview"), 404);
     }
 
     [Fact]

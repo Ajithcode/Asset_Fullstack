@@ -58,6 +58,7 @@ public static class RegisterEndpoints
     private static List<FinancialRow> Select(FinancialLedger ledger, RegisterDefinition definition, RegisterQuery query, IQueryCollection parameters)
     {
         IEnumerable<FinancialRow> rows = ledger.InPeriod(definition.Slug);
+        if (definition.Slug == RegisterCatalog.ReplacementPlanning) rows = LedgerSummaries.DueIn(ledger.Rows(definition.Slug), query.Year);
         // "period" and "site" already chose the rows.
         foreach (var field in definition.Fields.Where(f => f.Type == FieldType.Text && f.Key is not ("period" or "site")))
         {
@@ -99,15 +100,40 @@ public static class RegisterEndpoints
             Slug = definition?.Slug ?? slug, Title = definition?.Title ?? "Financial Reports", ledger.Rates.Currency,
             Period = new { ledger.Period.From, To = ledger.Period.Before?.AddDays(-1), ledger.Period.Label },
             Total = rows.Count, Page = page, PageSize = size,
-            Rows = definition is null ? [] : rows.Skip((page - 1) * size).Take(size).Select(r => Row(definition, r)).ToList(),
+            Rows = definition is null ? [] : rows.Skip((page - 1) * size).Take(size).Select(r => ScreenRow(ledger, definition, r)).ToList(),
             Filters = definition?.Fields.Where(f => f.Type == FieldType.Text && f.Key is "category" or "location" or "status" or "department" or "site" or "vendor" or "technician"
                     or "maintenanceType" or "laborType" or "cause" or "energySource" or "disposalType" or "assetCategory" or "condition" or "priority" or "type")
                 .ToDictionary(f => f.Key, f => ledger.InPeriod(definition.Slug).Select(r => r.Text(f.Key)).OfType<string>().Distinct().Order().ToList()),
+            // What the form asks for, and why rows can't be added, changed or deleted here (null = they can).
+            Fields = definition is null ? [] : Form(ledger, definition),
+            Refusals = new { Add = definition?.AddRefusal, Edit = definition?.EditRefusal, Remove = definition?.RemoveRefusal },
             Summary = summary,
             // Read last: working out the figures is what finds these.
             ledger.Rates.Unconverted
         });
     }
+
+    private static Dictionary<string, object?> ScreenRow(FinancialLedger ledger, RegisterDefinition definition, FinancialRow row)
+    {
+        var result = Row(definition, row);
+        // Not a column: the book value is worked out from the capitalized cost.
+        if (definition.Slug == RegisterCatalog.Capitalization) result["bookValue"] = row.Asset is { } asset ? ledger.BookAt(asset, ledger.AsOf).NetBookValue : null;
+        return result;
+    }
+
+    /// <summary>The fields of the record a new row is stored as: for a table of totals, the single entry behind it.</summary>
+    private static IEnumerable<object> Form(FinancialLedger ledger, RegisterDefinition shown)
+    {
+        var stored = shown.AddsTo is null ? shown : RegisterCatalog.Get(shown.AddsTo);
+        return stored.Fields.Where(f => stored == shown || f.Key != stored.KeyField || f.Key == shown.KeyField).Select(f => new
+        {
+            f.Key, f.Label, Type = f.Type.ToString(), f.Required, Options = Options(ledger, stored, f), Default = Out(f, stored.Defaults.GetValueOrDefault(f.Key)), ReadOnly = f.Computed || f.AssetOwned
+        });
+    }
+
+    /// <summary>The fixed choices of a field; for an asset category, those the assets have.</summary>
+    private static IReadOnlyList<string>? Options(FinancialLedger ledger, RegisterDefinition definition, Field field) => field.Options as IReadOnlyList<string>
+        ?? ((field.Key == "assetCategory" || (field.Key == "category" && definition.Slug != RegisterCatalog.PartConsumptions)) && !field.AssetOwned ? ledger.Assets.Select(a => a.Source.Category).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList() : null);
 
     private static async Task<IResult> GetGroupsAsync(
         string slug, string? by, [AsParameters] RegisterQuery query, HttpContext context, FinancialCallerAccessor callers, LedgerLoader loader, CancellationToken cancellationToken)
@@ -117,7 +143,7 @@ public static class RegisterEndpoints
         var (ledger, _, error) = await LoadAsync(slug, query, callers, loader, cancellationToken);
         if (ledger is null) return error!;
 
-        var amounts = definition.Fields.Where(f => f.Type == FieldType.Money && f.Key is not ("unitCost" or "laborRate" or "costPerHour")).ToList();
+        var amounts = ReportFiles.Amounts(definition);
         var rows = Select(ledger, definition, query, context.Request.Query);
         Dictionary<string, decimal?> Totals(IReadOnlyCollection<FinancialRow> of) => amounts.ToDictionary(f => f.Key, f => FinancialLedger.SumOrNull(of.Select(r => r.Number(f.Key))));
         return Results.Ok(new
@@ -239,10 +265,10 @@ public static class RegisterEndpoints
     }
 
     /// <summary>The year-by-year depreciation of an asset (the most valuable one by default) with a method (its own by default).</summary>
-    private static async Task<IResult> GetScheduleAsync(string? assetId, string? method, FinancialCallerAccessor callers, LedgerLoader loader, CancellationToken cancellationToken)
+    private static async Task<IResult> GetScheduleAsync(string? assetId, string? method, string? site, FinancialCallerAccessor callers, LedgerLoader loader, CancellationToken cancellationToken)
     {
         if (await callers.GetAsync(cancellationToken) is not { } caller) return AccessUnknown;
-        var ledger = await loader.LoadAsync(RegisterCatalog.DepreciationMethod, caller.Scope(), cancellationToken: cancellationToken);
+        var ledger = await loader.LoadAsync(RegisterCatalog.DepreciationMethod, caller.Scope(site), cancellationToken: cancellationToken);
         if (!string.IsNullOrWhiteSpace(method) && ledger.Rows(RegisterCatalog.DepreciationMethod).All(m => !m.Key.Equals(method.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
             return Results.NotFound(new { message = $"There is no depreciation method '{method}'." });

@@ -27,6 +27,8 @@ public sealed class Step3PlanningTests
         Assert.Equal(("FY 2028", "Medium"), Of("FAIR"));
         Assert.Equal(1100m, ledger.Row(ReplacementPlanning, "END").Number("estCost"));
         Assert.Equal(4400m, ledger.Summary(ReplacementPlanning).Amount("estimatedCost"));
+        Assert.Equal(ledger.Rows(ReplacementPlanning).Count(r => r.Text("replacementYear") == "FY 2027"), ledger.Summary(ReplacementPlanning, 2027).Amount("assets"));
+        Assert.Equal(3, ledger.Summary(ReplacementPlanning, 2027).GetProperty("years").GetArrayLength());
     }
 
     [Fact]

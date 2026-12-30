@@ -141,7 +141,7 @@ public sealed class FinancialReportRepository(IMongoDatabase database) : IFinanc
         if (from is not null) filter &= Builders<FinancialReportRun>.Filter.Gte(x => x.CreatedAt, from);
         if (before is not null) filter &= Builders<FinancialReportRun>.Filter.Lt(x => x.CreatedAt, before);
         return await _runs.Find(filter).SortByDescending(x => x.CreatedAt).Limit(limit)
-            .Project<FinancialReportRun>(Builders<FinancialReportRun>.Projection.Exclude(x => x.Content)).ToListAsync(cancellationToken);
+            .Project<FinancialReportRun>(Builders<FinancialReportRun>.Projection.Exclude(x => x.Content).Exclude(x => x.PreviewColumns).Exclude(x => x.PreviewRows)).ToListAsync(cancellationToken);
     }
 
     public async Task<FinancialReportRun?> GetRunAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>

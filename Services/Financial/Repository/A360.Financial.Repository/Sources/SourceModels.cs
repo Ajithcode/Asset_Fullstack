@@ -20,7 +20,10 @@ public sealed record SourceAsset(
     string? Department, string? SiteId, string? SiteName, string? Zone,
     string? PurchaseOrder, string? Invoice, string? Vendor, DateTime? PurchaseDate, DateTime? InstallationDate, decimal? Cost, string? Currency, string? Project,
     double? LifeYears, double? SalvagePercent, double? RatePercent, string? DepreciationMethod, bool Capitalize, decimal? CapitalizationThreshold,
-    string? AssetGlAccount, string? DepreciationGlAccount, string? AccumulatedGlAccount);
+    string? AssetGlAccount, string? DepreciationGlAccount, string? AccumulatedGlAccount, IReadOnlyList<SourceDocument>? Documents = null);
+
+/// <summary>A purchase document kept by the Media service.</summary>
+public sealed record SourceDocument(string Name, string Url);
 
 public sealed record SourcePart(string? Number, string Name, decimal Quantity, decimal UnitCost);
 

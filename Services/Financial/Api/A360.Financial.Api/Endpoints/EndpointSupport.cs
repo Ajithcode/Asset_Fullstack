@@ -56,6 +56,7 @@ internal static class EndpointSupport
         result["sourceChanged"] = row.SourceChanged;
         result["updatedBy"] = row.Entry?.UpdatedBy ?? row.Entry?.CreatedBy;
         result["updatedAt"] = row.Entry?.UpdatedAt ?? row.Entry?.CreatedAt;
+        if (definition.Slug == RegisterCatalog.AcquisitionCost) result["documents"] = row.Asset?.Source.Documents ?? [];
         return result;
     }
 

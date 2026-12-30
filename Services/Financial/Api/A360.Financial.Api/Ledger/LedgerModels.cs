@@ -46,6 +46,10 @@ public sealed class LedgerRates(FinancialSettings settings, string defaultCurren
     /// <summary>Amounts left out because their currency has no exchange rate.</summary>
     public IReadOnlyList<Unconverted> Unconverted => _unconverted.Select(x => new Unconverted(x.Key, x.Value)).OrderBy(x => x.Currency).ToList();
 
+    /// <summary>1 for the reporting currency; null when there is no rate.</summary>
+    public decimal? RateOf(string? currency) =>
+        string.IsNullOrWhiteSpace(currency) || currency.Trim().Equals(Currency, StringComparison.OrdinalIgnoreCase) ? 1 : _exchange.TryGetValue(currency.Trim(), out var rate) ? rate : null;
+
     /// <summary>The amount in the reporting currency; null when there is no rate. Amounts without a currency are in the reporting currency.</summary>
     public decimal? Convert(decimal? amount, string? currency)
     {
