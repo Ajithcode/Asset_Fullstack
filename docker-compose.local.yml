@@ -42,6 +42,7 @@ services:
       - "5530:5530" # Notifications
       - "5540:5540" # Shared Platform Services (Workflow Engine)
       - "5550:5550" # Inventory
+      - "5560:5560" # Financial
       # Not published, reachable only through the gateway:
       # - UserAccount (5018): the gateway exposes only its sign-in routes (/api/auth); its own user / role endpoints
       #   must stay internal (Administration calls them inside the container)

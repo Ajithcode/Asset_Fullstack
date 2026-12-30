@@ -38,6 +38,7 @@ public sealed class ModulePermissionMiddleware(
         ["inspection-cluster"] = "Inspection",
         ["wip-cluster"] = "WIP / Operations",
         ["contracts-cluster"] = "Contracts & ERP",
+        ["financial-cluster"] = "Financial",
         ["dashboard-cluster"] = "Dashboard",
         ["report-analytics-cluster"] = "Reports & Analytics",
         ["administration-cluster"] = "Administration",

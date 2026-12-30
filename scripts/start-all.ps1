@@ -43,6 +43,7 @@ $Services = @(
   @('notifications',        'Services/Notifications/Api/A360.Notifications.Api',                 'A360.Notifications.Api.dll',         5530),
   @('sharedplatform',       'Services/SharedPlatform/Api/A360.SharedPlatform.Api',               'A360.SharedPlatform.Api.dll',        5540),
   @('inventory',            'Services/Inventory/Api/A360.Inventory.Api',                         'A360.Inventory.Api.dll',             5550),
+  @('financial',            'Services/Financial/Api/A360.Financial.Api',                         'A360.Financial.Api.dll',             5560),
   @('apigateway',           'ApiGateway/A360.ApiGateway',                                        'A360.ApiGateway.dll',                5296)
 )
 

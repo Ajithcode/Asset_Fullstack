@@ -44,6 +44,7 @@ declare -A SERVICES=(
   ["notifications"]="A360.Notifications.Api.dll:5530"
   ["sharedplatform"]="A360.SharedPlatform.Api.dll:5540"
   ["inventory"]="A360.Inventory.Api.dll:5550"
+  ["financial"]="A360.Financial.Api.dll:5560"
 )
 
 for name in "${!SERVICES[@]}"; do
