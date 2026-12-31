@@ -2,7 +2,7 @@ import { Component, NgZone, PLATFORM_ID, inject, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { RouterOutlet } from '@angular/router';
 import { I18n } from './i18n/i18n';
-import { ToastHost, installMenuViewportGuard } from 'shared-ui';
+import { AuthService, ToastHost, installMenuViewportGuard } from 'shared-ui';
 import { ThemeService } from './components/services/theme.service';
 
 @Component({
@@ -22,6 +22,10 @@ export class App {
     inject(ThemeService);
     // One guard for every module: action menus (⋮) stay inside the visible screen.
     // Outside the Angular zone: its observer/listeners/frames must not trigger app-wide change detection.
-    if (isPlatformBrowser(inject(PLATFORM_ID))) inject(NgZone).runOutsideAngular(() => installMenuViewportGuard());
+    if (isPlatformBrowser(inject(PLATFORM_ID))) {
+      inject(NgZone).runOutsideAngular(() => installMenuViewportGuard());
+      // Signed in from an earlier visit: refresh the stored account (GET api/auth/me) in case an administrator changed it
+      inject(AuthService).refreshProfile();
+    }
   }
 }

@@ -84,6 +84,23 @@ export class AuthService {
   }
 
   /**
+   * Re-reads the signed-in account (GET api/auth/me) and updates the stored user, so a name, email or role changed by
+   * an administrator shows without signing in again. 404 = the account no longer exists: the session ends.
+   */
+  refreshProfile(): void {
+    if (!this.isLoggedIn()) return;
+    this.http.get<AuthTokenResponse['user']>(`${this.api}/me`).subscribe({
+      next: (u) => {
+        if (!u || !this.getToken()) return;
+        this.storeUser(u);
+      },
+      error: (err: unknown) => {
+        if (err instanceof HttpErrorResponse && err.status === 404) this.sessionExpired();
+      }
+    });
+  }
+
+  /**
    * True while this browser holds a session from the server: an unexpired access token, or an expired one with a
    * refresh token to renew it (the interceptor renews it on the next request). Old demo tokens don't count.
    */
@@ -204,12 +221,16 @@ export class AuthService {
   }
 
   private startSession(res: AuthTokenResponse): AuthUser {
-    const u = res.user;
+    this.store(TOKEN_KEY, res.accessToken);
+    this.store(REFRESH_KEY, res.refreshToken);
+    return this.storeUser(res.user);
+  }
+
+  /** Keeps the account (sign-in response or GET api/auth/me) in this browser. */
+  private storeUser(u: AuthTokenResponse['user']): AuthUser {
     const user: AuthUser = {
       userName: u.userName, email: u.email, roleName: u.roleName, id: u.id, userId: u.userId, userRoleId: u.userRoleId, clientId: u.clientId, tenantId: u.tenantId,
     };
-    this.store(TOKEN_KEY, res.accessToken);
-    this.store(REFRESH_KEY, res.refreshToken);
     this.store(USER_KEY, JSON.stringify(user));
     this.setUserEmail(user.email || user.userName);
     return user;
