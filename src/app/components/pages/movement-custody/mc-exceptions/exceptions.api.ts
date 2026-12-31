@@ -81,6 +81,12 @@ export interface McExceptionTrigger {
 /** ExceptionScanResult (POST /scan). */
 export interface McExceptionScan { at: string; raised: number; resolved: number; enriched: number; raisedByType: Record<string, number>; }
 
+/** UpdateExceptionRequest (PUT /{id}): only the fields given change; open exceptions only. slaHours 1–2160, texts ≤ 1000. */
+export interface McExceptionUpdate {
+  title?: string | null; details?: string | null; severity?: string | null;
+  expectedLocation?: string | null; observedLocation?: string | null; slaHours?: number | null;
+}
+
 /** ExceptionDecisionRequest. */
 export interface McExceptionDecision { remarks?: string | null; rootCause?: string | null; correctiveAction?: string | null; }
 
@@ -103,6 +109,13 @@ export class ExceptionsApi {
   }
   /** Runs the exception detectors now: raises new exceptions and resolves those whose condition cleared. */
   scan(): Observable<McExceptionScan> { return this.http.post<McExceptionScan>(`${this.base}/scan`, null); }
+
+  /** PUT /{id}: edits an open exception (409 once it is resolved, closed or dismissed). */
+  update(id: string, body: McExceptionUpdate): Observable<McException> {
+    return this.http.put<McException>(`${this.base}/${encodeURIComponent(id)}`, body);
+  }
+  /** DELETE /{id}: only a manually raised exception still Detected (409 otherwise: dismiss it instead). */
+  remove(id: string): Observable<void> { return this.http.delete<void>(`${this.base}/${encodeURIComponent(id)}`); }
 
   /** Detected → Investigating (remarks optional). */
   investigate(id: string, remarks?: string | null): Observable<McException> { return this.http.post<McException>(this.url(id, 'investigate'), { remarks: remarks || null }); }
