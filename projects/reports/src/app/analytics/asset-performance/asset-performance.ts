@@ -17,7 +17,7 @@ import { RaMenu } from './kit/ra-menu';
 import { ScopedAnalyticsPage, SortDir, sortRows } from './kit/scoped-page';
 import { RaSavedViews } from '../shared/saved-views';
 import {
-  ApAssetDto, ApAssetRow, ApFiltersDto, ApInsightDto, ApLocationRow, ApOverviewDto, AssetPerformanceView, emptyAssetPerformance, insightAsset,
+  ApAssetDto, ApAssetRow, ApCompareResponse, ApFiltersDto, ApInsightDto, ApLocationRow, ApOverviewDto, AssetPerformanceView, emptyAssetPerformance, insightAsset,
   mapAssetPerformance, toRaAsset
 } from './asset-performance.data';
 import { ExportMenu } from 'shared-ui';
@@ -129,6 +129,8 @@ export class AssetPerformancePage extends ScopedAnalyticsPage {
 
   private show(v: AssetPerformanceView): void {
     this.view = v;
+    // keep only ticked assets still listed for the new filters
+    this.compareIds = new Set(v.topBottom.map((r) => r.id).filter((id) => this.compareIds.has(id)));
     this.loaded = true;
     this.refreshing = false;
     this.updatedMinutes = 0;
@@ -167,6 +169,79 @@ export class AssetPerformancePage extends ScopedAnalyticsPage {
 
   get locationRows(): ApLocationRow[] {
     return sortRows(this.view.locations, this.locationSort, this.locationDir);
+  }
+
+  // ----- Compare assets (POST api/asset-performance/compare, 2–5 assets) -----
+  readonly compareMin = 2;
+  readonly compareMax = 5;
+  /** Asset IDs ticked in the Top and Bottom table */
+  compareIds = new Set<string>();
+  comparing = false;
+
+  isCompared(id: string): boolean {
+    return this.compareIds.has(id);
+  }
+
+  toggleCompared(id: string): void {
+    const next = new Set(this.compareIds);
+    if (next.has(id)) next.delete(id);
+    else if (next.size < this.compareMax) next.add(id);
+    else {
+      this.notify(`Pick up to ${this.compareMax} assets to compare.`);
+      return;
+    }
+    this.compareIds = next;
+  }
+
+  /** Side by side: the period's figures plus each month's health, availability and utilization for the ticked assets. */
+  compareAssets(): void {
+    const ids = [...this.compareIds];
+    if (ids.length < this.compareMin || this.comparing) return;
+    this.comparing = true;
+    this.analyticsApi.post<ApCompareResponse>(GROUP, 'compare', { assetIds: ids }, this.query).subscribe({
+      next: (res) => {
+        this.comparing = false;
+        const months = res.assets[0]?.months ?? [];
+        const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : Math.round(v * 10) / 10);
+        this.records = {
+          title: `Compare assets (${res.assets.length})`,
+          subtitle: res.notFound.length ? `Not found for the current filters: ${res.notFound.join(', ')}` : 'Figures for the selected period; monthly health score, availability and utilization.',
+          columns: [
+            { key: 'asset', label: 'Asset' }, { key: 'location', label: 'Location' },
+            { key: 'score', label: 'Performance score', num: true }, { key: 'health', label: 'Health score', num: true },
+            { key: 'utilization', label: 'Utilization %', num: true }, { key: 'availability', label: 'Availability %', num: true },
+            { key: 'mtbf', label: 'MTBF (hrs)', num: true }, { key: 'mttr', label: 'MTTR (hrs)', num: true },
+            { key: 'downtime', label: 'Downtime (hrs)', num: true }, { key: 'failures', label: 'Failures', num: true },
+            { key: 'status', label: 'Status' },
+            ...months.flatMap((m, i) => [
+              { key: `h${i}`, label: `${m} health`, num: true },
+              { key: `a${i}`, label: `${m} availability %`, num: true },
+              { key: `u${i}`, label: `${m} utilization %`, num: true }
+            ])
+          ],
+          rows: res.assets.map((c) => {
+            const a = c.asset;
+            const row: Record<string, string | number> = {
+              asset: `${a.assetId ?? a.id} · ${a.assetName ?? '—'}`,
+              location: a.location ?? '—',
+              score: pct(a.performanceScore), health: pct(a.healthScore), utilization: pct(a.utilization), availability: pct(a.availability),
+              mtbf: pct(a.mtbfHours), mttr: pct(a.mttrHours), downtime: pct(a.downtimeHours), failures: a.failures, status: a.status
+            };
+            months.forEach((_, i) => {
+              row[`h${i}`] = pct(c.healthScore[i]);
+              row[`a${i}`] = pct(c.availability[i]);
+              row[`u${i}`] = pct(c.utilization[i]);
+            });
+            return row;
+          }),
+          file: 'asset-comparison.csv'
+        };
+      },
+      error: (err) => {
+        this.comparing = false;
+        this.notify(apiMessage(err, 'Could not compare the assets.'));
+      }
+    });
   }
 
   sortAssets(key: AssetSortKey): void {

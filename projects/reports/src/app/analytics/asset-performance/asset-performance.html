@@ -171,6 +171,7 @@
       <header class="widget__head">
         <lucide-icon class="widget__grip" [img]="icons.GripVertical" [size]="16" />
         <h2>Top and Bottom Performing Assets <span class="widget__info" title="The three healthiest and two weakest assets for the current filters."><lucide-icon [img]="icons.Info" [size]="14" /></span></h2>
+        <button type="button" class="btn btn--sm" [disabled]="compareIds.size < compareMin || comparing" [title]="'Tick ' + compareMin + '–' + compareMax + ' assets to compare them side by side'" (click)="compareAssets()">{{ comparing ? 'Comparing…' : 'Compare selected (' + compareIds.size + ')' }}</button>
         <ra-menu label="Top and Bottom Performing Assets actions" (select)="widgetAction($event, 'assets', 'Top and Bottom Performing Assets', assetsTpl)" />
       </header>
       <div class="widget__body"><ng-container [ngTemplateOutlet]="assetsTpl" /></div>
@@ -180,6 +181,7 @@
         <table class="table">
           <thead>
             <tr>
+              <th><span class="ap-sr">Compare</span></th>
               <th>#</th>
               <th><button type="button" class="sort" (click)="sortAssets('id')">Asset ID <lucide-icon [img]="assetSortIcon('id')" [size]="12" /></button></th>
               <th><button type="button" class="sort" (click)="sortAssets('name')">Asset Name <lucide-icon [img]="assetSortIcon('name')" [size]="12" /></button></th>
@@ -194,6 +196,7 @@
           <tbody>
             @for (r of assetRows; track r.id; let i = $index) {
               <tr>
+                <td><input type="checkbox" [checked]="isCompared(r.id)" (change)="toggleCompared(r.id)" [attr.aria-label]="'Compare ' + r.name" /></td>
                 <td>{{ i + 1 }}</td>
                 <td>{{ r.id }}</td>
                 <td><button type="button" class="link" (click)="showAsset(r.asset)">{{ r.name }}</button></td>
@@ -212,7 +215,7 @@
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="9" class="empty">No assets for the current filters.</td></tr>
+              <tr><td colspan="10" class="empty">No assets for the current filters.</td></tr>
             }
           </tbody>
         </table>
