@@ -1,6 +1,8 @@
-import { Injectable } from '@angular/core';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject } from 'rxjs';
-import { isLiveData } from 'shared-ui';
+import { AuthService, isLiveData, isMockMode } from 'shared-ui';
+import { environment } from '../../../environments/environment';
 
 export type NotificationLevel = 'info' | 'warning' | 'success' | 'error';
 
@@ -47,16 +49,94 @@ const LIVE_POOL: { level: NotificationLevel; link: string; message: string }[] =
   { level: 'info', link: '/assets/list', message: 'Status changed: Air Handling Unit (AST-0007) is back in service' },
 ];
 
-// Feeds the topbar bell (see Topbar).
+/** One notification of GET {notifications}api/notifications/mine (NotificationResponse in the Notifications service). */
+interface NotificationDto {
+  id: string;
+  eventType: string;
+  sourceModule: string;
+  title: string;
+  message?: string | null;
+  /** Info, Low, Medium, High or Critical */
+  severity: string;
+  assetId?: string | null;
+  reference?: string | null;
+  /** Front-end path to open, e.g. /movement-custody/exceptions/{id} */
+  link?: string | null;
+  recipientType: string;
+  recipient: string;
+  occurredAt: string;
+  read: boolean;
+}
+
+/** How often the bell asks for the unread count in api mode. */
+const POLL_MS = 30_000;
+
+/** Critical / High = error, Medium = warning, Low / Info = info. */
+function levelOf(severity: string | null | undefined): NotificationLevel {
+  switch ((severity ?? '').toLowerCase()) {
+    case 'critical':
+    case 'high':
+      return 'error';
+    case 'medium':
+      return 'warning';
+    default:
+      return 'info';
+  }
+}
+
+/** ISO date-time -> local "YYYY-MM-DD HH:mm" (the format the bell shows). */
+function localStamp(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function fromDto(n: NotificationDto): AppNotification {
+  const message = n.message?.trim();
+  return {
+    id: n.id,
+    message: message ? `${n.title} — ${message}` : n.title,
+    timestamp: localStamp(n.occurredAt),
+    read: !!n.read,
+    level: levelOf(n.severity),
+    link: n.link?.trim() || ''
+  };
+}
+
+/**
+ * Feeds the topbar bell (see Topbar).
+ * - mock mode: sample notifications, plus a new one every 45–90 s while the header is Live.
+ * - api mode: the signed-in user's inbox from the Notifications service (GET api/notifications/mine), its unread count
+ *   polled every 30 s and on window focus; read / read-all are stored there. Alerts pushed by the app itself (Tracking
+ *   desktop alerts) stay local and are listed first.
+ */
 @Injectable({ providedIn: 'root' })
 export class NotificationService {
+  private readonly http = inject(HttpClient);
+  private readonly auth = inject(AuthService);
+  private readonly api = isMockMode() ? null : `${environment.notificationsApiUrl}api/notifications`;
   private nextId = 1;
 
-  private notificationsSubject = new BehaviorSubject<AppNotification[]>(sampleNotifications());
+  private notificationsSubject = new BehaviorSubject<AppNotification[]>(this.api ? [] : sampleNotifications());
+
+  /** api mode: notifications pushed by the app (not stored in the Notifications service) */
+  private local: AppNotification[] = [];
+  /** api mode: the inbox as last loaded */
+  private server: AppNotification[] = [];
+  /** api mode: unread count from GET mine/unread-count (may exceed the loaded list) */
+  private serverUnread = 0;
+  /** api mode: set after a 401, cleared when the window regains focus while signed in */
+  private paused = false;
+  private loading = false;
 
   constructor() {
-    // While Live: a new alert every 45–90 s (paused: none arrive)
     if (typeof window === 'undefined') return;
+    if (this.api) {
+      this.startInbox();
+      return;
+    }
+    // While Live: a new alert every 45–90 s (paused: none arrive)
     const next = () =>
       setTimeout(() => {
         if (isLiveData()) {
@@ -77,6 +157,7 @@ export class NotificationService {
   }
 
   unreadCount(): number {
+    if (this.api) return this.local.filter((n) => !n.read).length + this.serverUnread;
     return this.notificationsSubject.value.filter((n) => !n.read).length;
   }
 
@@ -89,16 +170,127 @@ export class NotificationService {
       level,
       link
     };
+    if (this.api) {
+      this.local = [notification, ...this.local];
+      this.emit();
+      return;
+    }
     this.notificationsSubject.next([notification, ...this.notificationsSubject.value]);
   }
 
   markAllRead(): void {
-    this.notificationsSubject.next(this.notificationsSubject.value.map((n) => ({ ...n, read: true })));
+    if (!this.api) {
+      this.notificationsSubject.next(this.notificationsSubject.value.map((n) => ({ ...n, read: true })));
+      return;
+    }
+    this.local = this.local.map((n) => ({ ...n, read: true }));
+    if (!this.serverUnread && this.server.every((n) => n.read)) {
+      this.emit();
+      return;
+    }
+    const before = { server: this.server, unread: this.serverUnread };
+    this.server = this.server.map((n) => ({ ...n, read: true }));
+    this.serverUnread = 0;
+    this.emit();
+    this.http.post(`${this.api}/mine/read-all`, {}).subscribe({
+      error: (err: HttpErrorResponse) => {
+        this.server = before.server;
+        this.serverUnread = before.unread;
+        this.emit();
+        this.failed(err);
+      }
+    });
   }
 
   markRead(id: string): void {
-    this.notificationsSubject.next(
-      this.notificationsSubject.value.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+    if (!this.api) {
+      this.notificationsSubject.next(
+        this.notificationsSubject.value.map((n) => (n.id === id ? { ...n, read: true } : n))
+      );
+      return;
+    }
+    if (this.local.some((n) => n.id === id)) {
+      this.local = this.local.map((n) => (n.id === id ? { ...n, read: true } : n));
+      this.emit();
+      return;
+    }
+    const target = this.server.find((n) => n.id === id);
+    if (!target || target.read) return;
+    this.server = this.server.map((n) => (n.id === id ? { ...n, read: true } : n));
+    this.serverUnread = Math.max(0, this.serverUnread - 1);
+    this.emit();
+    this.http.post(`${this.api}/${encodeURIComponent(id)}/read`, {}).subscribe({
+      error: (err: HttpErrorResponse) => {
+        this.server = this.server.map((n) => (n.id === id ? { ...n, read: false } : n));
+        this.serverUnread++;
+        this.emit();
+        this.failed(err);
+      }
+    });
+  }
+
+  // ----- api mode -----
+
+  private startInbox(): void {
+    this.load();
+    setInterval(() => this.poll(), POLL_MS);
+    window.addEventListener('focus', () => {
+      if (this.paused && this.auth.isLoggedIn()) this.paused = false;
+      this.poll();
+    });
+  }
+
+  private get canCall(): boolean {
+    return !this.paused && this.auth.isLoggedIn();
+  }
+
+  /** GET mine/unread-count; reloads the list when the count changed. */
+  private poll(): void {
+    if (!this.canCall || this.loading) return;
+    this.http.get<{ unread: number }>(`${this.api}/mine/unread-count`).subscribe({
+      next: (r) => {
+        const unread = Number(r?.unread ?? 0);
+        if (unread !== this.serverUnread) this.load();
+      },
+      error: (err: HttpErrorResponse) => this.failed(err)
+    });
+  }
+
+  /** GET mine?limit=50 and the unread count. */
+  private load(): void {
+    if (!this.canCall || this.loading) return;
+    this.loading = true;
+    this.http.get<NotificationDto[]>(`${this.api}/mine`, { params: { limit: 50 } }).subscribe({
+      next: (rows) => {
+        this.server = (rows ?? []).map(fromDto);
+        this.http.get<{ unread: number }>(`${this.api}/mine/unread-count`).subscribe({
+          next: (r) => {
+            this.loading = false;
+            this.serverUnread = Number(r?.unread ?? 0);
+            this.emit();
+          },
+          error: (err: HttpErrorResponse) => {
+            this.loading = false;
+            this.serverUnread = this.server.filter((n) => !n.read).length;
+            this.emit();
+            this.failed(err);
+          }
+        });
+      },
+      error: (err: HttpErrorResponse) => {
+        this.loading = false;
+        this.failed(err);
+      }
+    });
+  }
+
+  /** A 401 stops polling until the window regains focus while signed in; other errors are only logged. */
+  private failed(err: HttpErrorResponse): void {
+    if (err?.status === 401) this.paused = true;
+    else console.warn('[notifications] request failed', err?.status ?? err);
+  }
+
+  private emit(): void {
+    this.notificationsSubject.next([...this.local, ...this.server]);
   }
 }

@@ -56,6 +56,9 @@ export const environment = {
   trackingApiUrl: svc(5490),
   // Shared Platform service (5540): workflow, checklist, calendar … engines
   sharedPlatformApiUrl: svc(5540),
+  // Notifications service (5530): the signed-in user's inbox (header bell) and notification rules. The gateway has no
+  // /api/notifications route; it reaches this service only through /notifications-api/{**} (prefix removed), so use that.
+  notificationsApiUrl: gateway ? `${gateway}notifications-api/` : `${HOST}:5530/`,
   // Movement & Custody service (5510)
   movementCustodyApiUrl: svc(5510),
   // Inventory service (5550)

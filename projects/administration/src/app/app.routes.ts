@@ -32,6 +32,10 @@ export const routes: Routes = [
     loadComponent: () => import('./notification-templates/notification-templates').then((m) => m.NotificationTemplatesPage)
   },
   {
+    path: 'notification-rules',
+    loadComponent: () => import('./notification-rules/notification-rules').then((m) => m.NotificationRulesPage)
+  },
+  {
     path: 'numbering-sequence',
     loadComponent: () => import('./numbering-sequence/numbering-sequence').then((m) => m.NumberingSequencePage)
   },
