@@ -169,6 +169,22 @@ export interface MobileCostSummary {
   monthlyTrend: { month: string; label: string; total: number }[];
 }
 
+/** A count with its share (MobileBreakdownItem). */
+export interface MobileBreakdownItem {
+  key: string;
+  label: string;
+  count: number;
+  percent: number;
+}
+
+/** Response of GET {dashboard}api/dashboards/mobile/asset-overview: registered assets by status, type and location. */
+export interface MobileAssetOverview {
+  totalAssets: number;
+  byStatus: MobileBreakdownItem[];
+  byType: MobileBreakdownItem[];
+  byLocation: MobileBreakdownItem[];
+}
+
 /** Response of GET {dashboard}api/dashboards/mobile/my-tasks (fields the dashboard uses). */
 export interface MobileMyTasks {
   userName: string | null;
@@ -295,6 +311,11 @@ export class ModuleWidgetsApi {
   /** GET {inspection}api/inspections: every inspection. */
   getInspections(): Observable<InspectionRecord[]> {
     return this.http.get<InspectionRecord[]>(`${environment.inspectionApiUrl}api/inspections`);
+  }
+
+  /** GET {dashboard}api/dashboards/mobile/asset-overview: total assets and their split by status, type and location. */
+  getAssetOverview(): Observable<MobileAssetOverview> {
+    return this.http.get<MobileAssetOverview>(`${environment.dashboardApiUrl}api/dashboards/mobile/asset-overview`);
   }
 
   /** GET {dashboard}api/dashboards/mobile/my-tasks?type=inspection: used for the names the signed-in user is assigned under. */

@@ -1,14 +1,15 @@
 import { Component } from '@angular/core';
 import { OvBoard } from '../../ov/board/ov-board';
-import { COMPLIANCE_OVERVIEW } from './compliance-overview.data';
+import { OvLive } from '../../ov/board/ov-api';
+import { ComplianceOverviewDto, buildComplianceOverview } from './compliance-overview.data';
 
-/** Compliance Overview: regulatory, statutory and internal compliance across assets, sites and operations */
+/** Compliance Overview: compliance by category, site and standard, certificates and non-compliance (GET /api/dashboards/compliance-overview) */
 @Component({
   selector: 'app-compliance-overview',
   standalone: true,
   imports: [OvBoard],
-  template: `<ov-board [page]="page" />`,
+  template: `<ov-board [page]="live.page()" [live]="live" />`,
 })
 export class ComplianceOverviewDashboard {
-  protected readonly page = COMPLIANCE_OVERVIEW;
+  protected readonly live = new OvLive<ComplianceOverviewDto>({ group: 'compliance-overview', periodParam: 'days', build: buildComplianceOverview });
 }

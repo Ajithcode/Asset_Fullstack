@@ -1,6 +1,6 @@
 /**
  * Types, display config (colours, icons) and helpers for the Asset Overview dashboard.
- * Figures come from the Dashboard service (STATIC DEMO: services/dashboard/dashboard.data.ts); nothing here is data.
+ * Figures come from the Dashboard service (GET api/dashboards/asset-overview, see asset-overview-api.ts); nothing here is data.
  */
 
 export type PortfolioStatus = 'Active' | 'Idle' | 'In Transit' | 'Under Maintenance' | 'Retired' | 'Disposed';
@@ -25,7 +25,7 @@ export const STATUS_COLORS: Record<PortfolioStatus, string> = {
   Active: '#16a34a', Idle: '#2563eb', 'In Transit': '#7c3aed', 'Under Maintenance': '#f59e0b', Retired: '#64748b', Disposed: '#475569',
 };
 export const HEALTH_COLORS: Record<HealthBand, string> = { Healthy: '#16a34a', Warning: '#f5b324', Critical: '#ef4b5f', Unknown: '#a3adbd' };
-/** Colour of each age band; the bands, labels and counts come from GET api/asset-dashboard/aging. */
+/** Colour of each age band; the bands, labels and counts come from GET api/dashboards/asset-overview (aging). */
 export const AGE_COLORS: Record<string, string> = { New: '#1d8cf8', Mature: '#22b55e', Aging: '#f5b324', 'End of Life': '#ef4b5f' };
 
 const pad = (n: number) => String(n).padStart(2, '0');

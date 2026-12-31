@@ -98,6 +98,7 @@ td .b { font-weight: 700; }
 .acts button { display: inline-flex; padding: 3px; border: 0; border-radius: 4px; cursor: pointer; }
 .acts .ok { background: #dcf5e3; color: #16a34a; }
 .acts .no { background: #fde2e2; color: #dc2626; }
+.acts button:disabled { opacity: 0.4; cursor: default; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .tabs button { padding: 4px 12px; border: 1px solid #e3e5ec; border-radius: 6px; background: #fff; font: inherit; font-size: 12px; cursor: pointer; color: #1c1442; }
 .tabs button.on { background: #4318ff; border-color: #4318ff; color: #fff; }
@@ -108,6 +109,8 @@ td .b { font-weight: 700; }
 .w-alerts { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .w-alerts li { display: flex; align-items: center; gap: 12px; padding: 6px 10px; border: 1px solid #eceef3; border-radius: 8px; background: #fff; }
 .w-alerts.plain li { border: 0; padding: 4px 2px; }
+.w-alerts li.link { cursor: pointer; }
+.w-alerts li.link:hover { border-color: #c4b5fd; }
 .w-alerts li.soft { background: color-mix(in srgb, var(--tone) 8%, #fff); border-color: color-mix(in srgb, var(--tone) 18%, #fff); }
 .aicon { flex: 0 0 auto; }
 .num { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 22px; height: 22px; border-radius: 6px; color: #fff; font-size: 12px; font-weight: 800; }
