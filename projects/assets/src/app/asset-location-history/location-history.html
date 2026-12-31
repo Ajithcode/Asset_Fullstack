@@ -156,7 +156,7 @@
 
     <div class="table-wrap">
       <table class="hist-table">
-        <thead><tr><th>#</th><th>Date &amp; Time</th><th>Location</th><th>Site</th><th>Zone / Area</th><th>Location Type</th><th>Movement Type</th><th>Source</th><th>Remarks</th><th>Dwell Time</th></tr></thead>
+        <thead><tr><th>#</th><th>Date &amp; Time</th><th>Location</th><th>Site</th><th>Zone / Area</th><th>Location Type</th><th>Movement Type</th><th>Source</th><th>Remarks</th><th>Dwell Time</th><th><span class="lh-sr">Actions</span></th></tr></thead>
         <tbody>
           <tr *ngFor="let r of pageRows; let i = index" [class.is-selected]="r.id === selectedId" (click)="selectRow(r)" tabindex="0" (keydown.enter)="selectRow(r)" [attr.aria-label]="'Show ' + r.location + ' on the map'">
             <td>{{ rowNo(i) }}</td>
@@ -169,8 +169,14 @@
             <td>{{ r.source }}</td>
             <td>{{ r.remarks }}</td>
             <td class="nowrap">{{ fmtDwell(r.dwell) }}</td>
+            <td class="nowrap lh-row-actions">
+              <ng-container *ngIf="r.manual && r.eventId">
+                <button type="button" class="lh-act" (click)="openEdit(r, $event)" [attr.aria-label]="'Edit movement to ' + r.location">Edit</button>
+                <button type="button" class="lh-act lh-act--danger" (click)="askDelete(r, $event)" [attr.aria-label]="'Delete movement to ' + r.location">Delete</button>
+              </ng-container>
+            </td>
           </tr>
-          <tr *ngIf="!pageRows.length"><td colspan="10" class="empty">No movements match the filters.</td></tr>
+          <tr *ngIf="!pageRows.length"><td colspan="11" class="empty">No movements match the filters.</td></tr>
         </tbody>
       </table>
     </div>
@@ -203,10 +209,10 @@
 <!-- ===== Record movement ===== -->
 <div *ngIf="recordForm as f" class="overlay" (click)="recordForm = null">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lh-rec-title" (click)="$event.stopPropagation()">
-    <div class="modal-head"><h2 id="lh-rec-title">Record Movement · {{ asset.tag }}</h2><button type="button" class="icon-btn" (click)="recordForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+    <div class="modal-head"><h2 id="lh-rec-title">{{ f.eventId ? 'Edit Movement' : 'Record Movement' }} · {{ asset.tag }}</h2><button type="button" class="icon-btn" (click)="recordForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <form class="modal-body" (ngSubmit)="saveRecord()">
-      <p class="muted">Current location: <strong>{{ current?.location || '—' }}</strong></p>
-      <label class="field"><span class="field-label">New Location <em>*</em></span>
+      <p *ngIf="!f.eventId" class="muted">Current location: <strong>{{ current?.location || '—' }}</strong></p>
+      <label class="field"><span class="field-label">{{ f.eventId ? 'Location' : 'New Location' }} <em>*</em></span>
         <select class="control" [(ngModel)]="f.location" name="loc"><option value="" disabled>Select Location</option><option *ngFor="let p of places" [value]="p.name">{{ p.name }} · {{ p.zone }}</option></select></label>
       <div class="two">
         <label class="field"><span class="field-label">Movement Type</span><select class="control" [(ngModel)]="f.movement" name="mv"><option value="" disabled>Select Movement Type</option><option value="In">In</option><option value="Out">Out</option><option value="Move">Move</option></select></label>
@@ -215,8 +221,19 @@
       <label class="field"><span class="field-label">Source</span><select class="control" [(ngModel)]="f.source" name="src"><option value="" disabled>Select Source</option><option>Manual Update</option><option>GPS Tag</option><option>RFID Gate</option><option>Barcode Scan</option></select></label>
       <label class="field"><span class="field-label">Remarks</span><input class="control" [(ngModel)]="f.remarks" name="rem" /></label>
       <p *ngIf="recordError" class="form-error" role="alert">{{ recordError }}</p>
-      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="recordForm = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="saving">Save Movement</button></div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="recordForm = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="saving">{{ f.eventId ? 'Save Changes' : 'Save Movement' }}</button></div>
     </form>
+  </div>
+</div>
+
+<!-- ===== Delete movement ===== -->
+<div *ngIf="deleteRow as d" class="overlay" (click)="deleteRow = null">
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="lh-del-title" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2 id="lh-del-title">Delete Movement</h2><button type="button" class="icon-btn" (click)="deleteRow = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+    <div class="modal-body">
+      <p>Delete the movement of {{ asset.tag }} to <strong>{{ d.location }}</strong> on {{ d.at | date: 'dd MMM yyyy HH:mm' }}? This cannot be undone.</p>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="deleteRow = null">Cancel</button><button type="button" class="btn btn-primary lh-btn-danger" [disabled]="saving" (click)="confirmDelete()">Delete</button></div>
+    </div>
   </div>
 </div>
 

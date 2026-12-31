@@ -53,6 +53,10 @@ interface Movement {
   source: string;
   remarks: string;
   by: string;
+  /** Tracking service event id (PUT / DELETE /api/location-events/{eventId}) */
+  eventId?: string;
+  /** Recorded by a person: can be edited or deleted */
+  manual?: boolean;
 }
 
 interface AssetHistory {
@@ -93,6 +97,8 @@ interface MapView {
 }
 
 interface RecordForm {
+  /** Set when editing a recorded movement */
+  eventId?: string;
   location: string;
   movement: MovementType;
   at: string;
@@ -186,6 +192,8 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
   pickerSearch = '';
   recordForm: RecordForm | null = null;
   recordError = '';
+  /** Movement waiting for the delete confirmation */
+  deleteRow: Row | null = null;
   showAllRecent = false;
 
   toast = '';
@@ -558,10 +566,46 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
     this.recordForm = { location: '', movement: '' as MovementType, at: stamp(now), source: '', remarks: '' };
   }
 
+  /** Edit Movement: the Record Movement form filled with a manually recorded movement. */
+  openEdit(r: Row, event: Event): void {
+    event.stopPropagation();
+    if (!r.manual || !r.eventId) return;
+    this.menuOpen = '';
+    this.recordError = '';
+    const source = / \(([^)]+)\)$/.exec(r.remarks);
+    this.recordForm = { eventId: r.eventId, location: r.location, movement: r.movement, at: r.at, source: source?.[1] ?? r.source, remarks: source ? r.remarks.slice(0, source.index) : r.remarks };
+  }
+
+  askDelete(r: Row, event: Event): void {
+    event.stopPropagation();
+    if (r.manual && r.eventId) this.deleteRow = r;
+  }
+
+  /** DELETE /api/location-events/{eventId}, then reloads the history. */
+  confirmDelete(): void {
+    const r = this.deleteRow;
+    if (!r?.eventId || this.saving) return;
+    this.saving = true;
+    this.api.remove(r.eventId).subscribe({
+      next: () => {
+        this.saving = false;
+        this.deleteRow = null;
+        this.showToast(`Movement to ${r.location} deleted.`);
+        this.reload();
+      },
+      error: (err) => {
+        this.saving = false;
+        this.deleteRow = null;
+        this.showToast(apiErrorMessage(err, 'The movement could not be deleted.'));
+      },
+    });
+  }
+
   saveRecord(): void {
     const f = this.recordForm;
     if (!f) return;
     if (!f.location || !f.at) return void (this.recordError = 'Choose the location and the date and time.');
+    if (f.eventId) return this.saveEdit(f);
     const cur = this.current;
     if (cur && f.at <= cur.at) return void (this.recordError = `The movement must be after the current location's arrival (${cur.at.replace('T', ' ')}).`);
     if (cur && f.location === cur.location) return void (this.recordError = `${this.asset.tag} is already at ${f.location}.`);
@@ -574,7 +618,7 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
       next: (e) => {
         this.saving = false;
         const id = Math.max(0, ...this.history.movements.map((m) => m.id)) + 1;
-        this.history.movements = [...this.history.movements, { id, at: f.at, location: f.location, movement, source, remarks, by: e.createdBy || '—' }];
+        this.history.movements = [...this.history.movements, { id, at: f.at, location: f.location, movement, source, remarks, by: e.createdBy || '—', eventId: e.eventId, manual: true }];
         this.recordForm = null;
         this.page = 0;
         this.fit();
@@ -583,6 +627,26 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
       error: (err) => {
         this.saving = false;
         this.recordError = apiErrorMessage(err, 'The movement could not be recorded.');
+      },
+    });
+  }
+
+  /** PUT /api/location-events/{eventId}, then reloads the history. */
+  private saveEdit(f: RecordForm): void {
+    if (!f.eventId) return;
+    this.saving = true;
+    const movement: MovementType = f.movement || 'In';
+    const source = f.source || 'Manual Update';
+    this.api.update(f.eventId, this.asset, { at: f.at, location: f.location, movement, source, remarks: f.remarks.trim() || 'Location updated' }).subscribe({
+      next: () => {
+        this.saving = false;
+        this.recordForm = null;
+        this.showToast('Movement updated.');
+        this.reload();
+      },
+      error: (err) => {
+        this.saving = false;
+        this.recordError = apiErrorMessage(err, 'The movement could not be updated.');
       },
     });
   }
@@ -617,6 +681,7 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
     this.menuOpen = '';
     this.dateOpen = this.pickerOpen = false;
     this.recordForm = null;
+    this.deleteRow = null;
   }
 
   private showToast(message: string): void {
