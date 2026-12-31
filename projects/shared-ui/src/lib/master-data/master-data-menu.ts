@@ -28,6 +28,7 @@ export const MASTER_DATA_MENU: MasterDataGroup[] = [
       { label: 'Department', slug: 'department' },
       { label: 'Site', slug: 'site' },
       { label: 'Building / Floor / Zone', slug: 'building-floor-zone' },
+      { label: 'Room', slug: 'room' },
       { label: 'Location', slug: 'location' }
     ]
   },
@@ -103,6 +104,16 @@ export const MASTER_DATA_MENU: MasterDataGroup[] = [
       { label: 'Regulation', slug: 'regulation' },
       { label: 'Standard', slug: 'standard' },
       { label: 'Permit Type', slug: 'permit-type' }
+    ]
+  },
+  {
+    label: 'Movement & Custody',
+    slug: 'movement-custody',
+    description: 'Pick lists for asset movements, custody and their reasons.',
+    items: [
+      { label: 'Movement Type', slug: 'movement-type' },
+      { label: 'Custody Type', slug: 'custody-type' },
+      { label: 'Reason Code', slug: 'reason-code' }
     ]
   },
   {

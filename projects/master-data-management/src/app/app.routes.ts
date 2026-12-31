@@ -13,6 +13,7 @@ export const routes: Routes = [
       { path: 'department', loadComponent: () => import('./organization/department/department').then((m) => m.DepartmentPage) },
       { path: 'site', loadComponent: () => import('./organization/site/site').then((m) => m.SitePage) },
       { path: 'building-floor-zone', loadComponent: () => import('./organization/building-floor-zone/building-floor-zone').then((m) => m.BuildingFloorZonePage) },
+      { path: 'room', loadComponent: () => import('./organization/room/room').then((m) => m.RoomPage) },
       { path: 'location', loadComponent: () => import('./organization/location/location').then((m) => m.LocationPage) }
     ]
   },
@@ -82,6 +83,15 @@ export const routes: Routes = [
       { path: 'regulation', loadComponent: () => import('./compliance/regulation/regulation').then((m) => m.RegulationPage) },
       { path: 'standard', loadComponent: () => import('./compliance/standard/standard').then((m) => m.StandardPage) },
       { path: 'permit-type', loadComponent: () => import('./compliance/permit-type/permit-type').then((m) => m.PermitTypePage) }
+    ]
+  },
+  {
+    path: 'movement-custody',
+    children: [
+      { path: '', redirectTo: 'movement-type', pathMatch: 'full' },
+      { path: 'movement-type', loadComponent: () => import('./movement-custody/lookup-page').then((m) => m.LookupPage), data: { kind: 'movement-types' } },
+      { path: 'custody-type', loadComponent: () => import('./movement-custody/lookup-page').then((m) => m.LookupPage), data: { kind: 'custody-types' } },
+      { path: 'reason-code', loadComponent: () => import('./movement-custody/lookup-page').then((m) => m.LookupPage), data: { kind: 'reason-codes' } }
     ]
   },
   {
