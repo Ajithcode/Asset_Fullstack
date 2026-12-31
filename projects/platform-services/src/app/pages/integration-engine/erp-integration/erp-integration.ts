@@ -8,6 +8,7 @@ import {
 import { DonutChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, num, sumBy } from '../../../kit';
 import { rangeParams } from '../../iot-engine/iot-store';
 import { IeJobSetup } from '../ie-job-setup';
+import { ErpPostings } from './erp-postings';
 import { ApiMapping, ApiPage, ApiRunRow, ApiSystemSync, IntegrationApi, logoOf, percent, runTone, syncText, timeZone, transformLabel, when } from '../integration-api';
 import { IeLogo, IeSectionKey, IeTabs, hms, ieCrumbs, randomInt, stampNow, stampValue } from '../integration-common';
 import { IeSection, IntegrationStore } from '../integration-sections';
@@ -33,7 +34,7 @@ interface FlowOptions { directions: string[]; dataObjects: string[]; schedules: 
 @Component({
   selector: 'sps-integration-erp-integration',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, DonutChart, IeTabs, IeSection, IeLogo, IeJobSetup],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, DonutChart, IeTabs, IeSection, IeLogo, IeJobSetup, ErpPostings],
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../integration-common.css', './erp-integration.css'],
   templateUrl: './erp-integration.html',
   host: { '(document:click)': 'menuFor.set(null)' }

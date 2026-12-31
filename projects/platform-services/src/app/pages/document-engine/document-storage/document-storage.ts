@@ -3,7 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Archive, ArchiveRestore, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Database, Download, EllipsisVertical, Eye, FilePlus, FileText,
-  Folder, FolderOpen, Layers, LayoutGrid, List, LucideAngularModule, Plus, Search, ShieldCheck, Trash2, X
+  Folder, FolderOpen, Layers, LayoutGrid, List, LucideAngularModule, Pencil, Plus, Search, ShieldCheck, Trash2, X
 } from 'lucide-angular';
 import { MkPageHead, MkToast, Toast, num, toneOf } from '../../../kit';
 import { batch, batchText } from '../../../shared/platform-api';
@@ -25,6 +25,14 @@ interface ApiFigures {
 
 /** Most documents the server lists at once */
 const MOST = 1000;
+
+/** A record a document is linked to (GET links/document/{id}) */
+interface ApiDocLink {
+  id: string; module: string; recordType: string; recordId: string; reference: string | null; title: string | null; linkedBy: string; linkedAt: string;
+}
+
+/** A person who can own a document (GET access/people) */
+interface ApiPerson { key: string; name: string; role: string | null }
 
 const folderFromApi = (f: ApiFolder): FolderNode => ({ id: f.id, name: f.name, count: f.totalDocuments, inactive: f.status !== 'Active', children: f.children.map(folderFromApi) });
 
@@ -87,7 +95,7 @@ export class DocumentStoragePage {
   protected readonly crumbs = DOC_CRUMBS('Document Storage');
   protected readonly i = {
     FileText, CloudUpload, Plus, FolderOpen, Folder, Database, FilePlus, Layers, ShieldCheck, Search, ChevronDown, ChevronRight, ChevronLeft,
-    List, LayoutGrid, EllipsisVertical, Eye, Download, Archive, ArchiveRestore, Trash2, X
+    List, LayoutGrid, EllipsisVertical, Eye, Download, Archive, ArchiveRestore, Trash2, X, Pencil
   };
   protected readonly num = num;
   protected readonly toneOf = toneOf;
@@ -174,7 +182,24 @@ export class DocumentStoragePage {
     });
   }
 
+  /* ----- Rename the open folder (api mode) ----- */
+  protected readonly renaming = signal<string | null>(null);
+  protected readonly folderName = computed(() => findFolder(this.folders(), this.selectedFolder())?.node.name ?? '');
+
+  protected startRename(): void {
+    this.renaming.set(this.folderName());
+  }
+
+  protected saveRename(): void {
+    const id = this.selectedFolder();
+    const name = (this.renaming() ?? '').trim();
+    if (!id || !name) { this.toast.show('Give the folder a name'); return; }
+    if (name === this.folderName()) { this.renaming.set(null); return; }
+    this.store.save(this.http.put(`${DOC_API}/folders/${id}`, { name }), () => { this.renaming.set(null); this.toast.show(`Folder renamed to ${name}`); }, () => this.reload());
+  }
+
   protected selectFolder(id: string): void {
+    this.renaming.set(null);
     this.selectedFolder.set(id);
     this.page.set(1);
     this.selected.set(new Set());
@@ -375,12 +400,54 @@ export class DocumentStoragePage {
   /** Api mode: description and metadata of the open document */
   protected readonly detail = signal<ApiDocumentDetails | null>(null);
 
+  /** Api mode: the records the open document is linked to */
+  protected readonly docLinks = signal<ApiDocLink[]>([]);
+  /** Api mode: people who can be made owner, read once */
+  protected readonly people = signal<ApiPerson[]>([]);
+  protected readonly moveTo = signal('');
+  protected readonly ownerTo = signal('');
+  protected readonly keepOwner = signal(true);
+  protected readonly stampOf = stampOf;
+
   protected openDoc(d: StoredDoc): void {
     this.menuFor.set(null);
     this.viewing.set(d);
     this.detail.set(null);
-    this.store.read('detail', this.http.get<ApiDocumentDetails>(`${DOC_API}/documents/${d.id}`), (x) => this.detail.set(x));
+    this.docLinks.set([]);
+    this.moveTo.set('');
+    this.ownerTo.set('');
+    this.keepOwner.set(true);
+    if (this.api) {
+      this.readDetail(d.id);
+      this.store.read('docLinks', this.http.get<ApiDocLink[]>(`${DOC_API}/links/document/${d.id}`), (rows) => this.docLinks.set(rows));
+      if (!this.people().length) this.store.read('people', this.http.get<{ users: ApiPerson[] }>(`${DOC_API}/access/people`), (p) => this.people.set(p.users));
+    }
     this.store.log('Viewed', d.name, 'Document Storage');
+  }
+
+  private readDetail(id: string): void {
+    this.store.read('detail', this.http.get<ApiDocumentDetails>(`${DOC_API}/documents/${id}`), (x) => this.detail.set(x));
+  }
+
+  /** Moves the open document to another folder */
+  protected moveDoc(d: StoredDoc): void {
+    const folderId = this.moveTo();
+    if (!folderId) { this.toast.show('Choose the folder'); return; }
+    this.store.save(this.http.post<ApiDocument>(`${DOC_API}/documents/${d.id}/move`, { folderId }), (saved) => {
+      this.moveTo.set('');
+      this.toast.show(`${d.name} moved to ${saved.folderPath ?? this.folderLabel(folderId)}`);
+    }, () => this.reload());
+  }
+
+  /** Makes someone else the owner of the open document; the previous owner keeps Manage access when asked */
+  protected changeOwner(d: StoredDoc): void {
+    const user = this.ownerTo();
+    if (!user) { this.toast.show('Choose the new owner'); return; }
+    this.store.save(this.http.put<{ owner: string }>(`${DOC_API}/documents/${d.id}/owner`, { user, keepPreviousOwner: this.keepOwner() }), (v) => {
+      this.ownerTo.set('');
+      this.toast.show(`${v.owner} now owns ${d.name}`);
+      this.readDetail(d.id);
+    }, () => this.reload());
   }
 
   protected folderLabel(id: string): string {

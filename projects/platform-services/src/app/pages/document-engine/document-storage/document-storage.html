@@ -55,6 +55,17 @@
       <section class="card">
         <div class="card-head">
           <h2 class="card-title"><lucide-icon [img]="i.FileText" [size]="20" />Documents <small class="title-path">({{ folderPath() }})</small></h2>
+          @if (api && selectedFolder()) {
+            @if (renaming() !== null) {
+              <span class="inline">
+                <input class="select-sm" type="text" maxlength="100" [ngModel]="renaming()" (ngModelChange)="renaming.set($event)" (keydown.enter)="saveRename()" aria-label="Folder name" />
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveRename()">Save</button>
+                <button type="button" class="btn btn-outline btn-sm" (click)="renaming.set(null)">Cancel</button>
+              </span>
+            } @else {
+              <button type="button" class="btn btn-outline btn-sm" (click)="startRename()"><lucide-icon [img]="i.Pencil" [size]="15" />Rename folder</button>
+            }
+          }
         </div>
         <div class="toolbar">
           <label class="search">
@@ -285,11 +296,40 @@
         <dt>Status</dt><dd><span class="status" [class]="'status status--' + toneOf(d.status)">{{ d.status }}</span></dd>
         <dt>Tags</dt><dd>@for (t of d.tags; track t) { <span class="tag">{{ t }}</span> } @empty { – }</dd>
         @if (detail(); as x) {
+          <dt>Owner</dt><dd>{{ x.summary.owner || '–' }}</dd>
           <dt>Linked Records</dt><dd>{{ d.links ?? 0 }}</dd>
           @if (x.description) { <dt>Description</dt><dd>{{ x.description }}</dd> }
           @for (m of x.metadata; track m.fieldId) { <dt>{{ m.name }}</dt><dd>{{ m.value }}</dd> }
         }
       </dl>
+      @if (api) {
+        @if (docLinks().length) {
+          <h3 class="sub-title">Linked to</h3>
+          <ul class="link-list">
+            @for (l of docLinks(); track l.id) {
+              <li><strong>{{ l.module }} · {{ l.recordType }}</strong> {{ l.reference || l.title || l.recordId }}
+                <span class="muted">– {{ l.linkedBy }}, {{ stampOf(l.linkedAt) }}</span></li>
+            }
+          </ul>
+        }
+        <h3 class="sub-title">Move to folder</h3>
+        <div class="inline">
+          <select class="select-sm grow" [ngModel]="moveTo()" (ngModelChange)="moveTo.set($event)" aria-label="Folder to move to">
+            <option value="">Choose a folder</option>
+            @for (f of leafFolders(); track f.id) { @if (f.id !== d.folder) { <option [value]="f.id">{{ f.label }}</option> } }
+          </select>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving() || !moveTo()" (click)="moveDoc(d)">Move</button>
+        </div>
+        <h3 class="sub-title">Change owner</h3>
+        <div class="inline">
+          <select class="select-sm grow" [ngModel]="ownerTo()" (ngModelChange)="ownerTo.set($event)" aria-label="New owner">
+            <option value="">{{ store.emptyText('people', 'Choose a person') }}</option>
+            @for (p of people(); track p.key) { <option [value]="p.key">{{ p.name }}{{ p.role ? " (" + p.role + ")" : "" }}</option> }
+          </select>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving() || !ownerTo()" (click)="changeOwner(d)">Change</button>
+        </div>
+        <label class="check"><input type="checkbox" [ngModel]="keepOwner()" (ngModelChange)="keepOwner.set($event)" /> Previous owner keeps Manage access</label>
+      }
     </div>
     <div class="drawer-foot">
       @if (d.status === 'Archived') { <button type="button" class="btn btn-outline" (click)="setStatus([d.id], 'Active')"><lucide-icon [img]="i.ArchiveRestore" [size]="16" />Restore</button> }

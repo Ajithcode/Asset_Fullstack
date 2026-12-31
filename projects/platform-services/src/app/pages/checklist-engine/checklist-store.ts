@@ -16,7 +16,13 @@ const API = platformApi('checklist-engine');
 interface Options { applicableTo: string[]; frequencies: string[]; modules: string[]; }
 
 /** What the detail panel shows of one template */
-export interface TemplateDetail { id: string; draft: ApiDraft; usage: ApiUsage[]; history: HistoryEntry[]; }
+/** A problem the server finds in a template's draft */
+export interface TemplateIssue { severity: 'Error' | 'Warning'; itemKey: string | null; message: string }
+export interface TemplateDetail {
+  id: string; draft: ApiDraft; usage: ApiUsage[]; history: HistoryEntry[];
+  /** Problems in the draft, and library items changed since they were copied into it */
+  issues: TemplateIssue[]; outdated: string[];
+}
 
 /**
  * Checklist items, templates and categories for the three pages. In api mode (`api`) every change goes to the server and
@@ -128,10 +134,15 @@ export class ChecklistStore {
     if (this.detail()?.id !== id) this.detail.set(null);
     if (!id) return;
     forkJoin({
-      template: this.http.get<{ draft: ApiDraft }>(`${API}/templates/${id}`), usage: this.http.get<ApiUsage[]>(`${API}/templates/${id}/usage`),
-      history: this.http.get<ApiHistory[]>(`${API}/templates/${id}/history`)
+      template: this.http.get<{ draft: ApiDraft; issues: TemplateIssue[]; outdatedLibraryItems: string[] }>(`${API}/templates/${id}`),
+      usage: this.http.get<ApiUsage[]>(`${API}/templates/${id}/usage`), history: this.http.get<ApiHistory[]>(`${API}/templates/${id}/history`)
     }).subscribe({
-      next: (r) => { if (this.detailId === id) this.detail.set({ id, draft: r.template.draft, usage: r.usage, history: r.history.map(historyFromApi) }); },
+      next: (r) => {
+        if (this.detailId !== id) return;
+        this.detail.set({
+          id, draft: r.template.draft, usage: r.usage, history: r.history.map(historyFromApi), issues: r.template.issues ?? [], outdated: r.template.outdatedLibraryItems ?? []
+        });
+      },
       error: this.fail
     });
   }
@@ -139,6 +150,23 @@ export class ChecklistStore {
   /** The draft as it is now, for the edit form */
   getDraft(id: string, done: (draft: ApiDraft) => void): void {
     this.http.get<{ draft: ApiDraft }>(`${API}/templates/${id}`).subscribe({ next: (t) => done(t.draft), error: this.fail });
+  }
+
+  /** Checks the saved draft as publishing would */
+  validateTemplate(id: string, done: (issues: TemplateIssue[]) => void): void {
+    this.http.post<TemplateIssue[]>(`${API}/templates/${id}/validate`, {}).subscribe({
+      next: (issues) => {
+        const d = this.detail();
+        if (d?.id === id) this.detail.set({ ...d, issues });
+        done(issues);
+      },
+      error: this.fail
+    });
+  }
+
+  /** Copies the library's current definitions into the draft (library items only) */
+  refreshItems(id: string, done: () => void): void {
+    this.run(this.http.post(`${API}/templates/${id}/refresh-items`, {}), done);
   }
 
   createTemplate(body: TemplateBody, done: (id: string) => void): void {

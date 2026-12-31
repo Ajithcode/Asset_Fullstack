@@ -52,6 +52,7 @@
             <div class="muted">{{ doc().path }}</div>
             <div class="muted inline"><lucide-icon [img]="i.FileText" [size]="14" />{{ doc().size }} @if (!api || doc().pages) { <span>|</span> {{ doc().pages }} Pages }</div>
             @if (limited()) { <div class="muted">Only the 1,000 newest documents can be chosen here.</div> }
+            @if (api && checkedOutBy()) { <div class="muted">Checked out by {{ checkedOutBy() }}</div> }
           </div>
           <span class="acts">
             <button type="button" class="icon-btn" (click)="$event.stopPropagation(); docMenu.set(!docMenu())" aria-label="Document actions"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
@@ -59,6 +60,10 @@
               <div class="menu" role="menu">
                 <button type="button" (click)="openDetails()">Edit details</button>
                 <button type="button" (click)="downloadDoc()">Download current</button>
+                @if (api) {
+                  @if (checkedOutBy()) { <button type="button" (click)="checkOut(true)">Cancel check-out</button> }
+                  @else { <button type="button" (click)="checkOut(false)">Check out</button> }
+                }
               </div>
             }
           </span>
@@ -77,6 +82,18 @@
       </section>
 
       <div class="stack">
+        @if (api && pending().length) {
+          <!-- Versions awaiting approval (all documents) -->
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Clock" [size]="20" />Awaiting Approval ({{ pending().length }})</h2></div>
+            <ul class="pending-list">
+              @for (p of pending(); track p.documentId + p.version.number) {
+                <li><button type="button" class="link" (click)="openPending(p)">{{ p.title || p.code }} · {{ p.version.displayLabel }}</button>
+                  <span class="muted">{{ p.version.uploadedBy }}, {{ stampOf(p.version.uploadedAt) }}</span></li>
+              }
+            </ul>
+          </section>
+        }
         <!-- Version History -->
         <section class="card">
           <div class="card-head">
@@ -87,6 +104,14 @@
               <button type="button" class="btn btn-primary btn-sm" (click)="openDrawer('create')"><lucide-icon [img]="i.Plus" [size]="16" />Create New Version</button>
             </div>
           </div>
+          @if (rejecting(); as r) {
+            <div class="inline reject-box">
+              <span>Reject {{ r.v }}:</span>
+              <input class="select-sm grow" type="text" maxlength="500" placeholder="Reason" [ngModel]="r.reason" (ngModelChange)="rejecting.set({ v: r.v, reason: $event })" (keydown.enter)="reject()" aria-label="Reason for rejecting" />
+              <button type="button" class="btn btn-danger btn-sm" [disabled]="store.saving()" (click)="reject()">Reject</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="rejecting.set(null)">Cancel</button>
+            </div>
+          }
           <div class="table-scroll">
             <table class="tbl">
               <thead><tr><th></th><th>Version</th><th>Created On</th><th>Created By</th><th>Change Summary</th><th>Status</th><th class="center">Actions</th></tr></thead>
@@ -106,9 +131,13 @@
                         <button type="button" class="icon-btn" (click)="openMenu(v.v, $event)" [attr.aria-label]="'More actions for ' + v.v"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
                         @if (menuFor() === v.v) {
                           <div class="menu" role="menu">
-                            @if (v.status === 'Pending' || v.status === 'Draft') { <button type="button" (click)="setVersionStatus(v.v, 'Approved')">Approve</button> }
+                            @if (v.status === 'Pending' || v.status === 'Draft') {
+                              <button type="button" (click)="setVersionStatus(v.v, 'Approved')">Approve</button>
+                              @if (api) { <button type="button" (click)="startReject(v.v)">Reject</button> }
+                            }
                             @if (v.v !== doc().current) {
                               @if (v.approval !== 'Rejected') { <button type="button" (click)="restore(v.v)">Restore as current</button> }
+                              @if (api) { <button type="button" (click)="restoreAsNew(v.v)">Restore as new version</button> }
                               @if (v.status !== 'Archived') { <button type="button" (click)="setVersionStatus(v.v, 'Archived')">Archive</button> }
                               <button type="button" class="c-bad" (click)="deleteVersion(v.v)">Delete version</button>
                             } @else {

@@ -7,6 +7,7 @@ import {
 import { CartesianChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, dateLabel, downloadCsv, nextId, num } from '../../../kit';
 import { parseCsv, readPickedFile } from '../../checklist-engine/checklist-common';
 import { ApiPage, IntegrationApi, percent, plural, when } from '../integration-api';
+import { ApiConsumers } from './api-consumers';
 import { IeSectionKey, IeTabs, ieCrumbs, randomInt, stampNow } from '../integration-common';
 import { IeSection, IntegrationStore } from '../integration-sections';
 import {
@@ -50,7 +51,7 @@ const PAGE_SIZE = 5;
 @Component({
   selector: 'sps-integration-apis',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, CartesianChart, IeTabs, IeSection],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, CartesianChart, IeTabs, IeSection, ApiConsumers],
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../integration-common.css', './apis.css'],
   templateUrl: './apis.html',
   host: { '(document:click)': 'closeMenus()' }

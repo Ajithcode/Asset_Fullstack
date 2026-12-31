@@ -251,6 +251,7 @@
       </section>
     }
   }
+  @if (store.api && tab() === 'mapping') { <chk-process-links [modules]="modules()" [templates]="linkTemplates()" /> }
 </div>
 
 @if (drawer()) {

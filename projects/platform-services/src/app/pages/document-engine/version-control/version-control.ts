@@ -22,6 +22,9 @@ interface ApiFigures {
 /** Most documents the server lists at once */
 const MOST = 1000;
 
+/** A version waiting for approval (GET version-control/pending) */
+interface ApiPending { documentId: string; code: string; title: string; version: { number: number; displayLabel: string; uploadedBy: string; uploadedAt: string } }
+
 const versionFromApi = (v: ApiVersion): DocVersion => ({
   v: v.displayLabel, number: v.number, createdOn: stampOf(v.uploadedAt), createdBy: v.uploadedBy, summary: v.changeSummary ?? v.comment ?? '–',
   status: (v.archived ? 'Archived' : v.effectiveApproval) as VersionStatus, approval: v.effectiveApproval, file: v.fileName, bytes: v.size,
@@ -128,6 +131,14 @@ export class VersionControlPage {
     return Math.round((ok / docs.length) * 100);
   });
 
+  /** Api mode: versions waiting for approval, on all documents */
+  protected readonly pending = signal<ApiPending[]>([]);
+  /** Api mode: who has the open document checked out */
+  protected readonly checkedOutBy = signal<string | null>(null);
+  /** The version being rejected, and the reason typed */
+  protected readonly rejecting = signal<{ v: string; reason: string } | null>(null);
+  protected readonly stampOf = stampOf;
+
   constructor() {
     this.reload();
     this.store.readFields();
@@ -137,6 +148,7 @@ export class VersionControlPage {
   /** Api mode: the figures, the documents to choose from and the one that is open */
   private reload(): void {
     this.store.read('figures', this.http.get<ApiFigures>(`${DOC_API}/version-control/summary`), (f) => this.figures.set(f));
+    this.store.read('pending', this.http.get<ApiPending[]>(`${DOC_API}/version-control/pending`, { params: { limit: 50 } }), (rows) => this.pending.set(rows));
     this.store.read('docs', this.http.get<ApiDocument[]>(`${DOC_API}/documents`, { params: { status: 'All', limit: MOST } }), (rows) => {
       this.listed.set(rows);
       if (!rows.some((r) => r.id === this.docId())) {
@@ -151,6 +163,7 @@ export class VersionControlPage {
     this.store.read('document', this.http.get<ApiDocumentDetails>(`${DOC_API}/documents/${this.docId()}`), (d) => {
       const same = this.doc().id === d.summary.id;
       this.docs.set([docFromApi(d)]);
+      this.checkedOutBy.set(d.summary.checkedOutBy);
       const has = (v: string) => this.doc().versions.some((x) => x.v === v);
       if (same && has(this.selectedV()) && has(this.compareFrom()) && has(this.compareTo())) return;
       this.showCurrent();
@@ -237,6 +250,38 @@ export class VersionControlPage {
     this.selectedV.set(v);
     this.store.log('Version Restored', this.doc().name, `${v} set as current`);
     this.toast.show(`${v} restored as the current version`);
+  }
+
+  /** Restores an earlier version as a new version (the old one stays in the history) */
+  protected restoreAsNew(v: string): void {
+    this.menuFor.set(null);
+    this.change(this.http.post(this.versionUrl(v, '/restore'), { comment: `Restored from ${v}` }), `${v} restored as a new version`);
+  }
+
+  protected startReject(v: string): void {
+    this.menuFor.set(null);
+    this.rejecting.set({ v, reason: '' });
+  }
+
+  protected reject(): void {
+    const r = this.rejecting();
+    if (!r) return;
+    if (!r.reason.trim()) { this.toast.show('Give the reason'); return; }
+    this.store.save(this.http.post(this.versionUrl(r.v, '/reject'), { reason: r.reason.trim() }), () => {
+      this.rejecting.set(null);
+      this.toast.show(`${r.v} rejected`);
+    }, () => this.reload());
+  }
+
+  /** Checks the open document out (others can't add versions until it is checked in), or cancels the check-out */
+  protected checkOut(cancel: boolean): void {
+    this.docMenu.set(false);
+    const url = `${DOC_API}/documents/${this.doc().id}/check-out`;
+    this.change(cancel ? this.http.delete(url) : this.http.post(url, {}), cancel ? 'Check-out cancelled' : 'Document checked out – upload a new version to check it in');
+  }
+
+  protected openPending(p: ApiPending): void {
+    this.selectDoc(p.documentId);
   }
 
   protected deleteVersion(v: string): void {
