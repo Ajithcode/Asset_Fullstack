@@ -1,0 +1,96 @@
+<aside class="drawer" role="dialog" aria-labelledby="lk-form-title">
+  <header class="drawer__header">
+    <h2 id="lk-form-title">{{ isEdit ? 'Edit' : 'Add' }} {{ title }}</h2>
+    <button type="button" class="drawer__close" (click)="cancelled.emit()" aria-label="Close">
+      <lucide-icon [img]="icons.X" [size]="18"></lucide-icon>
+    </button>
+  </header>
+
+  <nav class="drawer__tabs" role="tablist">
+    @for (t of tabs; track t.id) {
+      <button type="button" role="tab" [class.active]="tab === t.id" [attr.aria-selected]="tab === t.id" (click)="tab = t.id">{{ t.label }}</button>
+    }
+  </nav>
+
+  <form class="drawer__body" (ngSubmit)="submit()" novalidate>
+    @switch (tab) {
+      @case ('basic') {
+        <div class="field" [class.invalid]="errors['name']">
+          <label for="lk-name"><span class="req">*</span> {{ title }} Name</label>
+          <input id="lk-name" name="name" placeholder="Enter name" [(ngModel)]="form.name" />
+          @if (errors['name']) { <small>{{ errors['name'] }}</small> }
+        </div>
+        <div class="field" [class.invalid]="errors['code']">
+          <label for="lk-code"><span class="req">*</span> Code</label>
+          <input id="lk-code" name="code" placeholder="Enter unique code" [(ngModel)]="form.code" />
+          @if (errors['code']) { <small>{{ errors['code'] }}</small> }
+        </div>
+        <div class="field">
+          <label for="lk-desc">Description</label>
+          <textarea id="lk-desc" name="description" rows="2" placeholder="Enter description" [(ngModel)]="form.description"></textarea>
+        </div>
+        <div class="field" [class.invalid]="errors['status']">
+          <label for="lk-status"><span class="req">*</span> Status</label>
+          <div class="status-select">
+            <i [attr.data-status]="form.status"></i>
+            <select id="lk-status" name="status" [(ngModel)]="form.status">
+              <option value="" disabled>Select Status</option>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          @if (errors['status']) { <small>{{ errors['status'] }}</small> }
+        </div>
+      }
+
+      @case ('settings') {
+        <div class="field" [class.invalid]="errors['sortOrder']">
+          <label for="lk-sort">Sort Order</label>
+          <input id="lk-sort" name="sortOrder" type="number" min="0" step="1" [(ngModel)]="form.sortOrder" />
+          @if (errors['sortOrder']) { <small>{{ errors['sortOrder'] }}</small> }
+        </div>
+        @if (isReason) {
+          <div class="field">
+            <span class="field__label">Applies To</span>
+            <small class="hint">Leave all unticked to offer this reason everywhere.</small>
+            <div class="toggles">
+              @for (u of uses; track u) {
+                <label class="toggle">
+                  <span><strong>{{ u }}</strong></span>
+                  <input type="checkbox" [name]="'use-' + u" [checked]="hasUse(u)" (change)="toggleUse(u)" />
+                </label>
+              }
+            </div>
+          </div>
+        }
+        <div class="toggles">
+          @if (isReason) {
+            <label class="toggle">
+              <span><strong>Remarks required</strong><small>Users must add remarks when they pick this reason.</small></span>
+              <input type="checkbox" name="requiresRemarks" [(ngModel)]="form.requiresRemarks" />
+            </label>
+          }
+          @if (isMovement) {
+            <label class="toggle">
+              <span><strong>Off-site movement</strong><small>Assets leave the site, so a gate pass applies.</small></span>
+              <input type="checkbox" name="offSite" [(ngModel)]="form.offSite" />
+            </label>
+          }
+          <label class="toggle">
+            <span><strong>Default</strong><small>Pre-selected in forms. Only one entry can be the default.</small></span>
+            <input type="checkbox" name="isDefault" [(ngModel)]="form.isDefault" />
+          </label>
+        </div>
+      }
+    }
+
+    <footer class="drawer__footer">
+      <button type="button" class="btn btn--ghost" (click)="cancelled.emit()">Cancel</button>
+      @if (isLastTab) {
+        <button type="submit" class="btn btn--primary">Save</button>
+      } @else {
+        <button type="button" class="btn btn--primary" (click)="submit()">Next</button>
+      }
+    </footer>
+  </form>
+</aside>

@@ -6,7 +6,16 @@ import { DESIGNATIONS, nowStamp } from '../../people.data';
 import { DEFAULT_LEVELS, SKILL_CATEGORIES, blankSkill } from '../skill.data';
 import { SkillRecord } from '../skill.model';
 import { SkillService } from '../skill.service';
+import { MdmExtras, choices } from '../../../maintenance/mdm-extras';
 import { StepOf, errorsOnStep, firstStepWithError } from '../../../shared/step-validation';
+
+/** GET /api/master-data/skills/options. */
+interface SkillOptions {
+  categories: string[];
+  types: string[];
+  statuses: string[];
+  defaultProficiencyLevels: string[];
+}
 
 type FormTab = 'basic' | 'levels' | 'roles' | 'settings';
 type FieldKey = 'name' | 'code' | 'category' | 'status' | 'levels' | 'validity';
@@ -34,7 +43,8 @@ export class SkillForm implements OnChanges {
   readonly icons = { X, Plus, Trash2 };
   readonly skillIcons = MODEL_ICONS;
   readonly iconKeys = MODEL_ICON_KEYS;
-  readonly categories = SKILL_CATEGORIES;
+  // Server choices from GET /skills/options; the built-in lists until they arrive
+  private readonly options = inject(MdmExtras).options<SkillOptions>('skills');
   readonly roles = DESIGNATIONS;
   readonly tabs: { id: FormTab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
@@ -52,9 +62,16 @@ export class SkillForm implements OnChanges {
   ngOnChanges(): void {
     this.original = this.mode === 'edit' ? this.skill : null;
     this.form = this.skill ? structuredClone(this.skill) : blankSkill();
+    // A new skill starts with the server's default proficiency levels
+    const levels = this.options()?.defaultProficiencyLevels;
+    if (!this.skill && levels?.length) this.form.levels = [...levels];
     this.errors = {};
     this.tab = 'basic';
     this.iconPickerOpen = false;
+  }
+
+  get categories(): string[] {
+    return choices(this.options()?.categories ?? SKILL_CATEGORIES, [this.form.category]);
   }
 
   get isEdit(): boolean {
@@ -78,7 +95,8 @@ export class SkillForm implements OnChanges {
   }
 
   resetLevels(): void {
-    this.form.levels = [...DEFAULT_LEVELS];
+    const levels = this.options()?.defaultProficiencyLevels;
+    this.form.levels = [...(levels?.length ? levels : DEFAULT_LEVELS)];
   }
 
   hasRole(role: string): boolean {

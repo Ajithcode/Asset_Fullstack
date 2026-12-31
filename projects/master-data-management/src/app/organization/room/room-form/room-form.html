@@ -1,0 +1,105 @@
+<aside class="drawer" role="dialog" aria-labelledby="room-form-title">
+  <header class="drawer__header">
+    <h2 id="room-form-title">{{ isEdit ? 'Edit Room' : 'Add Room' }}</h2>
+    <button type="button" class="drawer__close" (click)="cancelled.emit()" aria-label="Close">
+      <lucide-icon [img]="icons.X" [size]="18"></lucide-icon>
+    </button>
+  </header>
+
+  <nav class="drawer__tabs" role="tablist">
+    @for (t of tabs; track t.id) {
+      <button type="button" role="tab" [class.active]="tab === t.id" [attr.aria-selected]="tab === t.id" (click)="tab = t.id">{{ t.label }}</button>
+    }
+  </nav>
+
+  <form class="drawer__body" (ngSubmit)="submit()" novalidate>
+    @switch (tab) {
+      @case ('basic') {
+        @if (path) {
+          <div class="field">
+            <span class="field__label">Location</span>
+            <span>{{ path }}</span>
+          </div>
+        }
+        <div class="field" [class.invalid]="errors['name']">
+          <label for="room-name"><span class="req">*</span> Room Name</label>
+          <input id="room-name" name="name" placeholder="Enter room name" [(ngModel)]="form.name" />
+          @if (errors['name']) { <small>{{ errors['name'] }}</small> }
+        </div>
+        <div class="field" [class.invalid]="errors['code']">
+          <label for="room-code"><span class="req">*</span> Code</label>
+          <input id="room-code" name="code" placeholder="Enter code (unique on the floor)" [(ngModel)]="form.code" />
+          @if (errors['code']) { <small>{{ errors['code'] }}</small> }
+        </div>
+        <div class="field" [class.invalid]="errors['building']">
+          <label for="room-building"><span class="req">*</span> Building</label>
+          <select id="room-building" name="building" [(ngModel)]="buildingCode" (ngModelChange)="buildingChanged()">
+            <option value="" disabled>Select Building</option>
+            @for (b of buildings; track b.code) { <option [value]="b.code">{{ b.name }}</option> }
+          </select>
+          @if (errors['building']) { <small>{{ errors['building'] }}</small> }
+        </div>
+        <div class="field" [class.invalid]="errors['floor']">
+          <label for="room-floor"><span class="req">*</span> Floor</label>
+          <select id="room-floor" name="floor" [(ngModel)]="floorCode" (ngModelChange)="floorChanged()" [disabled]="!buildingCode">
+            <option value="" disabled>Select Floor</option>
+            @for (f of floors; track f.code) { <option [value]="f.code">{{ f.name }}</option> }
+          </select>
+          @if (errors['floor']) { <small>{{ errors['floor'] }}</small> }
+        </div>
+        <div class="field">
+          <label for="room-zone">Zone</label>
+          <select id="room-zone" name="zone" [(ngModel)]="zoneCode" [disabled]="!floorCode">
+            <option value="">No zone</option>
+            @for (z of zones; track z.code) { <option [value]="z.code">{{ z.name }}</option> }
+          </select>
+        </div>
+        <div class="field" [class.invalid]="errors['status']">
+          <label for="room-status"><span class="req">*</span> Status</label>
+          <div class="status-select">
+            <i [attr.data-status]="form.status"></i>
+            <select id="room-status" name="status" [(ngModel)]="form.status">
+              <option value="" disabled>Select Status</option>
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+          @if (errors['status']) { <small>{{ errors['status'] }}</small> }
+        </div>
+      }
+
+      @case ('details') {
+        <div class="field">
+          <label for="room-type">Room Type</label>
+          <input id="room-type" name="roomType" list="room-type-options" placeholder="e.g. Office, Server Room, Store" [(ngModel)]="form.roomType" />
+          <datalist id="room-type-options">
+            @for (t of roomTypes; track t) { <option [value]="t"></option> }
+          </datalist>
+        </div>
+        <div class="field">
+          <label for="room-desc">Description</label>
+          <textarea id="room-desc" name="description" rows="2" placeholder="Enter description" [(ngModel)]="form.description"></textarea>
+        </div>
+        <div class="field" [class.invalid]="errors['capacity']">
+          <label for="room-capacity">Capacity (people)</label>
+          <input id="room-capacity" name="capacity" type="number" min="0" step="1" placeholder="Enter capacity" [(ngModel)]="form.capacity" />
+          @if (errors['capacity']) { <small>{{ errors['capacity'] }}</small> }
+        </div>
+        <div class="field" [class.invalid]="errors['area']">
+          <label for="room-area">Area (sq m)</label>
+          <input id="room-area" name="area" type="number" min="0" step="0.1" placeholder="Enter area" [(ngModel)]="form.area" />
+          @if (errors['area']) { <small>{{ errors['area'] }}</small> }
+        </div>
+      }
+    }
+
+    <footer class="drawer__footer">
+      <button type="button" class="btn btn--ghost" (click)="cancelled.emit()">Cancel</button>
+      @if (isLastTab) {
+        <button type="submit" class="btn btn--primary">Save</button>
+      } @else {
+        <button type="button" class="btn btn--primary" (click)="submit()">Next</button>
+      }
+    </footer>
+  </form>
+</aside>
