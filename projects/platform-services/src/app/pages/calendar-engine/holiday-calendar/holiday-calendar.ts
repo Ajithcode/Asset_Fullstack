@@ -11,6 +11,7 @@ import {
   MONTH_NAMES, calendarTabs, dayLabel, monthGrid, nowStamp, parseYmd, stampLabel, today
 } from '../calendar-common';
 import { CalEngineViews } from '../calendar-views';
+import { HolidayLists } from './holiday-lists';
 import { APPLICABLE_SCOPES, BOTTOM_TABS, BottomTab, PAGE_SUBTITLE, PAGE_TITLE, START_HOLIDAY, TYPE_PILL } from './holiday-calendar.data';
 
 type Mode = 'view' | 'edit' | 'new';
@@ -19,7 +20,7 @@ interface HolidayForm { name: string; date: string; type: HolidayType | ''; appl
 @Component({
   selector: 'sps-calendar-holiday-calendar',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, CalTabs, CalEngineViews],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, CalTabs, CalEngineViews, HolidayLists],
   templateUrl: './holiday-calendar.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../calendar-common.css', './holiday-calendar.css']
 })
@@ -42,6 +43,12 @@ export class HolidayCalendarPage {
   protected readonly stampLabel = stampLabel;
 
   readonly view = signal<EngineView>('holiday');
+  protected readonly api = this.store.api;
+
+  /** A holiday list changed: the holidays of the year shown are read again */
+  protected listsChanged(): void {
+    this.store.loadYear(this.year());
+  }
   readonly holidays = this.store.holidays;
   readonly calendars = this.store.calendars;
   readonly year = signal(this.store.api ? new Date().getFullYear() : 2026);

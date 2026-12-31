@@ -36,3 +36,5 @@
 .diff-list .rem { background: #fff4f4; color: #b91c1c; }
 .diff-list .mod { background: #f2f6ff; color: #1d4ed8; }
 @media (max-width: 600px) { .cmp-form { grid-template-columns: 1fr; } }
+.reject-box { margin-bottom: 10px; padding: 10px; border: 1px solid var(--mp-border); border-radius: 8px; }
+.pending-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; }

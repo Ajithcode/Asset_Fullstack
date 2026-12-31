@@ -27,3 +27,5 @@
 .doc-card:hover { border-color: var(--mp-accent-border); }
 .doc-card.selected { border-color: var(--mp-accent); background: #faf8ff; }
 .doc-card-name { font-size: 13px; color: var(--mp-ink); overflow-wrap: anywhere; }
+.sub-title { margin: 16px 0 8px; font-size: 13.5px; font-weight: 600; color: var(--mp-ink); }
+.link-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }

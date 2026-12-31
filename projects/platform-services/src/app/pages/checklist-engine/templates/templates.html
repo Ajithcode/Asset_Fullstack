@@ -153,6 +153,19 @@
                 </div>
                 <div class="field-label desc-label">Description</div>
                 <p class="desc">{{ s.description || '—' }}</p>
+                @if (store.api && detail()) {
+                  <div class="inline check-row">
+                    <button type="button" class="btn btn-outline btn-sm" (click)="checkTemplate()">Check template</button>
+                    @if (outdated()) {
+                      <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="refreshItems()">Update {{ outdated() }} changed library item(s)</button>
+                    }
+                  </div>
+                  @if (issues().length) {
+                    <ul class="issue-list">
+                      @for (p of issues(); track $index) { <li [class.issue-error]="p.severity === 'Error'">{{ p.severity }}: {{ p.message }}</li> }
+                    </ul>
+                  }
+                }
                 <h4 class="sub-head">Checklist Items (Preview)</h4>
                 <table class="tbl tbl-compact">
                   <thead><tr><th>#</th><th>Checklist Item</th><th>Type</th><th class="center">Mandatory</th></tr></thead>

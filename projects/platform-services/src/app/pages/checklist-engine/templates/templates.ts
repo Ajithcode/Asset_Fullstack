@@ -102,6 +102,25 @@ export class ChecklistTemplatesPage {
     if (this.store.api) { const d = this.detail(); return d ? draftItems(d.draft) : []; }
     const s = this.selected(); return s ? templateItems(s) : [];
   });
+  /** Api mode: problems the server finds in the selected template's draft */
+  readonly issues = computed(() => this.detail()?.issues ?? []);
+  readonly outdated = computed(() => this.detail()?.outdated.length ?? 0);
+
+  protected checkTemplate(): void {
+    const id = this.selectedId();
+    if (!id) return;
+    this.store.validateTemplate(id, (issues) => {
+      const errors = issues.filter((i) => i.severity === 'Error').length;
+      this.toast.show(issues.length ? `${errors} error(s), ${issues.length - errors} warning(s) found` : 'No problems found – the template can be published');
+    });
+  }
+
+  protected refreshItems(): void {
+    const id = this.selectedId();
+    if (!id) return;
+    this.store.refreshItems(id, () => this.toast.show('Library items brought up to date in the draft'));
+  }
+
   readonly history = computed(() => (this.store.api ? this.detail()?.history : this.selected()?.history) ?? []);
   readonly usage = computed(() => {
     if (this.store.api) {

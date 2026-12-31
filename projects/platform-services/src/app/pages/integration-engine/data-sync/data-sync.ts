@@ -9,6 +9,7 @@ import {
 import { CartesianChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, dateLabel, downloadCsv, num } from '../../../kit';
 import { rangeParams } from '../../iot-engine/iot-store';
 import { IeJobSetup } from '../ie-job-setup';
+import { InboundKeys } from './inbound-keys';
 import { ApiFormOptions, ApiJob, ApiJobRow, ApiPage, ApiRunRow, IntegrationApi, NO_OPTIONS, compact, logoOf, percent, timeZone, when } from '../integration-api';
 import { IeLogo, IeSectionKey, IeTabs, hms, ieCrumbs, randomInt } from '../integration-common';
 import { IeSection, IntegrationStore } from '../integration-sections';
@@ -60,7 +61,7 @@ const jobOf = (row: ApiJobRow): SyncJob => ({
 @Component({
   selector: 'sps-integration-data-sync',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, CartesianChart, IeTabs, IeSection, IeLogo, IeJobSetup],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkToast, CartesianChart, IeTabs, IeSection, IeLogo, IeJobSetup, InboundKeys],
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../integration-common.css', './data-sync.css'],
   templateUrl: './data-sync.html',
   host: { '(document:click)': 'menuFor.set(null)' }
@@ -366,6 +367,13 @@ export class DataSyncPage {
     }
     this.patch(j.id, { enabled: !j.enabled });
     this.toast.show(`${j.name} ${j.enabled ? 'disabled' : 'enabled'}`);
+  }
+
+  /** Puts the records that failed to send back in the queue (jobs that send out only) */
+  protected requeueFailed(j: SyncJob): void {
+    this.menuFor.set(null);
+    this.live.save(this.live.post<{ requeued: number }>(`sync/jobs/${j.id}/requeue-failed`), (r) =>
+      this.toast.show(r.requeued ? `${j.name}: ${r.requeued} failed record(s) queued to send again` : `${j.name} has no failed records to send again`), () => this.refresh());
   }
 
   protected remove(j: SyncJob): void {

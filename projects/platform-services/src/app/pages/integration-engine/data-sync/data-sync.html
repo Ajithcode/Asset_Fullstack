@@ -95,6 +95,7 @@
                         <button type="button" (click)="runNow(j); menuFor.set(null)">Run now</button>
                         <button type="button" (click)="openEdit(j); menuFor.set(null)">Edit</button>
                         @if (api) { <button type="button" (click)="setupFor.set(j.id); menuFor.set(null)">Mapping &amp; API</button> }
+                        @if (api && j.direction !== 'Inbound') { <button type="button" (click)="requeueFailed(j)">Resend failed records</button> }
                         <button type="button" (click)="toggleEnabled(j); menuFor.set(null)">{{ j.enabled ? 'Disable' : 'Enable' }}</button>
                         <button type="button" class="danger" (click)="remove(j)">{{ confirmDelete() === j.id ? 'Click again to delete' : 'Delete' }}</button>
                       </div>
@@ -222,6 +223,7 @@
         </div>
       </section>
     </div>
+    @if (api) { <ie-inbound-keys /> }
   }
 </div>
 

@@ -7,6 +7,7 @@ import {
 import { ChartSeries, ChartSlice, CartesianChart, DonutChart, MkPageHead, MkToast, RA_COLORS, RA_SERIES_COLORS, Toast, nextId, num } from '../../../kit';
 import { CRUMB_ENGINE, CRUMB_ROOT, ChecklistTemplate, ChkTabs, catPill, nowIso, pageList, stamp, statusPill } from '../checklist-common';
 import { ChecklistStore } from '../checklist-store';
+import { ProcessLinks } from './process-links';
 import {
   KEY_BENEFITS, MODULES, MODULE_CARDS, MONTHS, MONTH_SHARE, PAGE_SUBTITLE, PAGE_TITLE, REUSABLE, REUSE_TABS, ReusableTemplate, moduleIcon
 } from './reusable-across-modules.data';
@@ -18,7 +19,7 @@ interface MappingForm { id: string; code: string; name: string; category: string
 @Component({
   selector: 'sps-checklist-reusable-across-modules',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast, ChkTabs, CartesianChart, DonutChart],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast, ChkTabs, CartesianChart, DonutChart, ProcessLinks],
   templateUrl: './reusable-across-modules.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../checklist-common.css', './reusable-across-modules.css']
 })
@@ -35,6 +36,9 @@ export class ReusableAcrossModulesPage {
   protected readonly moduleIcon = moduleIcon;
   protected readonly benefits = KEY_BENEFITS;
   protected readonly categories = computed(() => this.store.categories().map((c) => c.name));
+  /** Templates a process link can use (archived ones show as Inactive) */
+  protected readonly linkTemplates = computed(() =>
+    this.store.templates().flatMap((t) => (t.code && t.status !== 'Inactive' ? [{ code: t.code, name: t.name }] : [])));
   protected readonly detailTabs: DetailTab[] = ['Summary', 'Mapped Modules', 'Usage History'];
   protected readonly I = { Box, ClipboardList, ChevronsRight, CircleCheck, Search, List, Grid2x2, Plus, Pencil, EllipsisVertical, ChevronLeft, ChevronRight, X };
   protected readonly catPill = catPill;
