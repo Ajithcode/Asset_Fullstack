@@ -25,7 +25,8 @@ RUN dotnet publish ApiGateway/A360.ApiGateway/A360.ApiGateway.csproj -c Release 
     dotnet publish Services/Notifications/Api/A360.Notifications.Api/A360.Notifications.Api.csproj -c Release -o /out/notifications --no-restore && \
     dotnet publish Services/SharedPlatform/Api/A360.SharedPlatform.Api/A360.SharedPlatform.Api.csproj -c Release -o /out/sharedplatform --no-restore && \
     dotnet publish Services/Inventory/Api/A360.Inventory.Api/A360.Inventory.Api.csproj -c Release -o /out/inventory --no-restore && \
-    dotnet publish Services/Financial/Api/A360.Financial.Api/A360.Financial.Api.csproj -c Release -o /out/financial --no-restore
+    dotnet publish Services/Financial/Api/A360.Financial.Api/A360.Financial.Api.csproj -c Release -o /out/financial --no-restore && \
+    dotnet publish Services/AuditCompliance/Api/A360.AuditCompliance.Api/A360.AuditCompliance.Api.csproj -c Release -o /out/auditcompliance --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
 WORKDIR /app
