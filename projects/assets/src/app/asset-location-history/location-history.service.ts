@@ -62,7 +62,12 @@ export interface ApiMovement {
   source: string;
   remarks: string;
   by: string;
+  /** Recorded by a person (POST /api/location-events), so it can be edited or deleted; zone visits are read-only. */
+  manual: boolean;
 }
+
+/** What the Record / Edit Movement form sends. */
+export interface MovementInput { at: string; location: string; movement: MovementType; remarks: string; source: string }
 
 export interface LocationLoad {
   registration: AssetListItemDto | null;
@@ -103,6 +108,7 @@ export function toMovements(events: LocationEventDto[]): ApiMovement[] {
         source: manual ? 'Manual Update' : 'GPS Tag',
         remarks: e.details || e.eventType,
         by: e.createdBy || 'System',
+        manual,
       };
     });
 }
@@ -227,8 +233,23 @@ export class LocationHistoryService {
   }
 
   /** Records a movement as a location event. */
-  record(asset: Pick<AssetRecord, 'tag' | 'name'>, m: { at: string; location: string; movement: MovementType; remarks: string; source: string }): Observable<LocationEventDto> {
-    return this.http.post<LocationEventDto>(`${TRACKING_API}location-events`, {
+  record(asset: Pick<AssetRecord, 'tag' | 'name'>, m: MovementInput): Observable<LocationEventDto> {
+    return this.http.post<LocationEventDto>(`${TRACKING_API}location-events`, this.body(asset, m));
+  }
+
+  /** PUT /api/location-events/{eventId}: corrects a manually recorded movement (same body as create; the event keeps its id). */
+  update(eventId: string, asset: Pick<AssetRecord, 'tag' | 'name'>, m: MovementInput): Observable<LocationEventDto> {
+    return this.http.put<LocationEventDto>(`${TRACKING_API}location-events/${encodeURIComponent(eventId)}`, this.body(asset, m));
+  }
+
+  /** DELETE /api/location-events/{eventId}: removes a manually recorded movement. */
+  remove(eventId: string): Observable<void> {
+    return this.http.delete<void>(`${TRACKING_API}location-events/${encodeURIComponent(eventId)}`);
+  }
+
+  /** CreateLocationEventRequest */
+  private body(asset: Pick<AssetRecord, 'tag' | 'name'>, m: MovementInput) {
+    return {
       eventTime: new Date(m.at).toISOString(),
       assetId: asset.tag,
       assetName: asset.name,
@@ -237,6 +258,6 @@ export class LocationHistoryService {
       details: m.remarks ? `${m.remarks} (${m.source})` : m.source,
       createdBy: this.auth.getUser()?.userName || this.auth.getUserEmail() || null,
       ...TENANT,
-    });
+    };
   }
 }

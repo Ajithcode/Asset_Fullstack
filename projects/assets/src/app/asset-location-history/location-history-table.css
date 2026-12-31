@@ -129,3 +129,13 @@ select.control {
   .filters .field, .filters .date-field, .filters .search { width: 100%; }
   .two { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Edit / Delete on manually recorded movements */
+.lh-row-actions { text-align: right; }
+.lh-act { padding: 3px 8px; border: 1px solid #d6d9e2; border-radius: 6px; background: #fff; color: #1f2937; font: inherit; font-size: 0.75rem; cursor: pointer; }
+.lh-act + .lh-act { margin-left: 4px; }
+.lh-act:hover { background: #f5f3ff; border-color: #c9c3f6; }
+.lh-act--danger { color: #b91c1c; }
+.lh-act--danger:hover { background: #fef2f2; border-color: #fecaca; }
+.lh-btn-danger { background: #dc2626; border-color: #dc2626; }
+.lh-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
