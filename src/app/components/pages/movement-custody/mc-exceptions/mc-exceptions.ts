@@ -133,12 +133,12 @@ export class McExceptions {
     });
   }
   view(id: string): void {
-    this.selectedId.set(id);
+    this.selectedId.set(id); this.editing.set(false);
     const s = this.rows().find((r) => r.id === id);
     this.note.set(''); this.rootCause.set(s?.rootCause ?? ''); this.action.set(s?.correctiveAction ?? ''); this.assignTo.set('');
     this.api.get(id).subscribe({ next: (r) => this.rows.update((l) => l.map((x) => (x.id === r.id ? r : x))), error: () => undefined });
   }
-  close(): void { this.selectedId.set(''); }
+  close(): void { this.selectedId.set(''); this.editing.set(false); }
   resetFilters(): void { this.typeF.set(''); this.sevF.set(''); this.stageF.set('open'); this.siteF.set(''); this.q.set(''); }
   pickStage(s: string): void { this.stageF.set(this.stageF() === s ? 'open' : s); this.typeF.set(''); }
 
@@ -171,6 +171,53 @@ export class McExceptions {
     if (!window.confirm(`Dismiss ${s.exceptionNumber}?`)) return;
     this.run(this.api.dismiss(s.id, reason), 'dismissed', 'Could not dismiss the exception.');
   }
+  // ---- edit (PUT /{id}, open exceptions only) and delete (DELETE /{id}, manual + Detected only) ----
+  readonly editing = signal(false);
+  edit: { title: string; details: string; severity: string; expectedLocation: string; observedLocation: string; slaHours: string | number | null } =
+    { title: '', details: '', severity: '', expectedLocation: '', observedLocation: '', slaHours: '' };
+  startEdit(): void {
+    const s = this.sel();
+    if (!s) return;
+    this.edit = {
+      title: s.title, details: s.details ?? '', severity: s.severity, expectedLocation: s.expectedLocation ?? '',
+      observedLocation: s.observedLocation ?? '', slaHours: s.slaHours != null ? String(s.slaHours) : ''
+    };
+    this.editing.set(true);
+  }
+  cancelEdit(): void { this.editing.set(false); }
+  saveEdit(): void {
+    const s = this.sel(), e = this.edit;
+    if (!s) return;
+    if (!e.title.trim()) { this.flash('The title cannot be empty.'); return; }
+    const rawSla = String(e.slaHours ?? '').trim(); // a number input may hand back a number
+    const sla = rawSla ? Number(rawSla) : null;
+    if (sla !== null && (!Number.isInteger(sla) || sla < 1 || sla > 2160)) { this.flash('The SLA must be a whole number of hours between 1 and 2160.'); return; }
+    // Only changed fields are sent (null = unchanged); an empty string clears an optional text.
+    const changed = (now: string, was: string | null): string | null => (now.trim() === (was ?? '').trim() ? null : now.trim());
+    const body = {
+      title: changed(e.title, s.title), details: changed(e.details, s.details), severity: e.severity && e.severity !== s.severity ? e.severity : null,
+      expectedLocation: changed(e.expectedLocation, s.expectedLocation), observedLocation: changed(e.observedLocation, s.observedLocation),
+      slaHours: sla !== null && sla !== s.slaHours ? sla : null
+    };
+    if (Object.values(body).every((v) => v === null)) { this.editing.set(false); this.flash('No changes to save.'); return; }
+    this.run(this.api.update(s.id, body), 'updated', 'Could not update the exception.', () => this.editing.set(false));
+  }
+  canDelete(s: McException): boolean { return s.manual && s.status === 'Detected'; }
+  deleteException(): void {
+    const s = this.sel();
+    if (!s || this.busy()) return;
+    if (!window.confirm(`Delete ${s.exceptionNumber}? This cannot be undone.`)) return;
+    this.busy.set(true);
+    this.api.remove(s.id).subscribe({
+      next: () => {
+        this.busy.set(false); this.selectedId.set(''); this.editing.set(false);
+        this.rows.update((l) => l.filter((x) => x.id !== s.id));
+        this.api.summary().subscribe({ next: (sum) => this.summary.set(sum), error: () => undefined });
+        this.flash(`${s.exceptionNumber} deleted.`);
+      },
+      error: (err) => { this.busy.set(false); this.flash(mcError(err, 'Could not delete the exception.')); }
+    });
+  }
   closeException(): void { const s = this.sel(); if (s) this.run(this.api.close(s.id, this.txt(this.note())), 'closed', 'Could not close the exception.'); }
   reopen(): void {
     const s = this.sel(), reason = this.note().trim();
@@ -178,11 +225,11 @@ export class McExceptions {
     if (!reason) { this.flash('Say why the exception is reopened (Remarks).'); return; }
     this.run(this.api.reopen(s.id, reason), 'reopened', 'Could not reopen the exception.');
   }
-  private run(call: Observable<McException>, verb: string, fail: string): void {
+  private run(call: Observable<McException>, verb: string, fail: string, done?: () => void): void {
     this.busy.set(true);
     call.subscribe({
       next: (r) => {
-        this.busy.set(false); this.note.set(''); this.assignTo.set('');
+        this.busy.set(false); this.note.set(''); this.assignTo.set(''); done?.();
         this.rows.update((l) => l.map((x) => (x.id === r.id ? r : x)));
         this.api.summary().subscribe({ next: (s) => this.summary.set(s), error: () => undefined });
         this.flash(`${r.exceptionNumber} ${verb}.`);

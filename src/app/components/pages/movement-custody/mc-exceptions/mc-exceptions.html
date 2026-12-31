@@ -153,6 +153,31 @@
           @if (s.closedAt) { <dt>Closed</dt><dd>{{ s.closedBy ?? '–' }} · {{ when(s.closedAt) }}</dd> }
         </dl>
 
+        @if (s.open && editing()) {
+          <div class="acts">
+            <h3>Edit Exception</h3>
+            <label>Title<input type="text" maxlength="1000" [(ngModel)]="edit.title" /></label>
+            <label>Details<textarea rows="2" maxlength="1000" [(ngModel)]="edit.details"></textarea></label>
+            <label>Severity
+              <select [(ngModel)]="edit.severity">
+                @for (v of severities(); track v) { <option [value]="v">{{ v }}</option> }
+              </select>
+            </label>
+            <label>SLA (hours) <small class="sub">1 – 2160</small><input type="number" min="1" max="2160" step="1" [(ngModel)]="edit.slaHours" /></label>
+            <label>Expected location<input type="text" maxlength="1000" [(ngModel)]="edit.expectedLocation" /></label>
+            <label>Observed location<input type="text" maxlength="1000" [(ngModel)]="edit.observedLocation" /></label>
+            <div class="row">
+              <button class="btn" [disabled]="busy()" (click)="cancelEdit()">Cancel</button>
+              <button class="btn primary" [disabled]="busy()" (click)="saveEdit()">💾 Save Changes</button>
+            </div>
+          </div>
+        } @else if (s.open || canDelete(s)) {
+          <div class="row">
+            @if (s.open) { <button class="btn" [disabled]="busy()" (click)="startEdit()">✎ Edit</button> }
+            @if (canDelete(s)) { <button class="btn" [disabled]="busy()" (click)="deleteException()">🗑 Delete</button> }
+          </div>
+        }
+
         @if (s.status !== 'Closed') {
           <div class="acts">
             <h3>Actions</h3>
