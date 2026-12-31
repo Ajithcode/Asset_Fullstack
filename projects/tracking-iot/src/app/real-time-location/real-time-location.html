@@ -326,6 +326,18 @@
         <button type="button" class="btn btn-primary" [disabled]="c.busy" (click)="sendSignal()"><lucide-icon [img]="icons.Send" [size]="15"></lucide-icon>{{ c.busy ? 'Sending…' : 'Send to tag' }}</button>
       </div>
       <p *ngIf="c.status" class="sig-status" [ngClass]="'sig-status--' + c.statusKind" role="status">{{ c.status }}</p>
+      <p *ngIf="bridgeDown" class="sig-status sig-status--bad" role="alert">The gateway bridge (MQTT) is not connected, so commands cannot reach the gateway right now.</p>
+
+      <div *ngIf="recentCommands.length || recentCommandsError">
+        <h3 class="sig-h">Recent commands</h3>
+        <p *ngIf="recentCommandsError" class="sig-status sig-status--bad">{{ recentCommandsError }}</p>
+        <ul *ngIf="recentCommands.length" class="sig-history">
+          <li *ngFor="let r of recentCommands">
+            <b>{{ r.command | titlecase }}</b> · <span [class.c-red]="r.status === 'failed' || r.status === 'timeout'">{{ r.status }}</span>
+            <small>{{ r.sentAt ? (r.sentAt | date: 'dd MMM, HH:mm:ss') : '' }}<ng-container *ngIf="r.gatewayId"> · <span class="mono">{{ r.gatewayId }}</span></ng-container><ng-container *ngIf="r.message"> · {{ r.message }}</ng-container></small>
+          </li>
+        </ul>
+      </div>
     </div>
   </div>
 </div>

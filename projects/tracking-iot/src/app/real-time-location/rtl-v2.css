@@ -185,6 +185,9 @@ a.btn { text-decoration: none; }
 .sig-status { margin: 10px 0 0; min-height: 18px; font-size: 13px; line-height: 18px; color: #0b0b0b; }
 .sig-status--ok { color: #1f7a3d; }
 .sig-status--bad { color: #b3261e; }
+.sig-history { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.sig-history li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid #e5e7eb; border-radius: 6px; }
+.sig-history small { color: #555; }
 .sig-status--wait { color: #8a5a00; }
 @media (max-width: 520px) { .sig-grid { grid-template-columns: minmax(0, 1fr); } }
 legend.sig-h { float: none; width: 100%; padding: 0; }
