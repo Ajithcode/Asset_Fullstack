@@ -2,7 +2,8 @@ import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { CURRENT_USER } from '../shared/analytics-common';
-import { ReportFormat, ReportFrequency, ReportSchedule, SR_FORMATS, SR_SCHEDULE_FREQUENCIES, StandardReport } from './standard-reports.data';
+import { ReportFormat, ReportFrequency, ReportSchedule, StandardReport } from './standard-reports.data';
+import { ScheduleOptions } from './standard-reports.service';
 import { WEEKDAYS, isEmail } from './standard-reports.util';
 
 /** Schedule editor: frequency, day, time, recipients (email chips) and output format. */
@@ -33,8 +34,8 @@ import { WEEKDAYS, isEmail } from './standard-reports.util';
             @if (frequency === 'Weekly') {
               <select id="sr-day" name="day" [(ngModel)]="day">
                 <option [ngValue]="null" disabled>Select Day</option>
-                @for (w of weekdays; track $index) {
-                  <option [ngValue]="$index">{{ w }}</option>
+                @for (w of weekdays; track w.index) {
+                  <option [ngValue]="w.index">{{ w.name }}</option>
                 }
               </select>
             } @else if (frequency === 'Daily') {
@@ -106,7 +107,21 @@ import { WEEKDAYS, isEmail } from './standard-reports.util';
         @if (error) {
           <p class="sr-period__error" role="alert">{{ error }}</p>
         }
+        @if (!options) {
+          <p class="muted">Loading schedule options…</p>
+        }
         <div class="dialog__actions">
+          @if (report.schedule) {
+            <button
+              type="button"
+              class="btn"
+              [disabled]="saving || sending"
+              title="Generate the report now and email it to the recipients of the saved schedule"
+              (click)="sendNow.emit()"
+            >
+              {{ sending ? 'Sending…' : 'Send now' }}
+            </button>
+          }
           <button type="button" class="btn" [disabled]="saving" (click)="close.emit()">Cancel</button>
           <button type="submit" class="btn btn--primary" [disabled]="saving">{{ saving ? 'Saving…' : 'Save schedule' }}</button>
         </div>
@@ -123,12 +138,31 @@ export class ReportScheduleDialog implements OnChanges {
   @Input() error = '';
   @Output() close = new EventEmitter<void>();
   @Output() save = new EventEmitter<ReportSchedule>();
+  /** GET …/schedule-options; null while loading. */
+  @Input() options: ScheduleOptions | null = null;
+  /** POST …/schedule/send-now in progress. */
+  @Input() sending = false;
+  /** Send now: emails the report to the saved schedule's recipients. */
+  @Output() sendNow = new EventEmitter<void>();
 
   readonly icons = { X };
-  readonly frequencies = SR_SCHEDULE_FREQUENCIES;
-  readonly formats = SR_FORMATS;
-  readonly weekdays = WEEKDAYS;
-  readonly monthDays = Array.from({ length: 28 }, (_, i) => i + 1);
+
+  get frequencies(): ReportFrequency[] {
+    return this.options?.frequencies ?? [];
+  }
+
+  get formats(): ReportFormat[] {
+    return this.options?.formats ?? [];
+  }
+
+  get monthDays(): number[] {
+    return this.options?.monthDays ?? [];
+  }
+
+  /** Week days in the API's order; `index` is the day number the schedule keeps (0 = Sunday). */
+  get weekdays(): { name: string; index: number }[] {
+    return (this.options?.weekDays ?? []).map((name) => ({ name, index: WEEKDAYS.findIndex((w) => w.toLowerCase() === name.toLowerCase()) }));
+  }
 
   frequency = '' as ReportFrequency;
   day: number | null = null;

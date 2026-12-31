@@ -12,6 +12,7 @@ import { AnalyticsGroup, AnalyticsQuery, apiMessage, filterValue, periodQuery } 
 import { CartesianChart, DonutChart, GaugeChart, RA_COLORS, compactNumber } from '../shared/charts';
 import { RaInsight, RaInsightCard, RaKpiCard } from '../asset-performance/kit/ra-cards';
 import { RaActionDialog, RaDetailDialog, RaExpandDialog, RaRecords, RaRecordsDialog, RaSaveViewDialog } from '../asset-performance/kit/ra-dialogs';
+import { RaSavedViews } from '../shared/saved-views';
 import { RaMenu } from '../asset-performance/kit/ra-menu';
 import { ScopedAnalyticsPage, SortDir, sortRows } from '../asset-performance/kit/scoped-page';
 import {
@@ -49,7 +50,7 @@ const INSIGHT_TONES: Record<string, RaInsight['tone']> = { critical: 'red', warn
   selector: 'app-ra-maintenance-analytics',
   imports: [
     FormsModule, RouterLink, NgTemplateOutlet, LucideAngularModule, CartesianChart, DonutChart, GaugeChart, RaMenu, RaKpiCard, RaInsightCard,
-    RaRecordsDialog, RaDetailDialog, RaActionDialog, RaSaveViewDialog, RaExpandDialog
+    RaRecordsDialog, RaDetailDialog, RaActionDialog, RaSaveViewDialog, RaExpandDialog, RaSavedViews
   , ExportMenu],
   templateUrl: './maintenance-analytics.html',
   styleUrls: ['../shared/analytics-page.css', '../asset-performance/kit/ra-page.css', './maintenance-analytics.css']

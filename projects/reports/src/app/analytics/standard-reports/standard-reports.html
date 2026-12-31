@@ -160,7 +160,7 @@
 }
 
 @if (scheduling) {
-  <app-sr-schedule-dialog [report]="scheduling" [saving]="scheduleSaving" [error]="scheduleError" (close)="scheduleSaving || (scheduling = null)" (save)="saveSchedule($event)" />
+  <app-sr-schedule-dialog [report]="scheduling" [saving]="scheduleSaving" [error]="scheduleError" [options]="scheduleOptions" [sending]="scheduleSending" (close)="scheduleSaving || (scheduling = null)" (save)="saveSchedule($event)" (sendNow)="sendScheduleNow()" />
 }
 
 @if (creating) {

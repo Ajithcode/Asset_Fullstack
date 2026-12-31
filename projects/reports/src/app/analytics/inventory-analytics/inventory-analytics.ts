@@ -7,6 +7,7 @@ import {
 } from '../shared/analytics-api.service';
 import { LIVE, exportTable, money, tablesRequest } from '../shared/analytics-common';
 import { LivePage } from '../shared/live-page';
+import { RaSavedViews, applyViewFilters } from '../shared/saved-views';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, RA_COLORS } from '../shared/charts';
 import {
   ALL_CATEGORIES, ALL_STATUSES, ALL_STORES, ALL_WAREHOUSES, INV_CATEGORIES, InventoryLookupsDto, InventoryView, InventoryViewDto, ReorderItem,
@@ -28,7 +29,7 @@ const UTIL_LIMIT = 90;
   selector: 'app-ra-inventory-analytics',
   imports: [
     FormsModule, LucideAngularModule, CartesianChart, DonutChart, RaPageHead, RaKpiCard, RaWidget, RaInsightsPanel, RaListDialog, RaDetailsDialog,
-    RaFormDialog, ReorderTable, SupplierTable
+    RaFormDialog, ReorderTable, SupplierTable, RaSavedViews
   ],
   templateUrl: './inventory-analytics.html',
   styleUrls: ['../shared/analytics-page.css', './inventory-analytics.css']
@@ -38,6 +39,8 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
   protected readonly slug = 'inventory-analytics';
 
   private readonly live = LIVE ? new LivePage<InventoryViewDto>(inject(AnalyticsApiService), GROUP, this, 'inventory analytics') : null;
+  /** View dropdown: the built-in view and the user's saved views (api mode only) */
+  readonly savedViews = this.live?.views ?? null;
   private data: PageData<InventoryViewDto> | null = null;
   private lookups: InventoryLookupsDto = { warehouses: [], stores: [] };
 
@@ -88,6 +91,12 @@ export class InventoryAnalyticsPage extends RaDashboardPage implements OnInit {
   override refresh(): void {
     if (!LIVE) super.refresh();
     else if (!this.refreshing) this.apply();
+  }
+
+  /** A view picked in the View dropdown: its period and filters, then a reload. */
+  applySavedView(filters: Record<string, string>): void {
+    applyViewFilters(this, filters);
+    this.apply();
   }
 
   override saveView(name: string): void {

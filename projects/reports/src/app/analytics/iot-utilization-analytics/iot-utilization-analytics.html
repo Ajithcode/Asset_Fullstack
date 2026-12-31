@@ -32,6 +32,7 @@
 </header>
 
 <section class="filters" aria-label="Filters">
+  @if (savedViews) { <ra-saved-views [store]="savedViews" (apply)="applySavedView($event)" /> }
   <label class="filter filter--period"><span>Period</span>
     <select [(ngModel)]="period" (ngModelChange)="onFilterChange()">
       <option value="">Select Period</option>

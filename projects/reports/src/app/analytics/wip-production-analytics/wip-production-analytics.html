@@ -11,6 +11,7 @@
   (saveView)="openSaveView()" />
 
 <section class="filters" aria-label="Filters">
+  <ra-saved-views [store]="savedViews" (apply)="applySavedView($event)" />
   <label class="filter filter--period">
     <span>Period</span>
     <select [(ngModel)]="period" (ngModelChange)="apply()">

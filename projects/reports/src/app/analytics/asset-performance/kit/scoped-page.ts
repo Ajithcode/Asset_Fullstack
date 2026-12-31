@@ -1,8 +1,9 @@
 import { Directive, TemplateRef, inject } from '@angular/core';
 import { AnalyticsPage, exportTable, isExportAction } from '../../shared/analytics-common';
 import {
-  AnalyticsApiService, AnalyticsGroup, FilterOptionDto, apiMessage, filterValue, optionLabels, viewDates, viewFilters
+  AnalyticsApiService, AnalyticsGroup, FilterOptionDto, filterValue, optionLabels, viewDates
 } from '../../shared/analytics-api.service';
+import { SavedViews } from '../../shared/saved-views';
 import { ALL_CATEGORIES, ALL_TYPES, CATEGORY_OPTIONS, RaScope, TYPE_OPTIONS } from './asset-universe';
 import { RaKpi } from './ra-cards';
 import { RaActionForm, RaActionKind, RaActionRequest, RaDetail, RaRecords } from './ra-dialogs';
@@ -61,7 +62,7 @@ export abstract class ScopedAnalyticsPage extends AnalyticsPage {
   }
 
   get viewNames(): string[] {
-    return this.views.map((v) => v.name);
+    return this.savedViews ? this.savedViews.names : this.views.map((v) => v.name);
   }
 
   toggleCompare(): void {
@@ -91,49 +92,32 @@ export abstract class ScopedAnalyticsPage extends AnalyticsPage {
     return { period: '', organization: '', location: '', category: '', assetType: '' };
   }
 
+  /** Save View: stored through the API when the page has a views group (it then shows in the View dropdown), else kept on the page. */
   confirmSaveView(name: string): void {
     this.savingView = false;
     const view: SavedView = { name, filters: this.snapshot() };
-    this.views = [...this.views, view];
-    this.persistView(view);
+    if (!this.savedViews) {
+      this.views = [...this.views, view];
+      this.saveView(name);
+      return;
+    }
+    const filters: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(view.filters)) if (k !== 'period') filters[k] = filterValue(v) ?? null;
+    this.savedViews.create(name, { ...filters, ...viewDates(view.filters['period'] ?? '') }, () => this.saveView(name));
   }
 
   /** Report Analytics endpoint group whose views CRUD stores this page's saved views (null: not stored). */
   protected readonly viewGroup: AnalyticsGroup | null = null;
   protected readonly analyticsApi = inject(AnalyticsApiService);
+  /** The View dropdown: built-in view + the user's saved views (null: the page does not store views). */
+  savedViews: SavedViews | null = null;
 
   /** Loads the built-in view and the user's saved views (GET api/{group}/views). */
   protected loadViews(): void {
     if (!this.viewGroup) return;
-    this.analyticsApi.views(this.viewGroup).subscribe({
-      next: (list) => (this.views = list.map((v) => ({ id: v.isBuiltIn ? undefined : v.viewId, name: v.viewName, filters: viewFilters(v) }))),
-      error: (err) => console.warn('[analytics] views failed', err)
-    });
+    this.savedViews = new SavedViews(this.analyticsApi, this.viewGroup, (m) => this.notify(m));
+    this.savedViews.load();
   }
-
-  /** Stores a new saved view (POST api/{group}/views). */
-  protected persistView(view: SavedView): void {
-    if (!this.viewGroup) {
-      this.saveView(view.name);
-      return;
-    }
-    const filters: Record<string, string | null> = {};
-    for (const [k, v] of Object.entries(view.filters)) if (k !== 'period') filters[k] = filterValue(v) ?? null;
-    this.analyticsApi.createView(this.viewGroup, view.name, { ...filters, ...viewDates(view.filters['period'] ?? '') }).subscribe({
-      next: (saved) => {
-        view.id = saved.viewId;
-        this.saveView(view.name);
-      },
-      error: (err) => {
-        this.views = this.views.filter((v) => v !== view);
-        this.viewSaveFailed(view);
-        this.notify(apiMessage(err, 'Could not save the view.'));
-      }
-    });
-  }
-
-  /** Called when saving a view fails, after it is taken off the list. */
-  protected viewSaveFailed(_view: SavedView): void {}
 
   /** Fills the filter dropdowns from GET api/{group}/filters. */
   protected applyFilterOptions(f: { organizations?: FilterOptionDto[]; locations?: FilterOptionDto[]; assetCategories?: FilterOptionDto[]; assetTypes?: FilterOptionDto[] }): void {
@@ -143,9 +127,9 @@ export abstract class ScopedAnalyticsPage extends AnalyticsPage {
     this.assetTypes = optionLabels(ALL_TYPES, f.assetTypes);
   }
 
-  applyView(name: string): void {
-    const view = this.views.find((v) => v.name === name);
-    this.restoreFilters(view ? view.filters : this.defaultFilters());
+  /** A view picked in the View dropdown: its filters as page values (see viewFilters). */
+  applySavedView(filters: Record<string, string>): void {
+    this.restoreFilters({ ...this.defaultFilters(), ...filters });
     this.recompute();
   }
 

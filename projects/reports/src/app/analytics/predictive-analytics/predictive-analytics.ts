@@ -13,6 +13,7 @@ import { CartesianChart, DonutChart, GaugeChart, RA_COLORS, compactNumber } from
 import { ALL_CATEGORIES, ALL_TYPES } from '../asset-performance/kit/asset-universe';
 import { RaInsight, RaInsightCard, RaKpiCard } from '../asset-performance/kit/ra-cards';
 import { RaActionDialog, RaActionForm, RaDetailDialog, RaExpandDialog, RaRecords, RaRecordsDialog, RaSaveViewDialog } from '../asset-performance/kit/ra-dialogs';
+import { RaSavedViews } from '../shared/saved-views';
 import { RaMenu } from '../asset-performance/kit/ra-menu';
 import { ScopedAnalyticsPage, SortDir, sortRows } from '../asset-performance/kit/scoped-page';
 import {
@@ -35,7 +36,7 @@ const RISK_TONES: Record<string, string> = { Critical: 'red', High: 'orange', Me
   selector: 'app-ra-predictive-analytics',
   imports: [
     FormsModule, RouterLink, NgTemplateOutlet, LucideAngularModule, CartesianChart, DonutChart, GaugeChart, RaMenu, RaKpiCard, RaInsightCard,
-    RaRecordsDialog, RaDetailDialog, RaActionDialog, RaSaveViewDialog, RaExpandDialog
+    RaRecordsDialog, RaDetailDialog, RaActionDialog, RaSaveViewDialog, RaExpandDialog, RaSavedViews
   , ExportMenu],
   templateUrl: './predictive-analytics.html',
   styleUrls: ['../shared/analytics-page.css', '../asset-performance/kit/ra-page.css', './predictive-analytics.css']
