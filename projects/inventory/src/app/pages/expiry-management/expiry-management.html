@@ -104,6 +104,12 @@
                     } @else {
                       <button type="button" role="menuitem" (click)="restore(r)">Restore to Active</button>
                     }
+                    @if (deleteFor() === r.id) {
+                      <button type="button" role="menuitem" class="menu-danger" (click)="remove(r)">Confirm delete</button>
+                      <button type="button" role="menuitem" (click)="deleteFor.set(null)">Keep</button>
+                    } @else {
+                      <button type="button" role="menuitem" class="menu-danger" (click)="deleteFor.set(r.id)">Delete</button>
+                    }
                   </div>
                 }
               </td>
