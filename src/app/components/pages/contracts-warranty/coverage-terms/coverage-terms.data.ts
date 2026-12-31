@@ -102,22 +102,22 @@ const contractNo = (ref: string): string => AMCS[CONTRACT_OF[ref] ?? 0]?.no ?? r
 
 export const COVERAGE: CoverageItem[] = mockOnly(() => [...BASE, ...GENERATED].map((x) => { const no = contractNo(x.contract); return { ...x, contract: no, location: AMCS.find((a) => a.no === no)?.location ?? '' }; }), []);
 
-export const TERM_TEMPLATES = [
+export const TERM_TEMPLATES = mockOnly(() => [
   { name: 'Standard AMC Terms', clauses: 14, used: 18 },
   { name: 'Comprehensive AMC Terms', clauses: 18, used: 9 },
   { name: 'Warranty Terms (OEM)', clauses: 11, used: 12 },
   { name: 'Extended Warranty Terms', clauses: 12, used: 4 },
   { name: 'Helpdesk & Remote Support', clauses: 8, used: 6 },
   { name: 'Calibration & Compliance', clauses: 9, used: 3 }
-];
+], []);
 
-export const TERM_CLAUSES = [
+export const TERM_CLAUSES = mockOnly(() => [
   { ref: '4.1', title: 'Service Hours', body: 'Normal service hours are 08:00–18:00, Monday to Saturday. After-hours support is chargeable per the rate card.' },
   { ref: '5.2', title: 'Response & Resolution', body: 'Vendor shall respond onsite within the SLA time of each priority class from the time the call is logged.' },
   { ref: '6.1', title: 'Parts & Consumables', body: 'Standard spare parts are included. Consumables not on the approved list are billed on actuals.' },
   { ref: '7.3', title: 'Exclusions', body: 'Damage from misuse, third-party alteration, force majeure and unauthorised modification is not covered.' },
   { ref: '9.1', title: 'Renewal & Termination', body: 'Contract renews on written agreement. Either party may terminate with 90 days notice.' }
-];
+], []);
 
 export const COVERAGE_TYPES: CoverageType[] = ['Maintenance', 'Parts', 'Service', 'Support', 'Compliance', 'Consumables'];
 export const typeClass = (t: string) => 'ty-' + t.toLowerCase();

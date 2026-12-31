@@ -95,6 +95,7 @@
       }
     </div>
 
+    @if (sel()) {
     <aside class="side multi">
       <div class="panel">
         <div class="phead"><h3><lucide-icon [img]="I.FileText" [size]="18" /> Claim Summary</h3></div>
@@ -131,6 +132,7 @@
         </ul>
       </div>
     </aside>
+    }
   </div>
 
   @if (toast()) { <div class="toast">{{ toast() }}</div> }

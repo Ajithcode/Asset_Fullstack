@@ -9,7 +9,7 @@ import { CONS, ConsRow, utilPct, CONS_SERVICES, CONS_MONTHS, CONS_CUM, CONS_ALER
 
 type Tab = 'overview' | 'contract' | 'asset' | 'service' | 'trends';
 
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, isMockMode } from 'shared-ui';
 @Component({
   selector: 'app-contract-consumption',
   standalone: true,
@@ -18,6 +18,8 @@ import { SiteScopeService, siteIdOf } from 'shared-ui';
   styleUrls: ['../cw.css', '../cw2.css']
 })
 export class ContractConsumption {
+  /** Sample figures show only in mock mode; api mode has no backend data for this page yet. */
+  readonly mock = isMockMode();
   readonly I = { CircleCheck, Clock, Settings, Download, List, LayoutGrid, Search, ChevronLeft, ChevronRight, Eye, EllipsisVertical, Bell, FileText, CalendarDays, ChartColumn, Hourglass, TriangleAlert, Info };
   readonly util = utilPct; readonly services = CONS_SERVICES; readonly months = CONS_MONTHS;
   readonly rows = signal<ConsRow[]>(CONS);

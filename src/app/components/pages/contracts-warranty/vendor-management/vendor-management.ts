@@ -10,7 +10,7 @@ import { VENDORS, Vendor, perfClass } from '../cw.data';
 type Tab = 'register' | 'evaluation' | 'scorecard' | 'approvals' | 'categories' | 'reports';
 type SubTab = 'profile' | 'contracts' | 'assets' | 'performance' | 'documents' | 'contacts';
 
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, isMockMode } from 'shared-ui';
 @Component({
   selector: 'app-vendor-management',
   standalone: true,
@@ -19,6 +19,8 @@ import { SiteScopeService, siteIdOf } from 'shared-ui';
   styleUrls: ['../cw.css']
 })
 export class VendorManagement {
+  /** Sample figures show only in mock mode; api mode has no backend data for this page yet. */
+  readonly mock = isMockMode();
   readonly I = { Users, CircleCheck, Plus, Upload, Download, Settings, Pencil, EllipsisVertical, List, LayoutGrid, Search, ChevronLeft, ChevronRight, Building2, Phone, Mail, Box, ExternalLink, User, FileText };
   readonly perfClass = perfClass;
   readonly rows = signal<Vendor[]>(VENDORS);

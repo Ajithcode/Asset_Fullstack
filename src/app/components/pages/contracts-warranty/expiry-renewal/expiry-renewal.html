@@ -7,8 +7,12 @@
       <div><h1>Expiry &amp; Renewal</h1><p>Track contract and warranty expiry, receive alerts, and manage renewals proactively.</p></div>
     </div>
     <div class="actions">
+      @if (api) {
+      <button class="btn primary" (click)="sel() && renew(sel().id)" [disabled]="!sel()"><lucide-icon [img]="I.Plus" [size]="16" /> Create Renewal</button>
+      } @else {
       <button class="btn primary" (click)="act('Create Renewal')"><lucide-icon [img]="I.Plus" [size]="16" /> Create Renewal</button>
       <button class="btn" (click)="act('Reminders sent for ' + (checked().size || filtered().length) + ' contracts')"><lucide-icon [img]="I.Mail" [size]="16" /> Send Reminder</button>
+      }
       <button class="btn" (click)="act('Export started')"><lucide-icon [img]="I.Download" [size]="16" /> Export</button>
       <button class="btn" (click)="setTab('rules')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
     </div>
@@ -55,10 +59,10 @@
                     <td>{{ a.start }}</td>
                     <td>{{ a.end }}</td>
                     <td><span [class]="'chip2 ' + daysCls(a.days)">{{ a.days }} Days</span></td>
-                    <td><span [class]="'st ' + renCls(a.renewal)">{{ a.renewal }}</span></td>
-                    <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="act('Edit ' + a.no)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib" (click)="act('More actions')" aria-label="More"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
+                    <td>@if (api) { <span class="muted">—</span> } @else { <span [class]="'st ' + renCls(a.renewal)">{{ a.renewal }}</span> }</td>
+                    <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="api ? openContract(a.id) : act('Edit ' + a.no)" [attr.aria-label]="api ? 'Open contract' : 'Edit'"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib" (click)="api ? renew(a.id) : act('More actions')" [attr.aria-label]="api ? 'Create renewal' : 'More'"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
                   </tr>
-                } @empty { <tr><td colspan="11" class="empty">No contracts match the filters.</td></tr> }
+                } @empty { <tr><td colspan="11" class="empty">{{ loading() ? 'Loading contracts…' : 'No contracts match the filters.' }}</td></tr> }
               </tbody>
             </table>
           </div>
@@ -70,7 +74,7 @@
                 <span class="muted">{{ a.type }} · {{ a.asset }}</span>
                 <span class="muted">{{ a.vendor }} · ends {{ a.end }}</span>
                 <span [class]="'chip2 ' + daysCls(a.days)">{{ a.days }} Days</span>
-                <span [class]="'st ' + renCls(a.renewal)">{{ a.renewal }}</span>
+                @if (!api) { <span [class]="'st ' + renCls(a.renewal)">{{ a.renewal }}</span> }
               </div>
             } @empty { <div class="empty">No contracts match the filters.</div> }
           </div>
@@ -84,6 +88,8 @@
           </div>
           <label>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setSize($event)"><option value="5">5</option><option value="10">10</option><option value="25">25</option></select></label>
         </div>
+      } @else if (api && (tab() === 'pipeline' || tab() === 'history' || tab() === 'rules')) {
+        <div class="empty">{{ tab() === 'pipeline' ? 'Renewal stages are not tracked by the backend yet.' : tab() === 'history' ? 'Renewal history is not recorded by the backend yet.' : 'Auto-renewal rules are not stored by the backend yet.' }}</div>
       } @else if (tab() === 'pipeline') {
         <div class="grid">
           @for (s of byStage(); track s.stage) {
@@ -117,12 +123,14 @@
       }
     </div>
 
+    @if (sel()) {
     <aside class="side">
       <div class="panel card">
         <div class="dhead">
           <span class="thumb"><lucide-icon [img]="I.FileText" [size]="18" /></span>
           <div><h2>Contract Details</h2></div>
           <span class="st ok">Active</span>
+          @if (api) { <button class="btn sm" (click)="openContract(sel().id)">Open</button> }
         </div>
         <dl>
           <dt>Contract No.</dt><dd>{{ sel().no }}</dd>
@@ -131,12 +139,19 @@
           <dt>Vendor</dt><dd>{{ sel().vendor }}</dd>
           <dt>End Date</dt><dd>{{ sel().end }}</dd>
           <dt>Days to Expiry</dt><dd><span [class]="'chip2 ' + daysCls(sel().days)">{{ sel().days }} Days</span></dd>
-          <dt>Renewal Status</dt><dd><span [class]="'st ' + renCls(sel().renewal)">{{ sel().renewal }}</span></dd>
+          @if (!api) { <dt>Renewal Status</dt><dd><span [class]="'st ' + renCls(sel().renewal)">{{ sel().renewal }}</span></dd> }
         </dl>
       </div>
 
       <div class="panel card">
         <h3><lucide-icon [img]="I.RefreshCw" [size]="18" /> Renewal Actions</h3>
+        @if (api) {
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button class="btn primary" (click)="renew(sel().id)"><lucide-icon [img]="I.RefreshCw" [size]="16" /> Create Renewal Contract</button>
+          <button class="btn sm" (click)="openContract(sel().id)"><lucide-icon [img]="I.FileText" [size]="15" /> Open Contract</button>
+          <small class="muted">The renewal is saved as a new contract (Draft unless activated). Renewal tracking is not stored by the backend.</small>
+        </div>
+        } @else {
         <div style="display:flex;flex-direction:column;gap:8px">
           <button class="btn primary" (click)="setRenewal(sel().id, 'In Renewal', 'Renewal started for ' + sel().no)"><lucide-icon [img]="I.RefreshCw" [size]="16" /> Start Renewal</button>
           <div class="row2">
@@ -144,6 +159,7 @@
             <button class="btn sm" (click)="act('Extension drafted for ' + sel().no)"><lucide-icon [img]="I.CalendarDays" [size]="15" /> Extend Contract</button>
           </div>
         </div>
+        }
       </div>
 
       <div class="panel card">
@@ -159,6 +175,8 @@
         </div>
       </div>
     </aside>
+    }
   </div>
   @if (toast()) { <div class="toast">{{ toast() }}</div> }
+  @if (renewing(); as r) { <app-contract-form [contract]="r" [clone]="true" [defaultType]="r.contractType" (saved)="renewed($event)" (closed)="renewing.set(null)" /> }
 </section>

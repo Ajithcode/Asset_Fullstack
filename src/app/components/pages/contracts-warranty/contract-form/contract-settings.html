@@ -1,0 +1,82 @@
+<div class="cf-backdrop" (click)="closed.emit()"></div>
+<div class="cf" role="dialog" aria-modal="true" aria-label="Contracts settings">
+  <header class="cf-head">
+    <h2>Contracts Settings</h2>
+    <button class="cf-x" (click)="closed.emit()" aria-label="Close"><lucide-icon [img]="I.X" [size]="18" /></button>
+  </header>
+  <div class="cs-tabs">
+    <button [class.on]="tab() === 'costCenters'" (click)="setTab('costCenters')">Cost Centers</button>
+    <button [class.on]="tab() === 'erp'" (click)="setTab('erp')">ERP Sync</button>
+  </div>
+
+  <div class="cf-body">
+    @if (error()) { <div class="cf-err">{{ error() }}</div> }
+    @if (note()) { <div class="cs-note">{{ note() }}</div> }
+
+    @if (tab() === 'costCenters') {
+      <div class="cs-bar">
+        <input type="search" placeholder="Search cost centers…" [ngModel]="ccQuery()" (ngModelChange)="ccQuery.set($event)" />
+        <button class="btn" (click)="sync()" [disabled]="busy() || !erp()?.costCenterSync" [attr.title]="erp()?.costCenterSync ? 'Pull the cost centers from the ERP now' : 'The ERP cost-center sync is not configured'"><lucide-icon [img]="I.RefreshCw" [size]="14" /> Sync from ERP</button>
+        <button class="btn primary" (click)="newCostCenter()">Add Cost Center</button>
+      </div>
+
+      @if (ccForm(); as f) {
+        <div class="cs-form">
+          <div class="cf-grid">
+            <label>Code * <input [(ngModel)]="f.code" [disabled]="!!ccEditing()" maxlength="50" />@if (ccErrors()['code']) { <small class="bad">{{ ccErrors()['code'] }}</small> }</label>
+            <label>Name * <input [(ngModel)]="f.name" />@if (ccErrors()['name']) { <small class="bad">{{ ccErrors()['name'] }}</small> }</label>
+            <label>Company <input [(ngModel)]="f.company" /></label>
+            <label class="cf-check"><input type="checkbox" [(ngModel)]="f.isActive" /> Active</label>
+          </div>
+          <div class="cs-actions"><button class="btn" (click)="ccForm.set(null)">Cancel</button><button class="btn primary" (click)="saveCostCenter()" [disabled]="busy()">Save</button></div>
+        </div>
+      }
+
+      <table class="cs-table">
+        <thead><tr><th>Code</th><th>Name</th><th>Company</th><th>Source</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          @for (c of ccFiltered(); track c.code) {
+            <tr>
+              <td>{{ c.code }}</td><td>{{ c.name }}</td><td>{{ c.company || '—' }}</td>
+              <td>{{ c.source }}@if (c.syncedAt) { <span class="muted"> · {{ fmt(c.syncedAt) }}</span> }</td>
+              <td>{{ c.isActive ? 'Active' : 'Inactive' }}</td>
+              <td class="cs-row-actions">
+                <button class="btn sm" (click)="showAssets(c.code)">{{ ccAssetsOf() === c.code ? 'Hide assets' : 'Assets' }}</button>
+                @if (c.source !== 'Erp') { <button class="btn sm" (click)="editCostCenter(c)">Edit</button> }
+              </td>
+            </tr>
+            @if (ccAssetsOf() === c.code) {
+              <tr class="cs-sub"><td colspan="6">
+                @for (a of ccAssets(); track a.assetId) { <div>{{ assetName(a.assetId) }}@if (a.legalOwner) { <span class="muted"> · Legal owner: {{ a.legalOwner }}</span> }</div> }
+                @empty { <span class="muted">No assets are booked to this cost center.</span> }
+              </td></tr>
+            }
+          } @empty { <tr><td colspan="6" class="muted">No cost centers yet.</td></tr> }
+        </tbody>
+      </table>
+    } @else {
+      <dl class="cs-status">
+        <dt>ERP connection</dt><dd>{{ erp() ? (erp()!.enabled ? (erp()!.configured ? 'Enabled' : 'Enabled, not configured') : 'Disabled') : 'Unknown' }}</dd>
+        <dt>Cost-center sync</dt><dd>{{ erp()?.costCenterSync ? 'Configured' : 'Not configured' }}</dd>
+      </dl>
+      <div class="cs-bar">
+        <select [ngModel]="outboxStatus()" (ngModelChange)="setOutboxStatus($event)">
+          <option value="">All events</option><option value="Pending">Pending</option><option value="Failed">Failed</option><option value="Done">Done</option>
+        </select>
+        <button class="btn" (click)="loadOutbox()"><lucide-icon [img]="I.RefreshCw" [size]="14" /> Refresh</button>
+      </div>
+      <table class="cs-table">
+        <thead><tr><th>Event</th><th>Asset</th><th>Status</th><th>Attempts</th><th>Next Attempt</th><th>Last Error</th><th>Created</th><th></th></tr></thead>
+        <tbody>
+          @for (o of outbox(); track o.id) {
+            <tr>
+              <td>{{ o.eventType }}</td><td>{{ o.assetId ? assetName(o.assetId) : '—' }}</td><td>{{ o.status }}</td><td>{{ o.attempts }}</td>
+              <td>{{ fmt(o.nextAttemptAt) }}</td><td class="cs-err-cell">{{ o.lastError || '—' }}</td><td>{{ fmt(o.createdAt) }}</td>
+              <td>@if (o.status === 'Failed') { <button class="btn sm" (click)="retry(o)">Retry</button> }</td>
+            </tr>
+          } @empty { <tr><td colspan="8" class="muted">No ERP events.</td></tr> }
+        </tbody>
+      </table>
+    }
+  </div>
+</div>

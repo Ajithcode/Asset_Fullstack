@@ -10,7 +10,7 @@ import { AMCS, CONS, VENDORS, utilPct, PERF_KPIS, PERF_MONTHS, PERF_SLA, PERF_RE
 type Tab = 'overview' | 'sla' | 'service' | 'cost' | 'vendor' | 'trends';
 const px = (i: number, n: number) => 40 + (i * 252) / (n - 1);
 
-import { SiteScopeService } from 'shared-ui';
+import { SiteScopeService, isMockMode } from 'shared-ui';
 @Component({
   selector: 'app-contract-performance',
   standalone: true,
@@ -19,6 +19,8 @@ import { SiteScopeService } from 'shared-ui';
   styleUrls: ['../cw.css', '../cw2.css']
 })
 export class ContractPerformance {
+  /** Sample figures show only in mock mode; api mode has no backend data for this page yet. */
+  readonly mock = isMockMode();
   readonly I = { Settings, Download, CalendarDays, ChartColumn, FileText, Lightbulb, CircleCheck, Wrench, TrendingUp, TriangleAlert, Star };
   readonly months = PERF_MONTHS; readonly vendors = computed(() => PERF_VENDORS.filter((v) => VENDORS.find((x) => x.name === v.name)?.location.split(', ').some((l) => this.siteScope.matches(l)) ?? true)); readonly byService = PERF_BY_SERVICE; readonly cost = PERF_COST;
   readonly kpiIcons = [Target, Wrench, Timer, CalendarCheck, TriangleAlert, Coins];
