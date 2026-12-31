@@ -211,6 +211,19 @@ export class RbacExtra implements OnChanges {
 
   private policies = new Map<string, ApiPolicy>();
 
+  /** Api mode: what the enabled rules leave of a user's roles for an address and a time (nothing is changed) */
+  protected evalForm = { user: '', ip: '', at: '' };
+  protected readonly evaluation = signal<{ userName: string; kept: string[]; blocked: Record<string, string>; appliedPolicies: string[]; notEvaluated: string[] } | null>(null);
+  protected readonly blockedList = computed(() => Object.entries(this.evaluation()?.blocked ?? {}).map(([role, why]) => ({ role, why })));
+
+  protected evaluate(): void {
+    const f = this.evalForm;
+    if (!f.user.trim()) { this.toast.show('Name the user to test'); return; }
+    const body = { user: f.user.trim(), ipAddress: f.ip.trim() || null, at: f.at ? new Date(f.at).toISOString() : null, siteId: null };
+    this.store.save(this.store.post<{ userName: string; kept: string[]; blocked: Record<string, string>; appliedPolicies: string[]; notEvaluated: string[] }>('access-policies/evaluate', body),
+      (r) => this.evaluation.set(r));
+  }
+
   /** The networks, hours, fields or sessions of a rule */
   protected ruleDetail(rule: PolicyRule): string {
     const p = this.policies.get(rule.key ?? '');

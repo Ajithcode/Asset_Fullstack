@@ -360,6 +360,7 @@
                 <button type="button" class="btn btn-outline btn-sm" (click)="confirmKey.set(null)">Keep</button>
                 <button type="button" class="btn btn-primary btn-sm" (click)="toggleKey(k)">Revoke for Good</button>
               } @else if (k.active || !api) {
+                @if (api && k.active) { <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="rotateKey(k)">Rotate</button> }
                 <button type="button" class="btn btn-sm" [class.btn-outline]="k.active" [class.btn-accent-outline]="!k.active" (click)="toggleKey(k)">{{ k.active ? 'Revoke' : 'Activate' }}</button>
               }
             </td>
@@ -405,7 +406,7 @@
   <div class="backdrop" (click)="closeKeyDrawer()"></div>
   <aside class="drawer" role="dialog" aria-label="Create API key">
     <div class="drawer-head">
-      <h2 class="grow">Create API Key</h2>
+      <h2 class="grow">{{ rotated() ? 'New Key for ' + rotated() : 'Create API Key' }}</h2>
       <button type="button" class="icon-btn" aria-label="Close" (click)="closeKeyDrawer()"><lucide-icon [img]="icons.X" [size]="18" /></button>
     </div>
     <div class="drawer-body">

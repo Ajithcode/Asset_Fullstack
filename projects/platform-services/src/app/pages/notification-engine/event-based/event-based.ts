@@ -14,14 +14,14 @@ import {
 import { NeDeliveryLogs } from '../common/delivery-logs';
 import { NeSchedules } from '../common/schedule-rules';
 import { conditionsFromText, eventRuleToApi, names } from '../notification-api';
-import { NotificationStore } from '../notification-store';
+import { ApiRuleTestResult, NotificationStore } from '../notification-store';
 import {
   CONDITION_FIELDS, Condition, EVENTS_BY_MODULE, EVENT_RULES, EVENT_TYPES, EventRule, EventRuleStatus, HEADLINE, OPERATORS, Priority, RECIPIENTS,
   THROTTLES, VALUE_SUGGESTIONS
 } from './event-based.data';
 
 type PageTab = 'event-based' | 'schedule' | 'logs';
-type DetailTab = 'General' | 'Conditions' | 'Actions' | 'Execution' | 'History';
+type DetailTab = 'General' | 'Conditions' | 'Actions' | 'Execution' | 'History' | 'Test';
 
 const seedActive = EVENT_RULES.filter((r) => r.status === 'Active').length;
 const seedPaused = EVENT_RULES.filter((r) => r.status === 'Paused').length;
@@ -79,12 +79,27 @@ export class EventBasedPage {
   protected readonly valueSuggestions = VALUE_SUGGESTIONS;
   protected readonly throttles = THROTTLES;
   protected readonly priorities: Priority[] = this.api ? ['Critical', 'High', 'Medium', 'Low'] : ['High', 'Medium', 'Low'];
-  protected readonly detailTabs: DetailTab[] = ['General', 'Conditions', 'Actions', 'Execution', 'History'];
+  protected readonly detailTabs: DetailTab[] = this.api ? ['General', 'Conditions', 'Actions', 'Execution', 'History', 'Test'] : ['General', 'Conditions', 'Actions', 'Execution', 'History'];
+  /** Test tab (api mode): a sample of the rule's event, and what the server says it would do */
+  protected testTitle = 'Test event';
+  protected testMessage = '';
+  protected testSeverity = 'Medium';
+  protected readonly testResults = signal<{ id: string; rows: ApiRuleTestResult[] } | null>(null);
   protected readonly statusPill = statusPill;
   protected readonly priorityPill = priorityPill;
   protected readonly modulePill = modulePill;
   protected readonly summary = conditionSummary;
   protected readonly channelsOf = activeChannels;
+
+  /** Sends a sample of the selected rule's event to the dry run */
+  protected runDryRun(): void {
+    const s = this.selected();
+    if (!this.api || !s) return;
+    const event = this.store.options()?.events.find((e) => e.label === s.event || e.code === s.event);
+    if (!event) { this.toast.show('This rule has no event the catalogue knows'); return; }
+    this.store.testEvent({ eventType: event.code, sourceModule: event.module || s.module || null, severity: this.testSeverity, title: this.testTitle.trim() || 'Test event', message: this.testMessage.trim() || null },
+      (rows) => this.testResults.set({ id: s.id, rows }));
+  }
 
   protected readonly tab = signal<PageTab>('event-based');
   private readonly mine = signal<EventRule[]>(EVENT_RULES.map(cloneRule));

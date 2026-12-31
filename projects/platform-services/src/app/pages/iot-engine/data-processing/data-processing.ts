@@ -8,11 +8,14 @@ import {
 import { isLiveData } from 'shared-ui';
 import { CartesianChart, ChartSeries, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, num } from '../../../kit';
 import { EngineTab, IOT_CRUMBS, IOT_ROUTES, SpsEngineTabs } from '../iot-common';
-import { ApiCondition, ApiOverview, ApiProcessing, ApiRule, ApiWindow, IotStore, change, daysLabel, figure, names, secondsLabel, sizeLabel, withCurrent } from '../iot-store';
+import { ApiCondition, ApiOverview, ApiProcessing, ApiRule, ApiWindow, IotStore, change, daysLabel, figure, names, secondsLabel, sizeLabel, when, withCurrent } from '../iot-store';
 import {
   HEADLINE, LIVE_LABELS, LIVE_VALUES, OUTPUTS, Output, OutputIcon, PROCESSED_VALUES, ProcessingRule, RETENTIONS, RULES, RULE_ACTIONS, RuleAction, STAGES,
   STORAGE, Stage, StageKey, StorageTier, TRANSFORMATIONS, Transformation, WINDOWS
 } from './data-processing.data';
+
+/** GET rejections: one set-aside device message */
+interface ApiRejection { id: string; connectionId: string; connectionCode: string; deviceKey: string | null; messageId: string | null; reason: string; detail: string | null; payload: string | null; receivedAt: string }
 
 interface RuleForm { name: string; condition: string; action: RuleAction; notify: string; assignTo: string; }
 interface SettingsForm { batchSize: number | null; maxLatency: number | null; dedupeWindow: string; dropInvalid: boolean; backpressure: boolean; }
@@ -44,7 +47,15 @@ export class DataProcessingPage implements OnDestroy {
   protected readonly api = this.store.api;
   private readonly toast = inject(Toast);
 
-  protected readonly icons = { ArrowRight, CircleCheck, Plus, Trash2, X, Shuffle, Activity, Database, Share2, Settings, FileText, ChartSpline, Cpu };
+  protected readonly icons = { ArrowRight, CircleCheck, Plus, Trash2, X, Shuffle, Activity, Database, Share2, Settings, FileText, ChartSpline, Cpu, TriangleAlert };
+
+  /** Api mode: messages set aside in the last hours, by reason (processing/summary) and the latest ones (rejections) */
+  readonly rejections = signal<ApiRejection[]>([]);
+  readonly rejectionReasons = signal<{ reason: string; count: number }[]>([]);
+  readonly rejectionReason = signal('');
+  readonly rejectionLine = computed(() => this.rejectionReasons().map((r) => `${this.reasonLabel(r.reason)} ${r.count}`).join(', '));
+  protected readonly reasonLabel = (reason: string): string => reason.replace(/([a-z])([A-Z])/g, '$1 $2');
+  protected readonly whenLabel = (iso: string): string => when(iso);
   protected readonly pageIcon = Cpu;
   protected readonly crumbs = [...IOT_CRUMBS, { label: 'Data Processing' }];
   protected readonly tabs: EngineTab[] = [
@@ -142,6 +153,7 @@ export class DataProcessingPage implements OnDestroy {
     this.readRules();
     this.store.readPeople();
     this.store.read<ApiProcessing>('processing', 'processing/settings', (s) => this.setProcessing(s));
+    this.readRejections();
     this.timer = setInterval(() => { if (isLiveData()) this.readOverview(true); }, REFRESH_MS);
   }
 
@@ -159,6 +171,18 @@ export class DataProcessingPage implements OnDestroy {
     this.store.read<ApiWindow[]>('windows', 'processing/windows', (rows) => this.windows.set(rows.map((w) => ({
       metric: w.unit ? `${w.name} (${w.unit})` : w.name, window: w.window, value: `avg ${figure(w.average)} · max ${figure(w.highest)}`, devices: w.devices
     }))), {}, quiet);
+  }
+
+  readRejections(quiet = false): void {
+    this.store.read<{ rejectionsByReason: Record<string, number> }>('rejection-summary', 'processing/summary', (s) =>
+      this.rejectionReasons.set(Object.entries(s.rejectionsByReason ?? {}).map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count)), { hours: 24 }, quiet);
+    const reason = this.rejectionReason();
+    this.store.read<ApiRejection[]>('rejections', 'rejections', (rows) => this.rejections.set(rows), { limit: 50, ...(reason ? { reason } : {}) }, quiet);
+  }
+
+  pickRejectionReason(reason: string): void {
+    this.rejectionReason.set(reason);
+    this.readRejections();
   }
 
   private readRules(): void {

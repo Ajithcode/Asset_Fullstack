@@ -18,6 +18,18 @@ import {
 
 interface IntegrationForm { name: string; deviceType: string; protocol: string; manufacturer: string; devices: number | null; syncMode: string; site: string; }
 interface OnboardForm { serial: string; name: string; integration: string; site: string; firmware: string; }
+/** GET onboarding/recent: one device */
+interface ApiRecentDevice {
+  id: string; number: string; deviceId: string; name: string; deviceType: string | null; connectionCode: string | null; siteName: string | null;
+  firmwareVersion: string | null; status: string; connectivity: string; registeredVia: string | null; createdAt: string; createdBy: string | null;
+}
+/** POST data-mappings/{integration}/preview: what one sample payload becomes */
+interface ApiMappingPreview {
+  deviceKey: string | null; messageId: string | null; timestamp: string | null;
+  values: { metric: string; value: unknown; unit: string | null }[];
+  device: { id: string; number: string; name: string; status: string } | null;
+  warnings: string[];
+}
 interface SettingsForm { heartbeat: number | null; offlineAfter: number | null; autoRetry: boolean; tls: boolean; logLevel: string; }
 
 const PAGE_SIZE = 6;
@@ -66,7 +78,7 @@ export class DeviceIntegrationPage {
 
   protected readonly icons = {
     Plus, Search, EllipsisVertical, Pencil, Play, ChevronLeft, ChevronRight, CircleCheck, Smartphone, Camera, Router, Gauge, Cpu, Layers, ArrowRight, X,
-    Download, Cable, Settings, FileText, UserPlus, RefreshCw, Activity
+    Download, Cable, Settings, FileText, UserPlus, RefreshCw, Activity, Lock
   };
   protected readonly pageIcon = Cpu;
   protected readonly crumbs = [...IOT_CRUMBS, { label: 'Device Integration' }];
@@ -88,6 +100,15 @@ export class DeviceIntegrationPage {
   protected readonly sites = signal<{ id: string; name: string }[]>(this.api ? [] : SITES.map((s) => ({ id: s, name: s })));
   protected readonly transforms = signal<{ name: string; help: string }[]>(TRANSFORMS.map((t) => ({ name: t, help: '' })));
   protected readonly platformFields = signal<{ field: string; description: string }[]>([]);
+  protected readonly connectors = signal<{ key: string; name: string; protocol: string }[]>([]);
+  /** Onboarding tab (api mode): recently onboarded devices and those waiting for approval */
+  readonly recentOnboarded = signal<ApiRecentDevice[]>([]);
+  readonly pendingApproval = signal<ApiRecentDevice[]>([]);
+  /** Data Mapping (api mode): connector template to apply, and the sample-payload preview */
+  connectorKey = '';
+  connectorReplace = true;
+  previewText = '';
+  readonly previewRows = signal<ApiMappingPreview[] | null>(null);
   protected readonly num = num;
 
   readonly tab = signal('integration');
@@ -200,14 +221,18 @@ export class DeviceIntegrationPage {
         this.sites.set(o.sites.map((s) => ({ id: s.id, name: s.name })));
         this.deviceTypes.set([...new Set([...DEVICE_TYPES, ...o.deviceTypes])]);
       });
-      this.store.read<{ platformFields: { field: string; description: string }[]; transforms: { transform: string; description: string }[] }>('fields', 'data-mappings/options', (o) => {
+      this.store.read<{ platformFields: { field: string; description: string }[]; transforms: { transform: string; description: string }[]; connectors?: { key: string; name: string; protocol: string }[] }>('fields', 'data-mappings/options', (o) => {
         this.platformFields.set(o.platformFields);
+        this.connectors.set(o.connectors ?? []);
         this.transforms.set(o.transforms.map((t) => ({ name: t.transform, help: t.description })));
       });
       this.readSettings();
       effect(() => {
         const [tab, search, page] = [this.tab(), this.regSearch().trim(), this.regPage()];
         if (tab === 'registry') untracked(() => this.readRegistry(search, page));
+      });
+      effect(() => {
+        if (this.tab() === 'onboarding') untracked(() => this.readRecent());
       });
       effect(() => {
         const [tab, level, page, range] = [this.tab(), this.logLevel(), this.logPage(), rangeParams(this.dateScope)];
@@ -249,6 +274,19 @@ export class DeviceIntegrationPage {
         lastSeen: d.lastSeenAt ? when(d.lastSeenAt) : 'Never', online: d.status === 'Active' && d.connectivity === 'Online', state: d.status === 'Active' ? d.connectivity : d.status
       })));
     }, { page, pageSize: REGISTRY_SIZE, ...(search ? { search } : {}) });
+  }
+
+  private readRecent(): void {
+    this.store.read<{ recent: ApiRecentDevice[]; pendingApproval: ApiRecentDevice[] }>('recent', 'onboarding/recent', (r) => {
+      this.recentOnboarded.set(r.recent);
+      this.pendingApproval.set(r.pendingApproval);
+    }, { limit: 10 });
+  }
+
+  protected readonly when = when;
+
+  approveRecent(d: ApiRecentDevice): void {
+    this.store.save(this.store.post(`devices/${d.id}/approve`), () => this.toast.show(`${d.name} approved`), () => { this.load(); this.readRecent(); });
   }
 
   private toLog(l: ApiLog): IntegrationLog {
@@ -480,6 +518,7 @@ export class DeviceIntegrationPage {
         this.onboarded.set(`${body.deviceName}: ${r.nextSteps} It sends to ${r.sendData.path} with its integration's key in the ${r.sendData.header} header.`);
         this.resetOnboard();
         this.load();
+        this.readRecent();
       });
       return;
     }
@@ -524,6 +563,35 @@ export class DeviceIntegrationPage {
     this.savedMappings = this.mappings.map((m) => ({ ...m }));
     this.mappingSubmitted.set(false);
     this.toast.show(`${this.mappings.length} field mappings saved`);
+  }
+
+  /** Replaces (or, with "keep my rows", adds to) the mapping with a connector's template; saved straight away */
+  applyConnector(): void {
+    const [id, key] = [this.mappingFor(), this.connectorKey];
+    if (!this.api || !id || !key) return;
+    const name = this.connectors().find((c) => c.key === key)?.name ?? key;
+    this.store.save(this.store.post<{ mappings: ApiMapping[] }>(`data-mappings/${id}/apply-connector/${encodeURIComponent(key)}?replace=${this.connectorReplace}`), (r) => {
+      this.savedMappings = r.mappings.map(toMapping);
+      this.cancelMappings();
+      this.previewRows.set(null);
+      this.toast.show(`${name} mapping applied – ${r.mappings.length} fields`);
+    });
+  }
+
+  /** What the sample payload becomes with the rows on screen (saved or not) */
+  previewMapping(): void {
+    const id = this.mappingFor();
+    if (!this.api || !id) return;
+    let payload: unknown;
+    try { payload = JSON.parse(this.previewText); } catch { this.toast.show('The sample payload is not valid JSON'); return; }
+    this.mappingSubmitted.set(true);
+    if (this.mappingInvalid) return;
+    const mappings = this.mappings.map((m) => ({ ...(m.id ? { id: m.id } : {}), sourceField: m.source.trim(), platformField: m.target.trim(), transform: m.transform, options: m.options ?? null }));
+    this.store.save(this.store.post<ApiMappingPreview[]>(`data-mappings/${id}/preview`, { payload, mappings: mappings.length ? mappings : null }), (rows) => this.previewRows.set(rows));
+  }
+
+  previewValue(v: unknown): string {
+    return v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v);
   }
 
   cancelMappings(): void {

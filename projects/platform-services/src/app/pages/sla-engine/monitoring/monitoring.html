@@ -187,6 +187,23 @@
           @for (o of owners(); track $index) { <option [value]="o.key">{{ o.name }}</option> }
         </select>
       </label>
+      @if (store.api) {
+        <label class="field">
+          <span class="field-label">SLA Clock</span>
+          <textarea class="control" rows="2" maxlength="1000" placeholder="Reason (needed to pause or cancel)"
+            [ngModel]="clockReason()" (ngModelChange)="clockReason.set($event)"></textarea>
+        </label>
+        <div class="inline">
+          @if (d.paused) {
+            <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="clockAction('resume')">Resume clock</button>
+          } @else {
+            <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="clockAction('pause')">Pause clock</button>
+          }
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="clockAction('meet')">Mark targets met</button>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="clockAction('complete')">Complete</button>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="clockAction('cancel')">Cancel SLA</button>
+        </div>
+      }
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" [disabled]="store.saving()" (click)="escalate([d.id])">Escalate</button>

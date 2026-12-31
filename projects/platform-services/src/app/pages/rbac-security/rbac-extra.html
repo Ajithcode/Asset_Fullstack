@@ -92,6 +92,27 @@
         </table>
       </div>
     </section>
+    @if (api) {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Test a Request <small>which of a user's roles the enabled rules leave</small></h2></div>
+        <div class="form-grid">
+          <div class="field"><label class="field-label" for="pe-user">User <span class="req">*</span></label><input id="pe-user" class="control" placeholder="User name, email or number" [(ngModel)]="evalForm.user" /></div>
+          <div class="field"><label class="field-label" for="pe-ip">IP Address</label><input id="pe-ip" class="control" placeholder="e.g. 10.0.4.21" [(ngModel)]="evalForm.ip" /></div>
+          <div class="field"><label class="field-label" for="pe-at">Time</label><input id="pe-at" class="control" type="datetime-local" [(ngModel)]="evalForm.at" /></div>
+        </div>
+        <div class="inline form-actions top-gap">
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="evaluate()"><lucide-icon [img]="ShieldCheck" [size]="16" />Test</button>
+        </div>
+        @if (evaluation(); as e) {
+          <div class="top-gap">
+            <p><strong>{{ e.userName }}</strong> keeps: {{ e.kept.length ? e.kept.join(', ') : 'no role' }}</p>
+            @for (b of blockedList(); track b.role) { <p class="field-error">{{ b.role }} blocked – {{ b.why }}</p> }
+            @if (e.appliedPolicies.length) { <p class="muted">Rules applied: {{ e.appliedPolicies.join(', ') }}</p> }
+            @if (e.notEvaluated.length) { <p class="muted">Not evaluated (no address given): {{ e.notEvaluated.join(', ') }}</p> }
+          </div>
+        }
+      </section>
+    }
   }
 
   @case ('authentication') {

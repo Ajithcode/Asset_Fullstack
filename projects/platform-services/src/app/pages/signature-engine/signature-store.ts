@@ -231,6 +231,15 @@ export class SignatureStore {
     void this.router.navigateByUrl('/platform-services/signature-engine/digital-signature');
   }
 
+  /** A picture of the server (signed in) as an object URL; '' when there is none. Revoke the URL once it is replaced. */
+  picture(path: string, ok: (url: string) => void): void {
+    if (!this.api || typeof window === 'undefined') return;
+    this.http.get(`${SIG_API}/${path}`, { responseType: 'blob' }).subscribe({
+      next: (blob) => ok(blob.size ? URL.createObjectURL(blob) : ''),
+      error: () => ok('')
+    });
+  }
+
   /** Saves a file of the server on the user's computer */
   download(path: string, name: string, params: Record<string, string> = {}): void {
     this.http.get(path.startsWith('/') ? DOCS_API + path : `${SIG_API}/${path}`, { params, responseType: 'blob' }).subscribe({

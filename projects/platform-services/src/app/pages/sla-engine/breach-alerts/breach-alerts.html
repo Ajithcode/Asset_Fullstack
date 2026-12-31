@@ -181,6 +181,20 @@
                   <button type="button" class="btn btn-primary btn-sm" [disabled]="store.saving()" (click)="saveDescription()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
                 </div>
               }
+              @if (store.api) {
+                <div class="d-grid">
+                  <span class="d-label">Compliance</span>
+                  <span class="d-val plain">{{ a.excluded ? 'Excluded' + (a.exclusionReason ? ' – ' + a.exclusionReason : '') : 'Counted' }}</span>
+                  <label class="d-label" for="ba-excl">{{ a.excluded ? 'Remarks' : 'Reason to exclude' }}@if (!a.excluded) { <span class="req">*</span> }</label>
+                  <div class="field">
+                    <input id="ba-excl" class="control" maxlength="1000" [class.invalid]="excludeError()" [ngModel]="excludeReason()" (ngModelChange)="excludeReason.set($event); excludeError.set('')" />
+                    @if (excludeError()) { <span class="field-error">{{ excludeError() }}</span> }
+                  </div>
+                </div>
+                <div class="detail-foot">
+                  <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="toggleExcluded()">{{ a.excluded ? 'Reinstate in compliance' : 'Exclude from compliance' }}</button>
+                </div>
+              }
             }
             @case ('timeline') {
               <ol class="vtl">

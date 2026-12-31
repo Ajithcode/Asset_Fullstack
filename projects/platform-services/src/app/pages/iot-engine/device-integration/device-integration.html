@@ -289,6 +289,47 @@
           <button type="button" class="btn btn-primary" (click)="submitOnboard()">Onboard Device</button>
         </div>
       </section>
+      @if (api) {
+        <section class="card top-gap">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Lock" [size]="20" />Waiting for Approval <small>({{ pendingApproval().length }})</small></h2></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Device ID</th><th>Name</th><th>Integration</th><th>Site</th><th>Registered</th><th>By</th><th></th></tr></thead>
+              <tbody>
+                @for (d of pendingApproval(); track d.id) {
+                  <tr>
+                    <td class="muted">{{ d.deviceId }}</td><td class="strong">{{ d.name }}</td><td>{{ d.connectionCode ?? '—' }}</td><td>{{ d.siteName ?? '—' }}</td>
+                    <td>{{ when(d.createdAt) }}</td><td>{{ d.createdBy ?? '—' }}</td>
+                    <td class="nowrap"><button type="button" class="btn btn-accent-outline btn-sm" [disabled]="store.saving()" (click)="approveRecent(d)">Approve</button></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="7" class="empty">{{ none('recent', 'No devices are waiting for approval.') }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card top-gap">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.UserPlus" [size]="20" />Recently Onboarded</h2></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Device ID</th><th>Name</th><th>Type</th><th>Integration</th><th>Site</th><th>Firmware</th><th>Status</th><th>Onboarded</th></tr></thead>
+              <tbody>
+                @for (d of recentOnboarded(); track d.id) {
+                  <tr>
+                    <td class="muted">{{ d.deviceId }}</td><td class="strong">{{ d.name }}</td><td>{{ d.deviceType ?? '—' }}</td><td>{{ d.connectionCode ?? '—' }}</td>
+                    <td>{{ d.siteName ?? '—' }}</td><td>{{ d.firmwareVersion ?? '—' }}</td>
+                    <td><span class="status" [class.status--green]="d.status === 'Active' && d.connectivity === 'Online'" [class.status--grey]="!(d.status === 'Active' && d.connectivity === 'Online')">{{ d.status === 'Active' ? d.connectivity : d.status }}</span></td>
+                    <td>{{ when(d.createdAt) }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="8" class="empty">{{ none('recent', 'No devices onboarded yet.') }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
     }
 
     @case ('mapping') {
@@ -330,6 +371,46 @@
           <button type="button" class="btn btn-primary" [disabled]="api && (!mappingFor() || store.saving())" (click)="saveMappings()">Save</button>
         </div>
       </section>
+      @if (api) {
+        <section class="card top-gap">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Cable" [size]="20" />Start from a Connector</h2></div>
+          <div class="inline">
+            <select class="control" aria-label="Connector" [(ngModel)]="connectorKey">
+              <option value="">Select connector</option>
+              @for (c of connectors(); track c.key) { <option [value]="c.key">{{ c.name }} ({{ c.protocol }})</option> }
+            </select>
+            <label class="inline"><input type="checkbox" [ngModel]="!connectorReplace" (ngModelChange)="connectorReplace = !$event" /> Keep my rows (add only fields not mapped yet)</label>
+            <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="!mappingFor() || !connectorKey || store.saving()" (click)="applyConnector()">Apply</button>
+          </div>
+        </section>
+        <section class="card top-gap">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Play" [size]="20" />Test with a Sample Payload</h2></div>
+          <textarea class="control" rows="5" aria-label="Sample payload (JSON)" placeholder="A JSON object, or an array of up to 20" [(ngModel)]="previewText"></textarea>
+          <div class="inline form-actions top-gap">
+            <button type="button" class="btn btn-outline" [disabled]="!mappingFor() || !previewText.trim() || store.saving()" (click)="previewMapping()">Preview</button>
+          </div>
+          @if (previewRows(); as rows) {
+            <div class="table-scroll top-gap">
+              <table class="tbl">
+                <thead><tr><th>Device Key</th><th>Device</th><th>Timestamp</th><th>Values</th><th>Warnings</th></tr></thead>
+                <tbody>
+                  @for (r of rows; track $index) {
+                    <tr>
+                      <td class="muted">{{ r.deviceKey ?? '—' }}</td>
+                      <td>{{ r.device ? r.device.name + ' (' + r.device.status + ')' : 'Not registered' }}</td>
+                      <td>{{ r.timestamp ?? '—' }}</td>
+                      <td>@for (v of r.values; track $index) { <div>{{ v.metric }}: {{ previewValue(v.value) }} {{ v.unit ?? '' }}</div> } @empty { — }</td>
+                      <td>@for (w of r.warnings; track $index) { <div class="field-error">{{ w }}</div> } @empty { — }</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5" class="empty">Nothing came out of the payload.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+      }
     }
 
     @case ('logs') {

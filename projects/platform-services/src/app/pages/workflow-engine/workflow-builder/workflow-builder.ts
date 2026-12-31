@@ -8,7 +8,7 @@ import {
 import { MkPageHead, MkToast, Toast, dateLabel, downloadCsv, toneOf } from '../../../kit';
 import { WF_ROUTES, WfTab, WfTabs, readCsv, wfCrumbs } from '../workflow-common';
 import {
-  API_ACTIONS, API_ASSIGNEE_TYPES, ApiDefinition, ApiGraph, BY_RULE, CONDITION_OPERATORS, Choice, NO_DEFAULT_SLA, definitionRow, graphFromApi, graphToApi, settingsFromApi, withRejections
+  API_ACTIONS, API_ASSIGNEE_TYPES, ApiDefinition, ApiGraph, ApiVersion, BY_RULE, CONDITION_OPERATORS, Choice, NO_DEFAULT_SLA, definitionRow, graphFromApi, graphToApi, settingsFromApi, withRejections
 } from '../workflow-api';
 import { WorkflowStore } from '../workflow-store';
 import { batchText } from '../../../shared/platform-api';
@@ -633,6 +633,38 @@ export class WorkflowBuilderPage {
         this.toast.show(`New draft ${this.versionLabel()} started`);
       }
     } else this.publish();
+  }
+
+  // ----- Version history (api mode) -----
+  /** null: closed; [] while reading */
+  protected readonly versions = signal<ApiVersion[] | null>(null);
+  protected readonly versionsLoading = signal(false);
+  protected readonly publishedAt = (v: ApiVersion) => dateLabel(new Date(v.publishedAt));
+
+  protected openVersions(): void {
+    const d = this.current();
+    this.menuOpen.set(false);
+    if (!d) return this.toast.show('Open a workflow first');
+    this.versions.set([]);
+    this.versionsLoading.set(true);
+    this.store.loadVersions(d.id, (list) => {
+      this.versionsLoading.set(false);
+      if (this.current()?.id === d.id) this.versions.set(list);
+    });
+  }
+
+  /** Puts a published version's design on the canvas as an unsaved change (Undo takes it back) */
+  protected useVersion(v: ApiVersion): void {
+    const d = this.current();
+    if (!d) return;
+    this.store.loadVersion(d.id, v.version, (full) => {
+      if (this.current()?.id !== d.id) return;
+      const drawn = graphFromApi(full.graph);
+      this.record();
+      this.restore({ nodes: drawn.nodes, edges: drawn.edges });
+      this.versions.set(null);
+      this.toast.show(`Design of v${full.version}.0 loaded – save or publish to keep it`);
+    });
   }
 
   protected resetChanges(): void {

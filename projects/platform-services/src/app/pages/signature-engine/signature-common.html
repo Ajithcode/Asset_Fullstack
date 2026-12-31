@@ -282,5 +282,62 @@
         <button type="button" class="btn btn-primary" [disabled]="api && (!limits()?.canEdit || store.saving())" (click)="saveSettings()">Save Settings</button>
       </div>
     </mk-card>
+    @if (api) {
+      <mk-card title="My Signature" note="Your name, initials and signature picture used when you sign">
+        <div class="settings-grid">
+          <label class="field"><span class="field-label">Name <span class="req">*</span></span>
+            <input class="control" maxlength="120" [ngModel]="profileDraft().displayName" (ngModelChange)="setProfile('displayName', $event)" />
+          </label>
+          <label class="field"><span class="field-label">Initials</span>
+            <input class="control" maxlength="5" [ngModel]="profileDraft().initials" (ngModelChange)="setProfile('initials', $event)" />
+          </label>
+          <label class="field"><span class="field-label">Designation</span>
+            <input class="control" maxlength="80" [ngModel]="profileDraft().designation" (ngModelChange)="setProfile('designation', $event)" />
+          </label>
+          <div class="field"><span class="field-label">Signature Picture (PNG)</span>
+            @if (newPicture() || picture()) { <img [src]="newPicture() || picture()" alt="Signature" style="max-height:60px;max-width:220px" /> }
+            @else { <span class="muted">{{ store.emptyText('profile', 'No picture yet') }}</span> }
+            <input #sigFile type="file" accept="image/png" hidden (change)="choosePicture(sigFile)" />
+            <span class="inline">
+              <button type="button" class="btn btn-outline btn-sm" (click)="sigFile.click()">Choose picture</button>
+              @if (profile()?.hasSignatureImage) { <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="saveProfile(true)">Remove picture</button> }
+            </span>
+          </div>
+        </div>
+        <div class="foot-actions">
+          <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveProfile()">Save Profile</button>
+        </div>
+      </mk-card>
+      <mk-card title="My Signatures" note="What you signed, newest first">
+        <table class="tbl">
+          <thead><tr><th>No.</th><th>Signed</th><th>Meaning</th><th>Date</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            @for (s of mySignatures(); track s.id) {
+              <tr>
+                <td>{{ s.number }}</td>
+                <td>{{ signedWhat(s) }}@if (s.requestNumber) { <span class="muted"> ({{ s.requestNumber }})</span> }</td>
+                <td>{{ s.meaning }}</td>
+                <td>{{ at(s.signedAt) }}</td>
+                <td>{{ s.revokedAt ? 'Revoked' : (s.status || 'Valid') }}@if (sigChecks()[s.id]; as c) { <span class="muted"> – {{ c }}</span> }</td>
+                <td>
+                  <button type="button" class="link" (click)="verifySignature(s)">Verify</button>
+                  @if (!s.revokedAt) { · <button type="button" class="link" (click)="startSigRevoke(s)">Revoke</button> }
+                </td>
+              </tr>
+              @if (revokingSig() === s.id) {
+                <tr><td colspan="6">
+                  <span class="inline">
+                    <input class="control" maxlength="500" placeholder="Reason" [ngModel]="sigRevokeReason()" (ngModelChange)="sigRevokeReason.set($event)" aria-label="Reason to revoke" />
+                    <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="revokeSignature(s)">Revoke signature</button>
+                  </span>
+                </td></tr>
+              }
+            } @empty {
+              <tr><td colspan="6" class="empty">{{ store.emptyText('mine', 'You have not signed anything yet') }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </mk-card>
+    }
   }
 }

@@ -20,6 +20,9 @@ const API = platformApi('sla-engine');
 /** The most open records / alerts the lists show (the server's limit) */
 export const LIST_LIMIT = 1000;
 
+/** What can be done to a record's SLA clock from Monitoring (POST trackers/{id}/{action}) */
+export type TrackerAction = 'pause' | 'resume' | 'meet' | 'complete' | 'cancel';
+
 /** Lists only some pages need */
 export type SlaPart = 'live' | 'breaches' | 'runs';
 
@@ -265,6 +268,21 @@ export class SlaStore {
     const t = this.trackers.get(r.id);
     const users = [owner, ...(t?.assignedUsers ?? []).filter((u) => u !== r.ownerKey && u !== owner)];
     this.run(this.http.post(`${API}/trackers/${r.id}/reassign`, { users, roles: t?.assignedRoles ?? [] }), done);
+  }
+
+  /** Pause / resume the record's clock, mark every running target met, or close it (complete / cancel); `reason` is kept in its history */
+  trackerAction(r: LiveRecord, action: TrackerAction, reason: string, done: () => void): void {
+    this.run(this.http.post(`${API}/trackers/${r.id}/${action}`, { reason: reason.trim() || null }), done);
+  }
+
+  /** Leaves the breach out of compliance figures; the server needs a reason */
+  excludeAlert(a: BreachAlert, remarks: string, done: () => void): void {
+    this.run(this.http.post(`${API}/breaches/${a.id}/exclude`, { remarks: remarks.trim() }), done);
+  }
+
+  /** Counts an excluded breach again */
+  reinstateAlert(a: BreachAlert, remarks: string, done: () => void): void {
+    this.run(this.http.post(`${API}/breaches/${a.id}/reinstate`, { remarks: remarks.trim() || null }), done);
   }
 
   updateAlerts(list: BreachAlert[], change: { status?: string; remarks?: string; description?: string }, done: (refused: string[]) => void): void {

@@ -21,6 +21,12 @@ interface Page<T> { items: T[]; pages: number; }
  * configuration are one record on the server, so every change is followed by reading them all again. In mock mode the
  * pages keep their sample data themselves and only the lists of choices come from here.
  */
+/** GET numbers: one number issued through the API */
+export interface ApiIssuedNumber {
+  id: string; number: string; module: string; recordType: string; reference: string | null; source: string; ruleCode: string | null;
+  issuedAt: string; issuedBy: string; status: string; voidReason: string | null; voidedBy: string | null; voidedAt: string | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class NumberingStore {
   private readonly http = inject(HttpClient);
@@ -39,6 +45,10 @@ export class NumberingStore {
   readonly moduleNames = signal<string[]>(this.api ? [] : NUMBERING_MODULES);
   readonly moduleGroups = signal<string[]>(this.api ? [] : MODULE_GROUPS);
   readonly scopes = this.api ? API_SCOPES : SEQUENCE_SCOPES;
+
+  /** Issued Numbers tab (api mode): numbers given out through the engine's API, newest first */
+  readonly issued = signal<ApiIssuedNumber[]>([]);
+  readonly issuedLoading = signal(false);
 
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
@@ -157,6 +167,23 @@ export class NumberingStore {
 
   saveSettings(s: NumberingSettings, done: () => void): void {
     this.run(this.http.put<ApiNumberingSettings>(`${API}/settings`, settingsToApi(s)), (saved) => { this.settings.set(settingsFromApi(saved)); done(); });
+  }
+
+  // ---------- issued numbers ----------
+
+  loadIssued(params: { search?: string; status?: string }): void {
+    if (!this.api || typeof window === 'undefined') return;
+    this.issuedLoading.set(true);
+    const query: Record<string, string | number> = { limit: 200 };
+    if (params.search) query['search'] = params.search;
+    if (params.status) query['status'] = params.status;
+    this.http.get<ApiIssuedNumber[]>(`${API}/numbers`, { params: query }).pipe(finalize(() => this.issuedLoading.set(false)))
+      .subscribe({ next: (rows) => this.issued.set(rows), error: this.fail });
+  }
+
+  /** Voids an issued number with a reason; the list is read again by the caller */
+  voidNumber(id: string, reason: string, done: () => void): void {
+    this.run(this.http.post<ApiIssuedNumber>(`${API}/numbers/${id}/void`, { reason }), done);
   }
 
   // ---------- helpers ----------

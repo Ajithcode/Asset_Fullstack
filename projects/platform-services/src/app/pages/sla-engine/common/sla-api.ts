@@ -35,7 +35,7 @@ export interface ApiTracker {
 export interface ApiBreach {
   id: string; number: string; kind: string; recordType: string; recordId: string; reference: string | null; dueAt: string; raisedAt: string; businessService: string;
   priority: string | null; boardStatus: string; summary: string; slaTarget: string; breachByMinutes: number; description: string; assignedTo: string | null;
-  assignedToName: string | null; targetMinutes: number; escalationLevel: number; escalatedAt: string | null;
+  assignedToName: string | null; targetMinutes: number; escalationLevel: number; escalatedAt: string | null; excluded?: boolean; exclusionReason?: string | null;
 }
 export interface ApiBreachDetail {
   details: ApiBreach; tracker: { number: string; status: string; slaStatus: string } | null;
@@ -98,7 +98,8 @@ export const liveFromApi = (t: ApiTracker): LiveRecord => ({
 export const alertFromApi = (b: ApiBreach): BreachAlert => ({
   id: b.id, no: b.number, service: b.businessService, title: b.summary, record: b.reference ?? b.recordId, overBy: b.breachByMinutes, priority: (b.priority ?? 'Unspecified') as SlaPriority,
   status: b.boardStatus as AlertStatus, since: at(b.kind === 'AtRisk' ? b.raisedAt : b.dueAt), target: b.slaTarget, targetMin: b.targetMinutes,
-  assignedTo: b.assignedToName ?? b.assignedTo ?? 'Unassigned', description: b.description, escalationLevel: b.escalationLevel
+  assignedTo: b.assignedToName ?? b.assignedTo ?? 'Unassigned', description: b.description, escalationLevel: b.escalationLevel,
+  excluded: !!b.excluded, exclusionReason: b.exclusionReason ?? null
 });
 
 /** The statuses an alert can still go to (the server never takes one back) */

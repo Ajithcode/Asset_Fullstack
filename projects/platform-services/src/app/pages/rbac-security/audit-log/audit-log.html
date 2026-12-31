@@ -21,9 +21,16 @@
               </div>
             }
           </div>
+          @if (api) { <button type="button" class="btn btn-outline" (click)="verifyIntegrity()"><lucide-icon [img]="I.ShieldCheck" [size]="17" />Verify Integrity</button> }
           <button type="button" class="btn btn-accent-outline" (click)="openRetention()"><lucide-icon [img]="I.Settings" [size]="17" />Retention Policy</button>
         </div>
       </div>
+      @if (integrity(); as v) {
+        <p class="note" [class.note--good]="v.valid" role="status">
+          @if (v.valid) { Audit trail intact: {{ v.entries }} entries checked from entry {{ v.fromSequence }}. }
+          @else { Audit trail broken at entry {{ v.brokenAtSequence ?? '—' }}: {{ v.problem }} }
+        </p>
+      }
 
       <div class="toolbar">
         <div class="search">
@@ -214,6 +221,7 @@
       </div>
     </div>
     <div class="drawer-foot">
+      @if (api && inForce()?.enabled) { <button type="button" class="btn btn-outline" [disabled]="store.saving()" (click)="applyRetentionNow()" title="Remove entries older than the saved period now">Apply Now</button> }
       <button type="button" class="btn btn-outline" (click)="openRetention()">Reset</button>
       <button type="button" class="btn btn-outline" (click)="retentionOpen.set(false)">Cancel</button>
       <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="saveRetention()">Save Policy</button>

@@ -25,6 +25,21 @@ export type NotificationTab = 'logs' | 'schedules';
 export type NotificationList = 'notification-rules' | 'event-rules' | 'escalation-rules' | 'templates' | 'schedules';
 interface Named { id?: string; name: string }
 
+/** POST rules/test: one rule an event would fire, whom it would tell and with what wording (nothing is sent) */
+export interface ApiRuleTestResult {
+  ruleId: string; ruleName: string; channels: string[]; templateCode: string | null; escalationPolicyCode: string | null; inAppUsers: string[]; inAppRoles: string[];
+  emails: string[]; smsNumbers: string[]; unreachable: string[];
+  wording: { title: string; message: string | null; emailSubject: string; emailBody: string; smsText: string; templateCode: string | null } | null;
+  warnings: string[];
+}
+
+/** GET alerts: an escalation alert (an event a rule escalates until someone acknowledges or resolves it) */
+export interface ApiAlert {
+  id: string; number: string; title: string; severity: string; eventType: string; sourceModule: string; reference: string | null; assetId: string | null; link: string | null;
+  ruleName: string; policyCode: string; status: string; level: number; levels: number; raisedAt: string; nextEscalationAt: string | null;
+  acknowledgedBy: string | null; acknowledgedAt: string | null; resolvedBy: string | null; resolvedAt: string | null; revision: number;
+}
+
 /**
  * Server data of the Notification Engine pages (api mode; in mock mode the pages change their own sample data). Every
  * change goes to the server and what the page shows is read again.
@@ -69,6 +84,12 @@ export class NotificationStore {
   readonly schedules = computed(() => this.scheduleRows().map(scheduleFromApi));
   /** The latest messages of one notification rule (its Delivery tab) */
   readonly ruleLogs = signal<{ id: string; rows: DeliveryLog[] } | null>(null);
+
+  /** Escalation › Alerts (api mode): read when that tab opens */
+  readonly alerts = signal<ApiAlert[]>([]);
+  readonly alertsLoading = signal(false);
+  readonly alertsError = signal<string | null>(null);
+  private alertStatus = '';
 
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
@@ -218,6 +239,36 @@ export class NotificationStore {
 
   toggleSchedule(s: ScheduledNotification, ok: () => void): void {
     this.run(this.http.post(`${API}/schedules/${s.id}/status`, { status: s.status === 'Active' ? 'Paused' : 'Active' }), ok);
+  }
+
+  /** Dry run of an event: which rules it would fire and whom they would tell; nothing is saved or sent */
+  testEvent(body: { eventType: string; sourceModule: string | null; severity: string; title: string; message: string | null }, ok: (results: ApiRuleTestResult[]) => void): void {
+    if (this.saving()) { this.toast.show('Still saving the last change – try again in a moment'); return; }
+    this.saving.set(true);
+    this.http.post<ApiRuleTestResult[]>(`${API}/rules/test`, body).pipe(finalize(() => this.saving.set(false))).subscribe({ next: ok, error: this.fail });
+  }
+
+  // ---------- escalation alerts ----------
+
+  /** Alerts with this status ('' = all, newest first; the server's limit is 200) */
+  loadAlerts(status = this.alertStatus): void {
+    if (!this.api || typeof window === 'undefined') return;
+    this.alertStatus = status;
+    this.alertsLoading.set(true);
+    this.http.get<ApiAlert[]>(`${API}/alerts`, { params: { limit: 200, ...(status ? { status } : {}) } }).pipe(finalize(() => this.alertsLoading.set(false))).subscribe({
+      next: (rows) => { if (status === this.alertStatus) { this.alerts.set(rows); this.alertsError.set(null); } },
+      error: (e) => { this.alertsError.set(platformError(e)); this.fail(e); }
+    });
+  }
+
+  /** Acknowledge (remarks optional) or resolve (remarks required) an alert, then read the alerts again */
+  alertAction(alert: ApiAlert, action: 'acknowledge' | 'resolve', remarks: string, ok: () => void): void {
+    if (this.saving()) { this.toast.show('Still saving the last change – try again in a moment'); return; }
+    this.saving.set(true);
+    this.http.post<ApiAlert>(`${API}/alerts/${alert.id}/${action}`, { remarks: remarks.trim() || null }).pipe(finalize(() => this.saving.set(false))).subscribe({
+      next: () => { ok(); this.loadAlerts(); },
+      error: (e) => { this.fail(e); this.loadAlerts(); }
+    });
   }
 
   // ---------- helpers ----------

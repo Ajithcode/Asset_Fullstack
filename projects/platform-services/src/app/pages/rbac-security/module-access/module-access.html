@@ -160,6 +160,34 @@
           </table>
         </div>
       </section>
+
+      @if (api) {
+        <section class="card">
+          <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.Power" [size]="24" />Module Catalogue</h2></div>
+          <p class="muted">A module switched off opens nothing for any role until it is switched on again.</p>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Module</th><th>Category</th><th>Actions</th><th>Status</th><th></th></tr></thead>
+              <tbody>
+                @for (t of moduleTree(); track t.module.id) {
+                  <tr>
+                    <td class="strong">{{ t.module.name }}</td><td>{{ t.module.category ?? '—' }}</td><td>{{ t.module.actions.join(', ') }}</td>
+                    <td><span [class]="'status status--' + (t.module.enabled ? 'green' : 'grey')">{{ t.module.enabled ? 'Enabled' : 'Disabled' }}</span></td>
+                    <td class="nowrap"><button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="switchModule(t.module)">{{ t.module.enabled ? 'Disable' : 'Enable' }}</button></td>
+                  </tr>
+                  @for (s of t.subModules; track s.id) {
+                    <tr>
+                      <td style="padding-left: 28px">↳ {{ s.name }}</td><td>{{ s.category ?? '—' }}</td><td>{{ s.actions.join(', ') }}</td>
+                      <td><span [class]="'status status--' + (s.enabled ? 'green' : 'grey')">{{ s.enabled ? 'Enabled' : 'Disabled' }}</span></td>
+                      <td class="nowrap"><button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="switchModule(s)">{{ s.enabled ? 'Disable' : 'Enable' }}</button></td>
+                    </tr>
+                  }
+                } @empty { <tr><td colspan="5" class="empty">{{ store.emptyText('module-tree', 'No modules.') }}</td></tr> }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
     </div>
   }
 </div>

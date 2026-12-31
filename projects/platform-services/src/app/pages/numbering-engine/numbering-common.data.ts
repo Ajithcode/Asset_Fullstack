@@ -1,5 +1,5 @@
 import { mockOnly, sampleDMY } from 'shared-ui';
-import { Binary, FileClock, Hash, LayoutGrid, ListOrdered, LucideIconData, Network, Settings, SlidersHorizontal, SquareAsterisk } from 'lucide-angular';
+import { Binary, FileClock, Hash, LayoutGrid, ListOrdered, LucideIconData, Network, Receipt, Settings, SlidersHorizontal, SquareAsterisk } from 'lucide-angular';
 import { ResetPolicy, SequenceScope } from './numbering-format';
 
 /** Numbering Engine seed data shared by the Auto Numbering, Configurable Format and All Modules pages */
@@ -20,6 +20,7 @@ export const NUMBERING_TABS: EngineTab[] = [
   { key: 'prefixes', label: 'Prefixes & Suffixes', icon: SquareAsterisk },
   { key: 'configurable-format', label: 'Configurable Format', icon: SlidersHorizontal, route: '/platform-services/numbering-engine/configurable-format' },
   { key: 'all-modules', label: 'All Modules', icon: LayoutGrid, route: '/platform-services/numbering-engine/all-modules' },
+  { key: 'issued', label: 'Issued Numbers', icon: Receipt },
   { key: 'audit', label: 'Reset & Audit', icon: FileClock },
   { key: 'settings', label: 'Settings', icon: Settings }
 ];

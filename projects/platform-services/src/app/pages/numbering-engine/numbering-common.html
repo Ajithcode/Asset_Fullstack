@@ -121,6 +121,49 @@
     </mk-card>
   }
 
+  @case ('issued') {
+    @if (store.api) {
+      <mk-card title="Issued Numbers" [note]="'(' + store.issued().length + ')'">
+        <div card-actions class="inline">
+          <div class="search" style="flex:0 1 240px">
+            <lucide-icon [img]="Search" [size]="16" />
+            <input type="search" placeholder="Number, reference…" [ngModel]="issuedQuery()" (ngModelChange)="issuedQuery.set($event)" (keyup.enter)="readIssued()" aria-label="Search issued numbers" />
+          </div>
+          <select class="select-sm" aria-label="Status" [ngModel]="issuedStatus()" (ngModelChange)="issuedStatus.set($event); readIssued()">
+            <option value="">All</option><option value="Issued">Issued</option><option value="Voided">Voided</option>
+          </select>
+          <button type="button" class="btn btn-outline btn-sm" (click)="readIssued()"><lucide-icon [img]="Search" [size]="14" />Search</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Number</th><th>Module</th><th>Record Type</th><th>Reference</th><th>Rule</th><th>Issued</th><th>By</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (n of store.issued(); track n.id) {
+                <tr>
+                  <td class="mono strong">{{ n.number }}</td><td>{{ n.module }}</td><td>{{ n.recordType }}</td><td>{{ n.reference ?? '—' }}</td><td>{{ n.ruleCode ?? '—' }}</td>
+                  <td class="nowrap">{{ issuedWhen(n.issuedAt) }}</td><td>{{ n.issuedBy }}</td>
+                  <td><span [class]="'status status--' + (n.status === 'Voided' ? 'grey' : 'green')">{{ n.status }}</span>
+                    @if (n.voidReason) { <span class="cell-sub">{{ n.voidReason }} · {{ n.voidedBy }}</span> }</td>
+                  <td class="nowrap">
+                    @if (n.status !== 'Voided') {
+                      @if (voiding() === n.id) {
+                        <input class="control" placeholder="Reason *" aria-label="Reason for voiding" [ngModel]="voidReason()" (ngModelChange)="voidReason.set($event)" />
+                        <button type="button" class="btn btn-sm btn-primary" [disabled]="store.saving()" (click)="confirmVoid(n.id)">Void</button>
+                        <button type="button" class="btn btn-sm btn-outline" (click)="voiding.set(null)">Cancel</button>
+                      } @else {
+                        <button type="button" class="btn btn-sm btn-outline" (click)="voiding.set(n.id); voidReason.set('')">Void</button>
+                      }
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="9" class="empty">{{ store.issuedLoading() ? 'Loading…' : 'No numbers have been issued through the API.' }}</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+    }
+  }
+
   @case ('audit') {
     <mk-card title="Reset & Audit Log" [note]="'(' + filteredAudit().length + ')'">
       <div card-actions class="inline">

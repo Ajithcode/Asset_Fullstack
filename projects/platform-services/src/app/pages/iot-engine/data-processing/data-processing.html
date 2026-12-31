@@ -71,6 +71,37 @@
           <h2 class="card-title big"><lucide-icon [img]="icons.Share2" [size]="20" />Data Output &amp; Distribution</h2>
           <ng-container [ngTemplateOutlet]="outputsTpl" />
         </section>
+
+        @if (api) {
+          <!-- Messages the pipeline set aside -->
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title big"><lucide-icon [img]="icons.TriangleAlert" [size]="20" />Rejected Messages</h2>
+              <select class="select-sm" aria-label="Reason" [ngModel]="rejectionReason()" (ngModelChange)="pickRejectionReason($event)">
+                <option value="">All reasons</option>
+                @for (r of rejectionReasons(); track r.reason) { <option [value]="r.reason">{{ reasonLabel(r.reason) }} ({{ r.count }})</option> }
+              </select>
+            </div>
+            @if (rejectionReasons().length) {
+              <p class="muted">Last 24 hours: {{ rejectionLine() }}</p>
+            }
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>Received</th><th>Integration</th><th>Device Key</th><th>Reason</th><th>Detail</th></tr></thead>
+                <tbody>
+                  @for (r of rejections(); track r.id) {
+                    <tr>
+                      <td class="nowrap">{{ whenLabel(r.receivedAt) }}</td><td>{{ r.connectionCode }}</td><td class="muted">{{ r.deviceKey ?? '—' }}</td>
+                      <td>{{ reasonLabel(r.reason) }}</td><td [title]="r.payload ?? ''">{{ r.detail ?? '—' }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5" class="empty">{{ none('rejections', 'No messages were rejected.') }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
       </div>
     }
 

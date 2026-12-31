@@ -7,8 +7,19 @@ import {
   CERTIFICATES, PROVIDERS, Provider, SIGNATURE_TABS, SIGNATURE_TEMPLATES, SIGNERS, SIGNING_WORKFLOWS, Signer, SigningWorkflow, TODAY
 } from './signature-common.data';
 import {
-  ApiPage, ApiProviders, ApiRequestOptions, ApiSignatureSettings, ApiSignerRow, ApiTemplate, ApiWorkflow, NO_OPTIONS, SignatureStore, peopleLeft, principalOf, workflowsFor
+  ApiPage, ApiProviders, ApiRequestOptions, ApiSignatureSettings, ApiSignerRow, ApiTemplate, ApiWorkflow, NO_OPTIONS, SignatureStore, at, peopleLeft, principalOf, workflowsFor
 } from './signature-store';
+
+/** GET / PUT signature-engine/profile: the signer's own name, initials, designation and signature picture */
+interface ApiProfile { displayName: string; initials: string | null; designation: string | null; hasSignatureImage: boolean; hasInitialsImage: boolean; updatedAt: string | null }
+/** GET signatures/mine: what I signed */
+interface ApiMySignature {
+  id: string; number: string; meaning: string; reason: string | null; signedAt: string; status?: string | null; revokedAt?: string | null; revokeReason?: string | null;
+  requestNumber?: string | null; subject: { reference: string | null; title: string | null; recordId: string | null; documentCode: string | null };
+}
+/** GET signatures/{id}/verify */
+interface ApiSealCheck { valid: boolean; status: string; notes: string[] }
+const MAX_SIGNATURE_KB = 200;
 
 /** Tab bar shared by all Signature Engine pages; menu pages are router links, the rest emit `select` */
 @Component({
@@ -230,7 +241,11 @@ export class SignatureExtra implements OnChanges {
     } else if (this.tab === 'signers') this.store.read<ApiPage<ApiSignerRow>>('signers', 'signers', (p) => { this.signerRows.set(p.items); this.signerTotal.set(p.total); }, { pageSize: 200 });
     else if (this.tab === 'workflows') this.store.read<ApiWorkflow[]>('workflows', 'workflows', (w) => this.apiWorkflows.set(w));
     else if (this.tab === 'certs') this.store.read<ApiProviders>('providers', 'providers', (p) => this.store.providers.set(p));
-    else if (this.tab === 'compliance') this.store.read<ApiSignatureSettings>('settings', 'settings', (s) => this.takeSettings(s));
+    else if (this.tab === 'compliance') {
+      this.store.read<ApiSignatureSettings>('settings', 'settings', (s) => this.takeSettings(s));
+      this.readProfile();
+      this.readMine();
+    }
   }
 
   /** What the next click on a "delete" button really deletes */
@@ -344,5 +359,69 @@ export class SignatureExtra implements OnChanges {
     const saved = this.limits();
     if (this.api) { if (saved) this.takeSettings(saved); return; }
     this.settings.set({ ...this.settingsInit });
+  }
+
+  // ===== My signature (api mode): profile used when I sign, and what I signed =====
+  protected readonly at = at;
+  protected readonly profile = signal<ApiProfile | null>(null);
+  protected readonly profileDraft = signal({ displayName: '', initials: '', designation: '' });
+  /** A new picture chosen (data URL), not saved yet */
+  protected readonly newPicture = signal('');
+  protected readonly picture = signal('');
+  protected setProfile(key: 'displayName' | 'initials' | 'designation', value: string): void {
+    this.profileDraft.update((d) => ({ ...d, [key]: value }));
+  }
+  private readProfile(): void {
+    this.store.read<ApiProfile>('profile', 'profile', (p) => this.takeProfile(p));
+  }
+  private takeProfile(p: ApiProfile): void {
+    this.profile.set(p);
+    this.profileDraft.set({ displayName: p.displayName ?? '', initials: p.initials ?? '', designation: p.designation ?? '' });
+    this.newPicture.set('');
+    if (this.picture()) URL.revokeObjectURL(this.picture());
+    this.picture.set('');
+    if (p.hasSignatureImage) this.store.picture('profile/image', (url) => this.picture.set(url));
+  }
+  protected choosePicture(input: HTMLInputElement): void {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (file.type !== 'image/png' || file.size > MAX_SIGNATURE_KB * 1024) { this.toast.show(`Choose a PNG picture of at most ${MAX_SIGNATURE_KB} KB`); return; }
+    const reader = new FileReader();
+    reader.onload = () => this.newPicture.set(String(reader.result ?? ''));
+    reader.readAsDataURL(file);
+  }
+  protected saveProfile(clearPicture = false): void {
+    const d = this.profileDraft();
+    if (!d.displayName.trim()) { this.toast.show('Enter the name to sign with'); return; }
+    if (d.initials.trim().length > 5) { this.toast.show('Initials are at most 5 characters'); return; }
+    this.store.save(this.store.put<ApiProfile>('profile', {
+      displayName: d.displayName.trim(), initials: d.initials.trim() || null, designation: d.designation.trim() || null,
+      signatureImage: clearPicture ? null : this.newPicture() || null, clearImages: clearPicture
+    }), (p) => { this.takeProfile(p); this.toast.show(clearPicture ? 'Signature picture removed' : 'Signature profile saved'); });
+  }
+
+  protected readonly mySignatures = signal<ApiMySignature[]>([]);
+  protected readonly sigChecks = signal<Record<string, string>>({});
+  protected readonly revokingSig = signal('');
+  protected readonly sigRevokeReason = signal('');
+  private readMine(): void {
+    this.store.read<ApiMySignature[]>('mine', 'signatures/mine', (list) => this.mySignatures.set(list), { limit: 100 });
+  }
+  protected signedWhat(s: ApiMySignature): string {
+    return [s.subject.documentCode ?? s.subject.reference ?? s.subject.recordId, s.subject.title].filter(Boolean).join(' – ') || '—';
+  }
+  protected verifySignature(s: ApiMySignature): void {
+    this.store.read<ApiSealCheck>('verify', `signatures/${s.id}/verify`, (v) =>
+      this.sigChecks.update((all) => ({ ...all, [s.id]: (v.valid ? 'Valid' : 'Not valid') + (v.notes.length ? ` – ${v.notes.join('; ')}` : '') })));
+  }
+  protected startSigRevoke(s: ApiMySignature): void {
+    this.revokingSig.set(this.revokingSig() === s.id ? '' : s.id);
+    this.sigRevokeReason.set('');
+  }
+  protected revokeSignature(s: ApiMySignature): void {
+    const reason = this.sigRevokeReason().trim();
+    if (!reason || reason.length > 500) { this.toast.show('Give the reason (at most 500 characters)'); return; }
+    this.store.save(this.store.post(`signatures/${s.id}/revoke`, { reason }), () => { this.revokingSig.set(''); this.toast.show(`${s.number} revoked`); }, () => this.readMine());
   }
 }

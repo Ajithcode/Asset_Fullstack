@@ -154,6 +154,11 @@ export class DigitalSignaturePage {
     });
   }
 
+  /** Every signing request the server has, as CSV */
+  protected exportCsv(): void {
+    this.store.download('signing-requests/export', 'signing-requests.csv');
+  }
+
   private reload(): void {
     this.store.read<ApiSummary>('summary', 'signing-requests/summary', (s) => this.summary.set(s));
     this.store.read<ApiPage<ApiRequestRow>>('requests', 'signing-requests', (p) => {

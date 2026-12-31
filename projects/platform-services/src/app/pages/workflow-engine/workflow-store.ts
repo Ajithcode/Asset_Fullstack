@@ -10,7 +10,7 @@ import type { WorkflowInstance } from './tasks-instances/tasks-instances.data';
 import type { WorkflowSettings } from './workflow-builder/workflow-builder.data';
 import {
   ApiApprovalSummary, ApiBreach, ApiDefinition, ApiDefinitionRow, ApiDelegation, ApiGraph, ApiHistory, ApiIssue, ApiOptions, ApiOverview, ApiRule, ApiRunRow, ApiSetup, ApiTask,
-  ApiTemplate, FileRef, approvalFromApi, breachFromApi, definitionRow, delegationFromApi, historyFromApi, ruleFromApi, ruleToApi, runToInstance, settingsToApi, taskToInstance, utcOffset
+  ApiTemplate, ApiVersion, FileRef, approvalFromApi, breachFromApi, definitionRow, delegationFromApi, historyFromApi, ruleFromApi, ruleToApi, runToInstance, settingsToApi, taskToInstance, utcOffset
 } from './workflow-api';
 
 const API = platformApi('workflow-engine');
@@ -117,6 +117,17 @@ export class WorkflowStore {
 
   loadDefinition(id: string, ok: (d: ApiDefinition) => void): void {
     this.http.get<ApiDefinition>(`${API}/definitions/${id}`).subscribe({ next: ok, error: this.fail });
+  }
+
+  /** Published versions of a workflow, newest first */
+  loadVersions(id: string, ok: (list: ApiVersion[]) => void): void {
+    this.http.get<ApiVersion[]>(`${API}/definitions/${id}/versions`)
+      .subscribe({ next: (list) => ok([...list].sort((a, b) => b.version - a.version)), error: this.fail });
+  }
+
+  /** One published version, with its design */
+  loadVersion(id: string, version: number, ok: (v: ApiVersion) => void): void {
+    this.http.get<ApiVersion>(`${API}/definitions/${id}/versions/${version}`).subscribe({ next: ok, error: this.fail });
   }
 
   createDefinition(f: DefinitionInput, ok: (d: ApiDefinition) => void): void {

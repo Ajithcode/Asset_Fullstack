@@ -410,6 +410,11 @@ export class DashboardsPage {
     this.toast.show(`Opened ${d.name}`);
   }
 
+  /** A private copy of the dashboard, with its widgets (api mode) */
+  copyDashboard(d: Dashboard): void {
+    this.store.save(this.store.post(`dashboards/${encodeURIComponent(d.id)}/copy`, { name: `${d.name} (Copy)`.slice(0, 120) }), () => this.toast.show(`Copy created: ${d.name} (Copy)`), () => this.readDashboards());
+  }
+
   removeDashboard(d: Dashboard): void {
     if (this.api) {
       if (this.confirmDelete() !== d.id) { this.confirmDelete.set(d.id); return; }

@@ -217,9 +217,41 @@
                 } @empty { <li class="muted">No history yet.</li> }
               </ul>
             }
+            @case ('Test') {
+              <p class="muted" style="margin: 0 0 8px">Sends a sample of this rule's event to the engine: it answers which rules would fire, whom they would tell and with what wording. Nothing is saved or sent.</p>
+              <div class="form-grid">
+                <div class="field"><label class="field-label" for="er-test-title">Title</label><input id="er-test-title" class="control" [(ngModel)]="testTitle" name="testTitle" /></div>
+                <div class="field">
+                  <label class="field-label" for="er-test-sev">Severity</label>
+                  <select id="er-test-sev" class="control" [(ngModel)]="testSeverity" name="testSeverity">@for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }</select>
+                </div>
+                <div class="field"><label class="field-label" for="er-test-msg">Message</label><input id="er-test-msg" class="control" [(ngModel)]="testMessage" name="testMessage" /></div>
+              </div>
+              <div class="inline form-actions top-gap">
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="!selected() || store.saving()" (click)="runDryRun()">Run Test</button>
+              </div>
+              @if (testResults(); as t) { @if (t.id === selectedId()) {
+                <ul class="vtl top-gap">
+                  @for (r of t.rows; track r.ruleId) {
+                    <li class="done">
+                      <span class="vtl-dot"></span>
+                      <div>
+                        <strong style="font-size: 13px">{{ r.ruleName }}</strong> <span class="cell-sub">{{ r.channels.join(', ') }}@if (r.templateCode) { · template {{ r.templateCode }} }@if (r.escalationPolicyCode) { · escalates by {{ r.escalationPolicyCode }} }</span>
+                        @if (r.inAppUsers.length || r.inAppRoles.length) { <span class="cell-sub">In-App: {{ r.inAppUsers.concat(r.inAppRoles).join(', ') }}</span> }
+                        @if (r.emails.length) { <span class="cell-sub">Email: {{ r.emails.join(', ') }}</span> }
+                        @if (r.smsNumbers.length) { <span class="cell-sub">SMS: {{ r.smsNumbers.join(', ') }}</span> }
+                        @if (r.unreachable.length) { <span class="cell-sub field-error">Can't be reached: {{ r.unreachable.join(', ') }}</span> }
+                        @if (r.wording) { <span class="cell-sub">“{{ r.wording.title }}” – {{ r.wording.emailSubject }}</span> }
+                        @for (w of r.warnings; track $index) { <span class="cell-sub field-error">{{ w }}</span> }
+                      </div>
+                    </li>
+                  } @empty { <li class="muted">No active rule would fire for this event.</li> }
+                </ul>
+              } }
+            }
           }
 
-          @if (detailTab() !== 'Execution' && detailTab() !== 'History') {
+          @if (detailTab() !== 'Execution' && detailTab() !== 'History' && detailTab() !== 'Test') {
             <div class="ne-foot">
               <button type="button" class="btn btn-outline btn-sm" (click)="cancel()">Cancel</button>
               <button type="submit" class="btn btn-primary btn-sm" [disabled]="store.saving()">{{ selectedId() ? 'Save Rule' : 'Create Rule' }}</button>

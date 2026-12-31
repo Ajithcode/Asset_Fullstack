@@ -283,6 +283,25 @@ export class BreachAlertsPage {
     this.toast.show(`${a.no} updated`);
   }
 
+  // ===== Exclude from compliance / reinstate (api mode) =====
+  protected readonly excludeReason = signal('');
+  protected readonly excludeError = signal('');
+
+  toggleExcluded(): void {
+    const a = this.selected();
+    if (!a) return;
+    const reason = this.excludeReason().trim();
+    if (!a.excluded && !reason) return this.excludeError.set('Say why the breach does not count');
+    if (reason.length > 1000) return this.excludeError.set('At most 1000 characters');
+    this.excludeError.set('');
+    const done = () => {
+      this.excludeReason.set('');
+      this.toast.show(a.excluded ? `${a.no} counts towards compliance again` : `${a.no} excluded from compliance`);
+    };
+    if (a.excluded) this.store.reinstateAlert(a, reason, done);
+    else this.store.excludeAlert(a, reason, done);
+  }
+
   cancelDescription(): void {
     this.descEdit.set(null);
     this.descError.set('');
