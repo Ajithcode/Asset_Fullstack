@@ -131,3 +131,8 @@ export function saveExpiry(api: InventoryApi, id: string | undefined, f: { code:
 export function actOnExpiry(api: InventoryApi, id: string, action: 'Dispose' | 'Return' | 'Reopen'): Promise<unknown> {
   return api.post(`${ROOT}/${id}/actions`, { action });
 }
+
+/** DELETE expiry-management/{id}: removes a record; 409 when it was disposed / returned with stock entries (kept for the audit trail). */
+export function deleteExpiry(api: InventoryApi, id: string): Promise<unknown> {
+  return api.delete(`${ROOT}/${id}`);
+}

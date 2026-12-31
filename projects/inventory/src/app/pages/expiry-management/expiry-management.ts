@@ -16,7 +16,7 @@ import {
 import { InventoryApi, LIVE, refusedNote } from '../../api/inventory-api';
 import {
   ExpiryAlertDto, ExpirySummaryDto, LIVE_ITEMS, LIVE_SETTINGS, actOnExpiry, downloadExpiryExport, expiryAlerts, expiryFormOptions, expirySummary, getExpiry,
-  loadExpiryItems, saveExpiry, saveTableSettings, saveThresholds
+  deleteExpiry, loadExpiryItems, saveExpiry, saveTableSettings, saveThresholds
 } from './expiry-management.api';
 
 type StatusFilter = '' | 'Expired' | 'Expiring' | 'Valid' | 'Disposed' | 'Returned';
@@ -336,6 +336,33 @@ export class ExpiryManagementPage {
     this.items.update((list) => list.map((r) => (r.id === row.id ? { ...r, state: 'Active' } : r)));
     this.menuFor.set(null);
     this.toast.show(`${row.batch} restored to active stock.`);
+  }
+
+  /** Row whose Delete is waiting for confirmation (the row menu shows Confirm delete / Keep). */
+  protected readonly deleteFor = signal<number | null>(null);
+
+  /**
+   * DELETE expiry-management/{id}. The service refuses (409) a batch that was disposed / returned with stock entries:
+   * it stays for the audit trail and the message says so.
+   */
+  protected remove(row: ExpiryItem): void {
+    this.menuFor.set(null);
+    this.deleteFor.set(null);
+    if (LIVE) {
+      void this.api.run(async () => {
+        await deleteExpiry(this.api, row.dbId!);
+        await this.reload();
+        this.selected.update((s) => {
+          const next = new Set(s);
+          next.delete(row.id);
+          return next;
+        });
+        return `${row.batch} deleted.`;
+      });
+      return;
+    }
+    this.items.update((list) => list.filter((r) => r.id !== row.id));
+    this.toast.show(`${row.batch} deleted.`);
   }
 
   protected bulk(state: 'Disposed' | 'Returned'): void {
