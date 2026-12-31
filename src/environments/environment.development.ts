@@ -64,6 +64,8 @@ export const environment = {
   inventoryApiUrl: svc(5550),
   // Contracts & ERP service (5520): asset contracts, cost centers, asset financials, ERP outbox
   contractsApiUrl: svc(5520),
+  // Financial service (5560): the Financial registers, key figures, reports and schedules
+  financialApiUrl: svc(5560),
   // Project / site-hierarchy endpoints: gateway
   projectApiUrl: svc(5296),
 

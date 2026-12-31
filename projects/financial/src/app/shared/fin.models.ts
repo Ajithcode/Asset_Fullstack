@@ -65,6 +65,8 @@ export interface Register {
   filters: Filter[];
   /** Show the pencil (edit) action next to the row menu */
   editable?: boolean;
+  /** No add / edit / delete here (the records are entered on another screen) */
+  readOnly?: boolean;
   /** Hide the list / grid toggle */
   noGrid?: boolean;
   /** Fills calculated columns after an add, edit or import */
@@ -115,7 +117,7 @@ export type Widget =
       fields: KvField[]; footer?: { label: string; value: string }; button?: { label: string; to: string };
     }
   | { id?: string; type: 'formula'; title: string; icon?: LucideIconData; heading: string; lines: string[]; result: string }
-  | { id?: string; type: 'list'; title: string; icon?: LucideIconData; style: 'check' | 'docs'; items: { title: string; desc?: string }[] }
+  | { id?: string; type: 'list'; title: string; icon?: LucideIconData; style: 'check' | 'docs'; items: { title: string; desc?: string; /** Api builds: where a document is downloaded from */ url?: string }[] }
   | { id?: string; type: 'reports'; title: string; icon?: LucideIconData; items: { title: string; desc: string; icon: LucideIconData; slug?: string }[] }
   | { id?: string; type: 'history'; title: string; icon?: LucideIconData }
   | { id?: string; type: 'schedules'; title: string; icon?: LucideIconData }

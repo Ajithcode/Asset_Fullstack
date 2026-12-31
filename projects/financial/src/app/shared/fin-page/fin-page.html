@@ -23,7 +23,7 @@
           <lucide-icon [img]="icons.ChevronDown" [size]="14" />
         </label>
       }
-      @if (config.addLabel) {
+      @if (config.addLabel && (canAdd || !reg)) {
         <button type="button" class="btn btn-primary" (click)="primary()"><lucide-icon [img]="icons.Plus" [size]="16" />{{ config.addLabel }}</button>
       }
       @for (a of config.actions ?? []; track a) {
@@ -46,6 +46,9 @@
       </div>
     }
   </section>
+
+  @if (loadError) { <div class="alert" role="alert">{{ loadError }}</div> }
+  @if (currencyWarning) { <div class="alert" role="status">{{ currencyWarning }}</div> }
 
   <nav class="tabs" role="tablist">
     @for (t of config.tabs; track t.label; let i = $index) {
@@ -105,19 +108,27 @@
     @case ('combo') {
       <section class="card">
         <div class="card-head"><h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3></div>
-        <ra-cartesian-chart [labels]="w.labels" [series]="w.series" kind="bar" [height]="w.height ?? 230" [yTitle]="w.yTitle ?? ''"
-          [showValues]="w.showValues ?? true" [stacked]="w.stacked ?? false" [rightFormat]="rightFormatFor(w)" [rightMax]="w.rightMax ?? null" [rightMin]="w.rightMin ?? 0"
-          [ariaLabel]="w.title" />
+        @if (w.labels.length) {
+          <ra-cartesian-chart [labels]="w.labels" [series]="w.series" kind="bar" [height]="w.height ?? 230" [yTitle]="w.yTitle ?? ''"
+            [showValues]="w.showValues ?? true" [stacked]="w.stacked ?? false" [rightFormat]="rightFormatFor(w)" [rightMax]="w.rightMax ?? null" [rightMin]="w.rightMin ?? 0"
+            [ariaLabel]="w.title" />
+        } @else {
+          <p class="empty">No data for this period.</p>
+        }
       </section>
     }
 
     @case ('donut') {
       <section class="card">
         <div class="card-head"><h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3></div>
-        <div class="donut-wrap">
-          <ra-donut-chart [slices]="w.slices" [centerValue]="w.center" [centerLabel]="w.centerLabel ?? 'Total'" [size]="170" [thickness]="28"
-            [showPercent]="false" [format]="compact" [ariaLabel]="w.title" />
-        </div>
+        @if (w.slices.length) {
+          <div class="donut-wrap">
+            <ra-donut-chart [slices]="w.slices" [centerValue]="w.center" [centerLabel]="w.centerLabel ?? 'Total'" [size]="170" [thickness]="28"
+              [showPercent]="false" [format]="compact" [ariaLabel]="w.title" />
+          </div>
+        } @else {
+          <p class="empty">No data for this period.</p>
+        }
       </section>
     }
 
@@ -164,6 +175,8 @@
                     </td>
                   }
                 </tr>
+              } @empty {
+                <tr><td [attr.colspan]="w.columns.length + (w.numbered ? 1 : 0)" class="empty">No data for this period.</td></tr>
               }
             </tbody>
             @if (w.total) {
@@ -191,6 +204,8 @@
               <span class="bar bar--lg"><i [style.width.%]="b.pct" [style.background]="b.color ?? null"></i></span>
               <b>{{ b.pct }}%</b>
             </li>
+          } @empty {
+            <li class="empty">No data for this period.</li>
           }
         </ul>
       </section>
@@ -249,7 +264,11 @@
               @else { <lucide-icon class="c-bad" [img]="icons.FileText" [size]="18" /> }
               <span class="grow">{{ it.title }}@if (it.desc) { <small>{{ it.desc }}</small> }</span>
               @if (w.style === 'docs') {
-                <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + it.title" (click)="notify(it.title + ' downloaded')"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                @if (it.url) {
+                  <a class="icon-btn" [href]="it.url" target="_blank" rel="noopener" [attr.aria-label]="'Download ' + it.title"><lucide-icon [img]="icons.Download" [size]="16" /></a>
+                } @else {
+                  <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + it.title" (click)="notify(it.title + ' downloaded')"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                }
               }
             </li>
           }
@@ -288,7 +307,7 @@
                   <td><span class="fmt fmt-{{ r.format }}">{{ r.format }}</span></td>
                   <td class="nowrap">
                     <button type="button" class="icon-btn" aria-label="Download" (click)="downloadRun(r)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
-                    <button type="button" class="icon-btn" aria-label="Preview" (click)="drawer = { kind: 'preview', run: r }"><lucide-icon [img]="icons.Eye" [size]="16" /></button>
+                    <button type="button" class="icon-btn" aria-label="Preview" (click)="openPreview(r)"><lucide-icon [img]="icons.Eye" [size]="16" /></button>
                   </td>
                 </tr>
               }
@@ -308,7 +327,7 @@
           <table class="mini">
             <thead><tr><th>Report</th><th>Frequency</th><th>Recipients</th><th>Format</th><th>Next Run</th><th></th></tr></thead>
             <tbody>
-              @for (s of store.schedules; track $index; let i = $index) {
+              @for (s of schedulesList; track $index; let i = $index) {
                 <tr>
                   <td>{{ s.name }}</td><td>{{ s.frequency }}</td><td>{{ s.recipients }}</td>
                   <td><span class="fmt fmt-{{ s.format }}">{{ s.format }}</span></td><td>{{ s.nextRun }}</td>
@@ -387,7 +406,7 @@
               <button type="button" class="btn btn-outline btn-sm" (click)="confirmBulk = false">Cancel</button>
             </span>
           } @else {
-            <button type="button" class="btn btn-outline btn-sm" (click)="confirmBulk = true"><lucide-icon [img]="icons.Trash2" [size]="14" />Delete selected</button>
+            @if (canRemove) { <button type="button" class="btn btn-outline btn-sm" (click)="confirmBulk = true"><lucide-icon [img]="icons.Trash2" [size]="14" />Delete selected</button> }
           }
           <button type="button" class="link" (click)="checked.clear()">Clear</button>
         </div>
@@ -439,15 +458,17 @@
                         <button type="button" class="btn btn-outline btn-sm" (click)="confirmId = null">No</button>
                       </span>
                     } @else {
-                      @if (reg.editable) {
+                      @if (reg.editable && canEdit) {
                         <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + idOf(r)" (click)="openEdit(r, $event)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
                       }
                       <button type="button" class="icon-btn" [attr.aria-label]="'More actions for ' + idOf(r)" (click)="toggleMenu(r, $event)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
                       @if (menuId === idOf(r)) {
                         <div class="menu" role="menu">
                           <button type="button" role="menuitem" (click)="view$(r, $event)">View details</button>
-                          <button type="button" role="menuitem" (click)="openEdit(r, $event)">Edit</button>
-                          <button type="button" role="menuitem" class="c-bad" (click)="askDelete(r, $event)">Delete</button>
+                          @if (canEdit) { <button type="button" role="menuitem" (click)="openEdit(r, $event)">Edit</button> }
+                          @if (live) { <button type="button" role="menuitem" (click)="openHistory(r, $event)">History</button> }
+                          @if (isAdjusted(r) && canEdit) { <button type="button" role="menuitem" (click)="restoreRow(r, $event)">Reset to source</button> }
+                          @if (canRemove) { <button type="button" role="menuitem" class="c-bad" (click)="askDelete(r, $event)">Delete</button> }
                         </div>
                       }
                     }
@@ -480,8 +501,8 @@
                 <div class="rcard-fig"><span>{{ reg.card.figureLabel }}</span><b class="hl">{{ fmt(r[reg.card.figure], 'money') }}</b></div>
               }
               <div class="rcard-actions" (click)="$event.stopPropagation()">
-                <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(r)"><lucide-icon [img]="icons.Pencil" [size]="14" />Edit</button>
-                <button type="button" class="btn btn-outline btn-sm" (click)="askDelete(r, $event)"><lucide-icon [img]="icons.Trash2" [size]="14" />Delete</button>
+                @if (canEdit) { <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(r)"><lucide-icon [img]="icons.Pencil" [size]="14" />Edit</button> }
+                @if (canRemove) { <button type="button" class="btn btn-outline btn-sm" (click)="askDelete(r, $event)"><lucide-icon [img]="icons.Trash2" [size]="14" />Delete</button> }
               </div>
               @if (confirmId === idOf(r)) {
                 <div class="confirm" (click)="$event.stopPropagation()">Delete {{ idOf(r) }}?
@@ -546,7 +567,7 @@
           </tbody>
           <tfoot>
             <tr>
-              <td>Total</td><td class="num">{{ filtered.length }}</td>
+              <td>Total</td><td class="num">{{ groupRecords(by) }}</td>
               @for (s of groupTotals(by); track $index) { <td class="num">{{ fmt(s, sumColumns[$index].type) }}</td> }
               <td class="num">100.0%</td>
             </tr>
@@ -661,6 +682,35 @@
         <div class="drawer-foot">
           <button type="button" class="btn btn-outline" (click)="drawer = null">Close</button>
           <button type="button" class="btn btn-primary" (click)="downloadRun(d.run)"><lucide-icon [img]="icons.Download" [size]="14" />Download</button>
+        </div>
+      }
+      @case ('history') {
+        @let d = $any(drawer);
+        <div class="drawer-head">
+          <h2 class="grow">History – {{ d.id }}</h2>
+          <button type="button" class="icon-btn" aria-label="Close" (click)="drawer = null"><lucide-icon [img]="icons.X" [size]="18" /></button>
+        </div>
+        <div class="drawer-body">
+          @if (d.error) { <div class="alert">{{ d.error }}</div> }
+          @if (!d.items) {
+            <p class="muted">Loading…</p>
+          } @else {
+            <ul class="plain-list">
+              @for (h of d.items; track $index) {
+                <li>
+                  <span class="grow">{{ h.action }} · {{ historyAt(h) }}@if (h.by) { · {{ h.by }} }
+                    @if (h.reason) { <small>{{ h.reason }}</small> }
+                    @for (line of historyChanges(h); track $index) { <small>{{ line }}</small> }
+                  </span>
+                </li>
+              } @empty {
+                @if (!d.error) { <li class="muted">No changes recorded.</li> }
+              }
+            </ul>
+          }
+        </div>
+        <div class="drawer-foot">
+          <button type="button" class="btn btn-outline" (click)="drawer = null">Close</button>
         </div>
       }
     }

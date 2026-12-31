@@ -134,12 +134,13 @@ const RULES: [RegExp, LucideIconData][] = [
   [/contract performance/i, TrendingUp],
   // Financial
   [/depreciation/i, TrendingDown],
-  [/acquisition cost|installation cost|spare parts|labor cost|energy cost|downtime cost/i, Coins],
+  [/acquisition cost|installation cost|spare parts|labor cost|energy cost|energy reading|downtime cost/i, Coins],
   [/budget|capex/i, Calculator],
   [/capitalization/i, Building2],
   [/net book value|revaluation|impairment/i, BadgeDollarSign],
   [/disposal/i, Archive],
   [/total cost|tco/i, CircleDollarSign],
+  [/financial settings/i, Settings],
   [/financial/i, ChartColumn],
   // Reports & analytics
   [/standard reports|custom reports/i, FileClock],
