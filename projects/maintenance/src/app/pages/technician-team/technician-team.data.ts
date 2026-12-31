@@ -17,6 +17,10 @@ export interface Technician {
   nextAvailable: string;
   /** Site the technician is based at (one of the three sample sites). */
   siteName?: string;
+  /** Maintenance service id (api mode). */
+  apiId?: string;
+  /** Work order codes assigned to the technician (api mode, `assignedTasks`). */
+  assignedTasks?: string[];
 }
 
 export interface Team {
@@ -84,7 +88,7 @@ function availabilityOf(name: string, i: number): Availability {
   return i % 7 === 6 ? 'On Leave' : i % 3 === 0 ? 'On Assignment' : 'Available';
 }
 
-export const TECHNICIANS: Technician[] = mockOnly(
+export const TECHNICIANS: Technician[] = mockOnly<Technician[]>(
   () => SAMPLE_MNT_TECHS.map((t, i) => {
     const availability = availabilityOf(t.name, i);
     return {

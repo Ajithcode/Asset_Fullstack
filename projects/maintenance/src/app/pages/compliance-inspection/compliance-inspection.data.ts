@@ -23,6 +23,10 @@ export interface Inspection {
   inspector: string;
   thumb: ThumbKind;
   checklist: ChecklistItem[];
+  /** api mode: Mongo id of the record */
+  apiId?: string;
+  /** api mode: overall result once inspected (Pass / Fail) */
+  result?: string | null;
 }
 
 export interface ComplianceSettings {
@@ -69,12 +73,12 @@ export const CI_CATEGORIES: { type: InspectionType; name: string; inspections: n
   { type: 'Others', name: 'Others', inspections: 5, compliance: 87.5, color: '#9ca3af' }
 ];
 
-export const CI_STANDARDS = [
+export const CI_STANDARDS = mockOnly(() => [
   { name: 'ISO 55001 (Asset Management)', scope: 'Critical Assets', compliance: 93.8 },
   { name: 'ISO 14001 (Environmental)', scope: 'Buildings & Utilities', compliance: 91.7 },
   { name: 'ISO 45001 (Health & Safety)', scope: 'Workplace & Facilities', compliance: 94.4 },
   { name: 'Local Authority (Civil Defence)', scope: 'Fire & Life Safety Systems', compliance: 88.9 }
-];
+], [] as { name: string; scope: string; compliance: number }[]);
 
 /** Default checklist for a newly scheduled inspection, by type */
 export const CI_TEMPLATES: Record<InspectionType, string[]> = {
@@ -87,7 +91,7 @@ export const CI_TEMPLATES: Record<InspectionType, string[]> = {
 
 const items = (rows: [string, ChecklistResult, string][]): ChecklistItem[] => rows.map(([item, result, remarks]) => ({ item, result, remarks }));
 
-export const CI_UPCOMING: Inspection[] = mockOnly(() => [
+export const CI_UPCOMING: Inspection[] = mockOnly<Inspection[]>(() => [
   {
     id: 'INSP-01786', asset: 'Fire Pump – AST-0025', code: 'AST-0025', type: 'Safety (HSE)', due: sampleDay(1), inspector: 'Kavya Menon', thumb: 'fire',
     checklist: items([

@@ -1,4 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { isMockMode } from 'shared-ui';
+import { TypeRecords } from '../../../shared/type-records';
 import { FormsModule } from '@angular/forms';
 import {
   ArrowDown, ArrowUp, Box, Calendar, CalendarCheck, ChartColumn, ChartLine, Circle, CircleCheck, Database, HeartPulse, History, Info,
@@ -28,12 +30,15 @@ const NO_ASSET: PredictiveAsset = { id: '', name: '–', location: '–', type: 
 @Component({
   selector: 'mnt-predictive',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast, MkInsights, TypeBasicInfo, CartesianChart, GaugeChart],
+  imports: [FormsModule, TypeRecords, LucideAngularModule, MkPageHead, MkToast, MkInsights, TypeBasicInfo, CartesianChart, GaugeChart],
   templateUrl: './predictive.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', './predictive.css']
 })
 export class PredictivePage {
   private readonly toast = inject(Toast);
+
+  /** Api mode: the live records of this type (Maintenance service) above the type settings. */
+  protected readonly apiMode = !isMockMode();
 
   readonly crumbs: Crumb[] = [
     { label: 'Maintenance', link: '/maintenance' },

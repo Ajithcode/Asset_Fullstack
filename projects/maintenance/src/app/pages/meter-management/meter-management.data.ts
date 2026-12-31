@@ -12,6 +12,8 @@ export interface ReadingPoint {
 }
 
 export interface Meter {
+  /** api mode: asset + meter name (an asset can have several meters); mock mode uses `asset` */
+  key?: string;
   asset: string;
   assetName: string;
   icon: AssetIcon;
@@ -75,7 +77,7 @@ export function isoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export const SEED_METERS: Meter[] = mockOnly(() => [
+export const SEED_METERS: Meter[] = mockOnly<Meter[]>(() => [
   {
     asset: 'AST-0004', assetName: 'HVAC Chiller 120 TR', icon: 'chiller', meterName: 'Run Hours', type: 'Hour',
     current: 12_580, lastReading: 12_420, lastDate: sampleDay(-7), status: 'Active',

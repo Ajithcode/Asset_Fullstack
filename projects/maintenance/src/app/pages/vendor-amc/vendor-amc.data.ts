@@ -40,6 +40,11 @@ export interface AmcContract {
   coverage: string[];
   /** Site the covered assets are at. */
   siteName?: string;
+  /** Maintenance service id (api mode). */
+  apiId?: string;
+  /** Covered asset tag and list (api mode). */
+  assetId?: string;
+  assetsCovered?: string[];
 }
 
 /** "Today" for the status / days-left calculations */

@@ -1,4 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { isMockMode } from 'shared-ui';
+import { TypeRecords } from '../../../shared/type-records';
+import { WorkOrder } from '../../../shared/maintenance.models';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -22,12 +25,17 @@ const ACTIVE_IDX = 3;
 @Component({
   selector: 'mnt-emergency',
   standalone: true,
-  imports: [FormsModule, NgTemplateOutlet, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, MtAssetPanel, MtHistory],
+  imports: [FormsModule, TypeRecords, NgTemplateOutlet, LucideAngularModule, MkPageHead, MkCard, MkTimeline, MkToast, MtAssetPanel, MtHistory],
   templateUrl: './emergency.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', '../corrective/mt-common.css', './emergency.css']
 })
 export class EmergencyPage {
   private readonly toast = inject(Toast);
+
+  /** Api mode: the live records of this type (Maintenance service) above the type settings. */
+  protected readonly apiMode = !isMockMode();
+  protected readonly recordFilter = (w: WorkOrder) => w.category === 'Emergency';
+  protected readonly recordSeed: Partial<WorkOrder> = { workType: 'Corrective', category: 'Emergency', priority: 'High' };
 
   readonly crumbs = [...TYPE_CRUMBS, { label: 'Emergency' }];
   readonly tabs = TABS;

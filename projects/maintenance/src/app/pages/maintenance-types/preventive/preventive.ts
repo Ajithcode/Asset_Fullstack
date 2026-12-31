@@ -1,4 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { isMockMode } from 'shared-ui';
+import { TypeRecords } from '../../../shared/type-records';
 import { FormsModule } from '@angular/forms';
 import {
   Box, Calculator, Calendar, CalendarDays, ChevronLeft, ChevronRight, Circle, CircleCheck, ClipboardList, Coins, Eye, EyeOff, Info,
@@ -31,12 +33,15 @@ function parseDate(iso: string): Date {
 @Component({
   selector: 'mnt-preventive',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast, TypeBasicInfo],
+  imports: [FormsModule, TypeRecords, LucideAngularModule, MkPageHead, MkToast, TypeBasicInfo],
   templateUrl: './preventive.html',
   styleUrls: ['../../../shared/mnt-base.css', '../../../kit/kit.css', './preventive.css']
 })
 export class PreventivePage {
   private readonly toast = inject(Toast);
+
+  /** Api mode: the live records of this type (Maintenance service) above the type settings. */
+  protected readonly apiMode = !isMockMode();
 
   readonly crumbs: Crumb[] = [
     { label: 'Maintenance', link: '/maintenance' },

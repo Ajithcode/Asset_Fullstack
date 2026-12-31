@@ -76,7 +76,7 @@
               @if (addMenu()) {
                 <div class="menu">
                   <button type="button" (click)="openAdd()">New item…</button>
-                  @for (c of catalog; track c.code) {
+                  @for (c of catalog(); track c.code) {
                     <button type="button" (click)="openAdd(c)">{{ c.code }} – {{ c.description }}</button>
                   }
                 </div>
@@ -94,7 +94,7 @@
             <lucide-icon [img]="Barcode" [size]="20" />
             <input class="control" placeholder="Scan or type item code, e.g. SP-ORG-110" [ngModel]="scanCode()" (ngModelChange)="scanCode.set($event); scanError.set('')"
               (keydown.enter)="scan()" list="sp-codes" aria-label="Item code" />
-            <datalist id="sp-codes">@for (c of catalog; track c.code) { <option [value]="c.code">{{ c.description }}</option> }</datalist>
+            <datalist id="sp-codes">@for (c of catalog(); track c.code) { <option [value]="c.code">{{ c.description }}</option> }</datalist>
             <button type="button" class="btn btn-primary btn-sm" (click)="scan()">Add</button>
             <button type="button" class="icon-btn" (click)="scanOpen.set(false)" aria-label="Close scanner"><lucide-icon [img]="X" [size]="16" /></button>
             @if (scanError()) { <span class="field-error">{{ scanError() }}</span> }
@@ -397,7 +397,7 @@
           <span class="field-label">Pick from catalog</span>
           <select class="control" [ngModel]="form().code" (ngModelChange)="pickCatalog($event)">
             <option value="">– Manual entry –</option>
-            @for (c of catalog; track c.code) { <option [value]="c.code">{{ c.code }} – {{ c.description }}</option> }
+            @for (c of catalog(); track c.code) { <option [value]="c.code">{{ c.code }} – {{ c.description }}</option> }
           </select>
         </label>
       }
@@ -430,7 +430,7 @@
           @if (fe('unitCost')) { <span class="field-error">{{ fe('unitCost') }}</span> }
         </label>
         <label class="field span-2">
-          <span class="field-label">Warehouse <span class="req">*</span></span>
+          <span class="field-label">Warehouse @if (!apiMode) { <span class="req">*</span> }</span>
           <select class="control" [class.invalid]="fe('warehouse')" [ngModel]="form().warehouse" (ngModelChange)="patchForm({ warehouse: $event })">
             <option value="">Select…</option>@for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
           </select>
@@ -441,7 +441,10 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawer.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveItem()">{{ editing() ? 'Save Changes' : 'Add Item' }}</button>
+      @if (drawerCatalog(); as c) {
+        @if (c.apiId) { <button type="button" class="btn btn-outline" (click)="deleteFromCatalog(c)"><lucide-icon [img]="Trash2" [size]="15" />Delete from catalog</button> }
+      }
+      <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveItem()">{{ editing() ? 'Save Changes' : 'Add Item' }}</button>
     </div>
   </aside>
 }

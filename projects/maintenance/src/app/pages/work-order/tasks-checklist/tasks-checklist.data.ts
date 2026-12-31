@@ -40,6 +40,10 @@ export interface MaintTask {
   workOrder: string;
   checklist: CheckStep[];
   history: TaskEvent[];
+  /** Api mode: Maintenance service record id, asset id (tag) and safety procedures. */
+  apiId?: string;
+  assetId?: string;
+  safety?: string[];
 }
 
 export const TASK_STATUSES: TaskStatus[] = ['Open', 'Scheduled', 'In Progress', 'On Hold', 'Overdue', 'Completed'];

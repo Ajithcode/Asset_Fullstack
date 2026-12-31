@@ -9,6 +9,9 @@ export interface DowntimeEvent {
   end: string;
   cause: string;
   status: 'Closed' | 'Open';
+  /** api mode: Mongo id and asset id of the /api/downtime-tracking record */
+  apiId?: string;
+  assetId?: string;
 }
 
 export interface DowntimePeriod {

@@ -1,6 +1,10 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService, SiteScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService, isMockMode } from 'shared-ui';
+import { apiErrorMessage } from '../../shared/maintenance-api';
+import { AssetMaintenanceStatusDto, DowntimeRecordDto, MntRecordsApi } from '../../shared/mnt-records-api';
+import { MntRecordTable } from '../../shared/mnt-record-table';
+import { DOWNTIME_RECORD_FIELDS } from '../../shared/mnt-record-fields';
 import {
   ArrowRight, Building2, CalendarDays, ChartColumn, ChartNoAxesColumn, ChartPie, ChevronLeft, ChevronRight, CircleCheck, Clock,
   Cog, Container, Fan, Hourglass, ListChecks, LucideAngularModule, LucideIconData, Plus, Search, Settings, ShieldCheck, Snowflake,
@@ -17,6 +21,8 @@ import {
 
 interface LogForm {
   asset: string;
+  /** api mode: asset id (the asset field holds the name) */
+  assetId?: string;
   start: string;
   end: string;
   cause: string;
@@ -24,6 +30,13 @@ interface LogForm {
 
 const EMPTY_LOG: LogForm = { asset: '', start: '', end: '', cause: '' };
 const DAY_MS = 86_400_000;
+
+const pad = (n: number) => String(n).padStart(2, '0');
+/** "YYYY-MM-DDTHH:mm" (local) of an API date-time */
+function localStamp(value: string | Date): string {
+  const d = new Date(value);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 /** Hours between two "YYYY-MM-DDTHH:mm" strings */
 function hoursBetween(start: string, end: string): number {
@@ -33,7 +46,7 @@ function hoursBetween(start: string, end: string): number {
 @Component({
   selector: 'mnt-downtime-tracking',
   standalone: true,
-  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkCard, MkInsights, MkToast, CartesianChart, DonutChart],
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkKpis, MkCard, MkInsights, MkToast, CartesianChart, DonutChart, MntRecordTable],
   templateUrl: './downtime-tracking.html',
   styleUrls: ['../../shared/mnt-base.css', '../../kit/kit.css', './downtime-tracking.css']
 })
@@ -42,6 +55,15 @@ export class DowntimeTrackingPage {
   /** Date range chosen in the header: downtime events that started in it (the page's own period also applies). */
   private readonly dateScope = inject(DateScopeService);
   private readonly siteScope = inject(SiteScopeService);
+  private readonly records = inject(MntRecordsApi);
+  /** api mode: events come from /api/downtime-tracking; an open record (no end) runs until now */
+  protected readonly live = !isMockMode();
+  protected readonly downtimeStore = this.records.downtime;
+  protected readonly downtimeFields = DOWNTIME_RECORD_FIELDS;
+  readonly saving = signal(false);
+  /** api mode: GET /api/maintenance-status for the assets in the log (in maintenance now, open work orders, next PM) */
+  readonly assetStatus = signal<AssetMaintenanceStatusDto[]>([]);
+  private statusKey = '';
 
   protected readonly crumbs: Crumb[] = [{ label: 'Maintenance', link: '/maintenance' }, { label: 'Downtime Tracking' }];
   protected readonly icons = {
@@ -52,11 +74,16 @@ export class DowntimeTrackingPage {
     chiller: Snowflake, ahu: Fan, pump: Cog, compressor: Container, generator: Zap
   };
   protected readonly periods = DT_PERIODS;
-  protected readonly causes = DT_CAUSES;
+  /** Causes of the design; api mode adds any other reason found in the records */
+  protected get causes(): { name: string; color: string }[] {
+    if (!this.live) return DT_CAUSES;
+    const extra = [...new Set(this.events().map((e) => e.cause))].filter((c) => c && !DT_CAUSES.some((d) => d.name === c));
+    return [...DT_CAUSES, ...extra.map((name) => ({ name, color: '#d4d4d8' }))];
+  }
   protected readonly assets = DT_ASSETS;
   protected readonly reliability = DT_RELIABILITY;
   protected readonly toneOf = toneOf;
-  protected readonly dateTime = (s: string) => dateTimeLabel(new Date(s));
+  protected readonly dateTime = (s: string) => (s ? dateTimeLabel(new Date(s)) : '–');
 
   readonly events = signal<DowntimeEvent[]>([...DT_EVENTS]);
   readonly periodKey = signal('mtd');
@@ -95,7 +122,31 @@ export class DowntimeTrackingPage {
   readonly totalHours = computed(() => sum(this.inRange().map((e) => this.duration(e))));
   readonly avgHours = computed(() => (this.inRange().length ? this.totalHours() / this.inRange().length : 0));
 
+  /** api mode: uptime, MTTR and MTBF worked out from the loaded records, as the sample figures are */
+  private readonly liveReliability = computed(() => {
+    const list = this.inRange();
+    const closed = list.filter((e) => e.status === 'Closed');
+    const hours = sum(list.map((e) => this.duration(e)));
+    const fleet = Math.max(1, new Set(list.map((e) => e.asset)).size * this.days() * 24);
+    return {
+      uptime: list.length ? +(100 - (hours / fleet) * 100).toFixed(1) : 100,
+      mttr: +(sum(closed.map((e) => this.duration(e))) / (closed.length || 1)).toFixed(2),
+      mtbf: list.length ? +((fleet - hours) / list.length).toFixed(1) : 0
+    };
+  });
+
   readonly kpis = computed<Kpi[]>(() => {
+    if (this.live) {
+      const r = this.liveReliability();
+      return [
+        { label: 'Total Downtime', value: this.hours(this.totalHours()), icon: Clock, tone: 'purple' },
+        { label: 'Asset Uptime', value: `${r.uptime}%`, icon: CircleCheck, tone: 'green', sub: 'assets in the log' },
+        { label: 'No. of Downtime Events', value: String(this.inRange().length), icon: Wrench, tone: 'blue', sub: `${this.inRange().filter((e) => e.status === 'Open').length} open` },
+        { label: 'Avg. Downtime / Event', value: `${num(this.avgHours(), 2)} h`, icon: Hourglass, tone: 'amber' },
+        { label: 'MTTR', value: `${r.mttr} h`, icon: TriangleAlert, tone: 'red' },
+        { label: 'MTBF', value: `${r.mtbf} h`, icon: ChartNoAxesColumn, tone: 'blue' }
+      ];
+    }
     const scale = this.days() / 28;
     const priorHours = DT_PRIOR.hours * scale;
     const priorEvents = Math.round(DT_PRIOR.events * scale);
@@ -155,6 +206,20 @@ export class DowntimeTrackingPage {
   );
 
   readonly insights = computed(() => {
+    if (this.live) {
+      const list = this.inRange();
+      if (!list.length) return ['No downtime recorded in this period.'];
+      const top = [...this.byCause()].sort((a, b) => b.hours - a.hours)[0];
+      const open = list.filter((e) => e.status === 'Open');
+      const r = this.liveReliability();
+      return [
+        `${list.length} downtime event${list.length === 1 ? '' : 's'} totalling ${this.hours(this.totalHours())} in this period.`,
+        top && top.hours ? `${top.name} accounts for ${num(top.share, 1)}% of total downtime.` : 'No closed downtime in this period.',
+        `MTTR is ${r.mttr} h and MTBF ${r.mtbf} h over the assets in the log.`,
+        open.length ? `${open.length} asset${open.length === 1 ? ' is' : 's are'} still down (${open.slice(0, 4).map((e) => e.asset).join(', ')}).` : 'No asset is down right now.',
+        ...this.statusInsights()
+      ];
+    }
     const prior = DT_PRIOR.hours * (this.days() / 28);
     const d = prior ? ((this.totalHours() - prior) / prior) * 100 : 0;
     const top = [...this.byCause()].sort((a, b) => b.hours - a.hours)[0];
@@ -169,6 +234,21 @@ export class DowntimeTrackingPage {
     ];
   });
 
+  /** api mode: lines from GET /api/maintenance-status */
+  private statusInsights(): string[] {
+    const rows = this.assetStatus();
+    if (!rows.length) return [];
+    const busy = rows.filter((r) => r.inMaintenance);
+    const openWo = rows.reduce((n, r) => n + r.openWorkOrders.length, 0);
+    const nextPm = rows.filter((r) => r.nextPmDue).sort((a, b) => a.nextPmDue!.localeCompare(b.nextPmDue!))[0];
+    return [
+      busy.length
+        ? `In maintenance now: ${busy.slice(0, 3).map((r) => `${r.assetId} (${r.inMaintenanceBecause ?? 'open work'})`).join(', ')}${busy.length > 3 ? ` and ${busy.length - 3} more` : ''}.`
+        : 'None of these assets is in maintenance right now.',
+      `${openWo} open work order${openWo === 1 ? '' : 's'} on these assets${nextPm ? `; next PM due ${new Date(nextPm.nextPmDue!).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} (${nextPm.assetId})` : ''}.`
+    ];
+  }
+
   /** Duration preview in the Log Downtime drawer */
   get logDuration(): number | null {
     if (!this.log.start || !this.log.end) return null;
@@ -177,7 +257,36 @@ export class DowntimeTrackingPage {
   }
 
   duration(e: DowntimeEvent): number {
-    return hoursBetween(e.start, e.end);
+    if (!this.live) return hoursBetween(e.start, e.end);
+    return Math.max(0, hoursBetween(e.start, e.end || localStamp(new Date())));
+  }
+
+  constructor() {
+    if (!this.live) return;
+    const store = this.downtimeStore;
+    store.load(true);
+    effect(() => this.events.set(store.items().filter((d) => d.downtimeStart).map((d) => this.fromApi(d))));
+    effect(() => {
+      const ids = [...new Set(this.events().map((e) => e.assetId ?? '').filter(Boolean))].sort();
+      const key = ids.join(',');
+      if (key === this.statusKey) return;
+      this.statusKey = key;
+      if (!ids.length) return this.assetStatus.set([]);
+      this.records.status(ids).subscribe({ next: (rows) => this.assetStatus.set(rows), error: () => this.assetStatus.set([]) });
+    });
+  }
+
+  private fromApi(d: DowntimeRecordDto): DowntimeEvent {
+    return {
+      id: d.id.slice(-6).toUpperCase(),
+      apiId: d.id,
+      assetId: d.assetId,
+      asset: d.assetName || d.assetId,
+      start: localStamp(d.downtimeStart!),
+      end: d.downtimeEnd ? localStamp(d.downtimeEnd) : '',
+      cause: d.reasonForDowntime || 'Other',
+      status: d.downtimeEnd ? 'Closed' : 'Open'
+    };
   }
 
   hours(value: number): string {
@@ -204,13 +313,41 @@ export class DowntimeTrackingPage {
   saveLog(): void {
     const f = this.log;
     const errors: Partial<Record<keyof LogForm, string>> = {};
-    if (!f.asset) errors.asset = 'Select an asset';
+    if (this.live && !f.assetId?.trim()) errors.asset = 'Enter the asset ID';
+    else if (!f.asset) errors.asset = 'Select an asset';
     if (!f.start) errors.start = 'Enter the start time';
     if (!f.end) errors.end = 'Enter the end time';
     else if (f.start && hoursBetween(f.start, f.end) <= 0) errors.end = 'End time must be after the start time';
     if (!f.cause) errors.cause = 'Select a cause';
     this.logErrors = errors;
     if (Object.keys(errors).length) return;
+    if (this.live) {
+      // POST /api/downtime-tracking (AssetId is required by the server)
+      if (this.saving()) return;
+      const h = hoursBetween(f.start, f.end);
+      this.saving.set(true);
+      this.downtimeStore.save({
+        assetId: f.assetId!.trim(),
+        assetName: f.asset.trim() || f.assetId!.trim(),
+        downtimeStart: new Date(f.start).toISOString(),
+        downtimeEnd: new Date(f.end).toISOString(),
+        totalDowntime: `${Math.floor(h)}h ${pad(Math.round((h % 1) * 60))}m`,
+        reasonForDowntime: f.cause,
+        impactLevel: null,
+        status: 'Closed'
+      }).subscribe({
+        next: () => {
+          this.saving.set(false);
+          this.logOpen.set(false);
+          this.toast.show(`Downtime logged for ${f.assetId} (${num(h, 2)} h)`);
+        },
+        error: (e) => {
+          this.saving.set(false);
+          this.toast.show(apiErrorMessage(e));
+        }
+      });
+      return;
+    }
     const id = nextId(this.events().map((e) => e.id), 'DT-', 5);
     this.events.update((list) => [...list, { id, ...f, status: 'Closed' }]);
     this.logOpen.set(false);

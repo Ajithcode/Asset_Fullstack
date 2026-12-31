@@ -150,6 +150,10 @@
           </div>
         </div>
       </div>
+      @if (live) {
+        <mnt-record-table title="Asset Cost Tracking" addLabel="Record Work Order Cost" [icon]="I.Coins" [store]="costStore" [fields]="costFields"
+          [assetId]="wo.header.asset" [defaults]="costDefaults()" />
+      }
     }
 
     @case ('Overview') {

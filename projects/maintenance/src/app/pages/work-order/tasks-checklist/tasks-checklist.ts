@@ -1,6 +1,11 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { forkJoin } from 'rxjs';
+import { isMockMode } from 'shared-ui';
+import { ApiAssets } from '../../../shared/api-assets';
+import { apiErrorMessage } from '../../../shared/maintenance-api';
+import { MaintenanceTaskApi, assetTypeOf, taskFromApi, taskToApi } from './tasks-checklist.api';
 import {
   Activity, AirVent, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, Circle, CircleCheck,
   CirclePause, CirclePlay, ClipboardCheck, ClipboardList, Clock, Cog, Coins, Disc3, Download, EllipsisVertical, Fan, FileText, Flag, Funnel,
@@ -33,6 +38,11 @@ interface TaskForm {
   priority: Priority;
   assignee: string;
   status: TaskStatus;
+  /** Api mode: asset tag, checklist steps / safety procedures (one per line) and tools (comma separated). */
+  assetId: string;
+  steps: string;
+  tools: string;
+  safety: string;
 }
 
 interface ItemForm {
@@ -44,8 +54,10 @@ interface ItemForm {
 }
 
 const EMPTY_TASK: TaskForm = {
-  name: '', description: '', type: '', assetType: '', asset: '', minutes: null, frequency: 'Monthly', priority: 'Medium', assignee: 'Rohan Desai', status: 'Open'
+  name: '', description: '', type: '', assetType: '', asset: '', minutes: null, frequency: 'Monthly', priority: 'Medium', assignee: 'Rohan Desai', status: 'Open',
+  assetId: '', steps: '', tools: '', safety: ''
 };
+const lines = (s: string): string[] => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 const EMPTY_ITEM: ItemForm = { title: '', instruction: '', required: true, status: 'Pending', notes: '' };
 
 const ASSET_ICONS: Record<AssetType, LucideIconData> = {
@@ -66,6 +78,11 @@ const STATUS_ICONS: Record<TaskStatus, LucideIconData> = {
 export class TasksChecklistPage {
   private readonly toast = inject(Toast);
   readonly wo = inject(WorkOrderStore);
+  /** Api mode: the task library is the Maintenance service's /api/maintenance-tasks; the work-order checklist view stays local. */
+  readonly apiMode = !isMockMode();
+  private readonly store = inject(MaintenanceTaskApi).store;
+  private readonly assets = inject(ApiAssets);
+  readonly saving = signal(false);
 
   readonly view = signal<View>(inject(ActivatedRoute).snapshot.queryParamMap.get('view') === 'checklist' ? 'wo' : 'library');
 
@@ -82,7 +99,7 @@ export class TasksChecklistPage {
   readonly pageSize = signal(10);
   readonly page = signal(1);
   readonly checked = signal<Set<string>>(new Set());
-  readonly selectedId = signal<string | null>('TSK-01024');
+  readonly selectedId = signal<string | null>(this.apiMode ? null : 'TSK-01024');
   readonly panelOpen = signal(true);
   readonly panelWide = signal(false);
   readonly detailTab = signal<DetailTab>('Details');
@@ -104,8 +121,10 @@ export class TasksChecklistPage {
 
   readonly assetOptions = computed(() => {
     const t = this.fAssetType() as AssetType | '';
+    if (this.apiMode) return [...new Set(this.tasks().filter((r) => !t || r.assetType === t).map((r) => r.asset))].sort();
     return t ? ASSETS_BY_TYPE[t] : ASSET_TYPES.flatMap((a) => ASSETS_BY_TYPE[a]);
   });
+  readonly assetPicker = this.assets.items;
 
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -192,7 +211,8 @@ export class TasksChecklistPage {
   readonly templates = CHECKLIST_TEMPLATES;
   readonly meta = WO_ASSET_META;
   readonly woCount = WO_COUNT;
-  readonly detailTabs: DetailTab[] = ['Details', 'Checklist', 'Assignment', 'Resources', 'History'];
+  // Api mode: no assignee / priority / due date on the record, so the Assignment tab is mock-only
+  readonly detailTabs: DetailTab[] = this.apiMode ? ['Details', 'Checklist', 'Resources', 'History'] : ['Details', 'Checklist', 'Assignment', 'Resources', 'History'];
   readonly itemStatuses: ChecklistStatus[] = ['Pending', 'In Progress', 'Completed'];
   readonly woTabs: { label: string; icon: LucideIconData; route?: string }[] = [
     { label: 'Overview', icon: LayoutGrid },
@@ -211,11 +231,42 @@ export class TasksChecklistPage {
   readonly inr = inr;
   readonly pct = pct;
   readonly initials = initials;
-  assetIcon = (t: AssetType) => ASSET_ICONS[t];
+  assetIcon = (t: AssetType) => ASSET_ICONS[t] ?? ClipboardList;
   assetTone = (t: AssetType) => ASSET_TONES[t] ?? '';
   statusIcon = (s: TaskStatus) => STATUS_ICONS[s];
   statusTone = (s: TaskStatus) => STATUS_TONE[s];
-  typePill = (t: MaintType) => TYPE_PILL[t];
+  typePill = (t: MaintType) => TYPE_PILL[t] ?? 'grey';
+
+  constructor() {
+    if (!this.apiMode) return;
+    this.store.load();
+    this.assets.ensureLoaded();
+    effect(() => {
+      const rows = this.store.items().map(taskFromApi);
+      this.tasks.set(rows);
+      const sel = this.selectedId();
+      if (!sel || !rows.some((r) => r.id === sel)) this.selectedId.set(rows[0]?.id ?? null);
+    });
+    effect(() => {
+      const err = this.store.error();
+      if (err) this.toast.show(err);
+    });
+  }
+
+  /** Api mode: POST / PUT the full task, then run `done`. */
+  private persist(t: MaintTask, done: () => void): void {
+    this.saving.set(true);
+    this.store.save(taskToApi(t)).subscribe({
+      next: () => {
+        this.saving.set(false);
+        done();
+      },
+      error: (e) => {
+        this.saving.set(false);
+        this.toast.show(apiErrorMessage(e));
+      }
+    });
+  }
   itemTone = (s: ChecklistStatus) => (s === 'Completed' ? 'green' : s === 'In Progress' ? 'blue' : 'grey');
 
   readonly anyMenuOpen = computed(() => !!(this.headMenu() || this.rowMenu() || this.showFilterMenu() || this.woMenu() || this.statusMenu() !== null));
@@ -294,6 +345,11 @@ export class TasksChecklistPage {
   }
 
   setTaskStatus(t: MaintTask, status: TaskStatus): void {
+    if (this.apiMode) {
+      this.rowMenu.set(null);
+      if (status !== t.status) this.persist({ ...t, status }, () => this.toast.show(`${t.id} marked ${status}`));
+      return;
+    }
     this.patchTask(t.id, { status, checklist: status === 'Completed' ? t.checklist.map((c) => ({ ...c, done: true })) : t.checklist }, `Status set to ${status}`);
     this.rowMenu.set(null);
     this.toast.show(`${t.id} marked ${status}`);
@@ -313,6 +369,15 @@ export class TasksChecklistPage {
   }
 
   duplicate(t: MaintTask): void {
+    if (this.apiMode) {
+      this.rowMenu.set(null);
+      this.headMenu.set(null);
+      this.persist({ ...t, apiId: undefined, name: `${t.name} (Copy)`, status: 'Open' }, () => {
+        this.page.set(1);
+        this.toast.show(`Task created from ${t.id}`);
+      });
+      return;
+    }
     const id = nextId(this.tasks().map((r) => r.id), 'TSK-', 5);
     const copy: MaintTask = { ...t, id, name: `${t.name} (Copy)`, status: 'Open', checklist: t.checklist.map((c) => ({ ...c, done: false })), history: [{ label: `Duplicated from ${t.id}`, time: dateTimeLabel() }] };
     this.tasks.update((rows) => [copy, ...rows]);
@@ -324,6 +389,20 @@ export class TasksChecklistPage {
   }
 
   deleteTask(t: MaintTask): void {
+    if (this.apiMode && t.apiId) {
+      this.rowMenu.set(null);
+      if (!confirm(`Delete ${t.id} (${t.name})?`)) return;
+      this.store.remove(t.apiId).subscribe({
+        next: () => {
+          const next = new Set(this.checked());
+          next.delete(t.id);
+          this.checked.set(next);
+          this.toast.show(`${t.id} deleted`);
+        },
+        error: (e) => this.toast.show(apiErrorMessage(e))
+      });
+      return;
+    }
     this.tasks.update((rows) => rows.filter((r) => r.id !== t.id));
     const next = new Set(this.checked());
     next.delete(t.id);
@@ -342,7 +421,8 @@ export class TasksChecklistPage {
   }
 
   openEdit(t: MaintTask): void {
-    this.taskForm = { name: t.name, description: t.description, type: t.type, assetType: t.assetType, asset: t.asset, minutes: t.minutes, frequency: t.frequency, priority: t.priority, assignee: t.assignee, status: t.status };
+    this.taskForm = { name: t.name, description: t.description, type: t.type, assetType: t.assetType, asset: t.asset, minutes: t.minutes, frequency: t.frequency, priority: t.priority, assignee: t.assignee, status: t.status,
+      assetId: t.assetId ?? '', steps: t.checklist.map((c) => c.text).join('\n'), tools: t.tools === '—' ? '' : t.tools, safety: (t.safety ?? []).join('\n') };
     this.editingTaskId = t.id;
     this.taskSubmitted = false;
     this.rowMenu.set(null);
@@ -353,8 +433,16 @@ export class TasksChecklistPage {
     return this.taskForm.assetType ? ASSETS_BY_TYPE[this.taskForm.assetType] : [];
   }
 
+  /** Api mode: picking an asset tag fills the asset name from the register. */
+  onTaskAsset(tag: string): void {
+    const a = this.assets.find(tag);
+    if (a) this.taskForm.asset = a.name;
+  }
+
   taskInvalid(): boolean {
     const f = this.taskForm;
+    // Api mode: the service requires AssetId + AssetName; type / asset type are not stored
+    if (this.apiMode) return !f.name.trim() || !f.assetId.trim() || !f.asset.trim() || !f.minutes || f.minutes <= 0;
     return !f.name.trim() || !f.type || !f.assetType || !f.asset || !f.minutes || f.minutes <= 0;
   }
 
@@ -369,6 +457,21 @@ export class TasksChecklistPage {
     this.taskSubmitted = true;
     if (this.taskInvalid()) return;
     const f = this.taskForm;
+    if (this.apiMode) {
+      const prev = this.editingTaskId ? this.tasks().find((r) => r.id === this.editingTaskId) : undefined;
+      const task: MaintTask = {
+        ...(prev ?? taskFromApi({ id: '', assetId: '', assetName: '' })),
+        name: f.name.trim(), description: f.description.trim(), assetId: f.assetId.trim(), asset: f.asset.trim(),
+        assetType: assetTypeOf(f.asset), minutes: Number(f.minutes), status: f.status, tools: f.tools.trim() || '—',
+        checklist: lines(f.steps).map((text) => ({ text, done: false })), safety: lines(f.safety)
+      };
+      this.persist(task, () => {
+        this.toast.show(prev ? `${prev.id} updated` : 'Task created');
+        if (!prev) this.page.set(1);
+        this.taskDrawer.set(null);
+      });
+      return;
+    }
     const fields = {
       name: f.name.trim(), description: f.description.trim(), details: f.description.trim(), type: f.type as MaintType, assetType: f.assetType as AssetType,
       asset: f.asset, minutes: Number(f.minutes), frequency: f.frequency, priority: f.priority, assignee: f.assignee, status: f.status
@@ -410,6 +513,10 @@ export class TasksChecklistPage {
     file.text().then((text) => {
       const lines = text.split(/\r?\n/).filter((l) => l.trim());
       if (lines.length && /name/i.test(lines[0])) lines.shift();
+      if (this.apiMode) {
+        this.importToApi(lines, input);
+        return;
+      }
       const ids = this.tasks().map((t) => t.id);
       const added: MaintTask[] = [];
       for (const line of lines) {
@@ -429,6 +536,41 @@ export class TasksChecklistPage {
       this.page.set(1);
       this.toast.show(added.length ? `${added.length} task(s) imported` : 'No valid rows found in the file');
       input.value = '';
+    });
+  }
+
+  /** Api mode import: the Asset column must be a registered asset tag (or exact name); other rows are skipped. */
+  private importToApi(rows: string[], input: HTMLInputElement): void {
+    const blank = taskFromApi({ id: '', assetId: '', assetName: '' });
+    const tasks: MaintTask[] = [];
+    let skipped = 0;
+    for (const line of rows) {
+      const [name, description = '', , , asset = '', minutes, status] = splitCsv(line);
+      const a = this.assets.find(asset) ?? this.assets.items().find((x) => x.name.toLowerCase() === asset.trim().toLowerCase());
+      if (!name || !a) {
+        skipped++;
+        continue;
+      }
+      const st = (TASK_STATUSES.includes(status as TaskStatus) ? status : 'Open') as TaskStatus;
+      tasks.push({ ...blank, name, description, assetId: a.tag, asset: a.name, minutes: Number(minutes) || 30, status: st });
+    }
+    input.value = '';
+    if (!tasks.length) {
+      this.toast.show(skipped ? `No rows imported: ${skipped} row(s) without a name or a registered asset` : 'No valid rows found in the file');
+      return;
+    }
+    this.saving.set(true);
+    forkJoin(tasks.map((t) => this.store.save(taskToApi(t)))).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.page.set(1);
+        this.toast.show(`${tasks.length} task(s) imported${skipped ? `, ${skipped} skipped` : ''}`);
+      },
+      error: (e) => {
+        this.saving.set(false);
+        this.store.load(true);
+        this.toast.show(apiErrorMessage(e));
+      }
     });
   }
 

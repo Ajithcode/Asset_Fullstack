@@ -41,9 +41,9 @@
             <tr><th class="chk"></th><th>Asset</th><th>Meter Name</th><th>Type</th><th class="num">Last Reading</th><th>Status</th></tr>
           </thead>
           <tbody>
-            @for (m of filtered(); track m.asset) {
-              <tr class="clickable" [class.selected]="m.asset === selectedAsset()" (click)="select(m)">
-                <td class="chk"><input type="checkbox" [checked]="m.asset === selectedAsset()" [attr.aria-label]="'Select ' + m.asset" (click)="$event.stopPropagation(); select(m)" /></td>
+            @for (m of filtered(); track keyOf(m)) {
+              <tr class="clickable" [class.selected]="keyOf(m) === selectedAsset()" (click)="select(m)">
+                <td class="chk"><input type="checkbox" [checked]="keyOf(m) === selectedAsset()" [attr.aria-label]="'Select ' + m.asset" (click)="$event.stopPropagation(); select(m)" /></td>
                 <td><strong>{{ m.asset }}</strong></td>
                 <td>{{ m.meterName }}</td>
                 <td>{{ m.type }}</td>
@@ -74,12 +74,14 @@
           </dl>
           <div class="side">
             <span class="status status-lg" [class]="'status status-lg status--' + toneOf(m.status)"><lucide-icon [img]="CircleCheck" [size]="18" />{{ m.status }}</span>
-            <div class="used-for">
-              <div class="used-head"><lucide-icon [img]="Wrench" [size]="16" />Used For</div>
-              <ul class="checks">
-                @for (u of m.usedFor; track u) { <li><lucide-icon class="tick" [img]="CircleCheck" [size]="18" />{{ u }}</li> }
-              </ul>
-            </div>
+            @if (m.usedFor.length) {
+              <div class="used-for">
+                <div class="used-head"><lucide-icon [img]="Wrench" [size]="16" />Used For</div>
+                <ul class="checks">
+                  @for (u of m.usedFor; track u) { <li><lucide-icon class="tick" [img]="CircleCheck" [size]="18" />{{ u }}</li> }
+                </ul>
+              </div>
+            }
           </div>
         </div>
         <form class="add-reading" (ngSubmit)="addReading()">
@@ -89,8 +91,8 @@
               [class.invalid]="readingError" [(ngModel)]="readingValue" />
             <span>{{ unit(m) }}</span>
           </div>
-          <input class="control date" type="date" name="readingDate" aria-label="Reading date" [max]="'2026-11-27'" [(ngModel)]="readingDate" />
-          <button type="submit" class="btn btn-primary btn-sm"><lucide-icon [img]="Plus" [size]="16" />Add</button>
+          <input class="control date" type="date" name="readingDate" aria-label="Reading date" [max]="todayIso" [(ngModel)]="readingDate" />
+          <button type="submit" class="btn btn-primary btn-sm" [disabled]="saving()"><lucide-icon [img]="Plus" [size]="16" />Add</button>
           @if (readingError) { <span class="field-error">{{ readingError }}</span> }
         </form>
       } @else {
@@ -173,9 +175,10 @@
       <div class="form-grid">
         <label class="field">
           <span class="field-label">Asset ID <span class="req">*</span></span>
-          <input class="control" name="asset" placeholder="e.g. AST-0058" [class.invalid]="submitted && (!form.asset.trim() || assetTaken)" [(ngModel)]="form.asset" />
+          <input class="control" name="asset" placeholder="e.g. AST-0058" list="meter-asset-tags" [class.invalid]="submitted && (!form.asset.trim() || assetTaken)" [ngModel]="form.asset" (ngModelChange)="onAssetTag($event)" />
+          @if (apiMode) { <datalist id="meter-asset-tags">@for (a of assetOptions(); track a.tag) { <option [value]="a.tag">{{ a.name }}</option> }</datalist> }
           @if (submitted && !form.asset.trim()) { <span class="field-error">Asset ID is required.</span> }
-          @if (submitted && form.asset.trim() && assetTaken) { <span class="field-error">This asset already has a meter in the list.</span> }
+          @if (submitted && form.asset.trim() && assetTaken) { <span class="field-error">{{ apiMode ? 'This asset already has a meter with this name.' : 'This asset already has a meter in the list.' }}</span> }
         </label>
         <label class="field">
           <span class="field-label">Asset Name <span class="req">*</span></span>
@@ -201,6 +204,7 @@
           </div>
           @if (submitted && (form.current === null || form.current < 0)) { <span class="field-error">Enter the current reading.</span> }
         </label>
+        @if (!apiMode) {
         <label class="field">
           <span class="field-label">Expected Daily Usage</span>
           <div class="input-suffix">
@@ -217,11 +221,12 @@
             }
           </div>
         </div>
+        }
       </div>
     </form>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="closeDrawer()">Cancel</button>
-      <button type="submit" form="meterForm" class="btn btn-primary">Save Meter</button>
+      <button type="submit" form="meterForm" class="btn btn-primary" [disabled]="saving()">Save Meter</button>
     </div>
   </aside>
 }

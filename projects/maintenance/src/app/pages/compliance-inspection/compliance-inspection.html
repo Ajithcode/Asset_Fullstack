@@ -53,7 +53,7 @@
           <thead><tr><th>Inspection ID</th><th>Asset / Equipment</th><th>Type</th><th>Due Date</th><th class="center">Status</th></tr></thead>
           <tbody>
             @for (i of upcoming(); track i.id) {
-              <tr class="clickable" [class.selected]="i.id === selected()?.id" (click)="selectedId.set(i.id)" [title]="i.inspector ? 'Inspector: ' + i.inspector : 'No inspector assigned'">
+              <tr class="clickable" [class.selected]="i.id === selected()?.id" (click)="select(i.id)" [title]="i.inspector ? 'Inspector: ' + i.inspector : 'No inspector assigned'">
                 <td class="nowrap">{{ i.id }}</td>
                 <td class="nowrap">{{ i.asset }}</td>
                 <td class="nowrap">{{ i.type }}</td>
@@ -95,8 +95,14 @@
       <mk-card [title]="'Inspection Checklist – ' + selected().asset.split(' – ')[0] + ' (' + selected().code + ')'" [icon]="icons.ClipboardCheck">
         <div card-actions class="inline">
           <span class="muted">{{ passed() }}/{{ selected().checklist.length }} passed</span>
-          <button type="button" class="btn btn-accent-outline btn-sm" (click)="saveChecklist()">Save Checklist</button>
+          <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="saving()" (click)="saveChecklist()">Save Checklist</button>
+          @if (live && selected().apiId) { <button type="button" class="btn btn-outline btn-sm" [disabled]="saving()" (click)="deleteSelected()">Delete</button> }
         </div>
+        @if (assetHistory(); as h) {
+          @if (live && h.assetId === selected().code) {
+            <p class="muted hint">{{ h.total }} inspection{{ h.total === 1 ? '' : 's' }} recorded for {{ h.assetId }}, {{ h.failed }} failed@if (h.last) {; last: {{ h.last }}}.</p>
+          }
+        }
         <div class="checklist">
           <div [class]="'thumb thumb--lg' + (thumbTone[selected().thumb] ? ' thumb--' + thumbTone[selected().thumb] : '')">
             <lucide-icon [img]="thumbIcons[selected().thumb]" [size]="54" />
@@ -179,7 +185,7 @@
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="scheduleOpen.set(false)">Cancel</button>
-      <button type="button" class="btn btn-primary" (click)="saveSchedule()">Schedule</button>
+      <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveSchedule()">Schedule</button>
     </div>
   </aside>
 }
