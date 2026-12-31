@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Calendar, CalendarClock, CalendarDays, ChartColumn, ChartLine, CircleCheck, CircleX, ClipboardList, Download, EllipsisVertical, Eye, FileText,
@@ -11,6 +11,16 @@ import {
   FREQUENCIES, GROUPS, GroupKey, ME, OVERDUE_ITEMS, Report, ReportStatus, ReportType, ReportsTab, STATUSES, TEMPLATES, TREND_LABELS, TYPES, buildReports
 } from './reports.data';
 import { sampleDay } from 'shared-ui';
+import { AcApi, LIVE, seg, withDefaults } from '../../api/ac-api';
+
+type SentReport = Report & { periodApplies: boolean };
+const FILE_TYPES: Record<string, string> = { PDF: 'pdf', Excel: 'xlsx', CSV: 'csv' };
+
+function reportOf(sent: object): Report {
+  const r = withDefaults({ owner: '–', schedule: null, nextDue: null } as unknown as SentReport, sent);
+  // Registers without dates of their own are reported as they stand on the day
+  return { ...r, period: r.periodApplies ? r.period : `As of ${isoDateLabel(r.lastGenerated)}` };
+}
 
 const GROUP_ICONS: Record<GroupKey, LucideIconData> = {
   audit: ClipboardList, compliance: ShieldCheck, certification: Award, permit: TriangleAlert, inspection: UserSearch, capa: Cog,
@@ -48,6 +58,7 @@ interface ScheduleForm {
 })
 export class AcReportsPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
 
   protected readonly crumbs = [AC_CRUMB, { label: 'Reports' }];
   protected readonly icons = {
@@ -61,9 +72,14 @@ export class AcReportsPage {
   protected readonly frequencies = FREQUENCIES;
   protected readonly templates = TEMPLATES;
   protected readonly isoDateLabel = isoDateLabel;
-  protected readonly trendLabels = TREND_LABELS;
+  /** Months of the previewed report that have a rate */
+  private readonly liveTrend = computed(() => (this.selected()?.trend ?? []).filter((t) => t.percent !== null));
+  protected get trendLabels(): string[] {
+    return LIVE ? this.liveLabels() : TREND_LABELS;
+  }
+  private readonly liveLabels = computed(() => this.liveTrend().map((t) => new Date(`${t.month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'short' })));
 
-  protected readonly reports = signal<Report[]>(buildReports());
+  protected readonly reports = signal<Report[]>(LIVE ? [] : buildReports());
 
   protected readonly tabs: { key: ReportsTab; label: string; icon: LucideIconData }[] = [
     { key: 'library', label: 'Report Library', icon: Layers },
@@ -80,12 +96,39 @@ export class AcReportsPage {
   protected readonly page = signal(1);
   protected readonly size = signal(8);
   protected readonly menuId = signal<string | null>(null);
-  protected readonly selectedId = signal('RPT-1001');
+  protected readonly selectedId = signal(LIVE ? '' : 'RPT-1001');
+  /** Whose reports My Reports shows */
+  private readonly me = signal(ME);
+
+  constructor() {
+    if (!LIVE) return;
+    void this.api.read(async () => this.reports.set((await this.api.all<object>('reports')).map(reportOf)));
+    void this.api.read(async () => this.me.set((await this.api.get<{ me: string }>('reports/options')).me));
+    void this.api.read(() => this.loadConfig());
+    effect(() => {
+      if (this.modal() === 'settings') untracked(() => void this.api.read(() => this.loadConfig()));
+    });
+  }
+
+  private async loadConfig(): Promise<void> {
+    this.config.set(await this.api.get('reports/settings'));
+  }
+
+  /** Puts a report the service answered with in the list, a new one on top */
+  private put(sent: object): Report {
+    const row = reportOf(sent);
+    this.reports.update((rows) => (rows.some((r) => r.id === row.id) ? rows.map((r) => (r.id === row.id ? row : r)) : [row, ...rows]));
+    return row;
+  }
+
+  private async saveFile(r: Report, format: string): Promise<void> {
+    await this.api.download(`reports/${seg(r.id)}/download`, `${r.name.replace(/\W+/g, '-')}.${FILE_TYPES[format] ?? 'pdf'}`, { format });
+  }
 
   /** Reports of the current tab before the category / search / status filters */
   protected readonly tabRows = computed(() => {
     const t = this.tab();
-    return this.reports().filter((r) => (t === 'scheduled' ? !!r.schedule : t === 'mine' ? r.owner === ME : true));
+    return this.reports().filter((r) => (t === 'scheduled' ? !!r.schedule : t === 'mine' ? r.owner === this.me() : true));
   });
   protected readonly groupCounts = computed(() => {
     const m = new Map<string, number>();
@@ -117,13 +160,17 @@ export class AcReportsPage {
   /* ----- KPIs ----- */
   protected readonly kpis = computed<Kpi[]>(() => {
     const rows = this.reports();
-    const thisMonth = rows.filter((r) => r.lastGenerated >= sampleDay(-24)).length;
-    const next = rows.map((r) => r.nextDue).filter((d): d is string => !!d).sort()[0];
+    const monthStart = LIVE ? `${todayIso().slice(0, 7)}-01` : sampleDay(-24);
+    const thisMonth = rows.filter((r) => r.lastGenerated >= monthStart).length;
+    const dues = rows.map((r) => r.nextDue).filter((d): d is string => !!d).sort();
+    const next = LIVE ? dues.find((d) => d >= todayIso()) : dues[0];
+    // Live: scheduled reports whose day has passed
+    const overdue = LIVE ? dues.filter((d) => d < todayIso()).length : OVERDUE_ITEMS;
     return [
       { label: 'Total Reports', value: num(rows.length), icon: ClipboardList, tone: 'purple' },
       { label: 'Scheduled Reports', value: num(rows.filter((r) => r.schedule).length), icon: CircleCheck, tone: 'green' },
       { label: 'Generated (This Month)', value: num(thisMonth), icon: FileText, tone: 'purple' },
-      { label: 'Overdue Items', value: num(OVERDUE_ITEMS), icon: TriangleAlert, tone: 'red' },
+      { label: 'Overdue Items', value: num(overdue), icon: TriangleAlert, tone: 'red' },
       { label: 'Next Report Due', value: next ? isoDateLabel(next) : '–', icon: CalendarDays, tone: 'purple' }
     ];
   });
@@ -131,7 +178,12 @@ export class AcReportsPage {
   /* ----- preview ----- */
   protected readonly previewPct = computed(() => {
     const p = this.selected()?.preview;
-    return p ? Math.floor((p.compliant / (p.compliant + p.nonCompliant)) * 100) : 0;
+    return p && p.compliant + p.nonCompliant ? Math.floor((p.compliant / (p.compliant + p.nonCompliant)) * 100) : 0;
+  });
+  /** "–" when nothing could be judged */
+  protected readonly previewText = computed(() => {
+    const p = this.selected()?.preview;
+    return LIVE && p && !(p.compliant + p.nonCompliant) ? '–' : `${this.previewPct()}%`;
   });
   protected readonly previewSlices = computed(() => {
     const p = this.selected()?.preview;
@@ -145,15 +197,15 @@ export class AcReportsPage {
   });
   protected readonly trendSeries = computed(() => {
     const pct = this.previewPct();
-    return [{ name: 'Compliance %', color: '#6d28d9', type: 'line' as const, area: true, values: [-6, -3, -2, -1.5, -0.5, 0].map((d) => Math.max(0, pct + d)) }];
+    return [{ name: 'Compliance %', color: '#6d28d9', type: 'line' as const, area: true, values: LIVE ? this.liveTrend().map((t) => t.percent!) : [-6, -3, -2, -1.5, -0.5, 0].map((d) => Math.max(0, pct + d)) }];
   });
-  protected readonly trendMin = computed(() => Math.max(0, Math.floor((this.previewPct() - 12) / 5) * 5));
+  protected readonly trendMin = computed(() => Math.max(0, Math.floor((Math.min(this.previewPct(), ...(LIVE ? this.liveTrend().map((t) => t.percent!) : [])) - 12) / 5) * 5));
   protected readonly pctFormat = (v: number) => `${v}%`;
 
   /* ----- modals ----- */
   protected readonly modal = signal<'generate' | 'schedule' | 'settings' | 'full' | 'delete' | null>(null);
   protected readonly genForm = signal<GenerateForm>(this.emptyGen());
-  protected readonly schedForm = signal<ScheduleForm>({ id: 'RPT-1001', frequency: 'Weekly', nextDue: sampleDay(7), recipients: 'compliance@asset360.local' });
+  protected readonly schedForm = signal<ScheduleForm>({ id: 'RPT-1001', frequency: 'Weekly', nextDue: sampleDay(7), recipients: LIVE ? '' : 'compliance@asset360.local' });
   protected readonly config = signal({ format: 'PDF', logo: true, emailOnGenerate: true, keep: '12 months' });
   protected readonly deleteId = signal<string | null>(null);
 
@@ -196,12 +248,27 @@ export class AcReportsPage {
       this.toast.show(`${r.name} has no generated file yet – generate it first`);
       return;
     }
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.saveFile(r, this.config().format);
+        return `${r.name} downloaded`;
+      });
+      return;
+    }
     downloadPdf(r.name.replace(/\W+/g, '-'), r.name, this.reportLines(r));
     this.toast.show(`Downloading ${r.name}`);
   }
 
   protected generateNow(r: Report): void {
     this.menuId.set(null);
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.put(await this.api.post<object>(`reports/${seg(r.id)}/generate`));
+        this.selectedId.set(r.id);
+        return `${r.name} generated on ${dateLabel()}`;
+      });
+      return;
+    }
     this.update(r.id, (x) => ({ ...x, status: 'Generated', lastGenerated: todayIso() }));
     this.selectedId.set(r.id);
     this.toast.show(`${r.name} generated on ${dateLabel()}`);
@@ -209,6 +276,13 @@ export class AcReportsPage {
 
   protected unschedule(r: Report): void {
     this.menuId.set(null);
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.put((await this.api.delete(`reports/${seg(r.id)}/schedule`)) as object);
+        return `Schedule removed from ${r.name}`;
+      });
+      return;
+    }
     this.update(r.id, (x) => ({ ...x, schedule: null, nextDue: null, status: x.status === 'Scheduled' ? 'Generated' : x.status }));
     this.toast.show(`Schedule removed from ${r.name}`);
   }
@@ -222,6 +296,16 @@ export class AcReportsPage {
   protected confirmDelete(): void {
     const id = this.deleteId();
     const r = this.reports().find((x) => x.id === id);
+    if (LIVE) {
+      if (!r) return;
+      void this.api.run(async () => {
+        await this.api.delete(`reports/${seg(r.id)}`);
+        this.reports.update((rows) => rows.filter((x) => x.id !== r.id));
+        this.modal.set(null);
+        return `${r.name} deleted`;
+      });
+      return;
+    }
     this.reports.update((rows) => rows.filter((x) => x.id !== id));
     this.modal.set(null);
     if (r) this.toast.show(`${r.name} deleted`);
@@ -251,6 +335,16 @@ export class AcReportsPage {
       this.toast.show('Report name is required');
       return;
     }
+    if (LIVE) {
+      void this.api.run(async () => {
+        const made = this.put(await this.api.post<object>('reports', { ...f, name: f.name.trim() }));
+        this.selectedId.set(made.id);
+        this.setTab('library');
+        this.modal.set(null);
+        return `${made.name} generated`;
+      });
+      return;
+    }
     const max = this.reports().reduce((m, r) => Math.max(m, Number(r.id.replace(/\D/g, '')) || 0), 0);
     const i = this.reports().length;
     const report: Report = {
@@ -271,8 +365,9 @@ export class AcReportsPage {
   protected openSchedule(r?: Report): void {
     this.menuId.set(null);
     const target = r ?? this.selected();
+    if (!target && !this.reports().length) return this.toast.show('Generate a report first');
     this.schedForm.set({
-      id: target?.id ?? this.reports()[0].id, frequency: target?.schedule ?? 'Weekly', nextDue: target?.nextDue ?? sampleDay(7), recipients: 'compliance@asset360.local'
+      id: target?.id ?? this.reports()[0].id, frequency: target?.schedule ?? 'Weekly', nextDue: target?.nextDue ?? sampleDay(7), recipients: LIVE ? target?.recipients ?? '' : 'compliance@asset360.local'
     });
     this.modal.set('schedule');
   }
@@ -287,6 +382,14 @@ export class AcReportsPage {
       this.toast.show('Next run date and recipients are required');
       return;
     }
+    if (LIVE) {
+      void this.api.run(async () => {
+        const saved = this.put(await this.api.put<object>(`reports/${seg(f.id)}/schedule`, f));
+        this.modal.set(null);
+        return `${saved.name}: ${f.frequency.toLowerCase()} schedule from ${isoDateLabel(f.nextDue)} saved`;
+      });
+      return;
+    }
     this.update(f.id, (r) => ({ ...r, schedule: f.frequency, nextDue: f.nextDue, status: r.status === 'Generated' ? 'Scheduled' : r.status }));
     this.modal.set(null);
     const r = this.reports().find((x) => x.id === f.id);
@@ -299,6 +402,14 @@ export class AcReportsPage {
   }
 
   protected saveConfig(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.config.set(await this.api.put('reports/settings', this.config()));
+        this.modal.set(null);
+        return 'Report settings saved';
+      });
+      return;
+    }
     this.modal.set(null);
     this.toast.show('Report settings saved');
   }
@@ -320,11 +431,26 @@ export class AcReportsPage {
   protected exportPreview(): void {
     const r = this.selected();
     if (!r) return;
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.saveFile(r, 'PDF');
+        return `${r.name} exported as PDF`;
+      });
+      return;
+    }
     downloadPdf(r.name.replace(/\W+/g, '-'), r.name, this.reportLines(r));
     this.toast.show(`${r.name} exported as PDF`);
   }
 
   protected exportList(): void {
+    if (LIVE) {
+      const codes = this.filtered().map((r) => r.id);
+      void this.api.run(async () => {
+        await this.api.exportRows('reports/export', 'audit-compliance-reports.csv', codes);
+        return `${codes.length} reports exported`;
+      });
+      return;
+    }
     downloadCsv('audit-compliance-reports', ['Report ID', 'Report Name', 'Category', 'Type', 'Last Generated', 'Status', 'Schedule', 'Next Due', 'Owner'],
       this.filtered().map((r) => [r.id, r.name, this.groupOf(r.group).tag, r.type, isoDateLabel(r.lastGenerated), r.status, r.schedule ?? '', r.nextDue ? isoDateLabel(r.nextDue) : '', r.owner]));
     this.toast.show(`${this.filtered().length} reports exported`);

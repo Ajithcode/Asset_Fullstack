@@ -214,7 +214,7 @@
                   <h3 class="cp-box-title">Corrective Actions ({{ r.capas.length }})</h3>
                   <ul class="cp-list">
                     @for (c of r.capas; track c) {
-                      <li><lucide-icon [img]="icons.FilePen" [size]="16" /><span class="grow"><strong>{{ c }}</strong><span class="cell-sub">Raised from {{ r.id }} findings</span></span><cp-status value="In Progress" /></li>
+                      <li><lucide-icon [img]="icons.FilePen" [size]="16" /><span class="grow"><strong>{{ c }}</strong><span class="cell-sub">Raised from {{ r.id }} findings</span></span><cp-status [value]="capaStatus(c)" /></li>
                     } @empty { <li class="muted">No corrective action required.</li> }
                   </ul>
                   <div class="cp-actions"><button type="button" class="btn btn-outline btn-sm" (click)="raiseCapa(r)"><lucide-icon [img]="icons.Plus" [size]="16" />Raise Corrective Action</button></div>

@@ -8,6 +8,8 @@ export const VERIFY_STATUSES: VerifyStatus[] = ['Verified', 'Variance', 'Not Fou
 export interface Evidence {
   name: string;
   kind: 'tag' | 'asset' | 'photo';
+  /** Where the photo is stored (live data) */
+  url?: string;
 }
 
 export interface VerifyAsset {

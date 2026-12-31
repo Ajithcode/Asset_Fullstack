@@ -175,7 +175,7 @@
                 <div class="box">
                   <h3 class="box-title">Certificate Document</h3>
                   <div class="doc-wrap">
-                    <button type="button" class="cert-thumb" aria-label="View certificate" (click)="modal.set('view')">
+                    <button type="button" class="cert-thumb" aria-label="View certificate" (click)="viewCert(c)">
                       <ac-cm1-logo [spec]="issuerLogo(c.issuer)" [size]="30" />
                       <b>{{ c.name }}</b>
                       <small>CERTIFICATE</small>
@@ -183,7 +183,7 @@
                       <span class="ct-foot"><em>Signature</em><span class="qr"></span></span>
                     </button>
                     <div class="doc-actions">
-                      <button type="button" class="btn btn-sm btn-outline" (click)="modal.set('view')"><lucide-icon [img]="icons.Eye" [size]="16" />View</button>
+                      <button type="button" class="btn btn-sm btn-outline" (click)="viewCert(c)"><lucide-icon [img]="icons.Eye" [size]="16" />View</button>
                       <button type="button" class="btn btn-sm btn-outline" (click)="downloadCert(c)"><lucide-icon [img]="icons.Download" [size]="16" />Download</button>
                       <button type="button" class="btn btn-sm btn-outline" (click)="replaceFile.click()"><lucide-icon [img]="icons.Replace" [size]="16" />Replace</button>
                       <input #replaceFile type="file" accept=".pdf,.png,.jpg" hidden (change)="replaceDoc(c, replaceFile)" />
@@ -230,14 +230,14 @@
               <div class="sec-head">
                 <h3>Documents</h3>
                 <button type="button" class="btn btn-sm btn-accent-outline" (click)="docFile.click()"><lucide-icon [img]="icons.Replace" [size]="14" />Upload / Replace</button>
-                <input #docFile type="file" hidden (change)="replaceDoc(c, docFile)" />
+                <input #docFile type="file" hidden (change)="uploadDoc(c, docFile)" />
               </div>
               <ul class="doc-list">
                 @for (d of documentList(); track $index) {
                   <li>
                     <lucide-icon [img]="icons.FileText" [size]="20" />
                     <span class="grow"><strong>{{ d.name }}</strong><span class="cell-sub">Uploaded {{ d.updated }}</span></span>
-                    <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadCert(c)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                    <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadCert(c, d.url)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
                   </li>
                 } @empty {
                   <li class="muted">No documents uploaded.</li>

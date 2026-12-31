@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Boxes, Calendar, CalendarDays, Check, CircleCheck, CircleX, ClipboardCheck, Download, EllipsisVertical, ExternalLink, FileText, Import, Info,
@@ -9,13 +9,36 @@ import {
   CheckSet, Cm1Kpi, Cm1Kpis, Cm1Logo, Cm1Modal, Cm1Pager, Cm1Status, Cm1Tab, Cm1Tabs, addMonthsIso, cmCrumbs, isoLabel, pageRows
 } from '../cm1-common';
 import {
-  AUTHORITIES, Authority, AuthorityForm, AuthorityStatus, CATEGORIES, COUNTRIES, ContactForm, EMPTY_AUTHORITY, FREQUENCIES, Obligation,
+  AUTHORITIES, Authority, AuthorityForm, AuthorityStatus, CATEGORIES, COUNTRIES, ContactForm, EMPTY_AUTHORITY, FREQUENCIES, LinkedAsset, Obligation,
   ObligationStatus, STATUSES, TODAY_ISO, buildObligations, linkedAssetsOf
 } from './regulatory-authority.data';
+import { AcApi, ImportResult, LIVE, distinct, fill, importNote, withDefaults } from '../../../api/ac-api';
+
+const API = 'compliance-management/authorities';
+/** Linked assets shown at once; the count beside them gives the full total */
+const MAX_ASSETS = 200;
+
+/** What the service answers after a change to an authority */
+interface AuthorityDetail {
+  authority: Authority;
+  obligations: Obligation[];
+}
 
 type MainTab = 'authority' | 'regulations' | 'obligations' | 'calendar';
 type DetailTab = 'overview' | 'regulations' | 'obligations' | 'assets';
 type ModalKind = 'authority' | 'contact' | 'settings' | 'regulation' | null;
+
+function toAuthority(row: Authority): Authority {
+  const a = withDefaults({ country: '', website: '', description: '' }, row) as Authority;
+  return {
+    ...a, logo: { icon: Landmark, tone: 'purple' }, website: a.website.replace(/^https?:\/\//i, ''),
+    contacts: a.contacts.map((c) => withDefaults({ phone: '–' }, c) as typeof c)
+  };
+}
+
+function toObligation(row: Obligation): Obligation {
+  return withDefaults({ regulation: '–', owner: '–', nextDue: '' }, row) as Obligation;
+}
 
 @Component({
   selector: 'ac-regulatory-authority',
@@ -26,6 +49,7 @@ type ModalKind = 'authority' | 'contact' | 'settings' | 'regulation' | null;
 })
 export class RegulatoryAuthorityPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
 
   protected readonly crumbs = cmCrumbs('Regulatory Authority');
   protected readonly icons = {
@@ -51,6 +75,7 @@ export class RegulatoryAuthorityPage {
   /** Status changes made on obligations (id → status) */
   private readonly obligationPatch = signal<Record<string, ObligationStatus>>({});
   protected readonly obligations = computed<Obligation[]>(() => {
+    if (LIVE) return this.liveObligations();
     const patch = this.obligationPatch();
     return this.authorities().flatMap((a) => buildObligations(a)).map((o) => (patch[o.id] ? { ...o, status: patch[o.id]! } : o));
   });
@@ -91,7 +116,7 @@ export class RegulatoryAuthorityPage {
     const codes = new Set(this.scoped().map((a) => a.code));
     return this.obligations()
       .filter((o) => codes.has(o.authority) && (!q || `${o.id} ${o.title} ${o.regulation} ${o.authority} ${o.owner}`.toLowerCase().includes(q)))
-      .sort((x, y) => this.rank(x.status) - this.rank(y.status) || x.nextDue.localeCompare(y.nextDue));
+      .sort((x, y) => this.rank(x.status) - this.rank(y.status) || (x.nextDue || '9999').localeCompare(y.nextDue || '9999'));
   });
   protected readonly pagedObligations = computed(() => pageRows(this.obligationRows(), this.page(), this.size()));
 
@@ -146,6 +171,7 @@ export class RegulatoryAuthorityPage {
   });
   protected readonly selectedAssets = computed(() => {
     const a = this.selected();
+    if (LIVE) return this.liveAssets().key === a?.key ? this.liveAssets().rows : [];
     return a ? linkedAssetsOf(a) : [];
   });
 
@@ -157,6 +183,45 @@ export class RegulatoryAuthorityPage {
   protected contact: ContactForm = { dept: '', email: '', phone: '' };
   protected regulation = { name: '', ref: '', frequency: 'Annual' };
   protected settingsForm = { ...this.settings() };
+
+  /* ----- live data ----- */
+  private readonly liveObligations = signal<Obligation[]>([]);
+  private readonly liveAssets = signal<{ key?: string; rows: LinkedAsset[] }>({ rows: [] });
+  private readonly selectedKey = computed(() => this.selected()?.key);
+
+  constructor() {
+    if (!LIVE) return;
+    void this.api.read(() => this.reload());
+    effect(() => {
+      const key = this.selectedKey();
+      if (key) untracked(() => void this.api.read(() => this.loadAssets(key)));
+    });
+  }
+
+  private async reload(): Promise<void> {
+    const [settings, authorities, obligations] = await Promise.all([
+      this.api.get<{ showInactive: boolean; reminderDays: number; emailDigest: boolean }>(`${API}/settings`),
+      this.api.all<Authority>(API, { all: true }), this.api.all<Obligation>(`${API}/obligations`, { all: true })
+    ]);
+    const rows = authorities.map(toAuthority);
+    fill(COUNTRIES, [...COUNTRIES, ...distinct(rows.map((a) => a.country)).filter((c) => !COUNTRIES.includes(c))]);
+    this.settings.set(settings);
+    this.authorities.set(rows);
+    this.liveObligations.set(obligations.map(toObligation));
+  }
+
+  private async loadAssets(key: string): Promise<void> {
+    const rows = await this.api.get<LinkedAsset[]>(`${API}/${key}/assets`);
+    if (this.selectedKey() === key) this.liveAssets.set({ key, rows: rows.slice(0, MAX_ASSETS).map((x) => withDefaults({ name: '–', site: '–', status: '–' }, x) as LinkedAsset) });
+  }
+
+  /** Shows the authority as the service has it after a change; a new one comes first. */
+  private apply(detail: AuthorityDetail): Authority {
+    const saved = toAuthority(detail.authority);
+    this.authorities.update((list) => (list.some((a) => a.key === saved.key) ? list.map((a) => (a.key === saved.key ? saved : a)) : [saved, ...list]));
+    this.liveObligations.update((list) => [...list.filter((o) => o.authorityKey !== saved.key), ...detail.obligations.map(toObligation)]);
+    return saved;
+  }
 
   protected setFilter(sig: { set: (v: string) => void }, value: string): void {
     sig.set(value);
@@ -194,6 +259,15 @@ export class RegulatoryAuthorityPage {
   }
 
   protected setStatus(a: Authority, status: AuthorityStatus): void {
+    if (LIVE) {
+      this.menuCode.set(null);
+      this.headMenu.set(false);
+      void this.api.run(async () => {
+        this.apply(await this.api.put<AuthorityDetail>(`${API}/${a.key}/status`, { status }));
+        return `${a.code} marked ${status}`;
+      });
+      return;
+    }
     this.patch(a.code, { status });
     this.menuCode.set(null);
     this.headMenu.set(false);
@@ -201,6 +275,20 @@ export class RegulatoryAuthorityPage {
   }
 
   protected remove(a: Authority): void {
+    if (LIVE) {
+      this.menuCode.set(null);
+      this.headMenu.set(false);
+      if (!confirm(`Delete ${a.code} – ${a.name}?`)) return;
+      void this.api.run(async () => {
+        await this.api.delete(`${API}/${a.key}`);
+        this.authorities.update((list) => list.filter((x) => x.key !== a.key));
+        this.liveObligations.update((list) => list.filter((o) => o.authorityKey !== a.key));
+        this.checked.set(this.checked().toggle(a.code, false));
+        if (this.selectedCode() === a.code) this.selectedCode.set(this.authorities()[0]?.code ?? '');
+        return `${a.code} removed`;
+      });
+      return;
+    }
     this.authorities.update((list) => list.filter((x) => x.code !== a.code));
     this.checked.set(this.checked().toggle(a.code, false));
     if (this.selectedCode() === a.code) this.selectedCode.set(this.authorities()[0]?.code ?? '');
@@ -210,6 +298,14 @@ export class RegulatoryAuthorityPage {
   }
 
   protected setObligation(o: Obligation, status: ObligationStatus): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        const saved = toObligation(await this.api.put<Obligation>(`${API}/${o.authorityKey}/obligations/${o.number}/status`, { status }));
+        this.liveObligations.update((list) => list.map((x) => (x.id === o.id ? saved : x)));
+        return `${o.id} marked ${saved.status}`;
+      });
+      return;
+    }
     this.obligationPatch.update((p) => ({ ...p, [o.id]: status }));
     this.toast.show(`${o.id} marked ${status}`);
   }
@@ -247,6 +343,22 @@ export class RegulatoryAuthorityPage {
     if (!f.code.trim() || !f.name.trim() || !f.category || this.codeTaken()) return;
     const code = f.code.trim().toUpperCase();
     const editing = this.editingCode();
+    if (LIVE) {
+      const key = this.authorities().find((a) => a.code === editing)?.key;
+      void this.api.run(async () => {
+        const saved = this.apply(editing ? await this.api.put<AuthorityDetail>(`${API}/${key}`, f) : await this.api.post<AuthorityDetail>(API, f));
+        this.selectedCode.set(saved.code);
+        if (!editing) {
+          this.detailTab.set('overview');
+          this.page.set(1);
+        } else if (saved.code !== editing) {
+          this.checked.set(this.checked().toggle(editing, false));
+        }
+        this.modal.set(null);
+        return `${saved.code} ${editing ? 'updated' : 'added'}`;
+      });
+      return;
+    }
     if (editing) {
       this.authorities.update((list) => list.map((a) => (a.code === editing ? {
         ...a, code, name: f.name.trim(), country: f.country, category: f.category, status: f.status, website: f.website.trim(), description: f.description.trim()
@@ -279,6 +391,14 @@ export class RegulatoryAuthorityPage {
     const a = this.selected();
     const c = this.contact;
     if (!a || !c.dept.trim() || !c.email.trim()) return;
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.apply(await this.api.post<AuthorityDetail>(`${API}/${a.key}/contacts`, c));
+        this.modal.set(null);
+        return `Contact added to ${a.code}`;
+      });
+      return;
+    }
     this.patch(a.code, { contacts: [...a.contacts, { dept: c.dept.trim(), email: c.email.trim(), phone: c.phone.trim() || '–' }] });
     this.modal.set(null);
     this.toast.show(`Contact added to ${a.code}`);
@@ -286,7 +406,7 @@ export class RegulatoryAuthorityPage {
 
   protected openRegulation(): void {
     const a = this.selected();
-    this.regulation = { name: '', ref: a ? nextId(a.regulations.map((r) => r.ref), `${a.code}-REG-`, 3) : '', frequency: 'Annual' };
+    this.regulation = { name: '', ref: a && !LIVE ? nextId(a.regulations.map((r) => r.ref), `${a.code}-REG-`, 3) : '', frequency: 'Annual' };
     this.submitted.set(false);
     this.modal.set('regulation');
   }
@@ -296,17 +416,43 @@ export class RegulatoryAuthorityPage {
     const a = this.selected();
     const r = this.regulation;
     if (!a || !r.name.trim() || !r.ref.trim()) return;
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.apply(await this.api.post<AuthorityDetail>(`${API}/${a.key}/regulations`, r));
+        this.modal.set(null);
+        return `${r.ref.trim()} mapped to ${a.code}`;
+      });
+      return;
+    }
     this.patch(a.code, { regulations: [...a.regulations, { name: r.name.trim(), ref: r.ref.trim(), frequency: r.frequency }] });
     this.modal.set(null);
     this.toast.show(`${r.ref.trim()} mapped to ${a.code}`);
   }
 
   protected openSettings(): void {
+    if (LIVE) {
+      void this.api.read(async () => {
+        this.settings.set(await this.api.get(`${API}/settings`));
+        this.settingsForm = { ...this.settings() };
+        this.modal.set('settings');
+      });
+      return;
+    }
     this.settingsForm = { ...this.settings() };
     this.modal.set('settings');
   }
 
   protected saveSettings(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.put(`${API}/settings`, this.settingsForm);
+        this.page.set(1);
+        this.modal.set(null);
+        await this.api.read(() => this.reload());
+        return 'Settings saved';
+      });
+      return;
+    }
     this.settings.set({ ...this.settingsForm });
     this.page.set(1);
     this.modal.set(null);
@@ -315,11 +461,28 @@ export class RegulatoryAuthorityPage {
 
   protected onImport(input: HTMLInputElement): void {
     const file = input.files?.[0];
+    if (LIVE) {
+      input.value = '';
+      if (!file) return;
+      void this.api.run(async () => {
+        const r = await this.api.sendFile<ImportResult>(`${API}/import`, file);
+        await this.api.read(() => this.reload());
+        return importNote(file.name, r);
+      });
+      return;
+    }
     if (file) this.toast.show(`${file.name} uploaded – authorities queued for validation`);
     input.value = '';
   }
 
   protected export(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.exportLive();
+        return 'Export downloaded';
+      });
+      return;
+    }
     switch (this.tab()) {
       case 'regulations':
         downloadCsv('authority-regulations', ['Reference No.', 'Regulation / Standard', 'Authority', 'Compliance Frequency'],
@@ -340,7 +503,30 @@ export class RegulatoryAuthorityPage {
     this.toast.show('Export downloaded');
   }
 
+  private exportLive(): Promise<void> {
+    const all = { all: true };
+    switch (this.tab()) {
+      case 'regulations':
+        return this.api.exportRows(`${API}/regulations/export`, 'authority-regulations.csv', this.regulationRows().map((r) => r.id!), all);
+      case 'obligations':
+      case 'calendar':
+        return this.api.exportRows(`${API}/obligations/export`, 'authority-obligations.csv', this.obligationRows().map((o) => `${o.authorityKey}-${o.number}`), all);
+      default: {
+        const chosen = this.filtered().filter((a) => this.checked().has(a.code));
+        return this.api.exportRows(`${API}/export`, 'regulatory-authorities.csv', (chosen.length ? chosen : this.filtered()).map((a) => a.key!), all);
+      }
+    }
+  }
+
   protected exportOne(a: Authority): void {
+    if (LIVE) {
+      this.headMenu.set(false);
+      void this.api.run(async () => {
+        await this.api.download(`${API}/${a.key}/regulations/export`, `authority-${a.code.toLowerCase()}.csv`);
+        return `${a.code} regulations exported`;
+      });
+      return;
+    }
     downloadCsv(`authority-${a.code.toLowerCase()}`, ['Reference No.', 'Regulation / Standard', 'Compliance Frequency'], a.regulations.map((r) => [r.ref, r.name, r.frequency]));
     this.headMenu.set(false);
     this.toast.show(`${a.code} regulations exported`);

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Award, BadgePlus, CalendarCheck, CalendarDays, CircleCheck, CircleX, ClipboardCheck, Download, EllipsisVertical, Eye, FileBadge, FileText, Import,
@@ -13,6 +13,30 @@ import {
   TYPE_TONE, historyOf, issuerLogo
 } from './certification.data';
 import { SiteScopeService, siteOfLocation } from 'shared-ui';
+import { AcApi, ImportResult, LIVE, distinct, fill, importNote, openFile, today, withDefaults } from '../../../api/ac-api';
+
+const API = 'compliance-management/certifications';
+/** Linked assets shown at once; the count beside them gives the full total */
+const MAX_ASSETS = 200;
+
+interface CertAsset { id: string; name: string; site: string; covered: boolean; }
+interface CertDocument { id?: string; name: string; updated: string; url?: string; }
+interface StoredDocument { id: string; name: string; date: string; url: string; }
+
+/** A certificate as the service sends it on its own and after every change */
+interface CertDetail {
+  certification: Certification;
+  assets: CertAsset[];
+  documents: StoredDocument[];
+  history: { date: string; text: string; by: string | null }[];
+}
+interface CertOptions { issuers: string[]; teams: string[]; owners: { name: string }[]; places: { sites: string[] }; }
+interface Settings { expiringWindow: number; reminderDays: number; autoRenewalTask: boolean; }
+
+/** The options given first, then the others that occur */
+function addTo(options: string[], values: string[]): string[] {
+  return [...options, ...distinct(values).filter((v) => !options.includes(v))];
+}
 
 type MainTab = 'certifications' | 'bodies' | 'types' | 'calendar';
 type DetailTab = 'overview' | 'assets' | 'documents' | 'renewal';
@@ -26,6 +50,7 @@ type DetailTab = 'overview' | 'assets' | 'documents' | 'renewal';
 })
 export class CertificationPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
 
   protected readonly crumbs = cmCrumbs('Certification');
   protected readonly icons = {
@@ -134,11 +159,13 @@ export class CertificationPage {
       { label: days <= 180 ? 'Eligible for renewal' : 'Renewal window opens 180 days before expiry', ok: days <= 180 && !c.openNc }
     ];
   });
-  protected readonly selectedHistory = computed(() => {
+  protected readonly selectedHistory = computed<HistoryEntry[]>(() => {
+    if (LIVE) return this.detail()?.history ?? [];
     const c = this.selected();
     return c ? [...historyOf(c), ...(this.history()[c.id] ?? [])].reverse() : [];
   });
-  protected readonly assetSample = computed(() => {
+  protected readonly assetSample = computed<CertAsset[]>(() => {
+    if (LIVE) return this.detail()?.assets ?? [];
     const c = this.selected();
     if (!c) return [];
     const names = ['Chiller Unit', 'AHU', 'Fire Pump', 'Diesel Generator', 'Passenger Lift', 'LV Panel', 'Cooling Tower', 'Sprinkler Riser', 'Water Tank', 'UPS'];
@@ -149,7 +176,8 @@ export class CertificationPage {
       covered: i % 7 !== 6
     }));
   });
-  protected readonly documentList = computed(() => {
+  protected readonly documentList = computed<CertDocument[]>(() => {
+    if (LIVE) return this.detail()?.documents ?? [];
     const c = this.selected();
     if (!c) return [];
     const names = [`${c.certNo} – Certificate.pdf`, 'Audit report.pdf', 'Scope annex.pdf', 'Surveillance report.pdf'];
@@ -162,6 +190,73 @@ export class CertificationPage {
   protected readonly submitted = signal(false);
   protected form: CertForm = { ...EMPTY_CERT };
   protected settingsForm = { ...this.settings() };
+
+  /* ----- live data ----- */
+  private readonly liveDetail = signal<{ key?: string; assets: CertAsset[]; documents: CertDocument[]; history: HistoryEntry[] } | null>(null);
+  /** The loaded detail, once it is that of the selected certificate */
+  private readonly detail = computed(() => (this.liveDetail()?.key === this.selected()?.key ? this.liveDetail() : null));
+  private readonly selectedKey = computed(() => this.selected()?.key);
+
+  constructor() {
+    if (!LIVE) return;
+    void this.api.read(() => this.reload());
+    effect(() => {
+      const key = this.selectedKey();
+      if (key) untracked(() => this.loadDetail(key));
+    });
+  }
+
+  private async reload(): Promise<void> {
+    const [options, settings, rows] = await Promise.all([
+      this.api.get<CertOptions>(`${API}/options`), this.api.get<Settings>(`${API}/settings`), this.api.all<Certification>(API)
+    ]);
+    const certs = rows.map((c) => this.toCert(c));
+    fill(SITES, addTo(['All Sites'], [...options.places.sites, ...certs.map((c) => c.site)]));
+    fill(ISSUERS, addTo(options.issuers, certs.map((c) => c.issuer)));
+    fill(OWNERS, addTo(options.teams, [...options.owners.map((o) => o.name), ...certs.map((c) => c.owner)]));
+    this.settings.set(settings);
+    this.certs.set(certs);
+  }
+
+  private toCert(row: Certification): Certification {
+    return withDefaults({ subtitle: '' }, row) as Certification;
+  }
+
+  private loadDetail(key: string): void {
+    void this.api.read(async () => {
+      const detail = await this.api.get<CertDetail>(`${API}/${key}`);
+      if (this.selectedKey() === key) this.apply(detail);
+    });
+  }
+
+  /** Shows the certificate as the service has it now; a new one comes first. */
+  private apply(d: CertDetail): Certification {
+    const saved = this.toCert(d.certification);
+    this.certs.update((list) => (list.some((c) => c.key === saved.key) ? list.map((c) => (c.key === saved.key ? saved : c)) : [saved, ...list]));
+    if (saved.key === this.selectedKey()) this.liveDetail.set({
+      key: saved.key,
+      assets: d.assets.slice(0, MAX_ASSETS).map((a) => withDefaults({ name: '–', site: '–' }, a) as CertAsset),
+      documents: d.documents.map((f) => ({ id: f.id, name: f.name, updated: isoLabel(f.date), url: f.url })),
+      history: d.history.map((h) => ({ at: isoLabel(h.date), text: h.text, by: h.by ?? '–' }))
+    });
+    return saved;
+  }
+
+  /** Sends one change of a certificate and shows the result; `message` gets the certificate as saved. Resolves true when it went through. */
+  private change(send: () => Promise<CertDetail>, message: (saved: Certification) => string): Promise<boolean> {
+    this.menuId.set(null);
+    this.headMenu.set(false);
+    return this.api.run(async () => message(this.apply(await send())));
+  }
+
+  /** Stores the file and puts it on the certificate, in the place of `replaces` if given. */
+  private store(c: Certification, file: File, replaces: string | undefined, message: string): void {
+    void this.change(async () => {
+      const url = await this.api.upload(file);
+      await this.api.post(`${API}/${c.key}/documents`, { documents: [{ name: file.name, url, size: file.size }], replaces });
+      return this.api.get<CertDetail>(`${API}/${c.key}`);
+    }, () => message);
+  }
 
   protected typeTone(t: string): string {
     return TYPE_TONE[t] ?? 'grey';
@@ -213,6 +308,10 @@ export class CertificationPage {
   }
 
   protected startRenewal(c: Certification): void {
+    if (LIVE) {
+      void this.change(() => this.api.put(`${API}/${c.key}/renewal`, { renewal: 'In Progress' }), () => `Renewal started for ${c.name}`);
+      return;
+    }
     this.patch(c.id, { status: 'Under Renewal', renewal: 'In Progress' }, 'Renewal started');
     this.toast.show(`Renewal started for ${c.name}`);
   }
@@ -222,11 +321,27 @@ export class CertificationPage {
       this.completeRenewal(c);
       return;
     }
+    if (LIVE) {
+      void this.sendRenewal(c, renewal, () => `${c.certNo}: renewal ${renewal.toLowerCase()}`);
+      return;
+    }
     this.patch(c.id, { renewal, status: renewal === 'Not Started' ? c.status : 'Under Renewal' }, `Renewal status set to ${renewal}`);
     this.toast.show(`${c.certNo}: renewal ${renewal.toLowerCase()}`);
   }
 
+  /** Shows the chosen step at once; if it is refused the select goes back to what it was. */
+  private async sendRenewal(c: Certification, renewal: RenewalStatus, message: (saved: Certification) => string): Promise<void> {
+    const show = (value: RenewalStatus) => this.certs.update((list) => list.map((x) => (x.key === c.key ? { ...x, renewal: value } : x)));
+    show(renewal);
+    const done = await this.change(() => this.api.put(`${API}/${c.key}/renewal`, { renewal }), message);
+    if (!done) setTimeout(() => show(c.renewal));
+  }
+
   protected completeRenewal(c: Certification): void {
+    if (LIVE) {
+      void this.sendRenewal(c, 'Completed', (saved) => `${c.name} renewed until ${isoLabel(saved.validUntil)}`);
+      return;
+    }
     const years = Math.max(1, Math.round(daysBetween(c.issueDate, c.validUntil) / 365));
     const issueDate = REF_TODAY;
     const validUntil = addMonthsIso(issueDate, years * 12);
@@ -235,11 +350,28 @@ export class CertificationPage {
   }
 
   protected setStatus(c: Certification, status: CertStatus): void {
+    if (LIVE) {
+      void this.change(() => this.api.put(`${API}/${c.key}/status`, { status }), (saved) => `${c.certNo} marked ${saved.status}`);
+      return;
+    }
     this.patch(c.id, { status }, `Status set to ${status}`);
     this.toast.show(`${c.certNo} marked ${status}`);
   }
 
   protected remove(c: Certification): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      this.headMenu.set(false);
+      if (!confirm(`Delete ${c.certNo} – ${c.name}?`)) return;
+      void this.api.run(async () => {
+        await this.api.delete(`${API}/${c.key}`);
+        this.certs.update((list) => list.filter((x) => x.key !== c.key));
+        this.checked.set(this.checked().toggle(c.id, false));
+        if (this.selectedId() === c.id) this.selectedId.set(this.scoped()[0]?.id ?? '');
+        return `${c.name} deleted`;
+      });
+      return;
+    }
     this.certs.update((list) => list.filter((x) => x.id !== c.id));
     this.checked.set(this.checked().toggle(c.id, false));
     if (this.selectedId() === c.id) this.selectedId.set(this.scoped()[0]?.id ?? '');
@@ -248,7 +380,26 @@ export class CertificationPage {
     this.toast.show(`${c.name} deleted`);
   }
 
-  protected downloadCert(c: Certification): void {
+  protected viewCert(c: Certification): void {
+    if (LIVE) this.downloadCert(c);
+    else this.modal.set('view');
+  }
+
+  /** Live: opens the stored file at `fileUrl`, or else the certificate's first document. */
+  protected downloadCert(c: Certification, fileUrl?: string): void {
+    if (LIVE) {
+      if (fileUrl) {
+        openFile(fileUrl);
+        return;
+      }
+      void this.api.run(async () => {
+        const [first] = await this.api.get<StoredDocument[]>(`${API}/${c.key}/documents`);
+        if (!first) return `No document has been uploaded for ${c.certNo} yet`;
+        openFile(first.url);
+        return undefined;
+      });
+      return;
+    }
     const url = URL.createObjectURL(new Blob([
       `${c.name}\n${c.subtitle}\nCertificate No.: ${c.certNo}\nIssuing Body: ${c.issuer}\nScope: ${c.scope}\nIssued: ${isoLabel(c.issueDate)}\nValid Until: ${isoLabel(c.validUntil)}\n`
     ], { type: 'text/plain' }));
@@ -264,13 +415,37 @@ export class CertificationPage {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
+    if (LIVE) {
+      const first = this.detail()?.documents[0];
+      if (!first && c.documents) {
+        this.toast.show('The documents are still loading. Please try again.');
+        return;
+      }
+      if (first && !confirm(`Replace ${first.name} with ${file.name}?`)) return;
+      this.store(c, file, first?.id, first ? `Certificate replaced with ${file.name}` : `${file.name} uploaded`);
+      return;
+    }
     this.patch(c.id, { documents: Math.max(1, c.documents) }, `Certificate document replaced (${file.name})`);
     this.toast.show(`Certificate replaced with ${file.name}`);
   }
 
+  /** Documents tab. Live: a file with the name of one that is there takes its place, any other is added. */
+  protected uploadDoc(c: Certification, input: HTMLInputElement): void {
+    if (!LIVE) {
+      this.replaceDoc(c, input);
+      return;
+    }
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    const same = this.detail()?.documents.find((d) => d.name === file.name);
+    if (same && !confirm(`${file.name} is there already. Replace it?`)) return;
+    this.store(c, file, same?.id, `${file.name} ${same ? 'replaced' : 'uploaded'}`);
+  }
+
   /* ----- create / edit ----- */
   protected openCreate(): void {
-    this.form = { ...EMPTY_CERT };
+    this.form = LIVE ? { ...EMPTY_CERT, issueDate: today(), validUntil: '' } : { ...EMPTY_CERT };
     this.editingId.set(null);
     this.submitted.set(false);
     this.modal.set('cert');
@@ -301,6 +476,21 @@ export class CertificationPage {
     this.submitted.set(true);
     const f = this.form;
     if (!f.certNo.trim() || !f.name.trim() || !f.type || !f.scope.trim() || !f.validUntil || this.datesInvalid()) return;
+    if (LIVE) {
+      const id = this.editingId();
+      const key = this.certs().find((c) => c.id === id)?.key;
+      void this.api.run(async () => {
+        const saved = this.apply(id ? await this.api.put<CertDetail>(`${API}/${key}`, f) : await this.api.post<CertDetail>(API, f));
+        this.selectedId.set(saved.id);
+        if (!id) {
+          this.detailTab.set('overview');
+          this.page.set(1);
+        }
+        this.modal.set(null);
+        return `${saved.name} ${id ? 'updated' : 'added'}`;
+      });
+      return;
+    }
     const days = daysBetween(REF_TODAY, f.validUntil);
     const status: CertStatus = days < 0 ? 'Expired' : days <= this.settings().expiringWindow ? 'Expiring' : 'Valid';
     const fields = {
@@ -327,11 +517,28 @@ export class CertificationPage {
   }
 
   protected openSettings(): void {
+    if (LIVE) {
+      void this.api.read(async () => {
+        this.settings.set(await this.api.get<Settings>(`${API}/settings`));
+        this.settingsForm = { ...this.settings() };
+        this.modal.set('settings');
+      });
+      return;
+    }
     this.settingsForm = { ...this.settings() };
     this.modal.set('settings');
   }
 
   protected saveSettings(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.put(`${API}/settings`, this.settingsForm);
+        this.modal.set(null);
+        await this.api.read(() => this.reload());
+        return 'Settings saved';
+      });
+      return;
+    }
     this.settings.set({ ...this.settingsForm });
     this.modal.set(null);
     this.toast.show('Settings saved');
@@ -339,6 +546,16 @@ export class CertificationPage {
 
   protected onImport(input: HTMLInputElement): void {
     const file = input.files?.[0];
+    if (LIVE) {
+      input.value = '';
+      if (!file) return;
+      void this.api.run(async () => {
+        const r = await this.api.sendFile<ImportResult>(`${API}/import`, file);
+        await this.api.read(() => this.reload());
+        return importNote(file.name, r);
+      });
+      return;
+    }
     if (file) this.toast.show(`${file.name} uploaded – certificates queued for validation`);
     input.value = '';
   }
@@ -346,6 +563,13 @@ export class CertificationPage {
   protected export(): void {
     const chosen = this.filtered().filter((c) => this.checked().has(c.id));
     const rows = chosen.length ? chosen : this.filtered();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.exportRows(`${API}/export`, 'certifications.csv', rows.map((c) => c.id));
+        return `Exported ${rows.length} certifications`;
+      });
+      return;
+    }
     downloadCsv('certifications', ['Certificate No.', 'Certificate Name', 'Type', 'Issuing Body', 'Asset / Scope', 'Site', 'Issue Date', 'Valid Until', 'Days Remaining', 'Status', 'Renewal'],
       rows.map((c) => [c.certNo, c.name, c.type, c.issuer, c.scope, c.site, isoLabel(c.issueDate), isoLabel(c.validUntil), this.days(c), c.status, c.renewal]));
     this.toast.show(`Exported ${rows.length} certifications`);

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ChevronLeft, ChevronRight, LucideAngularModule, LucideIconData } from 'lucide-angular';
 import { Crumb, Tone } from '../../kit';
 import { rdIso } from 'shared-ui';
+import { AcApi, LIVE, openFile, today, withDefaults } from '../../api/ac-api';
 
 export const CM2_BASE = '/audit-compliance/compliance-management';
 
@@ -13,8 +14,8 @@ export const CM2_CRUMBS: Crumb[] = [
   { label: 'Compliance Management', link: CM2_BASE }
 ];
 
-/** Reference "today" of the sample data, so days-left values match the designs */
-export const REF_TODAY = rdIso('2026-11-27');
+/** Reference "today" of the sample data, so days-left values match the designs; the real one with live data */
+export const REF_TODAY = LIVE ? today() : rdIso('2026-11-27');
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -98,12 +99,50 @@ export interface Cm2Doc {
   name: string;
   size: string;
   date: string;
+  /** Live data only: where the Media service keeps the file */
+  url?: string;
 }
 
 export interface Cm2Event {
   date: string;
   text: string;
   by: string;
+}
+
+/* ---------- live data ---------- */
+
+/** Documents as the service sends them, for the lists of these pages */
+export function docsOf(rows: object[]): Cm2Doc[] {
+  return rows.map((d) => withDefaults<Cm2Doc>({ name: '', size: '–', date: '' }, d));
+}
+
+export function eventsOf(rows: object[]): Cm2Event[] {
+  return rows.map((e) => withDefaults<Cm2Event>({ date: '', text: '', by: '–' }, e));
+}
+
+/** Stores the files in the Media service and attaches them to the record at `path` */
+export async function attachFiles(api: AcApi, path: string, files: File[]): Promise<void> {
+  const documents = await Promise.all(files.map(async (f) => ({ name: f.name, url: await api.upload(f), size: f.size })));
+  await api.post(`${path}/documents`, { documents });
+}
+
+export function openDoc(api: AcApi, name: string, url: string | undefined): void {
+  void api.read(async () => {
+    if (!url) throw new Error(`${name} has no stored file`);
+    openFile(url);
+  });
+}
+
+/** Asks for a file with rows to import */
+export function chooseImportFile(then: (file: File) => void): void {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.csv,.xlsx,.json';
+  input.onchange = () => {
+    const file = input.files?.[0];
+    if (file) then(file);
+  };
+  input.click();
 }
 
 /** Icon in a tinted square; stands in for product photos in the designs */

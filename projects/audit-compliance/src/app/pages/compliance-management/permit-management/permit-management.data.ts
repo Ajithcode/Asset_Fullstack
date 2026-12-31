@@ -22,6 +22,9 @@ export interface PermitCondition {
 
 export interface Permit {
   id: string;
+  /** Live data only: the record's own id, and whether the parts the list leaves out are there (checklist, approvals, documents …) */
+  key?: string;
+  loaded?: boolean;
   title: string;
   type: PermitType;
   asset: string;
@@ -48,8 +51,8 @@ export interface Permit {
 export const PERMIT_TYPES: PermitType[] = ['Hot Work', 'Confined Space', 'Height Work', 'Electrical', 'Excavation', 'Lifting'];
 export const PERMIT_STATUSES: PermitStatus[] = ['Active', 'Pending Approval', 'Expiring', 'Expired', 'On Hold', 'Closed'];
 export const RISK_LEVELS: RiskLevel[] = ['High', 'Medium', 'Low'];
-export const SITES = ['Riverside Plant – Utility Block', 'Riverside Plant – Utility Block', 'Building 2', 'Tech Park Office – Floor 1', 'Central Warehouse – Zone C', 'Yard'];
-export const CONTRACTORS = ['ABC Maintenance Ltd', 'Apex Safety Services', 'Delta Electrical Co.', 'Prime Lifting Ltd', 'Bright Contracting', 'In-house Team'];
+export const SITES = mockOnly(() => ['Riverside Plant – Utility Block', 'Riverside Plant – Utility Block', 'Building 2', 'Tech Park Office – Floor 1', 'Central Warehouse – Zone C', 'Yard'], []);
+export const CONTRACTORS = mockOnly(() => ['ABC Maintenance Ltd', 'Apex Safety Services', 'Delta Electrical Co.', 'Prime Lifting Ltd', 'Bright Contracting', 'In-house Team'], []);
 export const ISSUERS = ['Safety Officer', 'HSE Manager', 'Site Engineer', 'Plant Manager'];
 
 export const TYPE_TONES: Record<PermitType, Tone> = {

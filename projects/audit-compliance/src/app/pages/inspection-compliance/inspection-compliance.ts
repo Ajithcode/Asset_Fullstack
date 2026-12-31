@@ -6,11 +6,22 @@ import {
   History, Info, LucideAngularModule, Maximize2, Pencil, Plus, RefreshCw, Search, Settings, ShieldCheck, TriangleAlert, Upload, X, CircleAlert
 } from 'lucide-angular';
 import { CartesianChart, DonutChart, Kpi, MkCard, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, downloadCsv, nextId, num, pct } from '../../kit';
-import { CP_TODAY, CpPager, CpStatus, CpThumb, CpTone, addDays, breakdown, isoLabel, pageRows } from '../capa-management/cp-common';
+import { CP_TODAY, CpPager, CpStatus, CpThumb, CpTone, addDays, breakdown, isoLabel, pageRows, thumbOf } from '../capa-management/cp-common';
 import {
   CHECK_RESULTS, CheckItem, CheckResult, Compliance, DUE_NEXT_30, EMPTY_INS_FORM, INSPECTORS, INS_ASSETS, INS_LOCATIONS, INS_PLANS, INS_SEED, INS_STATUSES,
   INS_TYPES, InsDetailTab, InsForm, InsPlan, InsStatus, InsType, InsView, Inspection, OVERDUE_PLANNED, checklistItems, outcomeOf
 } from './inspection-compliance.data';
+import { AcApi, ImportResult, LIVE, distinct, fill, importNote, seg, withDefaults } from '../../api/ac-api';
+import { LogEntry, historyLines } from '../../api/capa-live';
+
+const PATH = 'inspection-compliance/inspections';
+type SentAsset = { code: string; name: string; category: string | null };
+interface Detail { inspection: { id: string }; correctiveActions: { id: string; status: string }[]; history: LogEntry[]; }
+
+function withPicture<T>(sent: object): T {
+  const r = sent as { asset: SentAsset };
+  return { ...withDefaults({ location: '–', inspector: '–', actual: null, history: [] } as object, r), asset: { ...r.asset, kind: thumbOf(r.asset.name, r.asset.category) } } as T;
+}
 
 const TYPE_TONES: Record<InsType, CpTone> = { Safety: 'purple', Statutory: 'purple', Preventive: 'blue', Regulatory: 'purple', Operational: 'amber' };
 const STATUS_TONES: Record<InsStatus, CpTone> = { Closed: 'blue', 'Action Open': 'amber', 'In Progress': 'amber', Scheduled: 'purple' };
@@ -24,6 +35,7 @@ const STATUS_TONES: Record<InsStatus, CpTone> = { Closed: 'blue', 'Action Open':
 })
 export class InspectionCompliancePage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
   /** Date range chosen in the header (inspections, by the date performed; not yet performed ones stay) */
   private readonly dateScope = inject(DateScopeService);
   private readonly siteScope = inject(SiteScopeService);
@@ -51,6 +63,9 @@ export class InspectionCompliancePage {
   ];
 
   protected readonly rows = signal<Inspection[]>(INS_SEED);
+  private readonly livePlans = signal<InsPlan[]>([]);
+  /** Status of the corrective actions raised from the opened inspection */
+  private readonly capaStates = signal<Record<string, string>>({});
   /** Inspections performed in the header date range, plus those not performed yet */
   protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => siteOfLocation(r.location)), (r) => r.actual));
   protected readonly view = signal<InsView>('main');
@@ -85,6 +100,14 @@ export class InspectionCompliancePage {
     return (Math.min(this.page(), last) - 1) * this.size();
   });
 
+  /** What is due: the plans and the inspections waiting to be performed */
+  private readonly due = computed(() => {
+    if (!LIVE) return { soon: DUE_NEXT_30, overdue: OVERDUE_PLANNED };
+    const waiting = this.scoped().filter((r) => !r.actual && r.status !== 'Closed').map((r) => r.planned);
+    const days = [...waiting, ...this.siteScope.filter(this.livePlans(), (p) => siteOfLocation(p.location)).map((p) => p.nextDue)];
+    return { soon: days.filter((d) => d >= CP_TODAY && d <= addDays(CP_TODAY, 30)).length, overdue: days.filter((d) => d < CP_TODAY).length };
+  });
+
   protected readonly kpis = computed<Kpi[]>(() => {
     const rows = this.scoped();
     const total = rows.length || 1;
@@ -96,8 +119,8 @@ export class InspectionCompliancePage {
       { label: 'Compliant', value: num(comp('Compliant')), suffix: share(comp('Compliant')), icon: CircleCheck, tone: 'green' },
       { label: 'In Progress', value: num(inProgress), suffix: share(inProgress), icon: RefreshCw, tone: 'amber' },
       { label: 'Non-Compliant', value: num(comp('Non-Compliant')), suffix: share(comp('Non-Compliant')), icon: TriangleAlert, tone: 'red' },
-      { label: 'Due Next 30 Days', value: num(DUE_NEXT_30), icon: CalendarDays, tone: 'purple' },
-      { label: 'Overdue', value: num(OVERDUE_PLANNED), icon: ClipboardList, tone: 'red' }
+      { label: 'Due Next 30 Days', value: num(this.due().soon), icon: CalendarDays, tone: 'purple' },
+      { label: 'Overdue', value: num(this.due().overdue), icon: ClipboardList, tone: 'red' }
     ];
   });
 
@@ -151,8 +174,10 @@ export class InspectionCompliancePage {
   protected draft: CheckResult[] = [];
 
   /* ----- secondary views ----- */
-  protected readonly dueNote = `${DUE_NEXT_30} due in the next 30 days · ${OVERDUE_PLANNED} overdue`;
-  protected readonly plans = computed(() => INS_PLANS.map((p) => ({
+  protected get dueNote(): string {
+    return `${this.due().soon} due in the next 30 days · ${this.due().overdue} overdue`;
+  }
+  protected readonly plans = computed(() => (LIVE ? this.siteScope.filter(this.livePlans(), (p) => siteOfLocation(p.location)) : INS_PLANS).map((p) => ({
     ...p, state: p.nextDue < CP_TODAY ? 'Overdue' : p.nextDue <= addDays(CP_TODAY, 30) ? 'Due Soon' : 'Scheduled'
   })));
   protected readonly templates = computed(() => this.types.map((t) => ({
@@ -206,7 +231,57 @@ export class InspectionCompliancePage {
   protected readonly submitted = signal(false);
   protected form: InsForm = { ...EMPTY_INS_FORM };
 
+  /** Plan the new inspection is scheduled from */
+  private planId: string | null = null;
+
+  /* ----- live data ----- */
+  private async loadRows(): Promise<void> {
+    const [rows, plans] = await Promise.all([this.api.all<object>(PATH), this.api.all<object>('inspection-compliance/plans')]);
+    const old = new Map(this.rows().map((r) => [r.id, r]));
+    this.rows.set(rows.map((r) => withPicture<Inspection>(r)).map((r) => ({ ...r, history: old.get(r.id)?.history ?? [] })));
+    this.livePlans.set(plans.map((p) => withPicture<InsPlan>(p)));
+    this.fillPlaces();
+  }
+
+  private fillPlaces(): void {
+    fill(INS_LOCATIONS, distinct([...INS_LOCATIONS, ...this.rows().map((r) => r.location), ...this.livePlans().map((p) => p.location)]).filter((l) => l !== '–'));
+    fill(INSPECTORS, distinct([...INSPECTORS, ...this.rows().map((r) => r.inspector), ...this.livePlans().map((p) => p.inspector)]).filter((n) => n !== '–'));
+  }
+
+  private startLive(): void {
+    fill(INS_LOCATIONS, []);
+    fill(INSPECTORS, []);
+    void this.api.read(async () => {
+      const o = await this.api.get<{ assets: SentAsset[]; inspectors: { name: string }[]; places: { locations: string[] } }>('inspection-compliance/options');
+      fill(INS_ASSETS, o.assets.map((a) => ({ code: a.code, name: a.name, kind: thumbOf(a.name, a.category) })));
+      fill(INS_LOCATIONS, [...INS_LOCATIONS, ...o.places.locations]);
+      fill(INSPECTORS, [...INSPECTORS, ...o.inspectors.map((u) => u.name)]);
+      this.fillPlaces();
+    });
+    void this.api.read(async () => {
+      await this.loadRows();
+      if (!this.selected()) this.selectedId.set(this.rows()[0]?.id ?? '');
+    });
+    effect(() => {
+      const id = this.selectedId();
+      if (id) untracked(() => void this.api.read(async () => this.put(await this.api.get<Detail>(`${PATH}/${seg(id)}`))));
+    });
+  }
+
+  /** Puts the answer of a change in the list (a new inspection on top) and returns its row */
+  private put(d: Detail): Inspection {
+    const row = { ...withPicture<Inspection>(d.inspection), history: historyLines(d.history) };
+    this.rows.update((list) => (list.some((r) => r.id === row.id) ? list.map((r) => (r.id === row.id ? row : r)) : [row, ...list]));
+    this.capaStates.update((s) => ({ ...s, ...Object.fromEntries(d.correctiveActions.map((a) => [a.id, a.status])) }));
+    return row;
+  }
+
+  protected capaStatus(id: string): string {
+    return LIVE ? this.capaStates()[id] ?? 'Open' : 'In Progress';
+  }
+
   constructor() {
+    if (LIVE) this.startLive();
     // New header date range: back to page 1, and untick inspections out of range
     effect(() => {
       this.dateScope.value();
@@ -268,6 +343,13 @@ export class InspectionCompliancePage {
     const r = this.selected();
     if (!r) return;
     const list: CheckItem[] = r.checklist.map((c, i) => ({ ...c, result: this.draft[i] ?? c.result }));
+    if (LIVE) {
+      void this.api.run(async () => {
+        const row = this.put(await this.api.put<Detail>(`${PATH}/${seg(r.id)}/checklist`, { results: list.map((c) => c.result) }));
+        return `${r.id}: ${row.compliance} (${row.status})`;
+      });
+      return;
+    }
     const out = outcomeOf(list);
     this.patch(r.id, (x) => ({ ...x, checklist: list, ...out, actual: out.compliance === 'Pending' ? x.actual : x.actual ?? CP_TODAY }),
       `Checklist submitted – ${out.compliance}`, r.inspector);
@@ -279,6 +361,14 @@ export class InspectionCompliancePage {
   }
 
   protected raiseCapa(r: Inspection): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      void this.api.run(async () => {
+        const row = this.put(await this.api.post<Detail>(`${PATH}/${seg(r.id)}/corrective-actions`));
+        return `${row.capas[row.capas.length - 1]} raised from ${r.id}`;
+      });
+      return;
+    }
     const id = nextId(['CAPA-2026-0147', ...this.rows().flatMap((x) => x.capas)], 'CAPA-2026-', 4);
     this.patch(r.id, (x) => ({ ...x, capas: [...x.capas, id] }), `${id} raised for findings`);
     this.menuId.set(null);
@@ -290,6 +380,15 @@ export class InspectionCompliancePage {
       this.toast.show('Raise a corrective action before closing a non-compliant inspection');
       return;
     }
+    if (LIVE) {
+      this.menuId.set(null);
+      this.headMenu.set(false);
+      void this.api.run(async () => {
+        this.put(await this.api.put<Detail>(`${PATH}/${seg(r.id)}/status`, { status }));
+        return `${r.id} marked ${status}`;
+      });
+      return;
+    }
     this.patch(r.id, (x) => ({ ...x, status }), `Status set to ${status}`);
     this.menuId.set(null);
     this.headMenu.set(false);
@@ -297,6 +396,19 @@ export class InspectionCompliancePage {
   }
 
   protected remove(r: Inspection): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      this.headMenu.set(false);
+      if (!confirm(`Delete ${r.id} – ${r.asset.name}?`)) return;
+      void this.api.run(async () => {
+        await this.api.delete(`${PATH}/${seg(r.id)}`);
+        this.rows.update((list) => list.filter((x) => x.id !== r.id));
+        this.toggleCheck(r.id, false);
+        if (this.selectedId() === r.id) this.selectedId.set(this.rows()[0]?.id ?? '');
+        return `${r.id} deleted`;
+      });
+      return;
+    }
     this.rows.update((list) => list.filter((x) => x.id !== r.id));
     if (this.selectedId() === r.id) this.selectedId.set(this.rows()[0]?.id ?? '');
     this.menuId.set(null);
@@ -312,7 +424,8 @@ export class InspectionCompliancePage {
   protected openCreate(plan?: InsPlan): void {
     this.form = plan
       ? { assetCode: plan.asset.code, type: plan.type, planned: plan.nextDue < CP_TODAY ? CP_TODAY : plan.nextDue, location: plan.location, inspector: plan.inspector }
-      : { ...EMPTY_INS_FORM };
+      : LIVE ? { assetCode: '', type: 'Safety', planned: addDays(CP_TODAY, 7), location: '', inspector: '' } : { ...EMPTY_INS_FORM };
+    this.planId = plan?.id ?? null;
     this.editingId.set(null);
     this.submitted.set(false);
     this.drawerOpen.set(true);
@@ -330,6 +443,23 @@ export class InspectionCompliancePage {
   protected save(): void {
     this.submitted.set(true);
     const f = this.form;
+    if (LIVE) {
+      const id = this.editingId();
+      if (!f.planned) return;
+      if (!f.assetCode) return this.toast.show('Choose the asset to inspect');
+      void this.api.run(async () => {
+        const row = this.put(id ? await this.api.put<Detail>(`${PATH}/${seg(id)}`, f) : await this.api.post<Detail>(PATH, { ...f, plan: this.planId }));
+        this.drawerOpen.set(false);
+        if (id) return `${id} updated`;
+        this.selectedId.set(row.id);
+        this.page.set(1);
+        this.view.set('main');
+        // Scheduling from a plan moves its next date
+        if (this.planId) await this.loadRows();
+        return `${row.id} scheduled for ${isoLabel(row.planned)}`;
+      });
+      return;
+    }
     const asset = INS_ASSETS.find((a) => a.code === f.assetCode);
     if (!asset || !f.planned) return;
     const id = this.editingId();
@@ -359,6 +489,13 @@ export class InspectionCompliancePage {
   protected exportCsv(): void {
     const picked = this.checked();
     const rows = picked.size ? this.filtered().filter((r) => picked.has(r.id)) : this.filtered();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.exportRows(`${PATH}/export`, 'inspection-records.csv', rows.map((r) => r.id));
+        return `Exported ${rows.length} inspection record(s)`;
+      });
+      return;
+    }
     downloadCsv('inspection-records', ['Inspection No.', 'Asset', 'Asset Name', 'Location', 'Type', 'Planned', 'Actual', 'Inspector', 'Compliance', 'Status', 'Findings', 'CAPA'],
       rows.map((r) => [r.id, r.asset.code, r.asset.name, r.location, r.type, isoLabel(r.planned), isoLabel(r.actual), r.inspector, r.compliance, r.status,
         r.checklist.filter((c) => c.result === 'Fail').length, r.capas.join(' ')]));
@@ -366,6 +503,13 @@ export class InspectionCompliancePage {
   }
 
   protected exportFindings(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.download('inspection-compliance/findings/export', 'inspection-findings.csv', this.api.scope());
+        return 'Findings exported';
+      });
+      return;
+    }
     const rows = this.findingRows();
     downloadCsv('inspection-findings', ['Inspection No.', 'Asset', 'Finding', 'CAPA'],
       rows.flatMap((r) => r.checklist.filter((c) => c.result === 'Fail').map((c) => [r.id, `${r.asset.code} ${r.asset.name}`, c.item, r.capas.join(' ') || '–'])));
@@ -373,6 +517,13 @@ export class InspectionCompliancePage {
   }
 
   protected exportByType(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.download(`${PATH}/export/by-type`, 'compliance-by-type.csv', this.api.scope());
+        return 'Compliance by type exported';
+      });
+      return;
+    }
     downloadCsv('compliance-by-type', ['Type', 'Inspections', 'Compliant', 'Compliance %'], this.byType().map((b) => [b.name, b.total, b.closed, b.rate]));
     this.toast.show('Compliance by type exported');
   }
@@ -382,10 +533,25 @@ export class InspectionCompliancePage {
     const file = input.files?.[0];
     if (!file) return;
     input.value = '';
+    if (LIVE) {
+      void this.api.run(async () => {
+        const result = await this.api.sendFile<ImportResult>(`${PATH}/import`, file);
+        await this.loadRows();
+        return importNote(file.name, result);
+      });
+      return;
+    }
     this.toast.show(`${file.name} received – import queued for validation`);
   }
 
   protected settings(): void {
+    if (LIVE) {
+      void this.api.read(async () => {
+        const s = await this.api.get<{ numbering: string; reminderDays: number }>('inspection-compliance/settings');
+        this.toast.show(`Inspection settings: reminders ${s.reminderDays} day${s.reminderDays === 1 ? '' : 's'} before planned date, numbering ${s.numbering.replace('{year}', CP_TODAY.slice(0, 4))}`);
+      });
+      return;
+    }
     this.toast.show('Inspection settings: reminders 7 days before planned date, numbering INS-2026-####');
   }
 }

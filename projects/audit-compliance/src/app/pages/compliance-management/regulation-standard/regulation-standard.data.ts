@@ -1,12 +1,15 @@
 import { HardHat, Landmark, Leaf, Radiation, ShieldCheck, Zap, Building2 } from 'lucide-angular';
 import { Cm1LogoSpec, addMonthsIso } from '../cm1-common';
-import { rdIso } from 'shared-ui';
+import { mockOnly, rdIso } from 'shared-ui';
+import { LIVE, today } from '../../../api/ac-api';
 
 export type StdStatus = 'Compliant' | 'Partial' | 'Non-Compliant';
 export type Lifecycle = 'Current' | 'Obsolete' | 'Expired';
 export type ReqStatus = StdStatus | 'Not Applicable';
 
 export interface Standard {
+  /** Record id; live data only */
+  key?: string;
   code: string;
   name: string;
   category: string;
@@ -44,9 +47,11 @@ export interface StdDocument {
   name: string;
   type: string;
   updated: string;
+  /** Where the file is kept; live data only */
+  url?: string;
 }
 
-export const TODAY_ISO = rdIso('2026-12-02');
+export const TODAY_ISO = LIVE ? today() : rdIso('2026-12-02');
 export const STATUSES: StdStatus[] = ['Compliant', 'Partial', 'Non-Compliant'];
 
 export const CATEGORY_TONE: Record<string, string> = {
@@ -130,7 +135,7 @@ const APPLICABILITY: Record<string, string[]> = {
 
 type Row = [string, string, string, string, StdStatus, string, string, string, string, Lifecycle?];
 
-const ROWS: Row[] = [
+const ROWS: Row[] = mockOnly((): Row[] => [
   ['ISO 55001', 'ISO 55001 – Asset Management System', 'Asset Management', 'v2014', 'Compliant', rdIso('2014-01-15'), rdIso('2027-01-15'), 'Asset Management Team', 'ISO'],
   ['ISO 14001', 'ISO 14001 – Environmental Management System', 'Environment', 'v2015', 'Compliant', rdIso('2015-09-15'), rdIso('2027-09-15'), 'HSE Team', 'ISO'],
   ['ISO 45001', 'ISO 45001 – Occupational Health & Safety', 'Health & Safety', 'v2018', 'Partial', rdIso('2018-03-12'), rdIso('2026-12-20'), 'HSE Team', 'ISO'],
@@ -167,7 +172,7 @@ const ROWS: Row[] = [
   ['PUA-ER', 'PUA Electrical Regulations', 'Electrical', 'v2023', 'Compliant', rdIso('2023-01-01'), rdIso('2027-09-30'), 'Electrical Engineer', 'PUA'],
   ['SRSB-REG-24', 'SRSB Radiation Safety Regulation', 'Health & Safety', 'v2019', 'Compliant', rdIso('2019-01-01'), rdIso('2027-10-01'), 'Radiation Safety Officer', 'SRSB'],
   ['ISO 9001:2008', 'ISO 9001:2008 – Quality Management (superseded)', 'Quality', 'v2008', 'Compliant', rdIso('2008-11-15'), rdIso('2018-09-15'), 'Quality Manager', 'ISO', 'Expired']
-];
+], []);
 
 function reqCounts(status: StdStatus, i: number): [number, number, number, number] {
   const total = 16 + ((i * 7) % 28);

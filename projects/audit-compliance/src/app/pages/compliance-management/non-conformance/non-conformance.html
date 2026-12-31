@@ -242,7 +242,7 @@
                       <dt>Status</dt><span class="colon">:</span><dd><span [class]="'tpill tpill--' + statusTones[n.status]">{{ n.status }}</span></dd>
                     </dl>
                   </div>
-                  <button type="button" class="photo" [class]="'photo photo--' + kindTones[n.kind]" (click)="photoOpen.set(true)" aria-label="Enlarge evidence photo">
+                  <button type="button" class="photo" [class]="'photo photo--' + kindTones[n.kind]" (click)="openPhoto(n)" aria-label="Enlarge evidence photo">
                     <lucide-icon [img]="kindIcons[n.kind]" [size]="96" [strokeWidth]="1.4" />
                     @if (n.photoTag) { <span class="photo-tag">{{ n.photoTag }}</span> }
                     <span class="photo-zoom"><lucide-icon [img]="icons.ZoomIn" [size]="18" /></span>
@@ -340,7 +340,7 @@
                       <li>
                         <lucide-icon [img]="icons.FileText" [size]="18" />
                         <span><strong>{{ d.name }}</strong><span class="cell-sub">{{ d.size }} · {{ dLabel(d.date) }}</span></span>
-                        <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d.name)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d.name, d.url)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
                       </li>
                     }
                   </ul>

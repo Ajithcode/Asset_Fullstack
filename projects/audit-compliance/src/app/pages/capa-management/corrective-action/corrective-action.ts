@@ -12,6 +12,8 @@ import {
   CA_CATEGORIES, CA_OWNERS, CA_PRIORITIES, CA_SEED, CA_SOURCES, CA_STATUSES, CA_STEPS, CaDetailTab, CaForm, CaStatus, CaView, CorrectiveAction,
   EMPTY_CA_FORM, Effectiveness
 } from './corrective-action.data';
+import { AcApi, LIVE, fill, withDefaults } from '../../../api/ac-api';
+import { CapaLive } from '../../../api/capa-live';
 
 @Component({
   selector: 'ac-corrective-action',
@@ -22,6 +24,7 @@ import {
 })
 export class CorrectiveActionPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
   /** Date range chosen in the header (CAPAs, by raised date) */
   private readonly dateScope = inject(DateScopeService);
   private readonly siteScope = inject(SiteScopeService);
@@ -42,6 +45,8 @@ export class CorrectiveActionPage {
   protected readonly owners = CA_OWNERS;
   protected readonly stepNames = CA_STEPS;
   protected readonly tone = cpTone;
+  /** The picture's sample note is for the demo only */
+  protected readonly demo = !LIVE;
   protected readonly isoLabel = isoLabel;
   protected readonly isoShort = isoShort;
   protected readonly detailTabs: { key: CaDetailTab; label: string; icon: typeof Info }[] = [
@@ -54,6 +59,9 @@ export class CorrectiveActionPage {
   protected readonly effOptions: Effectiveness[] = ['Effective', 'Not Effective', 'Pending'];
 
   protected readonly rows = signal<CorrectiveAction[]>(CA_SEED);
+  private readonly live = new CapaLive<CorrectiveAction>(this.api, 'capa-management/corrective-actions', this.rows, (sent) => withDefaults({
+    relatedNc: '–', asset: '–', location: '–', owner: '–', rootCause: '–', closedOn: null, evidence: [] as string[], history: [] as CorrectiveAction['history']
+  } as unknown as CorrectiveAction, sent));
   /** CAPAs raised in the header date range */
   protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => siteOfLocation(r.location)), (r) => r.raised));
   protected readonly view = signal<CaView>('main');
@@ -74,6 +82,17 @@ export class CorrectiveActionPage {
   protected readonly checked = signal<Set<string>>(new Set());
 
   constructor() {
+    if (LIVE) {
+      void this.api.read(async () => fill(CA_OWNERS, await this.live.owners()));
+      void this.api.read(async () => {
+        await this.live.load();
+        if (!this.selected()) this.selectedId.set(this.rows()[0]?.id ?? '');
+      });
+      effect(() => {
+        const id = this.selectedId();
+        if (id) untracked(() => void this.api.read(() => this.live.open(id)));
+      });
+    }
     // New header date range: back to page 1, and untick actions out of range
     effect(() => {
       this.dateScope.value();
@@ -204,6 +223,15 @@ export class CorrectiveActionPage {
   }
 
   protected setStatus(r: CorrectiveAction, status: CaStatus): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      this.headMenu.set(false);
+      void this.api.run(async () => {
+        await this.live.change(r.id, 'status', { status });
+        return `${r.id} marked ${status}`;
+      });
+      return;
+    }
     this.patch(r.id, (x) => status === 'Closed'
       ? { ...x, status, closedOn: CP_TODAY, steps: x.steps.map((s) => s ?? CP_TODAY), actions: x.actions.map((a) => ({ ...a, done: true })) }
       : { ...x, status, closedOn: null }, `Status set to ${status}`);
@@ -213,6 +241,18 @@ export class CorrectiveActionPage {
   }
 
   protected remove(r: CorrectiveAction): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      this.headMenu.set(false);
+      if (!confirm(`Delete ${r.id} – ${r.title}?`)) return;
+      void this.api.run(async () => {
+        await this.live.remove(r.id);
+        this.toggleCheck(r.id, false);
+        if (this.selectedId() === r.id) this.selectedId.set(this.rows()[0]?.id ?? '');
+        return `${r.id} deleted`;
+      });
+      return;
+    }
     this.rows.update((list) => list.filter((x) => x.id !== r.id));
     if (this.selectedId() === r.id) this.selectedId.set(this.rows()[0]?.id ?? '');
     this.menuId.set(null);
@@ -226,6 +266,14 @@ export class CorrectiveActionPage {
     if (!r) return;
     const i = r.steps.findIndex((s) => !s);
     if (i < 0) return;
+    if (LIVE) {
+      const step = this.stepNames[i]!;
+      void this.api.run(async () => {
+        await this.live.change(r.id, 'complete-step', { step });
+        return i === r.steps.length - 1 ? `${r.id} marked Closed` : `${step} completed for ${r.id}`;
+      });
+      return;
+    }
     if (i === r.steps.length - 1) {
       this.setStatus(r, 'Closed');
       return;
@@ -241,6 +289,7 @@ export class CorrectiveActionPage {
     if (!r) return;
     const label = r.actions[index]!.label;
     const done = !r.actions[index]!.done;
+    if (LIVE) return void this.api.run(async () => void (await this.live.change(r.id, `actions/${index}`, { done })));
     this.patch(r.id, (x) => ({ ...x, actions: x.actions.map((a, k) => (k === index ? { ...a, done } : a)) }), `Action "${label}" ${done ? 'done' : 'reopened'}`);
   }
 
@@ -248,6 +297,14 @@ export class CorrectiveActionPage {
     const r = this.selected();
     const label = this.newAction.trim();
     if (!r || !label) return;
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.live.addAction(r.id, label);
+        this.newAction = '';
+        return 'Action added to the plan';
+      });
+      return;
+    }
     this.patch(r.id, (x) => ({ ...x, actions: [...x.actions, { label, done: false }] }), `Action "${label}" added`);
     this.newAction = '';
     this.toast.show('Action added to the plan');
@@ -256,8 +313,17 @@ export class CorrectiveActionPage {
   protected addEvidence(event: Event): void {
     const input = event.target as HTMLInputElement;
     const r = this.selected();
-    const files = Array.from(input.files ?? []).map((f) => f.name);
+    const picked = Array.from(input.files ?? []);
+    const files = picked.map((f) => f.name);
     if (!r || !files.length) return;
+    if (LIVE) {
+      input.value = '';
+      void this.api.run(async () => {
+        await this.live.attach(r.id, picked);
+        return `${files.length} file(s) attached to ${r.id}`;
+      });
+      return;
+    }
     this.patch(r.id, (x) => ({ ...x, evidence: [...x.evidence, ...files] }), `${files.length} evidence file(s) attached`);
     input.value = '';
     this.toast.show(`${files.length} file(s) attached to ${r.id}`);
@@ -266,6 +332,7 @@ export class CorrectiveActionPage {
   protected removeEvidence(name: string): void {
     const r = this.selected();
     if (!r) return;
+    if (LIVE) return void this.api.run(() => this.live.detach(r.id, name));
     this.patch(r.id, (x) => ({ ...x, evidence: x.evidence.filter((e) => e !== name) }), `Evidence "${name}" removed`);
   }
 
@@ -273,6 +340,14 @@ export class CorrectiveActionPage {
     const r = this.selected();
     if (!r) return;
     const result = this.effChoice;
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.live.change(r.id, 'effectiveness', { effectiveness: result, note: this.effNote.trim() });
+        this.effNote = '';
+        return `Effectiveness of ${r.id} recorded as ${result}`;
+      });
+      return;
+    }
     this.patch(r.id, (x) => ({ ...x, effectiveness: result }), `Effectiveness reviewed: ${result}${this.effNote.trim() ? ` – ${this.effNote.trim()}` : ''}`);
     this.effNote = '';
     this.toast.show(`Effectiveness of ${r.id} recorded as ${result}`);
@@ -280,7 +355,7 @@ export class CorrectiveActionPage {
 
   /* ----- header actions ----- */
   protected openCreate(): void {
-    this.form = { ...EMPTY_CA_FORM };
+    this.form = LIVE ? { ...EMPTY_CA_FORM, source: 'Non-Conformance', category: 'Safety', status: 'Open', owner: CA_OWNERS[0]!, location: '' } : { ...EMPTY_CA_FORM };
     this.editingId.set(null);
     this.submitted.set(false);
     this.drawerOpen.set(true);
@@ -308,6 +383,17 @@ export class CorrectiveActionPage {
     if (!f.title.trim() || !f.description.trim() || !f.priority || !f.due || !f.asset.trim()) return;
     const priority = f.priority;
     const id = this.editingId();
+    if (LIVE) {
+      void this.api.run(async () => {
+        const row = id ? await this.live.change(id, '', f) : await this.live.create(f);
+        this.drawerOpen.set(false);
+        if (id) return `${id} updated`;
+        this.selectedId.set(row.id);
+        this.page.set(1);
+        return `${row.id} created`;
+      });
+      return;
+    }
     if (id) {
       this.patch(id, (x) => ({
         ...x, title: f.title.trim(), description: f.description.trim(), source: f.source, category: f.category, priority, due: f.due,
@@ -337,6 +423,13 @@ export class CorrectiveActionPage {
   protected exportCsv(): void {
     const picked = this.checked();
     const rows = picked.size ? this.filtered().filter((r) => picked.has(r.id)) : this.filtered();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.exportRows(`${this.live.path}/export`, 'corrective-actions.csv', rows.map((r) => r.id));
+        return `Exported ${rows.length} CAPA record(s)`;
+      });
+      return;
+    }
     downloadCsv('corrective-actions', ['CAPA No.', 'Description', 'Source', 'Category', 'Priority', 'Raised', 'Due Date', 'Status', 'Owner', 'Asset', 'Related NC'],
       rows.map((r) => [r.id, r.description, r.source, r.category, r.priority, isoLabel(r.raised), isoLabel(r.due), r.status, r.owner, r.asset, r.relatedNc]));
     this.toast.show(`Exported ${rows.length} CAPA record(s)`);
@@ -344,6 +437,13 @@ export class CorrectiveActionPage {
 
   protected exportOverdue(): void {
     const rows = this.scoped().filter((r) => r.status === 'Overdue');
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.download(`${this.live.path}/export/overdue`, 'overdue-capa.csv', this.api.scope());
+        return `Exported ${rows.length} overdue CAPA(s)`;
+      });
+      return;
+    }
     downloadCsv('overdue-capa', ['CAPA No.', 'Description', 'Owner', 'Due Date', 'Priority'], rows.map((r) => [r.id, r.description, r.owner, isoLabel(r.due), r.priority]));
     this.toast.show(`Exported ${rows.length} overdue CAPA(s)`);
   }
@@ -353,10 +453,12 @@ export class CorrectiveActionPage {
     const file = input.files?.[0];
     if (!file) return;
     input.value = '';
+    if (LIVE) return void this.api.run(() => this.live.import(file));
     this.toast.show(`${file.name} received – import queued for validation`);
   }
 
   protected settings(): void {
+    if (LIVE) return void this.api.read(async () => this.toast.show(await this.live.settingsNote('CAPA settings')));
     this.toast.show('CAPA settings: numbering CAPA-2026-####, reminders 3 days before due date');
   }
 }

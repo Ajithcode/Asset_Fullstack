@@ -1,11 +1,14 @@
 import { BadgeCheck, Landmark, Leaf, Radiation, ShieldCheck, Utensils } from 'lucide-angular';
 import { Cm1LogoSpec, addMonthsIso } from '../cm1-common';
 import { rdIso, rdLabel, mockOnly } from 'shared-ui';
+import { LIVE, today } from '../../../api/ac-api';
 
 export type CertStatus = 'Valid' | 'Expiring' | 'Expired' | 'Under Renewal';
 export type RenewalStatus = 'Not Started' | 'In Progress' | 'Submitted' | 'Completed';
 
 export interface Certification {
+  /** Record id; live data only */
+  key?: string;
   id: string;
   certNo: string;
   name: string;
@@ -30,8 +33,8 @@ export interface HistoryEntry {
   by: string;
 }
 
-/** Reference "today" of the sample certificates (days remaining are counted from it) */
-export const REF_TODAY = rdIso('2026-11-24');
+/** Reference "today" of the sample certificates (days remaining are counted from it); the real one with live data */
+export const REF_TODAY = LIVE ? today() : rdIso('2026-11-24');
 
 export const STATUSES: CertStatus[] = ['Valid', 'Expiring', 'Expired', 'Under Renewal'];
 export const RENEWAL_STATUSES: RenewalStatus[] = ['Not Started', 'In Progress', 'Submitted', 'Completed'];

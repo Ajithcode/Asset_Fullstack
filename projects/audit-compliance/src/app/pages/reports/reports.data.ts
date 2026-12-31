@@ -21,6 +21,9 @@ export interface Report {
   owner: string;
   period: string;
   preview: { compliant: number; inProgress: number; nonCompliant: number; na: number };
+  /** Live only: the compliance rate per month (yyyy-MM) and the schedule's addresses */
+  trend?: { month: string; percent: number | null }[];
+  recipients?: string;
 }
 
 export interface ReportGroup {
