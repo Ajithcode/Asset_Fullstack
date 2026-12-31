@@ -53,7 +53,12 @@ public static class RenewalEndpoints
 {
     private static readonly string[] Types = ["Safety Certificate", "AMC Contract", "Inspection", "Statutory Permit", "Certification", "Calibration", "Insurance", "Warranty"];
     private static readonly string[] Categories = ["Fire & Safety", "HVAC", "Material Handling", "Mechanical", "PPE", "Medical", "Electrical", "Fleet", "Facilities"];
-    private static readonly string[] Kinds = ["extinguisher", "hvac", "forklift", "compressor", "harness", "firstaid", "generator", "vehicle", "lift", "meter", "building"];
+    private static readonly (string Kind, string Label)[] KindLabels =
+    [
+        ("extinguisher", "Fire Extinguisher"), ("hvac", "HVAC"), ("forklift", "Forklift"), ("compressor", "Compressor"), ("harness", "PPE / Harness"),
+        ("firstaid", "First Aid / Medical"), ("generator", "Generator"), ("vehicle", "Vehicle"), ("lift", "Lift"), ("meter", "Gauge / Meter"), ("building", "Building / Other")
+    ];
+    private static readonly string[] Kinds = [.. KindLabels.Select(k => k.Kind)];
     private static readonly string[] Authorities = ["Fire & Emergency Services", "Municipality", "Third-party Inspector", "OEM Service Partner", "Accredited Lab", "Insurance Provider"];
     private static readonly string[] Teams = ["Facilities & Compliance", "HSE Team", "Maintenance Planning", "Procurement"];
 
@@ -64,7 +69,7 @@ public static class RenewalEndpoints
         group.MapGet("/summary", SummaryAsync);
         group.MapGet("/options", async (Store store, CancellationToken token) => new
         {
-            Types, Categories, Kinds, Authorities, Teams, RenewalRules.Frequencies, RenewalRules.Steps, Places = await store.Register.PlacesAsync(token)
+            Types, Categories, Kinds, KindOptions = KindLabels.Select(k => new { k.Kind, k.Label }), Authorities, Teams, RenewalRules.Frequencies, RenewalRules.Steps, Places = await store.Register.PlacesAsync(token)
         });
         group.MapGet("/history", HistoryAsync);
         group.MapGet("/history/export", ExportHistoryAsync).LogsExport(Store.EntityType, "Renewal history");
@@ -118,25 +123,25 @@ public static class RenewalEndpoints
         return new { Total = buckets.Count, Valid = Of("valid"), Soon = Of("soon"), D90 = Of("d90"), Expired = Of("expired"), Renewal = Of("renewal") };
     }
 
-    /// <summary>Finished renewals, the last first; those of removed items stay.</summary>
-    private static async Task<List<(string Id, RenewalRecord Renewal)>> HistoryRowsAsync(string? search, string? type, string? site, Store store, CancellationToken cancellationToken) =>
-        [.. (await store.ListWithDeletedAsync(cancellationToken)).Where(i => At(i, site)).SelectMany(i => i.Renewals.Select(r => (Id: i.Code, r)))
+    /// <summary>Finished renewals, the last first; those of removed items stay. An item can have several, so each has a key of its own.</summary>
+    private static async Task<List<(string Key, string Id, RenewalRecord Renewal)>> HistoryRowsAsync(string? search, string? type, string? site, Store store, CancellationToken cancellationToken) =>
+        [.. (await store.ListWithDeletedAsync(cancellationToken)).Where(i => At(i, site)).SelectMany(i => i.Renewals.Select(r => (Key: $"{i.Id}-{r.CompletedAt.Ticks}", Id: i.Code, r)))
             .Where(x => ComplianceText.Is(type, x.r.ExpiryType) && ComplianceText.Has(search, x.Id, x.r.Name, x.r.ExpiryType)).OrderByDescending(x => x.r.CompletedAt)];
 
     private static async Task<object> HistoryAsync(string? search, string? type, string? site, int? page, int? pageSize, Store store, CancellationToken cancellationToken) =>
         ComplianceText.Rows(await HistoryRowsAsync(search, type, site, store, cancellationToken), page, pageSize, x => new
         {
-            x.Id, x.Renewal.Name, x.Renewal.ExpiryType, OldExpiry = AuditText.Day(x.Renewal.OldExpiry), NewExpiry = AuditText.Day(x.Renewal.NewExpiry), Completed = AuditText.Day(x.Renewal.Completed),
+            x.Key, x.Id, x.Renewal.Name, x.Renewal.ExpiryType, OldExpiry = AuditText.Day(x.Renewal.OldExpiry), NewExpiry = AuditText.Day(x.Renewal.NewExpiry), Completed = AuditText.Day(x.Renewal.Completed),
             By = x.Renewal.Team, CompletedBy = x.Renewal.By, x.Renewal.Cost
         });
 
-    private static async Task<IResult> ExportHistoryAsync(string? search, string? type, string? site, Store store, CancellationToken cancellationToken) =>
+    private static async Task<IResult> ExportHistoryAsync(string? search, string? type, string? site, string? codes, Store store, CancellationToken cancellationToken) =>
         AuditText.Csv("renewal-history", ["Asset ID", "Asset", "Expiry Type", "Previous Expiry", "New Expiry", "Completed", "Team", "Cost (INR)"],
-            (await HistoryRowsAsync(search, type, site, store, cancellationToken)).Select(x => new object?[] { x.Id, x.Renewal.Name, x.Renewal.ExpiryType, x.Renewal.OldExpiry, x.Renewal.NewExpiry, x.Renewal.Completed, x.Renewal.Team, x.Renewal.Cost }));
+            ComplianceText.Ticked(await HistoryRowsAsync(search, type, site, store, cancellationToken), codes, x => x.Key).Select(x => new object?[] { x.Id, x.Renewal.Name, x.Renewal.ExpiryType, x.Renewal.OldExpiry, x.Renewal.NewExpiry, x.Renewal.Completed, x.Renewal.Team, x.Renewal.Cost }));
 
     private static async Task<IResult> ExportAsync([AsParameters] RenewalFilter filter, string? codes, Store store, CancellationToken cancellationToken) =>
         AuditText.Csv("expiry-renewal", ["Asset ID", "Asset / Item", "Expiry Type", "Category", "Location", "Issuing Authority", "Certificate No.", "Issue Date", "Current Expiry", "Days Left", "Status"],
-            ComplianceText.Ticked(await FilterAsync(filter, store, cancellationToken), codes, i => i.Code).Select(i => new object?[]
+            ComplianceText.Ticked(await FilterAsync(filter, store, cancellationToken), codes, i => i.Code, i => i.Id).Select(i => new object?[]
             {
                 i.Code, i.Name, i.ExpiryType, i.Category, i.Location, i.Authority, i.CertNo, i.IssueDate, i.Expiry, store.Clock.DaysTo(i.Expiry), RenewalRules.LabelOf(RenewalRules.BucketOf(i, store.Clock.Today))
             }));

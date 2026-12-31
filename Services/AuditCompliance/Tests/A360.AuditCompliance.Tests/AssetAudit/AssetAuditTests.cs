@@ -332,6 +332,56 @@ public sealed class ReconciliationTests : AuditTest
         await Host.PostAsync($"reconciliation/import?campaign={code}", File("a.xls", [1]), HttpStatusCode.BadRequest);
         await Host.PostAsync($"reconciliation/import?campaign={code}", File("a.xlsx", [1]), HttpStatusCode.BadRequest);
     }
+
+    [Fact]
+    public async Task An_import_finds_its_campaign_itself()
+    {
+        static MultipartFormDataContent Csv(string text) => File("a.csv", Encoding.UTF8.GetBytes(text));
+        const string one = "Asset ID,Audit Qty\r\nAST-1,1\r\n";
+        Assert.Contains("no campaign in progress", (await Host.PostAsync("reconciliation/import", Csv(one), HttpStatusCode.BadRequest)).ToJsonString());
+        var first = await Host.CreateAsync(AuditHost.Campaign("IT"));
+        Assert.Equal(1, (int)(await Host.PostAsync("reconciliation/import", Csv(one)))["updated"]!);
+        Assert.Equal("Matched", (string)(await ReconAsync(first))["R-0001"]["status"]!);
+
+        // With two in progress the file has to say which.
+        var second = await Host.CreateAsync(AuditHost.Campaign("Office"));
+        Assert.Contains("Campaign column", (await Host.PostAsync("reconciliation/import", Csv(one), HttpStatusCode.BadRequest)).ToJsonString());
+        Assert.Equal(1, (int)(await Host.PostAsync("reconciliation/import", Csv($"Campaign,Asset ID,Audit Qty\r\n{second},AST-3,1\r\n")))["updated"]!);
+        await Host.PostAsync("reconciliation/import", Csv($"Campaign,Asset ID,Audit Qty\r\n{first},AST-1,1\r\n{second},AST-3,1\r\n"), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Exports_exactly_the_rows_that_are_sent()
+    {
+        var code = await CompletedAsync();
+        var rows = await ReconAsync(code);
+        async Task<string[]> Lines(string path, object body, string user = "boss")
+        {
+            using var response = await Host.RawAsync(HttpMethod.Post, path, body, user);
+            Assert.True(response.IsSuccessStatusCode, $"{path}: {(int)response.StatusCode}");
+            return (await TextAsync(response)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        // Reading is enough for it, as for the GET.
+        Assert.Contains("AST-2", Assert.Single((await Lines("reconciliation/export", new { Codes = new[] { (string)rows["R-0002"]["id"]! } }, "auditor")).Skip(1)));
+        var approval = string.Join('\n', await Lines($"approvals/{code}/export", new { Codes = new[] { "AST-3" } }));
+        Assert.Contains("AST-3", approval);
+        Assert.DoesNotContain("AST-2", approval);
+        Assert.Contains("AST-4", Assert.Single((await Lines($"verification/{code}/export", new { Codes = new[] { "AST-4" } })).Skip(1)));
+        // An empty list is an empty file, not everything; more rows than fit in an address work too.
+        Assert.Single(await Lines("reconciliation/export", new { Codes = Array.Empty<string>() }));
+        Assert.Equal(2, (await Lines("reconciliation/export", new { Codes = Enumerable.Range(0, 5000).Select(_ => MongoObjectId()).Append((string)rows["R-0001"]["id"]!) })).Length);
+        foreach (var body in new object[] { new { }, new StringContent("{", Encoding.UTF8, "application/json"), new StringContent("codes") })
+        {
+            using var refused = await Host.RawAsync(HttpMethod.Post, "reconciliation/export", body);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+
+        using var outsider = await Host.RawAsync(HttpMethod.Post, "reconciliation/export", new { Codes = new[] { "x" } }, "outsider");
+        Assert.Equal(HttpStatusCode.Forbidden, outsider.StatusCode);
+
+        static string MongoObjectId() => ObjectId.GenerateNewId().ToString();
+    }
 }
 
 public sealed class ApprovalTests : AuditTest

@@ -110,9 +110,12 @@ public static class ApprovalClosureEndpoints
         return new { Rows = shown, Total = found.Count, Page = current, PageSize = size };
     }
 
-    private static async Task<IResult> ExportAsync(string code, [AsParameters] ApprovalFilter filter, CampaignService service, CancellationToken cancellationToken) =>
-        AuditText.Csv($"audit-approval-{code.Trim().ToUpperInvariant()}", ["Asset ID", "Asset Name", "Variance Type", "Audit Remark", "Proposed Action", "Approval Status", "Category", "Location"],
-            (await FilterAsync(code, filter, service, cancellationToken)).Select(r => new object?[] { r.AssetId, r.Name, r.Variance, r.Remark, r.Action, r.Status, r.Category, r.Location }));
+    private static async Task<IResult> ExportAsync(string code, [AsParameters] ApprovalFilter filter, string? codes, CampaignService service, CancellationToken cancellationToken)
+    {
+        var wanted = AuditText.Set(codes);
+        return AuditText.Csv($"audit-approval-{code.Trim().ToUpperInvariant()}", ["Asset ID", "Asset Name", "Variance Type", "Audit Remark", "Proposed Action", "Approval Status", "Category", "Location"],
+            (await FilterAsync(code, filter, service, cancellationToken)).Where(r => wanted.Count == 0 || wanted.Contains(r.AssetId)).Select(r => new object?[] { r.AssetId, r.Name, r.Variance, r.Remark, r.Action, r.Status, r.Category, r.Location }));
+    }
 
     private static async Task<AuditCampaign> PendingAsync(string code, CampaignService service, CancellationToken cancellationToken)
     {

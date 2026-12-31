@@ -32,10 +32,11 @@ internal static class ComplianceText
     }
 
     /// <summary>The ticked rows, or all of the filtered ones when none are ticked.</summary>
-    public static IEnumerable<TRow> Ticked<TRow>(IEnumerable<TRow> rows, string? codes, Func<TRow, string> codeOf)
+    /// <param name="codesOf">What a row can be ticked by; a record id does for codes that may hold a comma.</param>
+    public static IEnumerable<TRow> Ticked<TRow>(IEnumerable<TRow> rows, string? codes, params Func<TRow, string>[] codesOf)
     {
         var wanted = AuditText.Set(codes);
-        return wanted.Count == 0 ? rows : rows.Where(r => wanted.Contains(codeOf(r)));
+        return wanted.Count == 0 ? rows : rows.Where(r => codesOf.Any(codeOf => wanted.Contains(codeOf(r))));
     }
 
     /// <summary>A date of an import file as yyyy-MM-dd: as written, "30 Nov 2026", or as Excel keeps dates. "01/02/2027" is refused, since it can mean two days.</summary>

@@ -38,9 +38,10 @@ internal static class RecordEndpoints
             if (sent.Any(d => d is null || AuditText.Clean(d.Name) is not { Length: <= 300 } || AuditText.Clean(d.Url) is not { Length: <= 2000 } url || !VerificationRules.IsLink(url) || d.Size < 0))
                 throw AuditProblem.Invalid("Documents", "Every document needs a Name and the Url the Media service gave");
             var replaced = AuditText.Clean(request.Replaces) is { } old ? record.Documents.Find(d => d.Id == old) ?? throw AuditProblem.NotFound("The document to replace is no longer there.") : null;
+            var at = replaced is null ? record.Documents.Count : record.Documents.IndexOf(replaced);
             if (replaced is not null) record.Documents.Remove(replaced);
             if (record.Documents.Count + sent.Count > MaxDocuments) throw AuditProblem.Invalid("Documents", $"At most {MaxDocuments} documents");
-            record.Documents.AddRange(sent.Select(d => new ComplianceDocument
+            record.Documents.InsertRange(at, sent.Select(d => new ComplianceDocument
             {
                 Id = ComplianceText.NewId(), Name = d.Name!.Trim(), Url = d.Url!.Trim(), Size = d.Size, UploadedBy = store.Caller.UserName, UploadedAt = store.Clock.UtcNow
             }));

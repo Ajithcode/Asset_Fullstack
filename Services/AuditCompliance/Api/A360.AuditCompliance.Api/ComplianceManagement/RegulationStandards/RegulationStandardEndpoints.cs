@@ -19,7 +19,8 @@ public sealed record RequirementRequest(string? Clause, string? Title, string? S
 /// <summary>Only what is sent is changed.</summary>
 public sealed record StandardSettingsRequest(int? ReviewWindow, bool? HideRetired, bool? AutoCheck);
 
-public sealed record StandardFilter(string? Search, string? Category, string? Status);
+/// <param name="All">Expired and obsolete ones too, whatever the settings say; for the screen, which hides them itself.</param>
+public sealed record StandardFilter(string? Search, string? Category, string? Status, bool? All = null);
 
 /// <summary>A standard's score: how many of the requirements that apply are met.</summary>
 public static class StandardRules
@@ -129,7 +130,7 @@ public static class RegulationStandardEndpoints
 
     private static async Task<List<ComplianceStandard>> FilterAsync(StandardFilter filter, Store store, CancellationToken cancellationToken)
     {
-        var hide = (await store.SettingsAsync(cancellationToken)).HideRetired;
+        var hide = filter.All != true && (await store.SettingsAsync(cancellationToken)).HideRetired;
         return [.. (await store.ListAsync(cancellationToken)).Where(s => (!hide || s.Lifecycle == StandardRules.Current) && ComplianceText.Is(filter.Category, s.Category) && ComplianceText.Is(filter.Status, s.Status)
             && ComplianceText.Has(filter.Search, s.Code, s.Name, s.Category, s.Owner, s.Issuer))];
     }
@@ -168,7 +169,7 @@ public static class RegulationStandardEndpoints
 
     private static async Task<IResult> ExportAsync([AsParameters] StandardFilter filter, string? codes, Store store, CancellationToken cancellationToken) =>
         AuditText.Csv("regulations-standards", ["Code", "Regulation / Standard", "Category", "Version", "Status", "Lifecycle", "Effective Date", "Next Review", "Owner", "Issuing Body", "Description"],
-            ComplianceText.Ticked(await FilterAsync(filter, store, cancellationToken), codes, s => s.Code)
+            ComplianceText.Ticked(await FilterAsync(filter, store, cancellationToken), codes, s => s.Code, s => s.Id)
                 .Select(s => new object?[] { s.Code, s.Name, s.Category, s.Edition, s.Status, s.Lifecycle, s.Effective, s.NextReview, s.Owner, s.Issuer, s.Description }));
 
     private static async Task<IResult> ExportRequirementsAsync(string key, Store store, CancellationToken cancellationToken) =>

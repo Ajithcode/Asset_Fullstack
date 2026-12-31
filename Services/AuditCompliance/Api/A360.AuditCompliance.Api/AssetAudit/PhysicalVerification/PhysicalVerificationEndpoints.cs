@@ -128,11 +128,12 @@ public static class PhysicalVerificationEndpoints
         return (await service.RegisterAsync(cancellationToken)).Places.All.Where(l => !service.Caller.IsLimited || service.Caller.Access.AllowsSite(l.SiteId)).Select(l => new { l.Id, Name = l.Label, l.Path, Site = l.SiteName }).ToList();
     }
 
-    private static async Task<IResult> ExportAsync(string code, [AsParameters] VerificationFilter filter, CampaignService service, CancellationToken cancellationToken)
+    private static async Task<IResult> ExportAsync(string code, [AsParameters] VerificationFilter filter, string? codes, CampaignService service, CancellationToken cancellationToken)
     {
         var campaign = await service.GetAsync(code, cancellationToken);
+        var wanted = AuditText.Set(codes);
         return AuditText.Csv($"physical-verification-{campaign.Code}", ["Asset ID", "Asset Name", "Category", "Location", "Serial No.", "Assigned To", "Audit Status", "Verified On", "Verified By", "Remarks"],
-            Filter(await service.AssetsAsync(campaign, cancellationToken), filter).Select(a => new object?[] { a.Id, a.Name, a.Category, a.Location, a.Serial, a.AssignedTo, a.Status, a.VerifiedOn, a.VerifiedBy, a.Remarks }));
+            Filter(await service.AssetsAsync(campaign, cancellationToken), filter).Where(a => wanted.Count == 0 || wanted.Contains(a.Id)).Select(a => new object?[] { a.Id, a.Name, a.Category, a.Location, a.Serial, a.AssignedTo, a.Status, a.VerifiedOn, a.VerifiedBy, a.Remarks }));
     }
 
     /// <summary>Refuses when the campaign isn't open for verification, or somebody else has it checked out.</summary>

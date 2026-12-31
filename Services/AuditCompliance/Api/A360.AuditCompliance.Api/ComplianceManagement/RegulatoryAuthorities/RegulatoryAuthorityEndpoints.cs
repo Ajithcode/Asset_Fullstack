@@ -25,7 +25,8 @@ public sealed record ObligationRequest(string? Title, string? Regulation, string
 /// <summary>Only what is sent is changed.</summary>
 public sealed record AuthoritySettingsRequest(bool? ShowInactive, int? ReminderDays, bool? EmailDigest);
 
-public sealed record AuthorityFilter(string? Search, string? Country, string? Status);
+/// <param name="All">Inactive ones too, whatever the settings say; for the screen, which hides them itself.</param>
+public sealed record AuthorityFilter(string? Search, string? Country, string? Status, bool? All = null);
 
 public static class RegulatoryAuthorityEndpoints
 {
@@ -82,14 +83,14 @@ public static class RegulatoryAuthorityEndpoints
 
     // ---- what the screens show
 
-    private sealed record ObligationRow(string Id, string Authority, string AuthorityKey, string Title, string? Regulation, string Frequency, string? NextDue, string? Owner, string Status, string? LastDone);
+    private sealed record ObligationRow(string Id, string Authority, string AuthorityKey, string Title, string? Regulation, string Frequency, string? NextDue, string? Owner, string Status, string? LastDone, int Number);
 
     private static string IdOf(RegulatoryAuthority a, Obligation o) => $"{a.Code}-OB-{o.Number:D3}";
 
     private static List<ObligationRow> ObligationsOf(RegulatoryAuthority a, ComplianceSettings settings, DateTime today) =>
     [
         .. a.Obligations.Select(o => new ObligationRow(IdOf(a, o), a.Code, a.Id, o.Title, a.Regulations.Find(r => r.Id == o.RegulationId)?.Ref, o.Frequency,
-                o.NextDue is { } due ? AuditText.Day(due) : null, o.Owner, ObligationRules.StatusOf(o, today, settings.ObligationReminderDays), o.LastDone is { } done ? AuditText.Day(done) : null))
+                o.NextDue is { } due ? AuditText.Day(due) : null, o.Owner, ObligationRules.StatusOf(o, today, settings.ObligationReminderDays), o.LastDone is { } done ? AuditText.Day(done) : null, o.Number))
             .OrderBy(o => Rank(o.Status)).ThenBy(o => o.NextDue ?? "9999", StringComparer.Ordinal).ThenBy(o => o.Id, StringComparer.Ordinal)
     ];
 
@@ -117,7 +118,7 @@ public static class RegulatoryAuthorityEndpoints
     private static async Task<(List<RegulatoryAuthority> Rows, ComplianceSettings Settings)> FilterAsync(AuthorityFilter filter, bool search, Store store, CancellationToken cancellationToken)
     {
         var settings = await store.SettingsAsync(cancellationToken);
-        return ([.. (await store.ListAsync(cancellationToken)).Where(a => (settings.ShowInactive || a.Status == Active) && ComplianceText.Is(filter.Country, a.Country) && ComplianceText.Is(filter.Status, a.Status)
+        return ([.. (await store.ListAsync(cancellationToken)).Where(a => (settings.ShowInactive || filter.All == true || a.Status == Active) && ComplianceText.Is(filter.Country, a.Country) && ComplianceText.Is(filter.Status, a.Status)
             && (!search || ComplianceText.Has(filter.Search, a.Code, a.Name, a.Country, a.Category)))], settings);
     }
 
@@ -167,16 +168,16 @@ public static class RegulatoryAuthorityEndpoints
 
     private static async Task<IResult> ExportAsync([AsParameters] AuthorityFilter filter, string? codes, Store store, CancellationToken cancellationToken) =>
         AuditText.Csv("regulatory-authorities", ["Authority Code", "Regulatory Authority", "Country", "Category", "Status", "Regulations", "Obligations", "Website", "Description"],
-            ComplianceText.Ticked((await FilterAsync(filter, true, store, cancellationToken)).Rows, codes, a => a.Code)
+            ComplianceText.Ticked((await FilterAsync(filter, true, store, cancellationToken)).Rows, codes, a => a.Code, a => a.Id)
                 .Select(a => new object?[] { a.Code, a.Name, a.Country, a.Category, a.Status, a.Regulations.Count, a.Obligations.Count, a.Website, a.Description }));
 
-    private static async Task<IResult> ExportRegulationsAsync([AsParameters] AuthorityFilter filter, Store store, CancellationToken cancellationToken) =>
+    private static async Task<IResult> ExportRegulationsAsync([AsParameters] AuthorityFilter filter, string? codes, Store store, CancellationToken cancellationToken) =>
         AuditText.Csv("authority-regulations", ["Reference No.", "Regulation / Standard", "Authority", "Compliance Frequency"],
-            (await RegulationRowsAsync(filter, store, cancellationToken)).Select(x => new object?[] { x.Regulation.Ref, x.Regulation.Name, x.Authority.Code, x.Regulation.Frequency }));
+            ComplianceText.Ticked(await RegulationRowsAsync(filter, store, cancellationToken), codes, x => x.Regulation.Id, x => x.Regulation.Ref).Select(x => new object?[] { x.Regulation.Ref, x.Regulation.Name, x.Authority.Code, x.Regulation.Frequency }));
 
-    private static async Task<IResult> ExportObligationsAsync([AsParameters] AuthorityFilter filter, Store store, CancellationToken cancellationToken) =>
+    private static async Task<IResult> ExportObligationsAsync([AsParameters] AuthorityFilter filter, string? codes, Store store, CancellationToken cancellationToken) =>
         AuditText.Csv("authority-obligations", ["ID", "Obligation", "Authority", "Regulation", "Frequency", "Next Due", "Owner", "Status"],
-            (await ObligationRowsAsync(filter, store, cancellationToken)).Select(o => new object?[] { o.Id, o.Title, o.Authority, o.Regulation, o.Frequency, o.NextDue, o.Owner, o.Status }));
+            ComplianceText.Ticked(await ObligationRowsAsync(filter, store, cancellationToken), codes, o => o.Id, o => $"{o.AuthorityKey}-{o.Number}").Select(o => new object?[] { o.Id, o.Title, o.Authority, o.Regulation, o.Frequency, o.NextDue, o.Owner, o.Status }));
 
     private static async Task<IResult> ExportOneAsync(string key, Store store, CancellationToken cancellationToken)
     {
@@ -297,8 +298,9 @@ public static class RegulatoryAuthorityEndpoints
         return await DetailAsync(authority, store, cancellationToken);
     }
 
+    /// <param name="id">"MC-OB-001", or just its number.</param>
     private static Obligation Find(RegulatoryAuthority authority, string id) =>
-        authority.Obligations.Find(o => AuditText.Same(IdOf(authority, o), id)) ?? throw AuditProblem.NotFound($"There is no obligation {id}.");
+        authority.Obligations.Find(o => AuditText.Same(IdOf(authority, o), id) || o.Number.ToString() == id) ?? throw AuditProblem.NotFound($"There is no obligation {id}.");
 
     private static async Task<object> SaveObligationAsync(string key, string? id, ObligationRequest request, Store store, CancellationToken cancellationToken)
     {

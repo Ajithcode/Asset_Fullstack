@@ -191,6 +191,7 @@ public sealed class ReportTests : ComplianceTest
         await Put("/settings", new { Keep = "3 months", Logo = false });
         Assert.Equal(("PDF", false, true, "3 months"), await Saved());
         Assert.Equal(["Format", "Keep"], Fields(await Put("/settings", new { Format = "Word", Keep = "ever" }, HttpStatusCode.BadRequest)));
+        Assert.Equal("boss", S((await Get("/options"))["me"]));
         Assert.Equal((9, 6), ((await Get("/options"))["groups"]!.AsArray().Count, (await Get("/templates")).AsArray().Count));
 
         async Task<(string, bool, bool, string)> Saved()

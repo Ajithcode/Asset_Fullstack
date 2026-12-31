@@ -133,10 +133,13 @@ public static class ReconciliationEndpoints
         AuditText.Csv("audit-report", ["Measure", "Count", "Share"], (await MeasuresAsync(campaign, service, rows, cancellationToken))
             .Select(m => new object?[] { m.Name, m.Count, m.Share.ToString("0.#", CultureInfo.InvariantCulture) + "%" }));
 
-    private static async Task<IResult> ExportAsync([AsParameters] ReconFilter filter, CampaignService service, CampaignAssetRepository rows, CancellationToken cancellationToken) =>
-        AuditText.Csv("reconciliation", ["Asset ID", "Asset Name", "Category", "System Qty", "System Location", "Audit Qty", "Audit Location", "Status", "Variance", "Resolution", "Remarks"],
-            (await FilterAsync(filter, service, rows, cancellationToken)).Select(r => new object?[]
+    private static async Task<IResult> ExportAsync([AsParameters] ReconFilter filter, string? codes, CampaignService service, CampaignAssetRepository rows, CancellationToken cancellationToken)
+    {
+        var wanted = AuditText.Set(codes);
+        return AuditText.Csv("reconciliation", ["Asset ID", "Asset Name", "Category", "System Qty", "System Location", "Audit Qty", "Audit Location", "Status", "Variance", "Resolution", "Remarks"],
+            (await FilterAsync(filter, service, rows, cancellationToken)).Where(r => wanted.Count == 0 || wanted.Contains(r.Id)).Select(r => new object?[]
                 { r.AssetId, r.Name, r.Category, r.System?.Qty, r.System?.Location, r.Audit?.Qty, r.Audit?.Location, r.Status, r.Variance, r.Resolution, r.Remarks }));
+    }
 
     /// <summary>The rows with their campaigns; an id that isn't there (or not visible) ends the request.</summary>
     private static async Task<List<(AuditCampaign Campaign, CampaignAsset Asset)>> FindAsync(IReadOnlyCollection<string> ids, CampaignService service, CampaignAssetRepository rows, CancellationToken cancellationToken)
@@ -229,6 +232,22 @@ public static class ReconciliationEndpoints
         return await ResolveManyAsync(moved, ReconActions.UpdateSystem, AutoRemark, service, updater, rows, cancellationToken);
     }
 
+    /// <summary>The campaign asked for, else the one in the file's Campaign column, else the only one in progress.</summary>
+    private static async Task<AuditCampaign> TargetAsync(string? asked, IReadOnlyList<AuditFileRow> lines, CampaignService service, CancellationToken cancellationToken)
+    {
+        if (asked is null)
+        {
+            var named = lines.Select(l => AuditText.Clean(l["Campaign", "Campaign Code"])).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (named.Count > 1) throw AuditProblem.Invalid("campaign", $"The file holds results of {named.Count} campaigns; import one campaign at a time");
+            asked = named.SingleOrDefault();
+        }
+
+        if (asked is not null) return await service.GetAsync(asked, cancellationToken);
+        var open = (await service.ListAsync(cancellationToken)).Where(c => c.Status == CampaignStatuses.InProgress).Take(2).ToList();
+        return open.Count == 1 ? open[0] : throw AuditProblem.Invalid("campaign", open.Count == 0
+            ? "There is no campaign in progress to import results for" : "Several campaigns are in progress: add a Campaign column with the campaign code to the file");
+    }
+
     /// <summary>
     /// Records audit results from a file. An asset is found by Asset ID, tag or serial number; one the register doesn't
     /// have is added as found. Without a Status column the status follows from the place, condition and quantity.
@@ -238,10 +257,10 @@ public static class ReconciliationEndpoints
     {
         if (file is null || file.Length == 0) throw AuditProblem.Invalid("File", "Choose a file");
         if (file.Length > AuditFile.MaxBytes) throw AuditProblem.Invalid("File", "The file can be at most 10 MB");
-        var target = await service.GetAsync(AuditText.Clean(campaign) ?? throw AuditProblem.Invalid("campaign", "Choose the campaign the results belong to"), cancellationToken);
-        PhysicalVerificationEndpoints.NeedOpen(target, service);
         await using var content = file.OpenReadStream();
         var lines = AuditFile.Read(file.FileName, content);
+        var target = await TargetAsync(AuditText.Clean(campaign), lines, service, cancellationToken);
+        PhysicalVerificationEndpoints.NeedOpen(target, service);
         var register = await service.RegisterAsync(cancellationToken);
         var assets = await service.AssetsAsync(target, cancellationToken);
         var (updated, created, failed) = (0, 0, new List<object>());

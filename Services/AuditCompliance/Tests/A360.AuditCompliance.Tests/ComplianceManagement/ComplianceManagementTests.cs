@@ -121,6 +121,15 @@ public sealed class AuthorityTests : ComplianceTest
         var back = await Put("authorities/FES/obligations/FES-OB-001/status", new { Status = "Due Soon" });
         Assert.Equal(Day(-1), S(back["nextDue"]));
 
+        // By its number alone, and exactly the rows asked for.
+        Assert.Equal("FES-OB-003", S((await Put("authorities/FES/obligations/3/status", new { Status = "Due Soon" }))["id"]));
+        await Put("authorities/FES/obligations/4/status", new { Status = "Due Soon" }, HttpStatusCode.NotFound);
+        var second = (await Get("authorities/obligations"))["rows"]!.AsArray().Single(o => S(o!["id"]) == "FES-OB-002")!;
+        var file = await Text($"authorities/obligations/export?codes={S(second["authorityKey"])}-{N(second["number"])}");
+        Assert.Contains("FES-OB-002", file);
+        Assert.DoesNotContain("FES-OB-001", file);
+        Assert.DoesNotContain("FES-1", await Text("authorities/regulations/export?codes=-"));
+
         var summary = await Get("authorities/summary");
         Assert.Equal((1, 1, 3, 1), (N(summary["authorities"]), N(summary["regulations"]), N(summary["obligations"]), N(summary["nonCompliant"]!["count"])));
         Assert.Equal(3, N((await Get("authorities/obligations"))["total"]));
@@ -152,6 +161,9 @@ public sealed class AuthorityTests : ComplianceTest
         Assert.Equal(2, N((await Get("authorities"))["total"]));
         await Put("authorities/settings", new { ShowInactive = false, ReminderDays = 15, EmailDigest = false });
         Assert.Equal(1, N((await Get("authorities"))["total"]));
+        var all = await Get("authorities?all=true");
+        Assert.Equal(2, N(all["total"]));
+        Assert.Contains("PUA", await Text($"authorities/export?all=true&codes={S(all["rows"]!.AsArray().Single(a => S(a!["code"]) == "PUA")!["key"])}"));
         Assert.Equal(["ReminderDays"], Fields(await Put("authorities/settings", new { ReminderDays = 3 }, HttpStatusCode.BadRequest)));
         Assert.Equal(15, N((await Get("authorities/settings"))["reminderDays"]));
     }
@@ -203,6 +215,8 @@ public sealed class StandardTests : ComplianceTest
         await Put($"standards/{key}/lifecycle", new { Lifecycle = "Obsolete" });
         await Put("standards/settings", new { HideRetired = true, ReviewWindow = 15, AutoCheck = false });
         Assert.Equal(1, N((await Get("standards"))["total"]));
+        Assert.Equal(2, N((await Get("standards?all=true"))["total"]));
+        Assert.Contains("a 1", await Text($"standards/export?all=true&codes={key}"));
     }
 
     [Fact]
@@ -268,6 +282,12 @@ public sealed class CertificationTests : ComplianceTest
         Assert.Equal(("a.pdf", "PDF", "420 KB"), (S(file["name"]), S(file["type"]), S(file["size"])));
         var files = await Post("certifications/CERT-0001/documents", new { Documents = new[] { new { Name = "b.pdf", Url = "/media/b.pdf" } }, Replaces = S(file["id"]) });
         Assert.Equal(["b.pdf"], files.AsArray().Select(f => S(f!["name"])));
+
+        // The one that replaces another takes its place, so the certificate stays the first.
+        var two = (await Post("certifications/CERT-0001/documents", new { Documents = new[] { new { Name = "c.pdf", Url = "/media/c.pdf" } } })).AsArray();
+        two = (await Post("certifications/CERT-0001/documents", new { Documents = new[] { new { Name = "d.pdf", Url = "/media/d.pdf" } }, Replaces = S(two[0]!["id"]) })).AsArray();
+        Assert.Equal(["d.pdf", "c.pdf"], two.Select(f => S(f!["name"])));
+        await Delete($"certifications/CERT-0001/documents/{S(two[1]!["id"])}", HttpStatusCode.OK);
 
         await Post("certifications/CERT-0001/assets", new { AssetIds = new[] { "AST-1", "GHOST" } }, HttpStatusCode.BadRequest);
         var asset = (await Post("certifications/CERT-0001/assets", new { AssetIds = new[] { "AST-1", "TAG-AST-2" } }))[0]!;
@@ -387,6 +407,9 @@ public sealed class RenewalTests : ComplianceTest
     [Fact]
     public async Task Keeps_every_field_and_sorts_by_days_left()
     {
+        var choices = await Get("renewals/options");
+        Assert.Equal(choices["kinds"]!.AsArray().Select(k => (string)k!), choices["kindOptions"]!.AsArray().Select(k => (string)k!["kind"]!));
+        Assert.Equal("Fire Extinguisher", (string)choices["kindOptions"]![0]!["label"]!);
         var i = (await Add("renewals", Item()))["item"]!;
         Assert.Equal(("AST-1", "Fire Extinguisher", "extinguisher", "Safety Certificate", "Fire & Safety", "North Plant – Hall"), (S(i["id"]), S(i["name"]), S(i["kind"]), S(i["expiryType"]), S(i["category"]), S(i["location"])));
         Assert.Equal(("Municipality", "CD-1", Day(-345), Day(20), 20, "Expiring Soon", -1), (S(i["authority"]), S(i["certNo"]), S(i["issueDate"]), S(i["expiry"]), N(i["daysLeft"]), S(i["status"]), N(i["stage"])));
@@ -419,6 +442,8 @@ public sealed class RenewalTests : ComplianceTest
         Assert.Equal((Day(-10), Day(200), 450.5, "Facilities & Compliance"), (S(history[1]!["oldExpiry"]), S(history[1]!["newExpiry"]), (double)history[1]!["cost"]!, S(history[1]!["by"])));
         Assert.Null(history[0]!["cost"]);
         Assert.Contains("AST-1,Fire Extinguisher,Safety Certificate", await Text("renewals/history/export"));
+        Assert.NotEqual(S(history[0]!["key"]), S(history[1]!["key"]));
+        Assert.Contains("450.5", Assert.Single((await Text($"renewals/history/export?codes={S(history[1]!["key"])}")).Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1)));
     }
 
     [Fact]

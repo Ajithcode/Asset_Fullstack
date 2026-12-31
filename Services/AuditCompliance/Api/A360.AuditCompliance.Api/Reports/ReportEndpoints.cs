@@ -37,7 +37,8 @@ public static class ReportEndpoints
     {
         module.MapGet("", ListAsync);
         module.MapGet("/summary", SummaryAsync);
-        module.MapGet("/options", () => new { Groups = ReportRules.Groups.Select(g => new { g.Key, g.Label, g.Tag }), ReportRules.Statuses, ReportRules.Types, ReportRules.Frequencies, ReportRules.Formats, ReportRules.Keeps });
+        // Me: whose reports the My Reports tab shows.
+        module.MapGet("/options", (ReportLibrary library) => new { Me = library.Store.Caller.UserName, Groups = ReportRules.Groups.Select(g => new { g.Key, g.Label, g.Tag }), ReportRules.Statuses, ReportRules.Types, ReportRules.Frequencies, ReportRules.Formats, ReportRules.Keeps });
         module.MapGet("/templates", () => ReportRules.Templates);
         module.MapGet("/export", ExportAsync).LogsExport(nameof(ComplianceReport), "Report list");
         module.MapGet("/settings", async (ReportLibrary library, CancellationToken token) => Settings(await library.Store.SettingsAsync(token)));

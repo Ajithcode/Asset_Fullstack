@@ -13,6 +13,8 @@ public static class AuditComplianceApplicationBuilderExtensions
 {
     public static WebApplication UseAuditComplianceApiMiddlewares(this WebApplication app)
     {
+        app.UseExportByPost();
+        app.UseRouting();
         app.UseAuthentication();
         app.UseA360AccessGuard();
         app.UseA360WriteAudit();
