@@ -2,11 +2,23 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { MasterForm } from '../../../maintenance/form-base';
-import { APPLICABLE_TO, CERT_CATEGORIES, DOCUMENT_OPTIONS, blankCertificationType } from '../../compliance.data';
+import { choices } from '../../../maintenance/mdm-extras';
+import { DOCUMENT_OPTIONS, blankCertificationType } from '../../compliance.data';
 import { CertificationTypeRecord } from '../../compliance.model';
 import { CertificationTypeService, StandardService } from '../../compliance.service';
 
 type Tab = 'basic' | 'requirements' | 'settings';
+
+/** GET /api/master-data/certification-types/options (categories already include the ones in use). */
+interface CertificationTypeOptions {
+  categories: string[];
+  applicableTo: string[];
+  verificationMethods: string[];
+  notifyRoles: string[];
+  statuses: string[];
+  defaultValidityMonths: number;
+  defaultRenewalReminderDays: number;
+}
 
 /** Right-hand "Add / Edit Certification Type" panel. */
 @Component({
@@ -19,8 +31,8 @@ export class CertificationTypeForm extends MasterForm<CertificationTypeRecord, T
   protected readonly store = inject(CertificationTypeService);
   readonly standards = inject(StandardService);
   readonly icons = { X };
-  readonly categories = CERT_CATEGORIES;
-  readonly targets = APPLICABLE_TO;
+  protected override readonly nextCodeResource = 'certification-types';
+  private readonly options = this.extras.options<CertificationTypeOptions>('certification-types');
   readonly documents = DOCUMENT_OPTIONS;
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
@@ -31,6 +43,15 @@ export class CertificationTypeForm extends MasterForm<CertificationTypeRecord, T
   constructor() {
     super();
     this.standards.ensureLoaded();
+  }
+
+  /** Categories and "applicable to" targets from the options API, plus the record's own values. */
+  get categories(): string[] {
+    return choices(this.options()?.categories, [this.form?.category]);
+  }
+
+  get targets(): string[] {
+    return choices(this.options()?.applicableTo, this.form?.applicableTo);
   }
 
   protected blank(): CertificationTypeRecord {

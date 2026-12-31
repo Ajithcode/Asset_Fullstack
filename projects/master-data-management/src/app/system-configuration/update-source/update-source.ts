@@ -29,13 +29,20 @@ export class UpdateSourcePage extends ListPage<UpdateSourceRecord, Filters, Sort
   readonly service = inject(UpdateSourceService);
   private readonly settings = inject(SystemSettingsService);
   readonly basePath = MASTER_DATA_BASE_PATH;
-  readonly sourceTypes = SOURCE_TYPES;
+  sourceTypes: string[] = SOURCE_TYPES;
   readonly icons = { Database, Search, Plus, Ellipsis, ArrowUp, ArrowDown, ChevronLeft, ChevronRight };
   saving = false;
 
   constructor() {
     super({ search: '', type: '', status: '' });
     this.refresh();
+    // Type filter: standard types plus ones already in use (GET /update-sources/options)
+    this.service.options().subscribe({
+      next: (o) => {
+        if (o.types?.length) this.sourceTypes = o.types;
+      },
+      error: () => undefined
+    });
   }
 
   /** Loads the list from the API, with the masters it points at. */

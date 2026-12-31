@@ -1,10 +1,19 @@
 import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
 import { MdmAudit } from '../../shared/mdm-api';
 import { AssetStore, activeStatus, localStamp } from '../asset-store';
 import { AssetModelService } from '../asset-model/asset-model.service';
 import { CategoryService } from '../category-subcategory/category.service';
 import { blankAssetSubType } from './asset-sub-type.data';
 import { AssetSubTypeFilters, AssetSubTypeRecord } from './asset-sub-type.model';
+
+/** GET /api/master-data/asset-sub-types/tag-sample: the sample tag for a tagging format and whether the format is valid. */
+export interface TagSampleDto {
+  format: string;
+  sample: string;
+  isValid: boolean;
+  error: string | null;
+}
 
 /** Asset sub type as `/api/master-data/asset-sub-types` returns it. */
 interface AssetSubTypeDto extends MdmAudit {
@@ -25,6 +34,13 @@ type Settings = Partial<Omit<AssetSubTypeRecord, 'assetTypeId' | 'code' | 'name'
 @Injectable({ providedIn: 'root' })
 export class AssetSubTypeService extends AssetStore<AssetSubTypeRecord, AssetSubTypeDto> {
   protected readonly resource = 'asset-sub-types';
+  /** GET /api/master-data/asset-sub-types/summary feeds the cards above the list. */
+  protected override readonly hasSummary = true;
+
+  /** The server's sample tag and format check (supports {YYYY}, {YY}, {MM}, {DD} and {0000}). */
+  tagSample(format: string): Observable<TagSampleDto> {
+    return this.api.list<unknown>(`${this.resource}/tag-sample`, { format }) as unknown as Observable<TagSampleDto>;
+  }
   private readonly models = inject(AssetModelService);
   private readonly categoryStore = inject(CategoryService);
 

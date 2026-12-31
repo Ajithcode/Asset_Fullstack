@@ -3,11 +3,21 @@ import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { CategoryService } from '../../../asset/category-subcategory/category.service';
 import { MasterForm } from '../../../maintenance/form-base';
-import { REGULATION_CATEGORIES, REGULATION_COUNTRIES, blankRegulation } from '../../compliance.data';
+import { choices } from '../../../maintenance/mdm-extras';
+import { blankRegulation } from '../../compliance.data';
 import { RegulationRecord } from '../../compliance.model';
 import { RegulationService, StandardService } from '../../compliance.service';
 
 type Tab = 'basic' | 'scope';
+
+/** GET /api/master-data/regulations/options (countries and categories already include the ones in use). */
+interface RegulationOptions {
+  countries: string[];
+  categories: string[];
+  appliesTo: string[];
+  frequencies: string[];
+  statuses: string[];
+}
 
 /** Right-hand "Add / Edit Regulation" panel. */
 @Component({
@@ -21,8 +31,8 @@ export class RegulationForm extends MasterForm<RegulationRecord, Tab> {
   readonly standards = inject(StandardService);
   readonly assetCategories = inject(CategoryService);
   readonly icons = { X };
-  readonly countries = REGULATION_COUNTRIES;
-  readonly categories = REGULATION_CATEGORIES;
+  protected override readonly nextCodeResource = 'regulations';
+  private readonly options = this.extras.options<RegulationOptions>('regulations');
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'scope', label: 'Scope & Applicability' }
@@ -31,6 +41,15 @@ export class RegulationForm extends MasterForm<RegulationRecord, Tab> {
   constructor() {
     super();
     this.standards.ensureLoaded();
+  }
+
+  /** Countries and categories from the options API, plus the record's own values. */
+  get countries(): string[] {
+    return choices(this.options()?.countries, [this.form?.country]);
+  }
+
+  get categories(): string[] {
+    return choices(this.options()?.categories, [this.form?.category]);
   }
 
   protected blank(): RegulationRecord {

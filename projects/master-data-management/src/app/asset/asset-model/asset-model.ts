@@ -78,6 +78,8 @@ export class AssetModelPage implements OnInit {
   get stats() {
     const all = this.service.all();
     const active = all.filter((r) => r.status === 'Active').length;
+    const s = this.service.summary();
+    if (s) return { total: s['totalModels'] ?? 0, active: s['active'] ?? 0, inactive: s['inactive'] ?? 0, manufacturers: s['manufacturers'] ?? 0, types: s['assetTypes'] ?? 0 };
     return {
       total: all.length,
       active,

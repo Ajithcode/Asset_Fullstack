@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { ArrowDown, ArrowUp, Box, ChevronLeft, ChevronRight, Ellipsis, LucideAngularModule, Plus, Search } from 'lucide-angular';
 import { Observable } from 'rxjs';
 import { MASTER_DATA_BASE_PATH } from 'shared-ui';
+import { MdmExtras, choices } from '../../maintenance/mdm-extras';
 import { ListPage } from '../../shared/list-page';
 import { apiErrorMessage } from '../../shared/mdm-api';
 import { MODULE_CATEGORIES } from '../security.data';
@@ -30,9 +31,15 @@ export class ModuleAccessMasterPage extends ListPage<ModuleRecord, Filters, Sort
   private readonly permissions = inject(PermissionService);
   private readonly roles = inject(RoleService);
   readonly basePath = MASTER_DATA_BASE_PATH;
-  readonly categories = MODULE_CATEGORIES;
+  // Filter choices from GET /modules/options (server categories plus those in use); the built-in list until it answers
+  private readonly options = inject(MdmExtras).options<{ categories: string[] }>('modules');
+
+  get categories(): string[] {
+    return choices(this.options()?.categories ?? MODULE_CATEGORIES);
+  }
   readonly icons = { Box, Search, Plus, Ellipsis, ArrowUp, ArrowDown, ChevronLeft, ChevronRight };
   saving = false;
+  seeding = false;
 
   constructor() {
     super({ search: '', category: '', status: '' });
@@ -92,6 +99,22 @@ export class ModuleAccessMasterPage extends ListPage<ModuleRecord, Filters, Sort
       },
       error: (err) => {
         this.saving = false;
+        this.notify(apiErrorMessage(err));
+      }
+    });
+  }
+
+  /** POST /modules/seed-defaults when the list is empty: adds the standard modules (existing codes are skipped). */
+  seedDefaults(): void {
+    if (this.seeding) return;
+    this.seeding = true;
+    this.service.seedDefaults().subscribe({
+      next: (r) => {
+        this.seeding = false;
+        this.notify(`${r.created} default module${r.created === 1 ? '' : 's'} added${r.skipped ? `, ${r.skipped} already there` : ''}.`);
+      },
+      error: (err) => {
+        this.seeding = false;
         this.notify(apiErrorMessage(err));
       }
     });

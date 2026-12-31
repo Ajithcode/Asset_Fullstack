@@ -67,6 +67,8 @@ interface AssetModelDto extends MdmAudit {
 @Injectable({ providedIn: 'root' })
 export class AssetModelService extends AssetStore<AssetModelRecord, AssetModelDto> {
   protected readonly resource = 'asset-models';
+  /** GET /api/master-data/asset-models/summary feeds the cards above the list. */
+  protected override readonly hasSummary = true;
   private readonly makerStore = inject(ManufacturerService);
   private readonly categoryStore = inject(CategoryService);
   private readonly assetApi = inject(AssetServiceApi);

@@ -3,13 +3,22 @@ import { FormsModule } from '@angular/forms';
 import { Camera, LucideAngularModule, X } from 'lucide-angular';
 import { ManufacturerService } from '../../../asset/manufacturer/manufacturer.service';
 import { MasterForm } from '../../../maintenance/form-base';
+import { choices } from '../../../maintenance/mdm-extras';
 import { CURRENCIES } from '../../../organization/organization/organization.data';
 import { readPhoto } from '../../../people/people.data';
-import { VALUATION_METHODS, blankItem } from '../../inventory.data';
+import { blankItem } from '../../inventory.data';
 import { ItemRecord } from '../../inventory.model';
 import { BinService, ItemCategoryService, ItemService, StoreService, UomService, WarehouseService } from '../../inventory.service';
 
 type Tab = 'basic' | 'inventory' | 'financial' | 'additional' | 'settings';
+
+/** GET /api/master-data/items/options (item categories return the same shape). */
+export interface ItemOptions {
+  tracking: string[];
+  valuationMethods: string[];
+  stockStates: string[];
+  statuses: string[];
+}
 
 const TAB_OF: Record<string, Tab> = {
   category: 'basic',
@@ -44,7 +53,8 @@ export class ItemForm extends MasterForm<ItemRecord, Tab> {
   readonly manufacturers = inject(ManufacturerService);
   readonly icons = { X, Camera };
   readonly currencies = CURRENCIES;
-  readonly valuationMethods = VALUATION_METHODS;
+  protected override readonly nextCodeResource = 'items';
+  private readonly options = this.extras.options<ItemOptions>('items');
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'inventory', label: 'Inventory' },
@@ -53,8 +63,13 @@ export class ItemForm extends MasterForm<ItemRecord, Tab> {
     { id: 'settings', label: 'Settings' }
   ];
 
+  /** Valuation methods the server accepts (options API), plus the record's own value. */
+  get valuationMethods(): string[] {
+    return choices(this.options()?.valuationMethods, [this.form?.valuationMethod]);
+  }
+
   protected blank(): ItemRecord {
-    return { ...blankItem(), code: this.store.nextCode() };
+    return blankItem();
   }
 
   get categoryOptions() {

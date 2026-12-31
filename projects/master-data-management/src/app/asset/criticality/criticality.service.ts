@@ -34,6 +34,8 @@ interface CriticalityDto extends MdmAudit {
 @Injectable({ providedIn: 'root' })
 export class CriticalityService extends AssetStore<CriticalityRecord, CriticalityDto> {
   protected readonly resource = 'criticalities';
+  /** GET /api/master-data/criticalities/summary feeds the cards above the list. */
+  protected override readonly hasSummary = true;
 
   constructor() {
     super();

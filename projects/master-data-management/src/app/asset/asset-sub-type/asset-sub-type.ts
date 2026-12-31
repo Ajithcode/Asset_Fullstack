@@ -77,6 +77,8 @@ export class AssetSubTypePage implements OnInit {
   get stats() {
     const all = this.service.all();
     const active = all.filter((r) => r.status === 'Active').length;
+    const s = this.service.summary();
+    if (s) return { total: s['totalSubTypes'] ?? 0, active: s['active'] ?? 0, inactive: s['inactive'] ?? 0, parents: s['parentAssetTypes'] ?? 0 };
     return { total: all.length, active, inactive: all.length - active, parents: new Set(all.map((r) => r.assetType)).size };
   }
 

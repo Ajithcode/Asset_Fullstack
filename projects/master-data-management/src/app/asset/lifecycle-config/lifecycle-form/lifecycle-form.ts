@@ -1,7 +1,8 @@
 import { Component, EventEmitter, Input, OnChanges, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
-import { LIFECYCLE_ACTION_OPTIONS, LIFECYCLE_FIELD_OPTIONS, LifecycleStage } from 'shared-ui';
+import { LIFECYCLE_FIELD_OPTIONS, LifecycleStage } from 'shared-ui';
+import { LIFECYCLE_API_ACTIONS } from '../lifecycle-api.service';
 import { HEX_COLOR } from '../../level-icons';
 
 export type LifecycleFormTab = 'basic' | 'transitions' | 'rules';
@@ -18,16 +19,6 @@ const TAB_OF: Record<FieldKey, LifecycleFormTab> = {
 };
 
 const CODE_PATTERN = /^[A-Z0-9_]+$/;
-
-/** Approval workflow templates offered as suggestions (free text is also allowed). */
-export const LIFECYCLE_WORKFLOW_TEMPLATES = [
-  'Asset Acquisition Approval',
-  'Asset Commissioning Approval',
-  'Asset Transfer Approval',
-  'Asset Retirement Approval',
-  'Asset Disposal Approval',
-  'Capex Approval'
-];
 
 export interface LifecycleFormResult {
   stage: LifecycleStage;
@@ -72,14 +63,12 @@ export class LifecycleForm implements OnChanges {
   @Input() stage: LifecycleStage | null = null;
   /** Every configured stage (for uniqueness checks and the transition lists). */
   @Input() stages: LifecycleStage[] = [];
-  @Input() categories: string[] = [];
   @Output() saved = new EventEmitter<LifecycleFormResult>();
   @Output() cancelled = new EventEmitter<void>();
 
   readonly icons = { X };
-  readonly fieldOptions = LIFECYCLE_FIELD_OPTIONS;
-  readonly actionOptions = LIFECYCLE_ACTION_OPTIONS;
-  readonly workflowTemplates = LIFECYCLE_WORKFLOW_TEMPLATES;
+  /** Automatic actions the API stores. */
+  readonly actionOptions = LIFECYCLE_API_ACTIONS;
   readonly tabs: { id: LifecycleFormTab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'transitions', label: 'Transitions' },
@@ -102,6 +91,17 @@ export class LifecycleForm implements OnChanges {
     this.docDraft = '';
     this.errors = {};
     this.tab = 'basic';
+  }
+
+  /** The standard fields plus any field the saved stages already require, so none is dropped on save. */
+  get fieldOptions(): string[] {
+    return [...new Set<string>([...LIFECYCLE_FIELD_OPTIONS, ...this.stages.flatMap((s) => s.mandatoryFields), ...this.form.mandatoryFields])];
+  }
+
+  /** Approver roles already used by the saved stages, offered as suggestions. */
+  get workflowTemplates(): string[] {
+    const roles = this.stages.flatMap((s) => s.approvalWorkflow.split(',').map((r) => r.trim())).filter(Boolean);
+    return [...new Set(roles)].sort((a, b) => a.localeCompare(b));
   }
 
   get isEdit(): boolean {
@@ -181,7 +181,8 @@ export class LifecycleForm implements OnChanges {
     else if (f.terminal && f.next.length) errors.next = 'A terminal stage has no next stages.';
     const terminalPrev = this.previous.map((c) => others.find((s) => s.code === c)).find((s) => s?.terminal);
     if (terminalPrev) errors.previous = `${terminalPrev.name} is terminal and cannot move to another stage.`;
-    if (f.approvalRequired && !f.approvalWorkflow.trim()) errors.approvalWorkflow = 'Pick or enter the approval workflow.';
+    if (f.approvalRequired && !f.approvalWorkflow.trim()) errors.approvalWorkflow = 'Enter at least one approver role.';
+    if (!f.terminal && !f.next.length) errors.next = 'Pick at least one next stage, or mark the stage as terminal.';
     this.errors = errors;
 
     const keys = Object.keys(errors) as FieldKey[];

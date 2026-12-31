@@ -2,11 +2,20 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { MasterForm } from '../../../maintenance/form-base';
-import { STATUS_COLORS, STOCK_STATUS_TYPES, blankStockStatus } from '../../inventory.data';
-import { StockStatusRecord } from '../../inventory.model';
+import { choices } from '../../../maintenance/mdm-extras';
+import { STATUS_COLORS, blankStockStatus } from '../../inventory.data';
+import { StockStatusRecord, StockStatusType } from '../../inventory.model';
 import { StockStatusService } from '../../inventory.service';
 
 type Tab = 'basic' | 'rules' | 'settings';
+
+/** GET /api/master-data/stock-statuses/options */
+interface StockStatusOptions {
+  types: StockStatusType[];
+  colors: string[];
+  autoApplyRules: string[];
+  statuses: string[];
+}
 
 /** Right-hand "Add / Edit Stock Status" panel. */
 @Component({
@@ -25,13 +34,19 @@ type Tab = 'basic' | 'rules' | 'settings';
 export class StockStatusForm extends MasterForm<StockStatusRecord, Tab> {
   protected readonly store = inject(StockStatusService);
   readonly icons = { X };
-  readonly types = STOCK_STATUS_TYPES;
+  protected override readonly nextCodeResource = 'stock-statuses';
+  private readonly options = this.extras.options<StockStatusOptions>('stock-statuses');
   readonly colors = STATUS_COLORS;
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'rules', label: 'Usage & Rules' },
     { id: 'settings', label: 'Settings' }
   ];
+
+  /** Status types from the options API, plus the record's own value. */
+  get types(): StockStatusType[] {
+    return choices<StockStatusType>(this.options()?.types, [this.form?.type]);
+  }
 
   protected blank(): StockStatusRecord {
     return blankStockStatus();

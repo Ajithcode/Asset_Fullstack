@@ -3,11 +3,21 @@ import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Trash2, X } from 'lucide-angular';
 import { CategoryService } from '../../../asset/category-subcategory/category.service';
 import { MasterForm } from '../../form-base';
-import { FAILURE_CATEGORIES, FAILURE_SEVERITIES, blankFailureCode } from '../failure-code.data';
-import { FailureCodeRecord } from '../failure-code.model';
+import { choices } from '../../mdm-extras';
+import { blankFailureCode } from '../failure-code.data';
+import { FailureCodeRecord, FailureSeverity } from '../failure-code.model';
 import { FailureCodeService } from '../failure-code.service';
 
 type Tab = 'basic' | 'classification';
+
+/** GET /api/master-data/failure-codes/options */
+interface FailureCodeOptions {
+  categories: string[];
+  severities: FailureSeverity[];
+  detectionMethods: string[];
+  statuses: string[];
+  categoriesInUse: string[];
+}
 
 /** Right-hand "Add / Edit Failure Code" panel. */
 @Component({
@@ -19,13 +29,23 @@ type Tab = 'basic' | 'classification';
 export class FailureCodeForm extends MasterForm<FailureCodeRecord, Tab> {
   protected readonly store = inject(FailureCodeService);
   readonly icons = { X, Plus, Trash2 };
-  readonly categories = FAILURE_CATEGORIES;
-  readonly severities = FAILURE_SEVERITIES;
+  protected override readonly nextCodeResource = 'failure-codes';
+  private readonly options = this.extras.options<FailureCodeOptions>('failure-codes');
   private readonly categoryService = inject(CategoryService);
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'classification', label: 'Classification' }
   ];
+
+  /** Categories and severities from the options API, plus categories already in use and the record's own value. */
+  get categories(): string[] {
+    const o = this.options();
+    return choices(o?.categories, o?.categoriesInUse, [this.form?.category]);
+  }
+
+  get severities(): FailureSeverity[] {
+    return choices<FailureSeverity>(this.options()?.severities, [this.form?.severity]);
+  }
 
   // Asset category names from the categories API, plus any already picked on this record
   get assetCategories(): string[] {

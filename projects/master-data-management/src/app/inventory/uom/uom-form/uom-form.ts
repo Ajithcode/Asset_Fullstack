@@ -2,11 +2,20 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { MasterForm } from '../../../maintenance/form-base';
-import { UOM_TYPES, blankUom } from '../../inventory.data';
-import { UomRecord } from '../../inventory.model';
+import { choices } from '../../../maintenance/mdm-extras';
+import { blankUom } from '../../inventory.data';
+import { UomRecord, UomType } from '../../inventory.model';
 import { UomService } from '../../inventory.service';
 
 type Tab = 'basic' | 'conversion' | 'settings';
+
+/** GET /api/master-data/uoms/options */
+interface UomOptions {
+  types: UomType[];
+  rounding: string[];
+  statuses: string[];
+  typesInUse: UomType[];
+}
 
 /** Right-hand "Add / Edit UOM" panel. */
 @Component({
@@ -18,12 +27,18 @@ type Tab = 'basic' | 'conversion' | 'settings';
 export class UomForm extends MasterForm<UomRecord, Tab> {
   protected readonly store = inject(UomService);
   readonly icons = { X };
-  readonly types = UOM_TYPES;
+  private readonly options = this.extras.options<UomOptions>('uoms');
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'conversion', label: 'Conversion' },
     { id: 'settings', label: 'Settings' }
   ];
+
+  /** Unit types from the options API, plus types already in use and the record's own. */
+  get types(): UomType[] {
+    const o = this.options();
+    return choices<UomType>(o?.types, o?.typesInUse, [this.form?.type]);
+  }
 
   protected blank(): UomRecord {
     return blankUom();

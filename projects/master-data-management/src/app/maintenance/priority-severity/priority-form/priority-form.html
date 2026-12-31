@@ -28,8 +28,8 @@
         <div class="field">
           <span class="field__label"><span class="req">*</span> Type</span>
           <div class="radios">
-            <label><input type="radio" name="kind" value="Priority" [(ngModel)]="form.kind" /> Priority</label>
-            <label><input type="radio" name="kind" value="Severity" [(ngModel)]="form.kind" /> Severity</label>
+            <label><input type="radio" name="kind" value="Priority" [(ngModel)]="form.kind" (ngModelChange)="kindChanged()" /> Priority</label>
+            <label><input type="radio" name="kind" value="Severity" [(ngModel)]="form.kind" (ngModelChange)="kindChanged()" /> Severity</label>
           </div>
         </div>
         <div class="field">

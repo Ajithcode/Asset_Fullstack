@@ -1,7 +1,6 @@
 import { Injectable } from '@angular/core';
 import { MdmAudit } from '../../shared/mdm-api';
 import { MasterApiStore, stampOf } from '../master-api-store';
-import { RESPONSE_TYPES } from './checklist.data';
 import { ChecklistRecord, ResponseType } from './checklist.model';
 
 interface ChecklistDto extends MdmAudit {
@@ -32,7 +31,8 @@ export class ChecklistService extends MasterApiStore<ChecklistRecord, ChecklistD
       status: dto.status === 'Inactive' ? 'Inactive' : 'Active',
       items: (dto.items ?? []).map((i) => ({
         question: i.name,
-        response: RESPONSE_TYPES.includes(i.responseType as ResponseType) ? (i.responseType as ResponseType) : 'Pass / Fail',
+        // Kept as stored: the form offers every response type the options API lists, not only the five original ones
+        response: (i.responseType || 'Pass / Fail') as ResponseType,
         required: i.isRequired
       })),
       createdOn: stampOf(dto.createdAt),

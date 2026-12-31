@@ -18,8 +18,32 @@ type Tab = 'basic';
 export class UpdateSourceForm extends MasterForm<UpdateSourceRecord, Tab> {
   protected readonly store = inject(UpdateSourceService);
   readonly icons = { X };
-  readonly types = SOURCE_TYPES;
+  /** Types from GET /update-sources/options (the built-in list until it answers). */
+  types: string[] = SOURCE_TYPES;
   readonly tabs: { id: Tab; label: string }[] = [{ id: 'basic', label: 'Basic Information' }];
+
+  constructor() {
+    super();
+    this.store.options().subscribe({
+      next: (o) => {
+        if (o.types?.length) this.types = o.types;
+      },
+      error: () => undefined
+    });
+  }
+
+  /** A new record (or a duplicate) gets the next free code from GET /next-code; the user can still change it. */
+  override ngOnChanges(): void {
+    super.ngOnChanges();
+    if (this.isEdit || this.form.code) return;
+    const form = this.form;
+    this.store.nextCode().subscribe({
+      next: (code) => {
+        if (this.form === form && !form.code) form.code = code;
+      },
+      error: () => undefined
+    });
+  }
 
   protected blank(): UpdateSourceRecord {
     return blankUpdateSource();

@@ -7,10 +7,23 @@ import { AssetModelService } from '../../../asset/asset-model/asset-model.servic
 import { CURRENCIES } from '../../../organization/organization/organization.data';
 import { nowStamp } from '../../../people/people.data';
 import { BASE_TAB_OF, VendorAddressFields, VendorBasic, VendorDocuments, VendorErrors, cleanVendorBase, validateVendorBase } from '../../vendor-fields/vendor-fields';
-import { AMC_ASSET_TYPES, BILLING_CYCLES, CONTRACT_TYPES, MODEL_TYPES_FOR, blankAmcVendor } from '../amc-vendor.data';
+import { AMC_ASSET_TYPES, MODEL_TYPES_FOR, blankAmcVendor } from '../amc-vendor.data';
 import { AmcVendorRecord } from '../amc-vendor.model';
 import { AmcVendorService } from '../amc-vendor.service';
 import { errorsOnStep } from '../../../shared/step-validation';
+import { MdmExtras, choices } from '../../../maintenance/mdm-extras';
+
+/** GET /api/master-data/amc-vendors/options */
+interface AmcVendorOptions {
+  contractTypes: string[];
+  billingFrequencies: string[];
+  supportHours: string[];
+  paymentTerms: string[];
+  documentTypes: string[];
+  badgeColors: string[];
+  statuses: string[];
+  contractStates: string[];
+}
 
 type FormTab = 'basic' | 'contract' | 'coverage' | 'sla' | 'address' | 'documents' | 'settings';
 
@@ -46,8 +59,8 @@ export class AmcVendorForm implements OnChanges {
   readonly models = inject(AssetModelService);
   readonly icons = { X };
   readonly assetTypes = AMC_ASSET_TYPES;
-  readonly contractTypes = CONTRACT_TYPES;
-  readonly billingCycles = BILLING_CYCLES;
+  private readonly extras = inject(MdmExtras);
+  private readonly options = this.extras.options<AmcVendorOptions>('amc-vendors');
   readonly currencies = CURRENCIES;
   readonly tabs: { id: FormTab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
@@ -73,6 +86,28 @@ export class AmcVendorForm implements OnChanges {
     this.showAllTypes = false;
     this.errors = {};
     this.tab = 'basic';
+    if (!this.original && !this.form.code) this.fillNextCode();
+  }
+
+  /** Fills an empty code on Add from GET /api/master-data/amc-vendors/next-code, unless the user has typed one meanwhile. */
+  private fillNextCode(): void {
+    const form = this.form;
+    this.extras.nextCode('amc-vendors').subscribe({
+      next: (code) => {
+        if (this.form === form && !form.code && code) form.code = code;
+      },
+      // Without it the code field just stays empty for the user to fill in
+      error: () => undefined
+    });
+  }
+
+  /** Contract types and billing frequencies from the options API (billing must be one of them), plus the record's own values. */
+  get contractTypes(): string[] {
+    return choices(this.options()?.contractTypes, [this.form?.contractType]);
+  }
+
+  get billingCycles(): string[] {
+    return choices(this.options()?.billingFrequencies, [this.form?.billingCycle]);
   }
 
   get isEdit(): boolean {

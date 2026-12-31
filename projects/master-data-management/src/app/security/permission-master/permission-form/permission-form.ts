@@ -24,6 +24,8 @@ export class PermissionForm extends MasterForm<PermissionRecord, Tab> {
   readonly icons = { X };
   readonly types = PERMISSION_TYPES;
   readonly tabs: { id: Tab; label: string }[] = [{ id: 'basic', label: 'Basic Information' }];
+  // Add fills the code from GET /permissions/next-code (MasterForm)
+  protected override readonly nextCodeResource = 'permissions';
 
   protected blank(): PermissionRecord {
     return blankPermission();

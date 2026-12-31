@@ -1,6 +1,8 @@
+import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, finalize, map, of, switchMap, tap } from 'rxjs';
-import { MdmApi, MdmAudit, apiErrorMessage, inSequence } from '../../shared/mdm-api';
+import { environment } from 'shared-ui';
+import { MDM_API, MdmApi, MdmAudit, apiErrorMessage, inSequence } from '../../shared/mdm-api';
 import { EmployeeService } from '../employee/employee.service';
 import { LoadOnce } from '../load-once';
 import { MdmRef, PersonStatus, apiDate, apiText, nextId, stampOf } from '../people.data';
@@ -40,6 +42,7 @@ const RESOURCE = 'technicians';
 @Injectable({ providedIn: 'root' })
 export class TechnicianService {
   private readonly api = inject(MdmApi);
+  private readonly http = inject(HttpClient);
   private readonly employees = inject(EmployeeService);
   private readonly ids = new Map<string, string>();
   private readonly loader = new LoadOnce(() => this.load());
@@ -85,6 +88,13 @@ export class TechnicianService {
 
   nextId(): string {
     return nextId('TECH', this.records.map((r) => r.id));
+  }
+
+  /** GET /technicians/next-id: the next free Technician ID in the server's TECH-0001 series. */
+  fetchNextId(): Observable<string> {
+    return this.http
+      .get<{ technicianId: string }>(`${MDM_API}technicians/next-id`, { params: { clientId: environment.clientId } })
+      .pipe(map((r) => r.technicianId));
   }
 
   isIdTaken(id: string, exceptId: string | null): boolean {

@@ -5,10 +5,24 @@ import { nowStamp } from '../../../people/people.data';
 import { SkillService } from '../../../people/skill/skill.service';
 import { BASE_TAB_OF, VendorAddressFields, VendorBasic, VendorDocuments, VendorErrors, cleanVendorBase, validateVendorBase } from '../../vendor-fields/vendor-fields';
 import { VENDOR_COUNTRIES } from '../../vendor.data';
-import { COVERAGE_AREAS, SERVICE_TYPES, blankServiceProvider } from '../service-provider.data';
+import { COVERAGE_AREAS, blankServiceProvider } from '../service-provider.data';
 import { ServiceProviderRecord } from '../service-provider.model';
 import { ServiceProviderService } from '../service-provider.service';
 import { errorsOnStep } from '../../../shared/step-validation';
+import { MdmExtras, choices } from '../../../maintenance/mdm-extras';
+
+/** GET /api/master-data/service-providers/options */
+interface ServiceProviderOptions {
+  serviceTypes: string[];
+  availability: string[];
+  paymentTerms: string[];
+  documentTypes: string[];
+  approvalStatuses: string[];
+  badgeColors: string[];
+  statuses: string[];
+  countriesInUse: string[];
+  serviceTypesInUse: string[];
+}
 
 type FormTab = 'basic' | 'services' | 'address' | 'compliance' | 'documents' | 'settings';
 type ListKey = 'services' | 'skills' | 'coverage';
@@ -39,7 +53,8 @@ export class ServiceProviderForm implements OnChanges {
   readonly service = inject(ServiceProviderService);
   readonly skillService = inject(SkillService);
   readonly icons = { X };
-  readonly serviceTypes = SERVICE_TYPES;
+  private readonly extras = inject(MdmExtras);
+  private readonly options = this.extras.options<ServiceProviderOptions>('service-providers');
   readonly coverageAreas = COVERAGE_AREAS;
   readonly countries = VENDOR_COUNTRIES;
   readonly today = new Date().toISOString().slice(0, 10);
@@ -62,6 +77,25 @@ export class ServiceProviderForm implements OnChanges {
     this.form = this.provider ? structuredClone(this.provider) : blankServiceProvider();
     this.errors = {};
     this.tab = 'basic';
+    if (!this.original && !this.form.code) this.fillNextCode();
+  }
+
+  /** Fills an empty code on Add from GET /api/master-data/service-providers/next-code, unless the user has typed one meanwhile. */
+  private fillNextCode(): void {
+    const form = this.form;
+    this.extras.nextCode('service-providers').subscribe({
+      next: (code) => {
+        if (this.form === form && !form.code && code) form.code = code;
+      },
+      // Without it the code field just stays empty for the user to fill in
+      error: () => undefined
+    });
+  }
+
+  /** Service types from the options API, plus types in use and the ones already on the record. */
+  get serviceTypes(): string[] {
+    const o = this.options();
+    return choices(o?.serviceTypes, o?.serviceTypesInUse, [this.form?.serviceType], this.form?.services);
   }
 
   get isEdit(): boolean {

@@ -626,11 +626,6 @@ export class ItemService extends InventoryStore<ItemRecord, ItemDto> {
     return 'In Stock';
   }
 
-  nextCode(): string {
-    const max = this.records.reduce((m, r) => Math.max(m, Number(r.code.replace(/\D/g, '')) || 0), 0);
-    return `ITM-${String(max + 1).padStart(4, '0')}`;
-  }
-
   usingCategory(code: string): ItemRecord[] {
     return this.records.filter((r) => r.category === code);
   }

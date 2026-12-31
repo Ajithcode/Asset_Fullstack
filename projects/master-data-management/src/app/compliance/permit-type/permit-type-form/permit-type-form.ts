@@ -2,11 +2,21 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { MasterForm } from '../../../maintenance/form-base';
-import { APPROVER_ROLES, PERMIT_CATEGORIES, blankPermitType } from '../../compliance.data';
+import { choices } from '../../../maintenance/mdm-extras';
+import { blankPermitType } from '../../compliance.data';
 import { PermitTypeRecord } from '../../compliance.model';
 import { PermitTypeService } from '../../compliance.service';
 
 type Tab = 'basic' | 'workflow';
+
+/** GET /api/master-data/permit-types/options (categories already include the ones in use). */
+interface PermitTypeOptions {
+  categories: string[];
+  approverRoles: string[];
+  ppe: string[];
+  statuses: string[];
+  defaultValidTillDays: number;
+}
 
 /** Right-hand "Add / Edit Permit Type" panel. */
 @Component({
@@ -18,12 +28,21 @@ type Tab = 'basic' | 'workflow';
 export class PermitTypeForm extends MasterForm<PermitTypeRecord, Tab> {
   protected readonly store = inject(PermitTypeService);
   readonly icons = { X };
-  readonly categories = PERMIT_CATEGORIES;
-  readonly roles = APPROVER_ROLES;
+  protected override readonly nextCodeResource = 'permit-types';
+  private readonly options = this.extras.options<PermitTypeOptions>('permit-types');
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'workflow', label: 'Workflow & Validity' }
   ];
+
+  /** Categories and approver roles from the options API, plus the record's own values. */
+  get categories(): string[] {
+    return choices(this.options()?.categories, [this.form?.category]);
+  }
+
+  get roles(): string[] {
+    return choices(this.options()?.approverRoles, this.form?.approverRoles);
+  }
 
   protected blank(): PermitTypeRecord {
     return blankPermitType();

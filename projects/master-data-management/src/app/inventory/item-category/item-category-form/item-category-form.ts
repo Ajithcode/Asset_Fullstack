@@ -2,9 +2,11 @@ import { Component, Input, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, X } from 'lucide-angular';
 import { MasterForm } from '../../../maintenance/form-base';
-import { VALUATION_METHODS, blankItemCategory } from '../../inventory.data';
+import { choices } from '../../../maintenance/mdm-extras';
+import { blankItemCategory } from '../../inventory.data';
 import { ItemCategoryRecord } from '../../inventory.model';
 import { ItemCategoryService, UomService } from '../../inventory.service';
+import { ItemOptions } from '../../item/item-form/item-form';
 
 type Tab = 'basic' | 'hierarchy' | 'settings';
 
@@ -22,12 +24,18 @@ export class ItemCategoryForm extends MasterForm<ItemCategoryRecord, Tab> {
   protected readonly store = inject(ItemCategoryService);
   readonly uoms = inject(UomService);
   readonly icons = { X };
-  readonly valuationMethods = VALUATION_METHODS;
+  protected override readonly nextCodeResource = 'item-categories';
+  private readonly options = this.extras.options<ItemOptions>('item-categories');
   readonly tabs: { id: Tab; label: string }[] = [
     { id: 'basic', label: 'Basic Information' },
     { id: 'hierarchy', label: 'Hierarchy' },
     { id: 'settings', label: 'Settings' }
   ];
+
+  /** Valuation methods the server accepts (options API), plus the record's own value. */
+  get valuationMethods(): string[] {
+    return choices(this.options()?.valuationMethods, [this.form?.valuationMethod]);
+  }
 
   protected blank(): ItemCategoryRecord {
     return blankItemCategory();

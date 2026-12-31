@@ -37,6 +37,8 @@ export class RoleForm extends MasterForm<RoleRecord, Tab> implements OnChanges {
     { id: 'modules', label: 'Module Access' }
   ];
 
+  // Add (and Duplicate, which clears the code) fills the code from GET /roles/next-code (MasterForm)
+  protected override readonly nextCodeResource = 'roles';
   copyFrom = '';
   search = '';
   expanded = new Set<string>();

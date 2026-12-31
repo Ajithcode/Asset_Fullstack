@@ -66,10 +66,10 @@
               @for (s of subcategories; track s) { <option [value]="s">{{ s }}</option> }
             </select>
           </div>
-          <div class="field" [class.invalid]="errors.taggingFormat">
+          <div class="field" [class.invalid]="errors.taggingFormat || tagProblem">
             <label for="st-tag"><span class="req">*</span> Tagging Format</label>
-            <input id="st-tag" name="taggingFormat" placeholder="DGS-{YY}-{0000}" [(ngModel)]="form.taggingFormat" />
-            @if (errors.taggingFormat) { <small>{{ errors.taggingFormat }}</small> } @else { <small class="hint">Sample: {{ sample }}</small> }
+            <input id="st-tag" name="taggingFormat" placeholder="DGS-{YY}-{0000}" [(ngModel)]="form.taggingFormat" (ngModelChange)="checkFormat()" />
+            @if (errors.taggingFormat || tagProblem) { <small>{{ errors.taggingFormat || tagProblem }}</small> } @else { <small class="hint">Sample: {{ sample }}</small> }
           </div>
         </div>
 

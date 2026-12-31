@@ -57,6 +57,12 @@
             </tbody>
           </table>
         </div>
+        @if (savedRangeProblems.length) {
+          <p class="cc-problems">The saved ranges need attention:</p>
+          <ul class="cc-problems">
+            @for (p of savedRangeProblems; track p) { <li>{{ p }}</li> }
+          </ul>
+        }
         @if (rangeProblems.length) {
           <ul class="cc-problems">
             @for (p of rangeProblems; track p) { <li>{{ p }}</li> }

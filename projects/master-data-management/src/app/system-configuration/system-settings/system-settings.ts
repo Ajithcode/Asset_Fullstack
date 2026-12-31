@@ -179,13 +179,27 @@ export class SystemSettingsPage {
 
   constructor() {
     this.service.load().subscribe({
-      next: () => (this.form = this.service.draft()),
+      next: () => {
+        this.applyChoices();
+        this.form = this.service.draft();
+      },
       error: (err) => this.notify(`Settings could not be loaded: ${apiErrorMessage(err)}`)
     });
     // Choices for Default Values and Integration
     this.sources.load().subscribe({ error: () => undefined });
     this.charts.load().subscribe({ error: () => undefined });
     this.syncStatuses.load().subscribe({ error: () => undefined });
+  }
+
+  /** General tab dropdowns from GET /system-settings/options (labels; the service saves their values). */
+  private applyChoices(): void {
+    const c = this.service.choices();
+    if (!c) return;
+    if (c.dateFormats?.length) this.options.dateFormats = c.dateFormats.map((o) => o.label);
+    if (c.timeFormats?.length) this.options.timeFormats = c.timeFormats.map((o) => o.label);
+    if (c.languages?.length) this.options.languages = c.languages.map((o) => o.label);
+    if (c.currencies?.length) this.options.currencies = c.currencies.map((o) => o.label);
+    if (c.recordsPerPage?.length) this.options.recordsPerPage = c.recordsPerPage;
   }
 
   get currentTab() {

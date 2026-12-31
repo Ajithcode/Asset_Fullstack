@@ -44,21 +44,21 @@
     <section class="panel tmap" aria-label="Transition map">
       <h2 class="tmap__title">Transition Map</h2>
       <ol class="tmap__row">
-        @for (s of stages; track s.code) {
-          <li class="tmap__stage" [class.tmap__stage--off]="s.status === 'Inactive'">
-            <button type="button" class="tmap__pill" [style.background]="s.color" (click)="openEdit(s)" [attr.title]="s.description">
-              <span class="tmap__seq">{{ s.sequence }}</span>{{ s.name }}
+        @for (m of transitionMap; track m.code) {
+          <li class="tmap__stage" [class.tmap__stage--off]="!m.active">
+            <button type="button" class="tmap__pill" [style.background]="m.color" (click)="openEditCode(m.code)" [attr.title]="stageOf(m.code)?.description">
+              <span class="tmap__seq">{{ m.sequence }}</span>{{ m.name }}
             </button>
             <ul class="tmap__next">
-              @for (n of nextOf(s); track n.code) {
+              @for (n of m.nextStages; track n.code) {
                 <li><span aria-hidden="true">→</span><i [style.background]="n.color"></i>{{ n.name }}</li>
               } @empty {
-                <li class="tmap__end">{{ s.terminal ? 'End of lifecycle' : 'No next stage' }}</li>
+                <li class="tmap__end">{{ m.isTerminal ? 'End of lifecycle' : 'No next stage' }}</li>
               }
             </ul>
           </li>
         } @empty {
-          <li class="tmap__end">No stages configured.</li>
+          <li class="tmap__end">{{ loading ? 'Loading stages...' : 'No stages configured.' }}</li>
         }
       </ol>
     </section>
@@ -138,7 +138,7 @@
                 </td>
               </tr>
             } @empty {
-              <tr><td colspan="9" class="empty">No lifecycle stages match these filters.</td></tr>
+              <tr><td colspan="9" class="empty">{{ loadError || (loading ? 'Loading stages...' : 'No lifecycle stages match these filters.') }}</td></tr>
             }
           </tbody>
         </table>
@@ -150,7 +150,7 @@
   </div>
 
   @if (formOpen) {
-    <app-lifecycle-form #formEl class="mdm-form" [stage]="formStage" [stages]="stages" [categories]="categories" (saved)="onSaved($event)" (cancelled)="closeForm()"></app-lifecycle-form>
+    <app-lifecycle-form #formEl class="mdm-form" [stage]="formStage" [stages]="stages" (saved)="onSaved($event)" (cancelled)="closeForm()"></app-lifecycle-form>
   }
 </div>
 
@@ -167,10 +167,10 @@
       } @else {
         <p>No other stage moves to {{ d.name }}.</p>
       }
-      <p>Assets → Asset Lifecycle will no longer offer this stage. This can't be undone.</p>
+      <p>Assets → Asset Lifecycle will no longer offer this stage. This can't be undone. A stage that registered assets are in cannot be deleted; set it Inactive instead.</p>
       <div class="confirm__actions">
         <button type="button" class="btn btn--ghost" (click)="pendingDelete = null">Cancel</button>
-        <button type="button" class="btn btn--danger" (click)="confirmDelete()">Delete</button>
+        <button type="button" class="btn btn--danger" [disabled]="busy" (click)="confirmDelete()">Delete</button>
       </div>
     </div>
   </div>
@@ -183,7 +183,7 @@
       <p>All lifecycle stages are replaced with the default configuration. Your changes are lost.</p>
       <div class="confirm__actions">
         <button type="button" class="btn btn--ghost" (click)="confirmReset = false">Cancel</button>
-        <button type="button" class="btn btn--danger" (click)="resetDefaults()">Reset</button>
+        <button type="button" class="btn btn--danger" [disabled]="busy" (click)="resetDefaults()">Reset</button>
       </div>
     </div>
   </div>
