@@ -246,7 +246,7 @@
                     <li>
                       <lucide-icon [img]="icons.FileText" [size]="18" />
                       <span><strong>{{ d.name }}</strong><span class="cell-sub">{{ d.size }} · {{ dLabel(d.date) }}</span></span>
-                      <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d.name)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                      <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d.name, d.url)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
                     </li>
                   }
                 </ul>

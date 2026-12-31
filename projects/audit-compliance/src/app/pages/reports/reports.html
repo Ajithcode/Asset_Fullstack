@@ -125,7 +125,7 @@
           <h3>{{ r.name }}</h3>
           <p class="pv-period">Period: {{ r.period }}</p>
           <div class="pv-donut">
-            <ra-donut-chart [slices]="previewSlices()" [centerValue]="previewPct() + '%'" centerLabel="Compliant" legend="none" [showPercent]="false"
+            <ra-donut-chart [slices]="previewSlices()" [centerValue]="previewText()" centerLabel="Compliant" legend="none" [showPercent]="false"
               [size]="130" [thickness]="24" ariaLabel="Compliance breakdown" />
             <ul class="pv-legend">
               @for (s of previewSlices(); track s.name) {
@@ -137,7 +137,7 @@
         <div class="pv-box">
           <h3 class="pv-sub">Compliance Trend (Last 6 Months)</h3>
           <div class="trend">
-            <span class="trend-badge">{{ previewPct() }}%</span>
+            <span class="trend-badge">{{ previewText() }}</span>
             <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries()" [min]="trendMin()" [max]="100" [format]="pctFormat" [height]="190" [legend]="false"
               ariaLabel="Compliance trend" />
           </div>
@@ -231,7 +231,7 @@
           <span class="k">Schedule</span><span class="colon">:</span><span class="v">{{ r.schedule ? r.schedule + ' (next ' + isoDateLabel(r.nextDue ?? '') + ')' : 'Not scheduled' }}</span>
         </div>
         <div class="full-grid">
-          <ra-donut-chart [slices]="previewSlices()" [centerValue]="previewPct() + '%'" centerLabel="Compliant" [size]="170" ariaLabel="Compliance breakdown" />
+          <ra-donut-chart [slices]="previewSlices()" [centerValue]="previewText()" centerLabel="Compliant" [size]="170" ariaLabel="Compliance breakdown" />
           <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries()" [min]="trendMin()" [max]="100" [format]="pctFormat" [height]="200" [showValues]="true" ariaLabel="Compliance trend" />
         </div>
         <div modal-foot>

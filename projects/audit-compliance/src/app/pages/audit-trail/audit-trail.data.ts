@@ -11,6 +11,8 @@ export interface FieldChange {
 }
 
 export interface AuditEvent {
+  /** The service's own key; event IDs can repeat */
+  key?: string;
   id: string;
   /** Epoch ms */
   ts: number;

@@ -278,7 +278,7 @@
                       <li>
                         <lucide-icon [img]="icons.FileText" [size]="18" />
                         <span><strong>{{ d.name }}</strong><span class="cell-sub">{{ d.size }} · {{ dLabel(d.date) }}</span></span>
-                        <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d.name)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d.name, d.url)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
                       </li>
                     }
                   </ul>
@@ -294,7 +294,7 @@
                     <dt>Assigned To</dt><span class="colon">:</span><dd>{{ p.contractor }}</dd>
                     <dt>Planned Window</dt><span class="colon">:</span><dd>{{ dtLabel(p.from) }} – {{ dtLabel(p.to) }}</dd>
                     <dt>Work Order Status</dt><span class="colon">:</span>
-                    <dd><span [class]="'st st--' + (p.status === 'Closed' ? 'green' : p.status === 'Pending Approval' || p.status === 'On Hold' ? 'amber' : 'blue')">{{ p.status === 'Closed' ? 'Completed' : p.status === 'Pending Approval' || p.status === 'On Hold' ? 'Awaiting Permit' : 'In Progress' }}</span></dd>
+                    <dd><span [class]="'st st--' + workOrderStatus(p).tone">{{ workOrderStatus(p).text }}</span></dd>
                   </dl>
                   <div class="form-actions">
                     <button type="button" class="btn btn-ol btn-sm" (click)="openWorkOrder(p)"><lucide-icon [img]="icons.ExternalLink" [size]="16" />Open Work Order</button>

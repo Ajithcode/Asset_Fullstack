@@ -1,11 +1,14 @@
 import { BadgeCheck, Building2, Bus, HardHat, Landmark, Leaf, Radiation, ShieldCheck, Zap } from 'lucide-angular';
 import { Cm1LogoSpec, addMonthsIso } from '../cm1-common';
 import { rdIso, mockOnly } from 'shared-ui';
+import { LIVE, today } from '../../../api/ac-api';
 
 export type AuthorityStatus = 'Active' | 'Inactive';
 export type ObligationStatus = 'Compliant' | 'Due Soon' | 'Non-Compliant';
 
 export interface AuthorityRegulation {
+  /** Live data only */
+  id?: string;
   name: string;
   ref: string;
   frequency: string;
@@ -18,6 +21,8 @@ export interface AuthorityContact {
 }
 
 export interface Authority {
+  /** Record id; live data only */
+  key?: string;
   code: string;
   name: string;
   country: string;
@@ -37,6 +42,9 @@ export interface Authority {
 }
 
 export interface Obligation {
+  /** The authority's record id and the obligation's own number; live data only */
+  authorityKey?: string;
+  number?: number;
   id: string;
   authority: string;
   title: string;
@@ -55,8 +63,8 @@ export const CATEGORIES = [
 export const STATUSES: AuthorityStatus[] = ['Active', 'Inactive'];
 export const FREQUENCIES = ['Monthly', 'Quarterly', 'Semi-Annual', 'Annual', 'Biennial', 'On Change'];
 
-/** Reference "today" of the sample data */
-export const TODAY_ISO = rdIso('2026-12-02');
+/** Reference "today" of the sample data; the real one with live data */
+export const TODAY_ISO = LIVE ? today() : rdIso('2026-12-02');
 
 function contacts(domain: string, second: string, phoneBase: string): AuthorityContact[] {
   return [
@@ -259,7 +267,7 @@ export interface LinkedAsset {
   id: string;
   name: string;
   site: string;
-  status: ObligationStatus;
+  status: ObligationStatus | '–';
 }
 
 /** First few linked assets of an authority (the count shows the full total) */

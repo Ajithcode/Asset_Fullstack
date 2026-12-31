@@ -7,11 +7,15 @@ import {
   Upload, Wrench, X, Zap, ZoomIn
 } from 'lucide-angular';
 import { CartesianChart, DonutChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, RA_SERIES_COLORS, Toast, Tone, downloadCsv, nextId, pct } from '../../../kit';
-import { CM2_CRUMBS, Cm2Pager, Cm2Thumb, REF_TODAY, dLabel, downloadText, dtLabel, fileSize, monthLabel, pageRows } from '../cm2-common';
+import {
+  CM2_CRUMBS, Cm2Pager, Cm2Thumb, REF_TODAY, attachFiles, chooseImportFile, dLabel, docsOf, downloadText, dtLabel, eventsOf, fileSize, monthLabel,
+  openDoc, pageRows
+} from '../cm2-common';
 import {
   CATEGORY_TONES, CLOSURE_STEPS, EMPTY_NC_FORM, NC_CATEGORIES, NC_LOCATIONS, NC_STATUSES, Nc, NcDetailTab, NcForm, NcKind, NcStatus, NcTab, PEOPLE,
   RCA_METHODS, SEED_NCS, SEVERITIES, SEVERITY_TONES, SOURCE_TYPES, STATUS_TONES, Severity, SourceType, makeNc
 } from './non-conformance.data';
+import { AcApi, ImportResult, LIVE, distinct, fill, importNote, seg, withDefaults } from '../../../api/ac-api';
 
 const KIND_ICONS: Record<NcKind, LucideIconData> = {
   extinguisher: FireExtinguisher, gauge: Gauge, signage: TriangleAlert, tag: Tag, permit: ClipboardList, maintenance: Wrench, electrical: Zap, ppe: HardHat
@@ -22,6 +26,26 @@ const KIND_TONES: Record<NcKind, Tone> = {
 const STATUS_ICONS: Record<NcStatus, LucideIconData> = { Open: ClipboardList, 'In Progress': RefreshCw, Overdue: TriangleAlert, Closed: CircleCheck };
 
 type CapaDecision = 'Open' | 'In Progress' | 'Closed';
+
+const NCS = 'compliance-management/non-conformances';
+
+/** One non-conformance as the service sends it; the list has only the `nonConformance` part */
+interface NcDetail {
+  nonConformance: object;
+  attachments: object[];
+  history: object[];
+}
+
+function rowOf(row: object): Nc {
+  const nc = withDefaults({ closedOn: '', photoTag: '', attachments: [], history: [] } as unknown as Nc, row);
+  return { ...nc, rootCause: withDefaults({ method: RCA_METHODS[0]!, cause: '', factors: [] as string[] }, nc.rootCause), capa: withDefaults({ action: '', owner: '', due: nc.due, progress: 0 }, nc.capa) };
+}
+
+function detailOf(d: NcDetail): Nc {
+  return { ...rowOf(d.nonConformance), loaded: true, attachments: docsOf(d.attachments), history: eventsOf(d.history) };
+}
+
+const pathOf = (n: Nc) => `${NCS}/${seg(n.key ?? n.id)}`;
 
 interface GroupRow {
   name: string;
@@ -40,6 +64,7 @@ interface GroupRow {
 })
 export class NonConformancePage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
   /** Date range chosen in the header (NCs, by raised date) */
   private readonly dateScope = inject(DateScopeService);
   private readonly siteScope = inject(SiteScopeService);
@@ -93,7 +118,7 @@ export class NonConformancePage {
   protected readonly checked = signal<Set<string>>(new Set());
   protected readonly menuId = signal<string | null>(null);
   protected readonly dpMenu = signal(false);
-  protected readonly selectedId = signal('NC-2026-0087');
+  protected readonly selectedId = signal(LIVE ? '' : 'NC-2026-0087');
 
   protected readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -193,6 +218,7 @@ export class NonConformancePage {
   constructor() {
     const first = this.selected();
     if (first) this.select(first);
+    if (LIVE) this.loadPage();
     // New header date range: back to page 1, and untick NCs out of range
     effect(() => {
       this.dateScope.value();
@@ -202,6 +228,61 @@ export class NonConformancePage {
         const inScope = new Set(this.scoped().map((n) => n.id));
         this.checked.update((set) => new Set([...set].filter((id) => inScope.has(id))));
       });
+    });
+  }
+
+  /* ----- live data ----- */
+  private userNames: string[] = [];
+  private places: string[] = [];
+  /** The non-conformance shown, while it isn't the selected one or parts of it are still to be loaded */
+  private readonly toOpen = computed(() => {
+    const n = this.selected();
+    return n && (!n.loaded || n.id !== this.selectedId()) ? n.key ?? '' : '';
+  });
+
+  private loadPage(): void {
+    effect(() => {
+      if (!this.toOpen()) return;
+      untracked(() => {
+        const n = this.selected()!;
+        if (n.id !== this.selectedId()) this.select(n);
+        if (!n.loaded) void this.api.read(() => this.load(n));
+      });
+    });
+    void this.api.read(async () => {
+      const options = await this.api.get<{ people: { name: string }[]; places: { sites: string[]; locations: string[] } }>(`${NCS}/options`);
+      this.userNames = options.people.map((p) => p.name);
+      this.places = [...options.places.sites, ...options.places.locations];
+      this.fillLists();
+    });
+    void this.api.read(() => this.reload());
+  }
+
+  private async reload(): Promise<void> {
+    this.ncs.set((await this.api.all<object>(NCS)).map(rowOf));
+    this.fillLists();
+  }
+
+  /** Pick lists: the register's places and the users, with those the non-conformances have */
+  private fillLists(): void {
+    const rows = this.ncs();
+    fill(NC_LOCATIONS, distinct([...this.places, ...rows.map((n) => n.location)]));
+    fill(PEOPLE, distinct([...this.userNames, ...rows.flatMap((n) => [n.raisedBy, n.capa.owner])]));
+  }
+
+  private async load(n: Nc): Promise<void> {
+    const full = detailOf(await this.api.get<NcDetail>(pathOf(n)));
+    this.update(n.id, () => full);
+  }
+
+  /** Sends a change of one non-conformance; the service answers with it as it is now */
+  private change(n: Nc, send: (path: string) => Promise<NcDetail>, done: (saved: Nc) => string | void): void {
+    this.menuId.set(null);
+    this.dpMenu.set(false);
+    void this.api.run(async () => {
+      const saved = detailOf(await send(pathOf(n)));
+      this.update(n.id, () => saved);
+      return done(saved);
     });
   }
 
@@ -283,6 +364,13 @@ export class NonConformancePage {
   }
 
   protected setStatus(n: Nc, status: NcStatus): void {
+    if (LIVE) {
+      this.change(n, (path) => this.api.put(`${path}/status`, { status }), (saved) => {
+        if (this.selectedId() === n.id) this.select(saved);
+        return `${n.id} – ${saved.status === status ? 'marked ' + status : saved.status + ' (due date has passed)'}`;
+      });
+      return;
+    }
     const s = this.effective(status, n.capa.due);
     this.update(n.id, (x) => this.log({
       ...x, status: s, closedOn: s === 'Closed' ? REF_TODAY : '', checklist: s === 'Closed' ? x.checklist.map(() => true) : x.checklist,
@@ -295,6 +383,18 @@ export class NonConformancePage {
   }
 
   protected remove(n: Nc): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      this.dpMenu.set(false);
+      if (!confirm(`Delete ${n.id} – ${n.title}?`)) return;
+      void this.api.run(async () => {
+        await this.api.delete(pathOf(n));
+        this.ncs.update((rows) => rows.filter((x) => x.id !== n.id));
+        this.toggleCheck(n.id, false);
+        return `${n.id} deleted`;
+      });
+      return;
+    }
     this.ncs.update((rows) => rows.filter((x) => x.id !== n.id));
     this.menuId.set(null);
     this.dpMenu.set(false);
@@ -320,6 +420,12 @@ export class NonConformancePage {
       this.setStatus(n, 'Closed');
       return;
     }
+    if (LIVE) {
+      this.change(n, (path) => this.api.put(`${path}/checklist/${i}`, { done: !n.checklist[i] }), (saved) => {
+        if (this.selectedId() === n.id) this.capaProgress = saved.capa.progress;
+      });
+      return;
+    }
     const checklist = n.checklist.map((c, j) => (j === i ? !c : c));
     const progress = Math.max(n.capa.progress, Math.round((checklist.slice(0, last).filter(Boolean).length / last) * 100));
     this.update(n.id, (x) => this.log({ ...x, checklist, capa: { ...x.capa, progress } }, `${checklist[i] ? 'Completed' : 'Reopened'}: ${CLOSURE_STEPS[i]}`));
@@ -343,6 +449,10 @@ export class NonConformancePage {
       this.toast.show('Describe the root cause before saving');
       return;
     }
+    if (LIVE) {
+      this.change(n, (path) => this.api.put(`${path}/root-cause`, { method: this.rcaMethod, cause: this.rcaCause.trim(), factors: this.rcaFactors }), () => `Root cause saved for ${n.id}`);
+      return;
+    }
     this.update(n.id, (x) => this.log({ ...x, rootCause: { method: this.rcaMethod, cause: this.rcaCause.trim(), factors: [...this.rcaFactors] } }, `Root cause recorded (${this.rcaMethod})`));
     this.toast.show(`Root cause saved for ${n.id}`);
   }
@@ -355,6 +465,14 @@ export class NonConformancePage {
       return;
     }
     const decision = this.capaDecision();
+    if (LIVE) {
+      const form = { action: this.capaAction.trim(), owner: this.capaOwner, due: this.capaDue, progress: Number(this.capaProgress) || 0, status: decision };
+      this.change(n, (path) => this.api.put(`${path}/corrective-action`, form), (saved) => {
+        if (this.selectedId() === n.id) this.capaProgress = saved.capa.progress;
+        return `${n.id} – CAPA saved, status ${saved.status}`;
+      });
+      return;
+    }
     const status = this.effective(decision, this.capaDue);
     const progress = status === 'Closed' ? 100 : Math.min(100, Math.max(0, Number(this.capaProgress) || 0));
     this.update(n.id, (x) => this.log({
@@ -370,7 +488,16 @@ export class NonConformancePage {
   }
 
   /* ----- attachments ----- */
-  protected downloadDoc(name: string): void {
+  /** The demo draws a photo; with live data it is the first picture among the attachments */
+  protected openPhoto(n: Nc): void {
+    if (!LIVE) return this.photoOpen.set(true);
+    const photo = n.attachments.find((a) => /\.(jpe?g|png|webp|gif|bmp)$/i.test(a.name));
+    if (photo) openDoc(this.api, photo.name, photo.url);
+    else this.toast.show(`No photo is attached to ${n.id} yet`);
+  }
+
+  protected downloadDoc(name: string, url?: string): void {
+    if (LIVE) return openDoc(this.api, name, url);
     downloadText(name.replace(/\.\w+$/, '') + '.txt', `${name}\nNC: ${this.selected()?.id ?? ''}\nExported from Asset360 Non-Conformance`);
     this.toast.show(`Downloading ${name}`);
   }
@@ -380,6 +507,15 @@ export class NonConformancePage {
     const n = this.selected();
     const files = Array.from(input.files ?? []);
     if (!n || !files.length) return;
+    if (LIVE) {
+      input.value = '';
+      void this.api.run(async () => {
+        await attachFiles(this.api, pathOf(n), files);
+        await this.load(n);
+        return `${files.length} file${files.length > 1 ? 's' : ''} attached to ${n.id}`;
+      });
+      return;
+    }
     this.update(n.id, (x) => this.log({ ...x, attachments: [...x.attachments, ...files.map((f) => ({ name: f.name, size: fileSize(f.size), date: REF_TODAY }))] },
       `${files.length} attachment${files.length > 1 ? 's' : ''} added`));
     input.value = '';
@@ -414,6 +550,21 @@ export class NonConformancePage {
     const f = this.form;
     const required: (keyof NcForm)[] = ['title', 'category', 'severity', 'asset', 'location', 'sourceType', 'due'];
     if (required.some((k) => !String(f[k]).trim())) return;
+    if (LIVE) {
+      const old = this.ncs().find((n) => n.id === this.editing());
+      void this.api.run(async () => {
+        const saved = detailOf(old ? await this.api.put<NcDetail>(pathOf(old), f) : await this.api.post<NcDetail>(NCS, f));
+        this.ncs.update((rows) => (old ? rows.map((n) => (n.id === old.id ? saved : n)) : [saved, ...rows]));
+        this.fillLists();
+        this.select(saved, old ? undefined : 'details');
+        this.formOpen.set(false);
+        if (old) return `${saved.id} updated`;
+        this.tab.set('list');
+        this.page.set(1);
+        return `${saved.id} raised`;
+      });
+      return;
+    }
     const title = f.title.trim();
     const values = {
       title, description: title.charAt(0).toUpperCase() + title.slice(1).toLowerCase(), category: f.category, severity: f.severity as Severity,
@@ -445,16 +596,32 @@ export class NonConformancePage {
 
   protected exportCsv(): void {
     const rows = this.checked().size ? this.filtered().filter((n) => this.checked().has(n.id)) : this.filtered();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.exportRows(`${NCS}/export`, 'non-conformances.csv', rows.map((n) => n.id));
+        return `${rows.length} non-conformances exported`;
+      });
+      return;
+    }
     downloadCsv('non-conformances', ['NC No.', 'Description', 'Category', 'Severity', 'Source', 'Asset', 'Location', 'Raised On', 'Due Date', 'Status', 'CAPA Owner', 'CAPA Progress %'],
       rows.map((n) => [n.id, n.description, n.category, n.severity, n.sourceRef, n.asset, n.location, dLabel(n.raisedOn), dLabel(n.due), n.status, n.capa.owner, n.capa.progress]));
     this.toast.show(`${rows.length} non-conformances exported`);
   }
 
   protected importNcs(): void {
+    if (LIVE) {
+      chooseImportFile((file) => void this.api.run(async () => {
+        const result = await this.api.sendFile<ImportResult>(`${NCS}/import`, file);
+        await this.reload();
+        return importNote(file.name, result);
+      }));
+      return;
+    }
     this.toast.show('Import: upload NCs from an audit export using the NC template (coming soon)');
   }
 
   protected settings(): void {
+    if (LIVE) return this.toast.show('Non-conformance settings are not available yet');
     this.toast.show('NC settings: categories, severities and due-date rules are managed by the compliance administrator');
   }
 }

@@ -2,11 +2,12 @@
 import { Component, computed, input, model } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
-  Armchair, Ban, ChevronLeft, ChevronRight, CircleCheck, CircleMinus, CirclePlus, CircleX, EthernetPort, LampDesk, Laptop, LucideAngularModule,
+  Armchair, Ban, Box, ChevronLeft, ChevronRight, CircleCheck, CircleMinus, CirclePlus, CircleX, EthernetPort, LampDesk, Laptop, LucideAngularModule,
   LucideIconData, Monitor, Printer, Projector, Server, Smartphone, TriangleAlert, Tv, Wifi
 } from 'lucide-angular';
 import { Crumb, Tone } from '../../kit';
 import { rdIso } from 'shared-ui';
+import { LIVE, today } from '../../api/ac-api';
 
 export const AA_BASE = '/audit-compliance/asset-audit';
 export const AA_CRUMBS: Crumb[] = [
@@ -14,8 +15,8 @@ export const AA_CRUMBS: Crumb[] = [
   { label: 'Asset Audit', link: AA_BASE }
 ];
 
-/** Fixed "today" of the sample data */
-export const AA_TODAY = rdIso('2026-12-02');
+/** Fixed "today" of the sample data; the real one with live data */
+export const AA_TODAY = LIVE ? today() : rdIso('2026-12-02');
 export const AA_USER = 'Demo Admin';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -74,12 +75,27 @@ export function shuffled<T>(items: T[], rand: () => number): T[] {
 
 /* ---------- asset kinds (icon stands in for the product photo) ---------- */
 
-export type AssetKind = 'laptop' | 'monitor' | 'printer' | 'chair' | 'desk' | 'projector' | 'wifi' | 'switch' | 'server' | 'phone' | 'tv';
+export type AssetKind = 'laptop' | 'monitor' | 'printer' | 'chair' | 'desk' | 'projector' | 'wifi' | 'switch' | 'server' | 'phone' | 'tv' | 'asset';
 
 export const KIND_ICONS: Record<AssetKind, LucideIconData> = {
   laptop: Laptop, monitor: Monitor, printer: Printer, chair: Armchair, desk: LampDesk, projector: Projector, wifi: Wifi,
-  switch: EthernetPort, server: Server, phone: Smartphone, tv: Tv
+  switch: EthernetPort, server: Server, phone: Smartphone, tv: Tv, asset: Box
 };
+
+const KIND_WORDS: [RegExp, AssetKind][] = [
+  [/laptop|notebook|macbook/i, 'laptop'], [/projector/i, 'projector'], [/monitor/i, 'monitor'], [/printer|scanner/i, 'printer'],
+  [/wi-?fi|access point|router/i, 'wifi'], [/switch/i, 'switch'], [/server/i, 'server'], [/phone|tablet|mobile/i, 'phone'],
+  [/\btv\b|television|display/i, 'tv'], [/chair|sofa|seat/i, 'chair'], [/desk|table\b/i, 'desk']
+];
+
+/** Icon of a registered asset, from its name, type or category; a plain box when none of them says. */
+export function kindOf(...texts: (string | null | undefined)[]): AssetKind {
+  for (const text of texts) {
+    const hit = text && KIND_WORDS.find(([words]) => words.test(text));
+    if (hit) return hit[1];
+  }
+  return 'asset';
+}
 
 export interface AssetTemplate {
   kind: AssetKind;

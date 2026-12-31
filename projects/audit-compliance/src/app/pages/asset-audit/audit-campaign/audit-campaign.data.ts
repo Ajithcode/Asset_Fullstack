@@ -18,6 +18,9 @@ export interface Campaign {
   /** Audit accuracy of a completed campaign (%) */
   accuracy?: number;
   notes?: string;
+  /** Live data only */
+  totalAssets?: number;
+  checkedAssets?: number;
 }
 
 export const AUDIT_TYPES: AuditType[] = ['Physical Audit', 'Stock Audit', 'Condition Audit', 'Compliance Audit', 'Cycle Count'];

@@ -66,6 +66,8 @@ export const environment = {
   contractsApiUrl: svc(5520),
   // Financial service (5560): the Financial registers, key figures, reports and schedules
   financialApiUrl: svc(5560),
+  // Audit & Compliance service (5570)
+  auditComplianceApiUrl: svc(5570),
   // Project / site-hierarchy endpoints: gateway
   projectApiUrl: svc(5296),
 

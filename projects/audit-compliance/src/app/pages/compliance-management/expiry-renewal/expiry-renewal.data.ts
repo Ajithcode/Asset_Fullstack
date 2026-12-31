@@ -12,6 +12,9 @@ export type RenewalStage = -1 | 0 | 1 | 2;
 
 export interface ExpItem {
   id: string;
+  /** Live data only: the record's own id, and whether the parts the list leaves out are there (documents, history) */
+  key?: string;
+  loaded?: boolean;
   name: string;
   kind: ItemKind;
   expiryType: ExpiryType;
@@ -31,7 +34,7 @@ export interface ExpItem {
 
 export const EXPIRY_TYPES: ExpiryType[] = ['Safety Certificate', 'AMC Contract', 'Inspection', 'Statutory Permit', 'Certification', 'Calibration', 'Insurance', 'Warranty'];
 export const CATEGORIES = ['Fire & Safety', 'HVAC', 'Material Handling', 'Mechanical', 'PPE', 'Medical', 'Electrical', 'Fleet', 'Facilities'];
-export const LOCATIONS = ['Riverside Plant – Production Hall', 'Central Warehouse – Dock Area', 'Riverside Plant – Utility Block', 'Central Warehouse – Bay 1', 'Riverside Plant – Utility Block', 'Tech Park Office – Floor 1', 'Yard'];
+export const LOCATIONS = mockOnly(() => ['Riverside Plant – Production Hall', 'Central Warehouse – Dock Area', 'Riverside Plant – Utility Block', 'Central Warehouse – Bay 1', 'Riverside Plant – Utility Block', 'Tech Park Office – Floor 1', 'Yard'], []);
 export const AUTHORITIES = ['Fire & Emergency Services', 'Municipality', 'Third-party Inspector', 'OEM Service Partner', 'Accredited Lab', 'Insurance Provider'];
 export const TEAMS = ['Facilities & Compliance', 'HSE Team', 'Maintenance Planning', 'Procurement'];
 
@@ -136,6 +139,8 @@ export const SEED_ITEMS: ExpItem[] = mockOnly(() => [...SEED, ...generate()], []
 
 /** A few finished renewals for the Renewal History tab */
 export interface RenewalRecord {
+  /** Live data only: tells the renewals of one item apart */
+  key?: string;
   id: string;
   name: string;
   expiryType: ExpiryType;

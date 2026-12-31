@@ -116,7 +116,7 @@
                       <td class="code">{{ r.s.code }}</td>
                       <td class="wrap-2">{{ r.s.name }}</td>
                       <td class="nowrap">{{ isoLabel(r.s.nextReview) }}</td>
-                      <td class="nowrap"><span [class]="'hl hl--' + (r.days < 0 ? 'red' : r.days <= settings().reviewWindow ? 'amber' : 'green')">{{ r.days < 0 ? (-r.days + ' days overdue') : (r.days + ' days') }}</span></td>
+                      <td class="nowrap"><span [class]="'hl hl--' + (r.days < 0 ? 'red' : r.days <= settings().reviewWindow ? 'amber' : 'green')">{{ !r.s.nextReview ? '–' : r.days < 0 ? (-r.days + ' days overdue') : (r.days + ' days') }}</span></td>
                       <td>{{ r.s.owner }}</td>
                       <td (click)="$event.stopPropagation()"><button type="button" class="btn btn-sm btn-accent-outline" (click)="markReviewed(r.s)"><lucide-icon [img]="icons.CalendarCheck" [size]="14" />Mark Reviewed</button></td>
                     </tr>
@@ -249,7 +249,7 @@
                   <li>
                     <lucide-icon [img]="icons.FileText" [size]="20" />
                     <span class="grow"><strong>{{ d.name }}</strong><span class="cell-sub">{{ d.type }} · updated {{ isoLabel(d.updated) }}</span></span>
-                    <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="download(d.name)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                    <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="download(d.name, d.url)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
                   </li>
                 } @empty {
                   <li class="muted">No documents uploaded.</li>

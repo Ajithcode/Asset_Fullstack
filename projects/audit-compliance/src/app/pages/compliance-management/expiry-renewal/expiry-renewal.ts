@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   AirVent, Bell, BriefcaseMedical, Building, CalendarDays, CircleCheck, CircleX, CloudUpload, Cylinder, Download, EllipsisVertical, FileText,
@@ -6,12 +6,15 @@ import {
   Settings, TriangleAlert, Truck, Upload, X, Zap
 } from 'lucide-angular';
 import { Kpi, MkKpis, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, Tone, inr, downloadCsv, num, pct } from '../../../kit';
-import { CM2_CRUMBS, Cm2Pager, Cm2Thumb, REF_TODAY, addDays, dLabel, daysLeft, downloadText, fileSize, pageRows } from '../cm2-common';
+import {
+  CM2_CRUMBS, Cm2Pager, Cm2Thumb, REF_TODAY, addDays, attachFiles, dLabel, daysLeft, docsOf, downloadText, eventsOf, fileSize, openDoc, pageRows
+} from '../cm2-common';
 import {
   AUTHORITIES, Bucket, CATEGORIES, EMPTY_ITEM_FORM, EXPIRY_TYPES, ExpDetailTab, ExpItem, ExpTab, ExpiryType, ItemForm, ItemKind, KIND_OPTIONS,
   LOCATIONS, RENEWAL_STEPS, RenewalRecord, RenewalStage, SEED_HISTORY, SEED_ITEMS, TEAMS, TYPE_TONES, makeItem
 } from './expiry-renewal.data';
 import { SiteScopeService, siteOfLocation } from 'shared-ui';
+import { AcApi, LIVE, distinct, fill, seg, withDefaults } from '../../../api/ac-api';
 
 const KIND_ICONS: Record<ItemKind, LucideIconData> = {
   extinguisher: FireExtinguisher, hvac: AirVent, forklift: Forklift, compressor: Cylinder, harness: HardHat, firstaid: BriefcaseMedical,
@@ -46,6 +49,27 @@ interface RenewalConfig {
   alerts: boolean[];
 }
 
+const RENEWALS = 'compliance-management/renewals';
+const NO_CONFIG: RenewalConfig = { leadTime: 0, autoRenewal: false, frequency: '', team: '–', alerts: [false, false, false, false] };
+const ALERT_LABELS = ['Expiry reminder – 30, 15 and 7 days', 'Auto-create renewal request', 'Notify asset owner and compliance team', 'Escalation on overdue'];
+
+/** One item as the service sends it; the list has only the `item` part */
+interface ItemDetail {
+  item: object;
+  docs: object[];
+  history: object[];
+}
+
+function rowOf(row: object): ExpItem {
+  return withDefaults({ certNo: '–', docs: [], history: [] } as unknown as ExpItem, row);
+}
+
+function detailOf(d: ItemDetail): ExpItem {
+  return { ...rowOf(d.item), loaded: true, docs: docsOf(d.docs), history: eventsOf(d.history) };
+}
+
+const pathOf = (i: ExpItem) => `${RENEWALS}/${seg(i.key ?? i.id)}`;
+
 export function bucketOf(item: ExpItem): Bucket {
   if (item.inRenewal) return 'renewal';
   const d = daysLeft(item.expiry);
@@ -61,6 +85,7 @@ export function bucketOf(item: ExpItem): Bucket {
 })
 export class ExpiryRenewalPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
 
   protected readonly crumbs = [...CM2_CRUMBS, { label: 'Expiry & Renewal' }];
   protected readonly icons = {
@@ -79,7 +104,11 @@ export class ExpiryRenewalPage {
   protected readonly today = REF_TODAY;
   protected readonly daysLeft = daysLeft;
   protected readonly inr = inr;
-  protected readonly alertLabels = ['Expiry reminder – 30, 15 and 7 days', 'Auto-create renewal request', 'Notify asset owner and compliance team', 'Escalation on overdue'];
+  protected get alertLabels(): string[] {
+    if (!LIVE) return ALERT_LABELS;
+    const days = this.config().frequency.toLowerCase().replace(/, (\d+ days)$/, ' and $1');
+    return [`Expiry reminder${days && ' – ' + days}`, ...ALERT_LABELS.slice(1)];
+  }
   protected readonly frequencies = ['30, 15, 7 Days', '60, 30, 15, 7 Days', '30, 7, 1 Days', '15, 7 Days'];
 
   protected readonly items = signal<ExpItem[]>(structuredClone(SEED_ITEMS));
@@ -90,7 +119,7 @@ export class ExpiryRenewalPage {
 
   protected readonly scoped = computed(() => this.siteScope.filter(this.items(), (r) => siteOfLocation(r.location)));
   protected readonly renewals = signal<RenewalRecord[]>(structuredClone(SEED_HISTORY));
-  protected readonly config = signal<RenewalConfig>({ leadTime: 30, autoRenewal: true, frequency: '30, 15, 7 Days', team: 'Facilities & Compliance', alerts: [true, true, true, true] });
+  protected readonly config = signal<RenewalConfig>(LIVE ? NO_CONFIG : { leadTime: 30, autoRenewal: true, frequency: '30, 15, 7 Days', team: 'Facilities & Compliance', alerts: [true, true, true, true] });
 
   /* ----- tabs ----- */
   protected readonly tab = signal<ExpTab>('soon');
@@ -127,7 +156,7 @@ export class ExpiryRenewalPage {
   protected readonly checked = signal<Set<string>>(new Set());
   protected readonly menuId = signal<string | null>(null);
   protected readonly dpMenu = signal(false);
-  protected readonly selectedId = signal('AST-0033');
+  protected readonly selectedId = signal(LIVE ? '' : 'AST-0033');
 
   protected readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -215,6 +244,93 @@ export class ExpiryRenewalPage {
   constructor() {
     const first = this.selected();
     if (first) this.select(first);
+    if (!LIVE) return;
+    effect(() => {
+      if (!this.toOpen()) return;
+      untracked(() => {
+        const i = this.selected()!;
+        if (i.id !== this.selectedId()) this.select(i);
+        if (!i.loaded) void this.api.read(() => this.load(i));
+      });
+    });
+    void this.api.read(async () => {
+      const options = await this.api.get<{ categories: string[]; kindOptions: { kind: ItemKind; label: string }[]; authorities: string[]; teams: string[]; places: { sites: string[]; locations: string[] } }>(`${RENEWALS}/options`);
+      fill(CATEGORIES, options.categories);
+      fill(KIND_OPTIONS, options.kindOptions);
+      this.options = { authorities: options.authorities, teams: options.teams, places: [...options.places.sites, ...options.places.locations] };
+      this.fillLists();
+    });
+    void this.api.read(() => this.loadConfig());
+    void this.api.read(() => this.reload());
+    void this.api.read(() => this.loadRenewals());
+  }
+
+  /* ----- live data ----- */
+  private options: { authorities: string[]; teams: string[]; places: string[] } = { authorities: AUTHORITIES, teams: TEAMS, places: [] };
+  /** The item shown, while it isn't the selected one or parts of it are still to be loaded */
+  private readonly toOpen = computed(() => {
+    const i = this.selected();
+    return i && (!i.loaded || i.id !== this.selectedId()) ? i.key ?? '' : '';
+  });
+
+  private async reload(): Promise<void> {
+    this.items.set((await this.api.all<object>(RENEWALS)).map(rowOf));
+    this.fillLists();
+  }
+
+  private async loadRenewals(): Promise<void> {
+    const rows = await this.api.all<object>(`${RENEWALS}/history`);
+    this.renewals.set(rows.map((r) => withDefaults({ by: '–', cost: 0 } as RenewalRecord, r)));
+  }
+
+  private async loadConfig(): Promise<RenewalConfig> {
+    this.config.set(await this.api.get<RenewalConfig>(`${RENEWALS}/settings`));
+    this.fillLists();
+    return this.config();
+  }
+
+  /** Pick lists: what the service offers, with the values already in use */
+  private fillLists(): void {
+    const rows = this.items();
+    fill(LOCATIONS, distinct([...this.options.places, ...rows.map((i) => i.location)]));
+    fill(AUTHORITIES, [...new Set([...this.options.authorities, ...rows.map((i) => i.authority)])]);
+    fill(TEAMS, [...new Set([...this.options.teams, ...(this.config() === NO_CONFIG ? [] : [this.config().team])])]);
+  }
+
+  private async load(i: ExpItem): Promise<void> {
+    const full = detailOf(await this.api.get<ItemDetail>(pathOf(i)));
+    this.update(i.id, () => full);
+  }
+
+  /** Sends a change of one item; the service answers with the item as it is now */
+  private change(i: ExpItem, send: (path: string) => Promise<ItemDetail>, done: (saved: ExpItem) => string): void {
+    this.menuId.set(null);
+    this.dpMenu.set(false);
+    void this.api.run(async () => {
+      const saved = detailOf(await send(pathOf(i)));
+      this.update(i.id, () => saved);
+      if (this.selected()?.id === saved.id) this.select(saved);
+      return done(saved);
+    });
+  }
+
+  /** Moves a renewal to a stage or finishes it; without a new date a finished one is valid for a year more */
+  private step(i: ExpItem, action: RenewAction, form: { newExpiry?: string; cost?: number | null; note?: string } = {}): void {
+    this.change(i, (path) => this.api.put(`${path}/renewal`, { action, ...form }), (saved) => {
+      this.renewNote = '';
+      this.renewCost = null;
+      if (action !== 'completed') return `${i.id} – renewal ${{ request: 'requested', progress: 'in progress', approved: 'approved' }[action]}`;
+      void this.api.read(() => this.loadRenewals());
+      return `${i.id} renewed – valid until ${dLabel(saved.expiry)}`;
+    });
+  }
+
+  /** Changes the settings as they are now, which somebody else may have changed since the page was opened */
+  private changeConfig(change: (now: RenewalConfig) => Partial<RenewalConfig>, done: string): void {
+    void this.api.run(async () => {
+      this.config.set(await this.api.put<RenewalConfig>(`${RENEWALS}/settings`, change(await this.loadConfig())));
+      return done;
+    });
   }
 
   protected bucket(i: ExpItem): Bucket {
@@ -299,6 +415,7 @@ export class ExpiryRenewalPage {
 
   /** "Start Renewal" button: moves the renewal one step on */
   protected advance(i: ExpItem): void {
+    if (LIVE) return this.step(i, (['request', 'progress', 'approved', 'completed'] as const)[i.stage + 1]!);
     if (i.stage === 2) {
       this.complete(i, addDays(i.expiry < REF_TODAY ? REF_TODAY : i.expiry, 365), 0);
       return;
@@ -314,6 +431,12 @@ export class ExpiryRenewalPage {
     if (!i) return;
     this.renewTried.set(true);
     const note = this.renewNote.trim();
+    if (LIVE) {
+      const action = this.renewAction();
+      if (action !== 'completed') return this.step(i, action, { note });
+      if (!this.renewExpiryBad()) this.step(i, action, { note, newExpiry: this.renewExpiry, cost: this.renewCost });
+      return;
+    }
     switch (this.renewAction()) {
       case 'request': this.setStage(i, 0, `Renewal requested${note ? ': ' + note : ''}`); this.toast.show(`${i.id} – renewal requested`); break;
       case 'progress': this.setStage(i, 1, `Renewal in progress${note ? ': ' + note : ''}`); this.toast.show(`${i.id} – renewal in progress`); break;
@@ -333,6 +456,10 @@ export class ExpiryRenewalPage {
   }
 
   protected markInRenewal(i: ExpItem, on: boolean): void {
+    if (LIVE) {
+      this.change(i, (path) => this.api.put(`${path}/in-renewal`, { inRenewal: on }), () => `${i.id} ${on ? 'moved to In Renewal' : 'removed from renewal'}`);
+      return;
+    }
     this.update(i.id, (x) => this.log({ ...x, inRenewal: on, stage: on && x.stage < 0 ? 0 : x.stage, stageDates: on && x.stage < 0 ? [REF_TODAY] : x.stageDates },
       on ? 'Moved to renewal' : 'Removed from renewal'));
     this.menuId.set(null);
@@ -341,12 +468,25 @@ export class ExpiryRenewalPage {
   }
 
   protected renewNow(i: ExpItem): void {
+    if (LIVE) return this.step(i, 'completed');
     this.menuId.set(null);
     this.dpMenu.set(false);
     this.complete(i, addDays(i.expiry < REF_TODAY ? REF_TODAY : i.expiry, 365), 0);
   }
 
   protected remove(i: ExpItem): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      this.dpMenu.set(false);
+      if (!confirm(`Remove ${i.id} – ${i.name} from expiry tracking?`)) return;
+      void this.api.run(async () => {
+        await this.api.delete(pathOf(i));
+        this.items.update((rows) => rows.filter((x) => x.id !== i.id));
+        this.toggleCheck(i.id, false);
+        return `${i.id} removed from expiry tracking`;
+      });
+      return;
+    }
     this.items.update((rows) => rows.filter((x) => x.id !== i.id));
     this.menuId.set(null);
     this.dpMenu.set(false);
@@ -359,6 +499,17 @@ export class ExpiryRenewalPage {
       this.toast.show('Select items in the list to renew them together');
       return;
     }
+    if (LIVE) {
+      void this.api.run(async () => {
+        const keys = this.items().filter((x) => this.checked().has(x.id)).map((x) => x.key);
+        const { done, failed } = await this.api.put<{ done: number; failed: { message: string }[] }>(`${RENEWALS}/bulk-renew`, { ids: keys });
+        this.checked.set(new Set());
+        await this.reload();
+        const refused = failed.length ? `, ${failed.length} refused: ${failed[0]!.message}` : '';
+        return `${done} item${done === 1 ? '' : 's'} moved to In Renewal${refused}`;
+      });
+      return;
+    }
     this.items.update((rows) => rows.map((x) => ids.includes(x.id)
       ? this.log({ ...x, inRenewal: true, stage: x.stage < 0 ? 0 : x.stage, stageDates: x.stage < 0 ? [REF_TODAY] : x.stageDates }, 'Bulk renewal requested')
       : x));
@@ -367,29 +518,54 @@ export class ExpiryRenewalPage {
   }
 
   protected toggleAlert(idx: number): void {
+    if (LIVE) {
+      const on = !this.config().alerts[idx];
+      return this.changeConfig((now) => ({ alerts: now.alerts.map((a, i) => (i === idx ? on : a)) }), `${this.alertLabels[idx]} ${on ? 'enabled' : 'disabled'}`);
+    }
     this.config.update((c) => ({ ...c, alerts: c.alerts.map((a, i) => (i === idx ? !a : a)) }));
     this.toast.show(`${this.alertLabels[idx]} ${this.config().alerts[idx] ? 'enabled' : 'disabled'}`);
   }
 
   protected toggleAuto(): void {
+    if (LIVE) {
+      const autoRenewal = !this.config().autoRenewal;
+      return this.changeConfig(() => ({ autoRenewal }), `Auto renewal ${autoRenewal ? 'enabled' : 'disabled'}`);
+    }
     this.config.update((c) => ({ ...c, autoRenewal: !c.autoRenewal }));
     this.toast.show(`Auto renewal ${this.config().autoRenewal ? 'enabled' : 'disabled'}`);
   }
 
   protected openSettings(): void {
+    if (LIVE) {
+      void this.api.read(async () => {
+        const c = await this.loadConfig();
+        this.settingsDraft = { ...c, alerts: [...c.alerts] };
+        this.settingsOpen.set(true);
+      });
+      return;
+    }
     const c = this.config();
     this.settingsDraft = { ...c, alerts: [...c.alerts] };
     this.settingsOpen.set(true);
   }
 
   protected saveSettings(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.config.set(await this.api.put<RenewalConfig>(`${RENEWALS}/settings`, { ...this.settingsDraft, leadTime: Math.round(Number(this.settingsDraft.leadTime)) }));
+        this.settingsOpen.set(false);
+        return 'Renewal configuration saved';
+      });
+      return;
+    }
     this.config.set({ ...this.settingsDraft, leadTime: Math.max(1, Number(this.settingsDraft.leadTime) || 30), alerts: [...this.settingsDraft.alerts] });
     this.settingsOpen.set(false);
     this.toast.show('Renewal configuration saved');
   }
 
   /* ----- documents ----- */
-  protected downloadDoc(name: string): void {
+  protected downloadDoc(name: string, url?: string): void {
+    if (LIVE) return openDoc(this.api, name, url);
     downloadText(name.replace(/\.\w+$/, '') + '.txt', `${name}\nItem: ${this.selected()?.id ?? ''}\nExported from Asset360 Expiry & Renewal`);
     this.toast.show(`Downloading ${name}`);
   }
@@ -399,6 +575,15 @@ export class ExpiryRenewalPage {
     const i = this.selected();
     const files = Array.from(input.files ?? []);
     if (!i || !files.length) return;
+    if (LIVE) {
+      input.value = '';
+      void this.api.run(async () => {
+        await attachFiles(this.api, pathOf(i), files);
+        await this.load(i);
+        return `${files.length} document${files.length > 1 ? 's' : ''} attached to ${i.id}`;
+      });
+      return;
+    }
     this.update(i.id, (x) => this.log({ ...x, docs: [...x.docs, ...files.map((f) => ({ name: f.name, size: fileSize(f.size), date: REF_TODAY }))] },
       `${files.length} document${files.length > 1 ? 's' : ''} uploaded`));
     input.value = '';
@@ -440,6 +625,21 @@ export class ExpiryRenewalPage {
     const f = this.form;
     const required: (keyof ItemForm)[] = ['id', 'name', 'expiryType', 'category', 'location', 'authority', 'issueDate', 'expiry'];
     if (required.some((k) => !String(f[k]).trim()) || this.idTaken() || f.expiry < f.issueDate) return;
+    if (LIVE) {
+      const old = this.items().find((x) => x.id === this.editing());
+      void this.api.run(async () => {
+        const saved = detailOf(old ? await this.api.put<ItemDetail>(pathOf(old), f) : await this.api.post<ItemDetail>(RENEWALS, f));
+        this.items.update((rows) => (old ? rows.map((x) => (x.id === old.id ? saved : x)) : [saved, ...rows]));
+        this.fillLists();
+        this.select(saved);
+        this.formOpen.set(false);
+        if (old) return `${saved.id} updated`;
+        this.tab.set('all');
+        this.page.set(1);
+        return `${saved.id} added – ${STATUS_LOOK[bucketOf(saved)].label.toLowerCase()}`;
+      });
+      return;
+    }
     const values = {
       name: f.name.trim(), kind: f.kind, expiryType: f.expiryType as ExpiryType, category: f.category, location: f.location, authority: f.authority,
       certNo: f.certNo.trim() || '–', issueDate: f.issueDate, expiry: f.expiry
@@ -461,6 +661,16 @@ export class ExpiryRenewalPage {
   }
 
   protected exportCsv(): void {
+    if (LIVE) {
+      const past = this.tab() === 'history';
+      const shown = this.checked().size ? this.filtered().filter((i) => this.checked().has(i.id)) : this.filtered();
+      const keys = (past ? this.historyRows() : shown).map((r) => r.key!);
+      void this.api.run(async () => {
+        await this.api.exportRows(past ? `${RENEWALS}/history/export` : `${RENEWALS}/export`, past ? 'renewal-history.csv' : 'expiry-renewal.csv', keys);
+        return `${num(keys.length)} ${past ? 'renewals' : 'items'} exported`;
+      });
+      return;
+    }
     if (this.tab() === 'history') {
       downloadCsv('renewal-history', ['Asset ID', 'Asset', 'Expiry Type', 'Previous Expiry', 'New Expiry', 'Completed', 'Team', 'Cost (INR)'],
         this.historyRows().map((r) => [r.id, r.name, r.expiryType, dLabel(r.oldExpiry), dLabel(r.newExpiry), dLabel(r.completed), r.by, r.cost]));

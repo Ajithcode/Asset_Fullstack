@@ -12,8 +12,14 @@ import {
   AUDIT_TYPES, AuditType, CAMPAIGN_STATUSES, CATEGORY_OPTIONS, Campaign, CampaignForm, CampaignStatus, CampaignTemplate, EMPTY_FORM, Finding,
   LOCATION_OPTIONS, OWNERS, PERIODS, Period, SEED_CAMPAIGNS, SEED_FINDINGS, TEMPLATES, TYPE_TONES
 } from './audit-campaign.data';
+import { AcApi, LIVE, distinct, fill, seg, today, withDefaults } from '../../../api/ac-api';
 
 type Tab = 'campaigns' | 'tasks' | 'findings' | 'reports';
+
+/** A task as the service sends it: the campaign by its code */
+interface TaskRow extends Omit<AuditTask, 'campaign'> {
+  campaign: string;
+}
 
 interface AuditTask {
   id: string;
@@ -35,6 +41,7 @@ interface AuditTask {
 })
 export class AuditCampaignPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
   /** Date range chosen in the header (campaigns, by start date); intersects the page's own period */
   private readonly dateScope = inject(DateScopeService);
 
@@ -78,6 +85,7 @@ export class AuditCampaignPage {
   protected readonly menuCode = signal<string | null>(null);
 
   constructor() {
+    if (LIVE) this.loadPage();
     // New header date range: back to page 1, and untick campaigns out of range
     effect(() => {
       this.dateScope.value();
@@ -86,6 +94,32 @@ export class AuditCampaignPage {
         this.checked.update((set) => new Set([...set].filter((code) => this.dateScope.matches(this.scoped().find((c) => c.code === code)?.start))));
       });
     });
+  }
+
+  /* ----- live data ----- */
+  private readonly liveTasks = signal<TaskRow[]>([]);
+
+  private loadPage(): void {
+    void this.api.read(async () => {
+      const [options, templates] = await Promise.all([
+        this.api.get<{ categories: string[]; locations: string[]; owners: { name: string }[] }>('asset-audit/campaigns/options'),
+        this.api.get<CampaignTemplate[]>('asset-audit/campaigns/templates')
+      ]);
+      fill(CATEGORY_OPTIONS, [...options.categories, 'All Assets']);
+      fill(LOCATION_OPTIONS, [...options.locations, 'All Locations']);
+      fill(OWNERS, distinct(options.owners.map((o) => o.name)));
+      fill(TEMPLATES, templates);
+    });
+    void this.api.read(() => this.reload());
+  }
+
+  private async reload(): Promise<void> {
+    const [campaigns, findings, tasks] = await Promise.all([
+      this.api.all<Campaign>('asset-audit/campaigns'), this.api.get<Finding[]>('asset-audit/findings'), this.api.get<TaskRow[]>('asset-audit/campaigns/tasks')
+    ]);
+    this.campaigns.set(campaigns.map((c) => ({ ...withDefaults({ owner: '' }, c) } as Campaign)));
+    this.findings.set(findings.map((f) => withDefaults({ action: '', owner: '' }, f) as Finding));
+    this.liveTasks.set(tasks);
   }
 
   protected readonly filtered = computed(() => {
@@ -157,6 +191,13 @@ export class AuditCampaignPage {
   /* ----- Audit Tasks tab: one task per location of each open campaign ----- */
   protected readonly taskSearch = signal('');
   protected readonly tasks = computed<AuditTask[]>(() => {
+    if (LIVE) {
+      const byCode = new Map(this.scoped().map((c) => [c.code, c]));
+      const text = this.taskSearch().trim().toLowerCase();
+      return this.liveTasks()
+        .flatMap((t) => (byCode.has(t.campaign) ? [{ ...t, assignee: t.assignee ?? '', campaign: byCode.get(t.campaign)! }] : []))
+        .filter((t) => !text || `${t.id} ${t.campaign.code} ${t.task} ${t.assignee}`.toLowerCase().includes(text));
+    }
     const auditors = OWNERS;
     const out: AuditTask[] = [];
     this.scoped().filter((c) => c.status !== 'Completed' && c.status !== 'Draft').forEach((c, ci) => {
@@ -198,6 +239,11 @@ export class AuditCampaignPage {
     const year = AA_TODAY.slice(0, 4);
     if (p === 'This Year') return c.start.startsWith(year) || c.end.startsWith(year);
     if (p === 'This Month') return c.start.slice(0, 7) <= AA_TODAY.slice(0, 7) && c.end.slice(0, 7) >= AA_TODAY.slice(0, 7);
+    if (LIVE) {
+      const first = Math.floor((Number(AA_TODAY.slice(5, 7)) - 1) / 3) * 3 + 1;
+      const month = (n: number) => `${year}-${String(n).padStart(2, '0')}`;
+      return c.end >= `${month(first)}-01` && c.start <= `${month(first + 2)}-31`;
+    }
     // This Quarter (Oct – Dec)
     return c.end >= `${year}-10-01` && c.start <= `${year}-12-31`;
   }
@@ -231,7 +277,7 @@ export class AuditCampaignPage {
   /* ----- create / edit ----- */
   protected openCreate(template?: CampaignTemplate): void {
     this.editCode.set(null);
-    this.form = { ...EMPTY_FORM };
+    this.form = LIVE ? { ...EMPTY_FORM, type: 'Physical Audit', status: 'Planned', locations: '', owner: '', start: today(), end: today() } : { ...EMPTY_FORM };
     if (template) {
       const start = new Date(`${this.form.start}T00:00`);
       start.setDate(start.getDate() + template.days - 1);
@@ -260,6 +306,20 @@ export class AuditCampaignPage {
     if (this.formInvalid()) return;
     const f = this.form;
     const code = this.editCode();
+    if (LIVE) {
+      void this.api.run(async () => {
+        const saved = code
+          ? await this.api.put<Campaign>(`asset-audit/campaigns/${seg(code)}`, f)
+          : await this.api.post<Campaign>('asset-audit/campaigns', f);
+        this.formOpen.set(false);
+        await this.reload();
+        if (code) return `${code} updated`;
+        this.resetFilters();
+        this.page.set(Math.floor(Math.max(0, this.filtered().findIndex((c) => c.code === saved.code)) / this.size()) + 1);
+        return `Campaign ${saved.code} created`;
+      });
+      return;
+    }
     if (code) {
       this.campaigns.update((rows) => rows.map((c) => (c.code === code ? {
         ...c, name: f.name.trim(), type: f.type, scope: f.scope.trim(), locations: f.locations.trim(), start: f.start, end: f.end, owner: f.owner,
@@ -282,6 +342,17 @@ export class AuditCampaignPage {
   /* ----- row actions ----- */
   protected setStatus(c: Campaign, status: CampaignStatus): void {
     this.menuCode.set(null);
+    if (LIVE) {
+      const left = (c.totalAssets ?? 0) - (c.checkedAssets ?? 0);
+      if (status === 'Completed' && left > 0 && !confirm(`${left} asset${left === 1 ? ' has' : 's have'} not been checked yet. Complete ${c.code} anyway?`)) return;
+      const step = status === 'Planned' ? 'plan' : status === 'Completed' ? 'complete' : 'start';
+      void this.api.run(async () => {
+        await this.api.post(`asset-audit/campaigns/${seg(c.code)}/${step}`, status === 'Completed' ? { acceptUnchecked: left > 0 } : {});
+        await this.reload();
+        return `${c.code} marked ${status}`;
+      });
+      return;
+    }
     this.campaigns.update((rows) => rows.map((r) => (r.code === c.code ? {
       ...r, status, progress: status === 'Completed' ? 100 : status === 'In Progress' ? Math.max(r.progress, 5) : r.progress,
       accuracy: status === 'Completed' ? r.accuracy ?? 98.6 : r.accuracy
@@ -291,6 +362,14 @@ export class AuditCampaignPage {
 
   protected duplicate(c: Campaign): void {
     this.menuCode.set(null);
+    if (LIVE) {
+      void this.api.run(async () => {
+        const copy = await this.api.post<Campaign>(`asset-audit/campaigns/${seg(c.code)}/duplicate`);
+        await this.reload();
+        return `${c.code} duplicated as ${copy.code} (Draft)`;
+      });
+      return;
+    }
     const code = nextId(this.scoped().map((r) => r.code), 'AUD-2026-', 3);
     this.campaigns.update((rows) => [...rows, { ...c, code, name: `${c.name} (Copy)`, status: 'Draft', progress: 0, accuracy: undefined }]);
     this.toast.show(`${c.code} duplicated as ${code} (Draft)`);
@@ -298,6 +377,16 @@ export class AuditCampaignPage {
 
   protected remove(c: Campaign): void {
     this.menuCode.set(null);
+    if (LIVE) {
+      if (!confirm(`Delete ${c.code} – ${c.name}?`)) return;
+      void this.api.run(async () => {
+        await this.api.delete(`asset-audit/campaigns/${seg(c.code)}`);
+        this.checked.update((set) => new Set([...set].filter((code) => code !== c.code)));
+        await this.reload();
+        return `${c.code} deleted`;
+      });
+      return;
+    }
     this.campaigns.update((rows) => rows.filter((r) => r.code !== c.code));
     const s = new Set(this.checked()); s.delete(c.code); this.checked.set(s);
     this.toast.show(`${c.code} deleted`);
@@ -306,23 +395,59 @@ export class AuditCampaignPage {
   protected exportCsv(): void {
     const picked = this.checked();
     const rows = picked.size ? this.scoped().filter((c) => picked.has(c.code)) : this.filtered();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.exportRows('asset-audit/campaigns/export', 'audit-campaigns.csv', rows.map((c) => c.code));
+        return `Exported ${rows.length} campaign${rows.length === 1 ? '' : 's'}`;
+      });
+      return;
+    }
     downloadCsv('audit-campaigns', ['Campaign Code', 'Campaign Name', 'Audit Type', 'Asset Scope', 'Locations', 'Start Date', 'End Date', 'Progress %', 'Status', 'Owner'],
       rows.map((c) => [c.code, c.name, c.type, c.scope, c.locations, aaDate(c.start), aaDate(c.end), c.progress, c.status, c.owner]));
     this.toast.show(`Exported ${rows.length} campaign${rows.length === 1 ? '' : 's'}`);
   }
 
+  protected openSettings(): void {
+    this.settingsOpen.set(true);
+    if (LIVE) void this.api.read(async () => (this.settings = await this.api.get('asset-audit/settings')));
+  }
+
   protected saveSettings(): void {
+    if (LIVE) {
+      const { reminders, autoClose, photoEvidence, tolerance } = this.settings;
+      void this.api.run(async () => {
+        await this.api.put('asset-audit/settings', { reminders, autoClose, photoEvidence, tolerance });
+        this.settingsOpen.set(false);
+        return 'Audit campaign settings saved';
+      });
+      return;
+    }
     this.settingsOpen.set(false);
     this.toast.show('Audit campaign settings saved');
   }
 
   /* ----- findings ----- */
   protected setFinding(f: Finding, status: Finding['status']): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.put(`asset-audit/findings/${seg(f.id)}/status`, { status });
+        this.findings.update((rows) => rows.map((r) => (r.id === f.id ? { ...r, status } : r)));
+        return `${f.id} marked ${status}`;
+      });
+      return;
+    }
     this.findings.update((rows) => rows.map((r) => (r.id === f.id ? { ...r, status } : r)));
     this.toast.show(`${f.id} marked ${status}`);
   }
 
   protected exportReport(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.download('asset-audit/campaigns/reports/accuracy/export', 'audit-campaign-accuracy.csv');
+        return 'Campaign accuracy report exported';
+      });
+      return;
+    }
     downloadCsv('audit-campaign-accuracy', ['Campaign Code', 'Campaign Name', 'Audit Type', 'End Date', 'Accuracy %'],
       this.completed().map((c) => [c.code, c.name, c.type, aaDate(c.end), c.accuracy ?? '']));
     this.toast.show('Campaign accuracy report exported');

@@ -1,9 +1,9 @@
 import { rdIso, rdLabel, mockOnly } from 'shared-ui';
 /** Sample data of the Approval / Closure page (campaign AUD-2026-003). */
 
-export type VarianceType = 'Location Mismatch' | 'Not Found' | 'Condition Variance' | 'Found (Not in System)' | 'Quantity Variance';
+export type VarianceType = 'Location Mismatch' | 'Not Found' | 'Condition Variance' | 'Found (Not in System)' | 'Quantity Variance' | 'Details Variance';
 export type ApprovalStatus = 'Pending' | 'Approved' | 'Rework' | 'Rejected';
-export type AssetKind = 'chair' | 'projector' | 'laptop' | 'tablet' | 'monitor' | 'printer' | 'server' | 'phone';
+export type AssetKind = 'chair' | 'projector' | 'laptop' | 'tablet' | 'monitor' | 'printer' | 'server' | 'phone' | 'asset';
 
 export interface VarianceRow {
   id: string;
@@ -28,7 +28,7 @@ export interface ClosedCampaign {
   closedBy: string;
 }
 
-export const VARIANCE_TYPES: VarianceType[] = ['Location Mismatch', 'Not Found', 'Condition Variance', 'Found (Not in System)', 'Quantity Variance'];
+export const VARIANCE_TYPES: VarianceType[] = ['Location Mismatch', 'Not Found', 'Condition Variance', 'Found (Not in System)', 'Quantity Variance', ...mockOnly<VarianceType[]>(() => [], ['Details Variance'])];
 export const CATEGORIES = ['Furniture', 'IT Equipment', 'AV Equipment', 'Mobile Devices', 'Network'];
 export const LOCATIONS = ['Tech Park Office – Floor 1', 'Tech Park Office – Floor 2', 'Tech Park Office – Floor 2', 'Central Warehouse', 'Tech Park Office – Floor 2'];
 
@@ -38,7 +38,8 @@ export const ACTIONS: Record<VarianceType, string[]> = {
   'Not Found': ['Mark as Missing', 'Re-verify', 'Write Off'],
   'Condition Variance': ['Update Condition', 'Send for Repair', 'No Action'],
   'Found (Not in System)': ['Add to Register', 'Investigate', 'No Action'],
-  'Quantity Variance': ['Update Quantity', 'Re-count', 'No Action']
+  'Quantity Variance': ['Update Quantity', 'Re-count', 'No Action'],
+  'Details Variance': ['Update Details', 'Re-verify', 'No Action']
 };
 
 /** Campaign totals shown in the KPI strip (the campaign covers far more assets than the variance list) */
@@ -75,7 +76,7 @@ const TEMPLATES: { name: string; kind: AssetKind; category: string }[] = [
   { name: 'Visitor Chair', kind: 'chair', category: 'Furniture' }
 ];
 
-const REMARKS: Record<VarianceType, string[]> = {
+const REMARKS: Partial<Record<VarianceType, string[]>> = {
   'Location Mismatch': ['Found at Store Room', 'Found at Reception', 'Found at Meeting Room 3', 'Moved to Floor 3 pantry'],
   'Not Found': ['Not available during audit', 'Not located in assigned area', 'User on leave – not presented'],
   'Condition Variance': ['Physical condition: Poor (Register: Good)', 'Physical condition: Fair (Register: New)', 'Screen damaged'],
@@ -91,7 +92,7 @@ export function buildRows(): VarianceRow[] {
     const t = TEMPLATES[i % TEMPLATES.length];
     if (!t) break;
     const variance = VARIANCE_TYPES[(i * 3 + 1) % VARIANCE_TYPES.length];
-    const remarks = REMARKS[variance];
+    const remarks = REMARKS[variance]!;
     rows.push({
       id: `A-${String(600 + i * 7).padStart(6, '0')}`,
       name: t.name,

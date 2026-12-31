@@ -17,7 +17,7 @@
   @if (tab() === 'reports') {
     <div class="card"><ng-container [ngTemplateOutlet]="toolbar" /></div>
     <div class="row cols-2">
-      <mk-card title="Events by Module" [icon]="icons.ChartColumn" [note]="'(' + filtered().length.toLocaleString('en-US') + ' events)'">
+      <mk-card title="Events by Module" [icon]="icons.ChartColumn" [note]="'(' + total().toLocaleString('en-US') + ' events)'">
         <ra-cartesian-chart [labels]="moduleLabels" [series]="moduleSeries()" kind="bar" [height]="250" [legend]="false" [showValues]="true" ariaLabel="Events by module" />
       </mk-card>
       <mk-card title="Events by Type">
@@ -77,7 +77,7 @@
             </tbody>
           </table>
         </div>
-        <ac-aa2-pager [total]="filtered().length" [(page)]="page" [(size)]="size" [sizes]="[8, 10, 20, 50]" />
+        <ac-aa2-pager [total]="total()" [(page)]="page" [(size)]="size" [sizes]="[8, 10, 20, 50]" />
       </section>
 
       <aside class="side">
@@ -178,7 +178,7 @@
       </div>
       <label class="field"><span class="field-label">Recipients <span class="req">*</span></span>
         <input class="control" type="email" [ngModel]="schedule().recipients" (ngModelChange)="patchSchedule('recipients', $event)" /></label>
-      <p class="muted">The report uses the current filters ({{ filtered().length.toLocaleString('en-US') }} events).</p>
+      <p class="muted">The report uses the current filters ({{ total().toLocaleString('en-US') }} events).</p>
       <div modal-foot>
         <button type="button" class="btn btn-outline" (click)="modal.set(null)">Cancel</button>
         <button type="button" class="btn btn-primary" (click)="saveSchedule()"><lucide-icon [img]="icons.CalendarClock" [size]="18" />Schedule</button>

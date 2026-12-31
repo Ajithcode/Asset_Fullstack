@@ -133,7 +133,7 @@
                     <dt>Actual Closure</dt><span class="colon">:</span><dd>{{ isoLabel(r.closedOn) }}</dd>
                     <dt>Owner</dt><span class="colon">:</span><dd>{{ r.owner }}</dd>
                   </dl>
-                  <cp-thumb [kind]="r.kind" size="lg" [label]="r.kind === 'extinguisher' ? 'EXPIRY : NOV 2026' : ''" [ok]="r.status === 'Closed'" />
+                  <cp-thumb [kind]="r.kind" size="lg" [label]="demo && r.kind === 'extinguisher' ? 'EXPIRY : NOV 2026' : ''" [ok]="r.status === 'Closed'" />
                 </div>
                 <div class="cp-two">
                   <div class="cp-box">

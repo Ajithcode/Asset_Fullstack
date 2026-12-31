@@ -10,6 +10,9 @@ export type SourceType = 'Asset Audit' | 'Internal Audit' | 'Regulatory Inspecti
 
 export interface Nc {
   id: string;
+  /** Live data only: the record's own id, and whether the parts the list leaves out are there (attachments, history) */
+  key?: string;
+  loaded?: boolean;
   title: string;
   description: string;
   kind: NcKind;
@@ -39,8 +42,8 @@ export const NC_STATUSES: NcStatus[] = ['Open', 'In Progress', 'Overdue', 'Close
 export const SEVERITIES: Severity[] = ['High', 'Medium', 'Low'];
 export const NC_CATEGORIES = ['Safety', 'Calibration', 'HSE', 'Asset Control', 'Regulatory', 'Maintenance'];
 export const SOURCE_TYPES: SourceType[] = ['Asset Audit', 'Internal Audit', 'Regulatory Inspection', 'Safety Walk', 'Calibration Check', 'Self-Report'];
-export const NC_LOCATIONS = ['Riverside Plant – Production Hall', 'Central Warehouse – Dock Area', 'Riverside Plant – Utility Block', 'Zone B', 'Riverside Plant – Pump Room', 'Central Warehouse – Bay 1', 'Tech Park Office – Floor 1'];
-export const PEOPLE = ['Auditor – Neha K.', 'Meera I.', 'Kabir S.', 'Meera I.', 'Isha V.', 'Demo Admin'];
+export const NC_LOCATIONS = mockOnly(() => ['Riverside Plant – Production Hall', 'Central Warehouse – Dock Area', 'Riverside Plant – Utility Block', 'Zone B', 'Riverside Plant – Pump Room', 'Central Warehouse – Bay 1', 'Tech Park Office – Floor 1'], []);
+export const PEOPLE = mockOnly(() => ['Auditor – Neha K.', 'Meera I.', 'Kabir S.', 'Meera I.', 'Isha V.', 'Demo Admin'], []);
 export const RCA_METHODS = ['5 Whys', 'Fishbone (Ishikawa)', 'Fault Tree', 'Pareto'];
 export const CLOSURE_STEPS = ['Replacement completed', 'Certificate / inspection updated', 'Record updated in Asset360', 'Verify & close NC'];
 
@@ -209,5 +212,5 @@ export interface NcForm {
 }
 
 export const EMPTY_NC_FORM: NcForm = {
-  title: '', category: '', severity: '', asset: '', location: '', sourceType: '', sourceRef: '', raisedBy: 'Demo Admin', due: '', action: '', owner: ''
+  title: '', category: '', severity: '', asset: '', location: '', sourceType: '', sourceRef: '', raisedBy: mockOnly(() => 'Demo Admin', ''), due: '', action: '', owner: ''
 };

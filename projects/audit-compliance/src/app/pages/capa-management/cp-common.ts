@@ -6,11 +6,12 @@ import {
   FireExtinguisher, Forklift, Gauge, HardHat, Leaf, LucideAngularModule, LucideIconData, RefreshCw, Shield, Sun, TriangleAlert, Wind, Zap
 } from 'lucide-angular';
 import { rdIso } from 'shared-ui';
+import { LIVE, today } from '../../api/ac-api';
 
 const STYLES = ['../../shared/mnt-base.css', '../../kit/kit.css', './cp-common.css'];
 
 /** "Today" for due / overdue checks: the designs are dated late Nov 2026 */
-export const CP_TODAY = rdIso('2026-11-27');
+export const CP_TODAY = LIVE ? today() : rdIso('2026-11-27');
 export const CP_PAGE_SIZES = [6, 10, 25, 50];
 
 export type CpTone = 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'grey' | 'teal' | 'pink' | 'orange';
@@ -123,6 +124,21 @@ export function breakdown<T>(rows: T[], key: (r: T) => string, isClosed: (r: T) 
 export type ThumbKind =
   | 'extinguisher' | 'gauge' | 'ppe' | 'leak' | 'gear' | 'permit' | 'shield' | 'leaf' | 'sensor' | 'sop' | 'access' | 'spill'
   | 'generator' | 'ahu' | 'lift' | 'forklift' | 'pump' | 'electrical';
+
+const KIND_WORDS: [RegExp, ThumbKind][] = [
+  [/extinguisher/i, 'extinguisher'], [/gauge|meter/i, 'gauge'], [/generator|genset/i, 'generator'], [/\bahu\b|air handling|air condition|hvac/i, 'ahu'],
+  [/forklift|truck|vehicle/i, 'forklift'], [/\blift\b|elevator/i, 'lift'], [/pump/i, 'pump'], [/\bups\b|transformer|electrical|switchgear|panel/i, 'electrical'],
+  [/sensor|detector/i, 'sensor'], [/fire|alarm|safety/i, 'shield']
+];
+
+/** Picture of a registered asset, from its name or category; a cog when neither says. */
+export function thumbOf(...texts: (string | null | undefined)[]): ThumbKind {
+  for (const text of texts) {
+    const hit = text && KIND_WORDS.find(([words]) => words.test(text));
+    if (hit) return hit[1];
+  }
+  return 'gear';
+}
 
 const THUMBS: Record<ThumbKind, { icon: LucideIconData; tone: CpTone }> = {
   extinguisher: { icon: FireExtinguisher, tone: 'red' },

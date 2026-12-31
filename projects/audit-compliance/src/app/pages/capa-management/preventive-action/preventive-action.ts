@@ -11,6 +11,8 @@ import {
   EMPTY_PA_FORM, PA_CATEGORIES, PA_OWNERS, PA_PRIORITIES, PA_SEED, PA_SOURCES, PA_STATUSES, PA_STEPS, PaDetailTab, PaEffectiveness, PaForm, PaStatus,
   PaView, PreventiveAction
 } from './preventive-action.data';
+import { AcApi, LIVE, fill, withDefaults } from '../../../api/ac-api';
+import { CapaLive } from '../../../api/capa-live';
 
 @Component({
   selector: 'ac-preventive-action',
@@ -21,6 +23,7 @@ import {
 })
 export class PreventiveActionPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
   /** Date range chosen in the header (preventive actions, by identified date: the first step date) */
   private readonly dateScope = inject(DateScopeService);
   private readonly siteScope = inject(SiteScopeService);
@@ -51,6 +54,9 @@ export class PreventiveActionPage {
   protected readonly effOptions: PaEffectiveness[] = ['Effective', 'Not Effective', 'Pending'];
 
   protected readonly rows = signal<PreventiveAction[]>(PA_SEED);
+  private readonly live = new CapaLive<PreventiveAction>(this.api, 'capa-management/preventive-actions', this.rows, (sent) => withDefaults({
+    asset: '–', location: '–', owner: '–', risk: '–', evidence: [] as string[], history: [] as PreventiveAction['history']
+  } as unknown as PreventiveAction, sent));
   /** Actions identified in the header date range */
   protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => siteOfLocation(r.location)), (r) => r.stepDates[0]));
   protected readonly view = signal<PaView>('main');
@@ -71,6 +77,17 @@ export class PreventiveActionPage {
   protected readonly checked = signal<Set<string>>(new Set());
 
   constructor() {
+    if (LIVE) {
+      void this.api.read(async () => fill(PA_OWNERS, await this.live.owners()));
+      void this.api.read(async () => {
+        await this.live.load();
+        if (!this.selected()) this.selectedId.set(this.rows()[0]?.id ?? '');
+      });
+      effect(() => {
+        const id = this.selectedId();
+        if (id) untracked(() => void this.api.read(() => this.live.open(id)));
+      });
+    }
     // New header date range: back to page 1, and untick actions out of range
     effect(() => {
       this.dateScope.value();
@@ -208,6 +225,15 @@ export class PreventiveActionPage {
   }
 
   protected setStatus(r: PreventiveAction, status: PaStatus): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      this.headMenu.set(false);
+      void this.api.run(async () => {
+        await this.live.change(r.id, 'status', { status });
+        return `${r.id} marked ${status}`;
+      });
+      return;
+    }
     this.patch(r.id, (x) => status === 'Closed'
       ? { ...x, status, stage: 4, actions: x.actions.map((a) => ({ ...a, done: true })) }
       : { ...x, status, stage: Math.min(x.stage, 3) }, `Status set to ${status}`);
@@ -217,6 +243,18 @@ export class PreventiveActionPage {
   }
 
   protected remove(r: PreventiveAction): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      this.headMenu.set(false);
+      if (!confirm(`Delete ${r.id} – ${r.title}?`)) return;
+      void this.api.run(async () => {
+        await this.live.remove(r.id);
+        this.toggleCheck(r.id, false);
+        if (this.selectedId() === r.id) this.selectedId.set(this.rows()[0]?.id ?? '');
+        return `${r.id} deleted`;
+      });
+      return;
+    }
     this.rows.update((list) => list.filter((x) => x.id !== r.id));
     if (this.selectedId() === r.id) this.selectedId.set(this.rows()[0]?.id ?? '');
     this.menuId.set(null);
@@ -227,6 +265,14 @@ export class PreventiveActionPage {
   protected completeStep(): void {
     const r = this.selected();
     if (!r || r.stage >= 4) return;
+    if (LIVE) {
+      const step = PA_STEPS[r.stage]!;
+      void this.api.run(async () => {
+        await this.live.change(r.id, 'complete-step', { step });
+        return r.stage === 3 ? `${r.id} marked Closed` : `${step} completed for ${r.id}`;
+      });
+      return;
+    }
     if (r.stage === 3) {
       this.setStatus(r, 'Closed');
       return;
@@ -242,6 +288,7 @@ export class PreventiveActionPage {
     const r = this.selected();
     if (!r) return;
     const a = r.actions[index]!;
+    if (LIVE) return void this.api.run(async () => void (await this.live.change(r.id, `actions/${index}`, { done: !a.done })));
     this.patch(r.id, (x) => ({ ...x, actions: x.actions.map((y, k) => (k === index ? { ...y, done: !y.done } : y)) }), `Key action "${a.label}" ${a.done ? 'reopened' : 'done'}`);
   }
 
@@ -249,6 +296,14 @@ export class PreventiveActionPage {
     const r = this.selected();
     const label = this.newAction.trim();
     if (!r || !label) return;
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.live.addAction(r.id, label);
+        this.newAction = '';
+        return 'Key action added';
+      });
+      return;
+    }
     this.patch(r.id, (x) => ({ ...x, actions: [...x.actions, { label, done: false }] }), `Key action "${label}" added`);
     this.newAction = '';
     this.toast.show('Key action added');
@@ -257,8 +312,17 @@ export class PreventiveActionPage {
   protected addEvidence(event: Event): void {
     const input = event.target as HTMLInputElement;
     const r = this.selected();
-    const files = Array.from(input.files ?? []).map((f) => f.name);
+    const picked = Array.from(input.files ?? []);
+    const files = picked.map((f) => f.name);
     if (!r || !files.length) return;
+    if (LIVE) {
+      input.value = '';
+      void this.api.run(async () => {
+        await this.live.attach(r.id, picked);
+        return `${files.length} file(s) attached to ${r.id}`;
+      });
+      return;
+    }
     this.patch(r.id, (x) => ({ ...x, evidence: [...x.evidence, ...files] }), `${files.length} evidence file(s) attached`);
     input.value = '';
     this.toast.show(`${files.length} file(s) attached to ${r.id}`);
@@ -266,6 +330,7 @@ export class PreventiveActionPage {
 
   protected removeEvidence(name: string): void {
     const r = this.selected();
+    if (LIVE) return void (r && this.api.run(() => this.live.detach(r.id, name)));
     if (r) this.patch(r.id, (x) => ({ ...x, evidence: x.evidence.filter((e) => e !== name) }), `Evidence "${name}" removed`);
   }
 
@@ -288,6 +353,16 @@ export class PreventiveActionPage {
       this.toast.show('No review changes to submit');
       return;
     }
+    if (LIVE) {
+      void this.api.run(async () => {
+        const reviews = ids.map((id) => ({ id, effectiveness: draft[id] }));
+        const { done, failed } = await this.api.put<{ done: number; failed: { id: string; message: string }[] }>(`${this.live.path}/effectiveness`, { reviews });
+        this.effDraft.set({});
+        await this.live.load();
+        return `${done} effectiveness review(s) submitted${failed.length ? `, ${failed.length} refused: ${failed[0]!.message}` : ''}`;
+      });
+      return;
+    }
     ids.forEach((id) => this.patch(id, (x) => ({ ...x, effectiveness: draft[id]! }), `Effectiveness reviewed: ${draft[id]}`));
     this.effDraft.set({});
     this.toast.show(`${ids.length} effectiveness review(s) submitted`);
@@ -295,7 +370,7 @@ export class PreventiveActionPage {
 
   /* ----- create / edit ----- */
   protected openCreate(): void {
-    this.form = { ...EMPTY_PA_FORM };
+    this.form = LIVE ? { ...EMPTY_PA_FORM, source: 'Audit Finding', category: 'Safety', status: 'Planned', owner: PA_OWNERS[0]!, location: '' } : { ...EMPTY_PA_FORM };
     this.editingId.set(null);
     this.submitted.set(false);
     this.drawerOpen.set(true);
@@ -323,6 +398,17 @@ export class PreventiveActionPage {
     if (!f.title.trim() || !f.priority || !f.due) return;
     const priority = f.priority;
     const id = this.editingId();
+    if (LIVE) {
+      void this.api.run(async () => {
+        const row = id ? await this.live.change(id, '', f) : await this.live.create(f);
+        this.drawerOpen.set(false);
+        if (id) return `${id} updated`;
+        this.selectedId.set(row.id);
+        this.page.set(1);
+        return `${row.id} created`;
+      });
+      return;
+    }
     if (id) {
       this.patch(id, (x) => ({
         ...x, title: f.title.trim(), description: f.description.trim() || x.description, source: f.source, category: f.category, priority,
@@ -353,12 +439,26 @@ export class PreventiveActionPage {
   protected exportCsv(): void {
     const picked = this.checked();
     const rows = picked.size ? this.filtered().filter((r) => picked.has(r.id)) : this.filtered();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.exportRows(`${this.live.path}/export`, 'preventive-actions.csv', rows.map((r) => r.id));
+        return `Exported ${rows.length} preventive action(s)`;
+      });
+      return;
+    }
     downloadCsv('preventive-actions', ['Action No.', 'Description', 'Source', 'Category', 'Priority', 'Due Date', 'Status', 'Owner', 'Progress %'],
       rows.map((r) => [r.id, r.title, r.source, r.category, r.priority, isoLabel(r.due), r.status, r.owner, this.progressOf(r)]));
     this.toast.show(`Exported ${rows.length} preventive action(s)`);
   }
 
   protected exportBreakdown(name: string, list: Breakdown[]): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.download(`${this.live.path}/export/${name.replace('preventive-', '')}`, `${name}.csv`, this.api.scope());
+        return 'Report exported';
+      });
+      return;
+    }
     downloadCsv(name, ['Name', 'Total', 'Closed', 'Open'], list.map((b) => [b.name, b.total, b.closed, b.open]));
     this.toast.show('Report exported');
   }
@@ -368,10 +468,12 @@ export class PreventiveActionPage {
     const file = input.files?.[0];
     if (!file) return;
     input.value = '';
+    if (LIVE) return void this.api.run(() => this.live.import(file));
     this.toast.show(`${file.name} received – import queued for validation`);
   }
 
   protected settings(): void {
+    if (LIVE) return void this.api.read(async () => this.toast.show(await this.live.settingsNote('Preventive action settings')));
     this.toast.show('Preventive action settings: numbering PA-2026-####, reminders 7 days before due date');
   }
 }

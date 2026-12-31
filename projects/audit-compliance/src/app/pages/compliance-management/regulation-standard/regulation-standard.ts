@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Award, Bookmark, BookOpen, CalendarCheck, CalendarX, Check, CircleCheck, CircleX, Download, EllipsisVertical, FileText, GitCompareArrows, Import,
@@ -10,9 +10,30 @@ import {
   CheckSet, Cm1Kpi, Cm1Kpis, Cm1Logo, Cm1Modal, Cm1Pager, Cm1Status, Cm1Tab, Cm1Tabs, addMonthsIso, cmCrumbs, daysBetween, isoLabel, pageRows
 } from '../cm1-common';
 import {
-  ASSET_CLASSES, CATEGORIES, CATEGORY_CLASSES, CATEGORY_TONE, ComplianceCheck, EMPTY_STANDARD, ISSUERS, STANDARDS, STATUSES, Standard, StandardForm,
-  StdStatus, TODAY_ISO, checksOf, documentsOf, issuerLogo, requirementsOf
+  ASSET_CLASSES, CATEGORIES, CATEGORY_CLASSES, CATEGORY_TONE, ComplianceCheck, EMPTY_STANDARD, ISSUERS, Requirement, STANDARDS, STATUSES, Standard, StandardForm,
+  StdDocument, StdStatus, TODAY_ISO, checksOf, documentsOf, issuerLogo, requirementsOf
 } from './regulation-standard.data';
+import { AcApi, ImportResult, LIVE, distinct, fill, importNote, openFile, today, withDefaults } from '../../../api/ac-api';
+
+const API = 'compliance-management/standards';
+/** Linked assets shown at once; the count beside them gives the full total */
+const MAX_ASSETS = 200;
+
+interface LinkedAsset { id: string; cls: string; site: string; status: StdStatus | '–'; }
+
+/** A standard as the service sends it on its own and after every change */
+interface StandardDetail {
+  standard: Standard;
+  requirements: Requirement[];
+  checks: ComplianceCheck[];
+  documents: { name: string; type: string; date: string; url: string }[];
+  assets: LinkedAsset[];
+}
+interface Settings { reviewWindow: number; hideRetired: boolean; autoCheck: boolean; }
+
+function toStandard(row: Standard): Standard {
+  return withDefaults({ effective: '', nextReview: '', issuer: '', description: '' }, row) as Standard;
+}
 
 type MainTab = 'standards' | 'categories' | 'mapping' | 'review';
 type DetailTab = 'overview' | 'requirements' | 'assets' | 'checks' | 'documents';
@@ -26,6 +47,7 @@ type DetailTab = 'overview' | 'requirements' | 'assets' | 'checks' | 'documents'
 })
 export class RegulationStandardPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
 
   protected readonly crumbs = cmCrumbs('Regulation / Standard');
   protected readonly icons = {
@@ -71,7 +93,7 @@ export class RegulationStandardPage {
     );
   });
   protected readonly reviewRows = computed(() =>
-    this.filtered().map((s) => ({ s, days: daysBetween(TODAY_ISO, s.nextReview) })).sort((a, b) => a.days - b.days));
+    this.filtered().map((s) => ({ s, days: s.nextReview ? daysBetween(TODAY_ISO, s.nextReview) : 99_999 })).sort((a, b) => a.days - b.days));
   protected readonly listRows = computed(() => (this.tab() === 'review' ? this.reviewRows().map((r) => r.s) : this.filtered()));
   protected readonly paged = computed(() => pageRows(this.listRows(), this.page(), this.size()));
   protected readonly pagedReview = computed(() => pageRows(this.reviewRows(), this.page(), this.size()));
@@ -118,11 +140,12 @@ export class RegulationStandardPage {
       { key: 'documents', label: `Documents (${s?.documents ?? 0})`, icon: FileText }
     ];
   });
-  protected readonly requirements = computed(() => (this.selected() ? requirementsOf(this.selected()!) : []));
-  protected readonly documents = computed(() => (this.selected() ? documentsOf(this.selected()!) : []));
+  protected readonly requirements = computed(() => (LIVE ? this.detail()?.requirements ?? [] : this.selected() ? requirementsOf(this.selected()!) : []));
+  protected readonly documents = computed<StdDocument[]>(() => (LIVE ? this.detail()?.documents ?? [] : this.selected() ? documentsOf(this.selected()!) : []));
   /** Checks run on this page, newest first, per standard */
   private readonly extraChecks = signal<Record<string, ComplianceCheck[]>>({});
   protected readonly checks = computed(() => {
+    if (LIVE) return this.detail()?.checks ?? [];
     const s = this.selected();
     return s ? [...(this.extraChecks()[s.code] ?? []), ...checksOf(s)] : [];
   });
@@ -140,7 +163,8 @@ export class RegulationStandardPage {
       ]
     };
   });
-  protected readonly assetSample = computed(() => {
+  protected readonly assetSample = computed<LinkedAsset[]>(() => {
+    if (LIVE) return this.detail()?.assets ?? [];
     const s = this.selected();
     if (!s) return [];
     const classes = CATEGORY_CLASSES[s.category] ?? ASSET_CLASSES;
@@ -158,6 +182,65 @@ export class RegulationStandardPage {
   protected readonly submitted = signal(false);
   protected form: StandardForm = { ...EMPTY_STANDARD };
   protected settingsForm = { ...this.settings() };
+
+  /* ----- live data ----- */
+  private readonly liveDetail = signal<{ key?: string; requirements: Requirement[]; checks: ComplianceCheck[]; documents: StdDocument[]; assets: LinkedAsset[] } | null>(null);
+  /** The loaded detail, once it is that of the selected standard */
+  private readonly detail = computed(() => (this.liveDetail()?.key === this.selected()?.key ? this.liveDetail() : null));
+  private readonly selectedKey = computed(() => this.selected()?.key);
+
+  constructor() {
+    if (!LIVE) return;
+    void this.api.read(() => this.reload());
+    effect(() => {
+      const key = this.selectedKey();
+      if (key) untracked(() => this.loadDetail(key));
+    });
+  }
+
+  private async reload(): Promise<void> {
+    const [settings, rows, options] = await Promise.all([
+      this.api.get<Settings>(`${API}/settings`), this.api.all<Standard>(API, { all: true }),
+      this.api.get<{ assetClasses: string[]; categoryClasses: Record<string, string[]> }>(`${API}/options`)
+    ]);
+    fill(ASSET_CLASSES, options.assetClasses);
+    Object.assign(CATEGORY_CLASSES, options.categoryClasses);
+    const standards = rows.map(toStandard);
+    fill(ISSUERS, [...ISSUERS, ...distinct(standards.map((s) => s.issuer)).filter((i) => !ISSUERS.includes(i))]);
+    this.settings.set(settings);
+    this.standards.set(standards);
+  }
+
+  private loadDetail(key: string): void {
+    void this.api.read(async () => {
+      const detail = await this.api.get<StandardDetail>(`${API}/${key}`);
+      if (this.selectedKey() === key) this.apply(detail);
+    });
+  }
+
+  /** Shows the standard as the service has it now; a new one comes first. */
+  private apply(d: StandardDetail): Standard {
+    const saved = toStandard(d.standard);
+    this.standards.update((list) => (list.some((s) => s.key === saved.key) ? list.map((s) => (s.key === saved.key ? saved : s)) : [saved, ...list]));
+    if (saved.key === this.selectedKey()) this.liveDetail.set({
+      key: saved.key,
+      requirements: d.requirements.map((r) => withDefaults({ evidence: '–' }, r) as Requirement),
+      checks: d.checks.map((c) => withDefaults({ by: '–' }, c) as ComplianceCheck),
+      documents: d.documents.map((f) => ({ name: f.name, type: f.type, updated: f.date, url: f.url })),
+      assets: d.assets.slice(0, MAX_ASSETS).map((a) => withDefaults({ cls: '–', site: '–', status: '–' }, a) as LinkedAsset)
+    });
+    return saved;
+  }
+
+  /** Sends one change of a standard and shows the result; `message` gets the standard as saved. */
+  private change(send: () => Promise<StandardDetail>, message: (saved: Standard, detail: StandardDetail) => string): void {
+    this.menuCode.set(null);
+    this.headMenu.set(false);
+    void this.api.run(async () => {
+      const detail = await send();
+      return message(this.apply(detail), detail);
+    });
+  }
 
   protected catTone(c: string): string {
     return CATEGORY_TONE[c] ?? 'grey';
@@ -207,6 +290,10 @@ export class RegulationStandardPage {
   }
 
   protected setStatus(s: Standard, status: StdStatus): void {
+    if (LIVE) {
+      this.change(() => this.api.put(`${API}/${s.key}/status`, { status }), () => `${s.code} marked ${status}`);
+      return;
+    }
     this.patch(s.code, { status });
     this.menuCode.set(null);
     this.headMenu.set(false);
@@ -214,6 +301,10 @@ export class RegulationStandardPage {
   }
 
   protected markReviewed(s: Standard): void {
+    if (LIVE) {
+      this.change(() => this.api.put(`${API}/${s.key}/review`), (saved) => `${s.code} reviewed – next review ${isoLabel(saved.nextReview)}`);
+      return;
+    }
     this.patch(s.code, { nextReview: addMonthsIso(TODAY_ISO, 12), lifecycle: s.lifecycle === 'Expired' ? 'Current' : s.lifecycle });
     this.menuCode.set(null);
     this.headMenu.set(false);
@@ -221,6 +312,10 @@ export class RegulationStandardPage {
   }
 
   protected setLifecycle(s: Standard, lifecycle: Standard['lifecycle']): void {
+    if (LIVE) {
+      this.change(() => this.api.put(`${API}/${s.key}/lifecycle`, { lifecycle }), () => `${s.code} set to ${lifecycle}`);
+      return;
+    }
     this.patch(s.code, { lifecycle });
     this.headMenu.set(false);
     this.menuCode.set(null);
@@ -228,6 +323,19 @@ export class RegulationStandardPage {
   }
 
   protected remove(s: Standard): void {
+    if (LIVE) {
+      this.menuCode.set(null);
+      this.headMenu.set(false);
+      if (!confirm(`Delete ${s.code} – ${s.name}?`)) return;
+      void this.api.run(async () => {
+        await this.api.delete(`${API}/${s.key}`);
+        this.standards.update((list) => list.filter((x) => x.key !== s.key));
+        this.checked.set(this.checked().toggle(s.code, false));
+        if (this.selectedCode() === s.code) this.selectedCode.set(this.standards()[0]?.code ?? '');
+        return `${s.code} deleted`;
+      });
+      return;
+    }
     this.standards.update((list) => list.filter((x) => x.code !== s.code));
     this.checked.set(this.checked().toggle(s.code, false));
     if (this.selectedCode() === s.code) this.selectedCode.set(this.standards()[0]?.code ?? '');
@@ -237,6 +345,10 @@ export class RegulationStandardPage {
   }
 
   protected runCheck(s: Standard): void {
+    if (LIVE) {
+      this.change(() => this.api.post(`${API}/${s.key}/checks`), (_, { checks }) => `Compliance check completed: ${checks[0]!.score}% – ${checks[0]!.result}`);
+      return;
+    }
     const [c, p, n] = s.req;
     const score = Math.round((c / Math.max(1, c + p + n)) * 1000) / 10;
     const result: StdStatus = score >= 90 ? 'Compliant' : score >= 70 ? 'Partial' : 'Non-Compliant';
@@ -247,13 +359,17 @@ export class RegulationStandardPage {
     this.toast.show(`Compliance check completed: ${score}% – ${result}`);
   }
 
-  protected download(name: string): void {
+  protected download(name: string, url?: string): void {
+    if (LIVE) {
+      if (url) openFile(url);
+      return;
+    }
     this.toast.show(`Downloading "${name}"`);
   }
 
   /* ----- create / edit ----- */
   protected openCreate(): void {
-    this.form = { ...EMPTY_STANDARD };
+    this.form = LIVE ? { ...EMPTY_STANDARD, effective: '', nextReview: addMonthsIso(today(), 12) } : { ...EMPTY_STANDARD };
     this.editingCode.set(null);
     this.submitted.set(false);
     this.modal.set('standard');
@@ -287,6 +403,22 @@ export class RegulationStandardPage {
     if (!f.code.trim() || !f.name.trim() || !f.category || !f.version.trim() || this.codeTaken()) return;
     const code = f.code.trim();
     const editing = this.editingCode();
+    if (LIVE) {
+      const key = this.standards().find((s) => s.code === editing)?.key;
+      void this.api.run(async () => {
+        const saved = this.apply(editing ? await this.api.put<StandardDetail>(`${API}/${key}`, f) : await this.api.post<StandardDetail>(API, f));
+        this.selectedCode.set(saved.code);
+        if (!editing) {
+          this.page.set(1);
+          this.detailTab.set('overview');
+        } else if (saved.code !== editing) {
+          this.checked.set(this.checked().toggle(editing, false));
+        }
+        this.modal.set(null);
+        return `${saved.code} ${editing ? 'updated' : 'added'}`;
+      });
+      return;
+    }
     const fields = {
       code, name: f.name.trim(), category: f.category, version: f.version.trim(), status: f.status, effective: f.effective, nextReview: f.nextReview,
       owner: f.owner.trim() || 'Compliance Team', issuer: f.issuer, description: f.description.trim()
@@ -309,11 +441,28 @@ export class RegulationStandardPage {
   }
 
   protected openSettings(): void {
+    if (LIVE) {
+      void this.api.read(async () => {
+        this.settings.set(await this.api.get<Settings>(`${API}/settings`));
+        this.settingsForm = { ...this.settings() };
+        this.modal.set('settings');
+      });
+      return;
+    }
     this.settingsForm = { ...this.settings() };
     this.modal.set('settings');
   }
 
   protected saveSettings(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        this.settings.set(await this.api.put<Settings>(`${API}/settings`, this.settingsForm));
+        this.page.set(1);
+        this.modal.set(null);
+        return 'Settings saved';
+      });
+      return;
+    }
     this.settings.set({ ...this.settingsForm });
     this.page.set(1);
     this.modal.set(null);
@@ -322,6 +471,16 @@ export class RegulationStandardPage {
 
   protected onImport(input: HTMLInputElement): void {
     const file = input.files?.[0];
+    if (LIVE) {
+      input.value = '';
+      if (!file) return;
+      void this.api.run(async () => {
+        const r = await this.api.sendFile<ImportResult>(`${API}/import`, file);
+        await this.api.read(() => this.reload());
+        return importNote(file.name, r);
+      });
+      return;
+    }
     if (file) this.toast.show(`${file.name} uploaded – standards queued for validation`);
     input.value = '';
   }
@@ -329,12 +488,27 @@ export class RegulationStandardPage {
   protected export(): void {
     const chosen = this.filtered().filter((s) => this.checked().has(s.code));
     const rows = chosen.length ? chosen : this.filtered();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.exportRows(`${API}/export`, 'regulations-standards.csv', rows.map((s) => s.key!), { all: true });
+        return `Exported ${rows.length} standards`;
+      });
+      return;
+    }
     downloadCsv('regulations-standards', ['Code', 'Regulation / Standard', 'Category', 'Version', 'Status', 'Lifecycle', 'Effective Date', 'Next Review', 'Owner'],
       rows.map((s) => [s.code, s.name, s.category, s.version, s.status, s.lifecycle, isoLabel(s.effective), isoLabel(s.nextReview), s.owner]));
     this.toast.show(`Exported ${rows.length} standards`);
   }
 
   protected exportRequirements(s: Standard): void {
+    if (LIVE) {
+      this.headMenu.set(false);
+      void this.api.run(async () => {
+        await this.api.download(`${API}/${s.key}/requirements/export`, `requirements-${s.code.replace(/\W+/g, '-').toLowerCase()}.csv`);
+        return `${s.code} requirements exported`;
+      });
+      return;
+    }
     downloadCsv(`requirements-${s.code.replace(/\W+/g, '-').toLowerCase()}`, ['Clause', 'Requirement', 'Status', 'Evidence'],
       requirementsOf(s).map((r) => [r.clause, r.title, r.status, r.evidence]));
     this.headMenu.set(false);

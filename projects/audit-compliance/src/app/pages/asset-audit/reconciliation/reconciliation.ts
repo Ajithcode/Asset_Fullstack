@@ -5,11 +5,24 @@ import {
   LucideAngularModule, LucideIconData, Scale, Search, TriangleAlert, Upload, WandSparkles, X
 } from 'lucide-angular';
 import { MkCrumbs, MkToast, Toast, downloadCsv, nextId, num, pct } from '../../../kit';
-import { AA_CRUMBS, AaKpi, AaKpis, AaPager, AaStatus, HQ_LOCATIONS, KIND_ICONS, aaDateTime, aaPageRows } from '../aa1-common';
+import { AA_CRUMBS, AaKpi, AaKpis, AaPager, AaStatus, HQ_LOCATIONS, KIND_ICONS, aaDateTime, kindOf, aaPageRows } from '../aa1-common';
 import { RECON_STATUSES, ReconAction, ReconItem, ReconStatus, SEED_ITEMS, shortLoc } from './reconciliation.data';
 import { SiteScopeService, siteOfLocation } from 'shared-ui';
+import { AcApi, LIVE, distinct, localDateTime, seg, withDefaults } from '../../../api/ac-api';
 
 type Tab = 'all' | ReconStatus;
+interface ReconRow extends Omit<ReconItem, 'key' | 'kind' | 'system' | 'audit'> { id: string; assetType: string | null; system: object | null; audit: { verifiedOn: string | null } | null; }
+interface Bulk { done: number; failed: { asset: string; message: string }[]; }
+
+/** An audited asset as the service sends it, for this page */
+function itemOf(r: ReconRow): ReconItem {
+  const text = { assetId: '', category: '', variance: '–', remarks: '', resolution: null };
+  return {
+    ...withDefaults(text as unknown as ReconItem, r), key: r.id, kind: kindOf(r.name, r.assetType, r.category),
+    system: r.system && withDefaults({ qty: 0, location: '–', condition: '–', status: '–', owner: '–' }, r.system),
+    audit: { ...withDefaults({ qty: 0, location: '–', condition: '–', verifiedBy: '–', verifiedOn: '' }, r.audit ?? {}), verifiedOn: localDateTime(r.audit?.verifiedOn) }
+  };
+}
 
 @Component({
   selector: 'ac-reconciliation',
@@ -20,14 +33,16 @@ type Tab = 'all' | ReconStatus;
 })
 export class ReconciliationPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
 
   protected readonly crumbs = [...AA_CRUMBS, { label: 'Reconciliation' }];
   protected readonly icons = {
     ArrowLeftRight, Check, CircleCheck, CircleCheckBig, CirclePlus, CircleX, ClipboardPenLine, Database, Download, Eye, FileText, Scale, Search,
     TriangleAlert, Upload, WandSparkles, X
   };
-  protected readonly locations = HQ_LOCATIONS;
-  protected readonly categories = ['IT Equipment', 'Furniture', 'Audio Visual', 'Network'];
+  /** Pick lists; with live data, the values the audited assets have */
+  protected locations = LIVE ? [] : HQ_LOCATIONS;
+  protected categories = LIVE ? [] : ['IT Equipment', 'Furniture', 'Audio Visual', 'Network'];
   protected readonly statuses = RECON_STATUSES;
   protected readonly shortLoc = shortLoc;
   protected readonly dateTime = aaDateTime;
@@ -98,12 +113,21 @@ export class ReconciliationPage {
   protected readonly allChecked = computed(() => this.paged().length > 0 && this.paged().every((r) => this.checked().has(r.key)));
 
   /* ----- detail ----- */
-  protected readonly selectedKey = signal<string | null>('R-0003');
+  protected readonly selectedKey = signal<string | null>(LIVE ? null : 'R-0003');
   protected readonly selected = computed(() => this.scoped().find((r) => r.key === this.selectedKey()) ?? null);
   protected action: ReconAction = 'Update System';
   protected remarks = '';
 
+  /* ----- live data: the audited assets of every open campaign ----- */
+  private async reload(): Promise<void> {
+    const items = (await this.api.all<ReconRow>('asset-audit/reconciliation')).map(itemOf);
+    this.locations = distinct(items.flatMap((r) => [r.system?.location, r.audit.location]).filter((l) => l !== '–'));
+    this.categories = distinct(items.map((r) => r.category));
+    this.items.set(items);
+  }
+
   constructor() {
+    if (LIVE) void this.api.read(() => this.reload());
     effect(() => {
       const r = this.selected();
       untracked(() => {
@@ -189,6 +213,17 @@ export class ReconciliationPage {
       this.toast.show(`"${this.action}" does not apply to this record`);
       return;
     }
+    if (LIVE) {
+      const action = this.action;
+      void this.api.run(async () => {
+        const saved = await this.api.post<ReconRow & { registerMessage: string | null }>(`asset-audit/reconciliation/${seg(r.key)}/resolve`, { action, remarks: this.remarks.trim() });
+        const item = itemOf(saved);
+        this.items.update((rows) => rows.map((x) => (x.key === r.key ? item : x)));
+        const done = action === 'Keep as Is' ? 'kept as it is' : `${action} – asset register updated`;
+        return `${item.assetId || item.name}: ${saved.registerMessage ?? done}`;
+      });
+      return;
+    }
     const ids = this.scoped().map((x) => x.assetId).filter(Boolean);
     const updated = this.apply(r, this.action, this.remarks.trim(), ids);
     this.items.update((rows) => rows.map((x) => (x.key === r.key ? updated : x)));
@@ -201,6 +236,15 @@ export class ReconciliationPage {
 
   /* ----- header actions ----- */
   protected autoReconcile(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        const { done, failed } = await this.api.post<Bulk>('asset-audit/reconciliation/auto');
+        await this.reload();
+        const refused = failed.length ? `, ${failed.length} refused: ${failed[0]!.message}` : '';
+        return done || failed.length ? `Auto-reconciled ${done} location variance${done === 1 ? '' : 's'}${refused}` : 'Nothing left to auto-reconcile';
+      });
+      return;
+    }
     const ids = this.scoped().map((x) => x.assetId).filter(Boolean);
     let n = 0;
     this.items.update((rows) => rows.map((r) => {
@@ -215,6 +259,17 @@ export class ReconciliationPage {
 
   protected importAudit(input: HTMLInputElement): void {
     const file = input.files?.[0];
+    if (LIVE) {
+      input.value = '';
+      if (!file) return;
+      void this.api.run(async () => {
+        const r = await this.api.sendFile<{ updated: number; created: number; failed: number; errors: { row: number; message: string }[] }>('asset-audit/reconciliation/import', file);
+        await this.reload();
+        const refused = r.failed ? `, ${r.failed} refused (row ${r.errors[0]!.row}: ${r.errors[0]!.message})` : '';
+        return `${file.name} imported – ${r.updated} updated, ${r.created} new${refused}`;
+      });
+      return;
+    }
     if (file) this.toast.show(`${file.name} imported – no new audit records found`);
     input.value = '';
   }
@@ -222,12 +277,26 @@ export class ReconciliationPage {
   protected exportCsv(): void {
     const picked = this.checked();
     const rows = picked.size ? this.scoped().filter((r) => picked.has(r.key)) : this.filtered();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.exportRows('asset-audit/reconciliation/export', 'reconciliation.csv', rows.map((r) => r.key));
+        return `Exported ${num(rows.length)} record${rows.length === 1 ? '' : 's'}`;
+      });
+      return;
+    }
     downloadCsv('reconciliation', ['Asset ID', 'Asset Name', 'Category', 'System Qty', 'System Location', 'Audit Qty', 'Audit Location', 'Status', 'Variance', 'Resolution', 'Remarks'],
       rows.map((r) => [r.assetId || '–', r.name, r.category, r.system?.qty ?? '', r.system?.location ?? '', r.audit.qty, r.audit.location, r.status, r.variance, r.resolution ?? 'Pending', r.remarks]));
     this.toast.show(`Exported ${num(rows.length)} record${rows.length === 1 ? '' : 's'}`);
   }
 
   protected auditReport(): void {
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.download('asset-audit/reconciliation/report', 'asset-audit-report.csv');
+        return 'Audit report downloaded';
+      });
+      return;
+    }
     const rows = this.scoped();
     const total = rows.length;
     const line = (label: string, n: number): (string | number)[] => [label, n, pct((n / (total || 1)) * 100)];

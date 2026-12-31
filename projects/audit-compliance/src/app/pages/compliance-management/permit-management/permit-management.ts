@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   Anchor, ChartPie, CircleCheck, CirclePause, CircleX, ClipboardCheck, ClipboardList, CloudUpload, Construction, Container, Download, EllipsisVertical,
@@ -6,12 +6,16 @@ import {
   RefreshCw, Search, Settings, ShieldCheck, TriangleAlert, Upload, Wrench, X, Zap
 } from 'lucide-angular';
 import { CartesianChart, DonutChart, Kpi, MkKpis, MkPageHead, MkToast, RA_COLORS, Toast, Tone, downloadCsv, nextId, pct } from '../../../kit';
-import { CM2_CRUMBS, Cm2Pager, Cm2Thumb, REF_TODAY, addDays, dLabel, daysBetween, daysLeft, downloadText, dtLabel, fileSize, pageRows } from '../cm2-common';
+import {
+  CM2_CRUMBS, Cm2Pager, Cm2Thumb, REF_TODAY, addDays, attachFiles, chooseImportFile, dLabel, daysBetween, daysLeft, docsOf, downloadText, dtLabel, eventsOf,
+  fileSize, openDoc, pageRows
+} from '../cm2-common';
 import {
   COMPLIANCE_CHECKS, CONTRACTORS, EMPTY_PERMIT_FORM, PERMIT_STATUSES, PERMIT_TYPES, Permit, PermitDetailTab, PermitForm, PermitStatus, PermitTab, PermitType,
   RISK_LEVELS, SEED_PERMITS, SITES, STATUS_TONES, TYPE_CONDITIONS, TYPE_SAFETY, TYPE_TONES, makePermit
 } from './permit-management.data';
 import { SiteScopeService, siteOfLocation } from 'shared-ui';
+import { AcApi, ImportResult, LIVE, distinct, fill, importNote, seg, withDefaults } from '../../../api/ac-api';
 
 const TYPE_ICONS: Record<PermitType, LucideIconData> = {
   'Hot Work': Flame, 'Confined Space': Container, 'Height Work': HardHat, Electrical: Zap, Excavation: Construction, Lifting: Anchor
@@ -25,6 +29,32 @@ const STATUS_ICONS: Record<PermitStatus, LucideIconData> = {
 
 type Decision = 'approve' | 'reject' | 'hold';
 
+const PERMITS = 'compliance-management/permits';
+
+/** One permit as the service sends it; the list has only the `permit` part */
+interface PermitDetail {
+  permit: object;
+  checks: boolean[];
+  conditions: Permit['conditions'];
+  approvals: object[];
+  documents: object[];
+  history: object[];
+}
+
+function rowOf(row: object): Permit {
+  const blank = { site: '', contractor: '–', issuedBy: '–', description: '–', safety: '–', workOrder: '–', checks: [], approvals: [], conditions: [], documents: [], history: [] };
+  return withDefaults(blank as unknown as Permit, row);
+}
+
+function detailOf(d: PermitDetail): Permit {
+  return {
+    ...rowOf(d.permit), loaded: true, checks: d.checks, conditions: d.conditions, documents: docsOf(d.documents), history: eventsOf(d.history),
+    approvals: d.approvals.map((a) => withDefaults({ role: '', name: '', state: 'Pending', date: '' }, a))
+  };
+}
+
+const pathOf = (p: Permit) => `${PERMITS}/${seg(p.key ?? p.id)}`;
+
 @Component({
   selector: 'ac-permit-management',
   standalone: true,
@@ -34,6 +64,7 @@ type Decision = 'approve' | 'reject' | 'hold';
 })
 export class PermitManagementPage {
   private readonly toast = inject(Toast);
+  private readonly api = inject(AcApi);
 
   protected readonly crumbs = [...CM2_CRUMBS, { label: 'Permit Management' }];
   protected readonly icons = {
@@ -93,7 +124,7 @@ export class PermitManagementPage {
   protected readonly checked = signal<Set<string>>(new Set());
   protected readonly menuId = signal<string | null>(null);
   protected readonly dpMenu = signal(false);
-  protected readonly selectedId = signal('PER-2026-0145');
+  protected readonly selectedId = signal(LIVE ? '' : 'PER-2026-0145');
 
   private readonly tabRows = computed(() => {
     const rows = this.scoped();
@@ -109,7 +140,7 @@ export class PermitManagementPage {
     return this.tabRows().filter((p) =>
       (this.type() === 'All' || p.type === this.type()) &&
       (this.status() === 'All' || p.status === this.status()) &&
-      (this.site() === 'All' || p.site === this.site()) &&
+      (this.site() === 'All' || p.site === this.site() || (LIVE && p.location === this.site())) &&
       (!q || `${p.id} ${p.title} ${p.asset} ${p.location} ${p.contractor}`.toLowerCase().includes(q))
     );
   });
@@ -166,6 +197,63 @@ export class PermitManagementPage {
   protected newCondition = '';
   protected readonly previewOpen = signal(false);
 
+  /* ----- live data ----- */
+  private places: string[] = [];
+  private contractorNames: string[] = [];
+  /** The permit shown, while it isn't the selected one or parts of it are still to be loaded */
+  private readonly toOpen = computed(() => {
+    const p = this.selected();
+    return p && (!p.loaded || p.id !== this.selectedId()) ? p.key ?? '' : '';
+  });
+
+  constructor() {
+    if (!LIVE) return;
+    effect(() => {
+      if (!this.toOpen()) return;
+      untracked(() => {
+        const p = this.selected()!;
+        if (p.id !== this.selectedId()) this.select(p);
+        if (!p.loaded) void this.api.read(() => this.load(p));
+      });
+    });
+    void this.api.read(async () => {
+      const options = await this.api.get<{ contractors: string[]; places: { sites: string[]; locations: string[] } }>(`${PERMITS}/options`);
+      this.places = [...options.places.sites, ...options.places.locations];
+      this.contractorNames = options.contractors;
+      this.fillLists();
+    });
+    void this.api.read(() => this.reload());
+  }
+
+  private async reload(): Promise<void> {
+    this.permits.set((await this.api.all<object>(PERMITS)).map(rowOf));
+    this.fillLists();
+  }
+
+  /** Pick lists: the register's places and the contractors known, with those the permits have */
+  private fillLists(): void {
+    const rows = this.permits();
+    fill(SITES, distinct([...this.places, ...rows.flatMap((p) => [p.site, p.location])]));
+    fill(CONTRACTORS, distinct([...this.contractorNames, ...rows.map((p) => p.contractor)]));
+  }
+
+  private async load(p: Permit): Promise<Permit> {
+    const full = detailOf(await this.api.get<PermitDetail>(pathOf(p)));
+    this.update(p.id, () => full);
+    return full;
+  }
+
+  /** Sends a change of one permit; the service answers with the permit as it is now */
+  private change(p: Permit, send: (path: string) => Promise<PermitDetail>, done: (saved: Permit) => string | void): void {
+    this.menuId.set(null);
+    this.dpMenu.set(false);
+    void this.api.run(async () => {
+      const saved = detailOf(await send(pathOf(p)));
+      this.update(p.id, () => saved);
+      return done(saved);
+    });
+  }
+
   protected setFilter(sig: { set(v: string): void }, value: string): void {
     sig.set(value);
     this.page.set(1);
@@ -217,6 +305,11 @@ export class PermitManagementPage {
   }
 
   protected setStatus(p: Permit, status: PermitStatus, note = `Status changed to ${status}`): void {
+    if (LIVE) {
+      this.change(p, (path) => this.api.put(`${path}/status`, { status }), (saved) =>
+        `${p.id} – ${status === 'Active' && saved.status === 'Pending Approval' ? 'Permit resumed, waiting for approval' : note}`);
+      return;
+    }
     this.update(p.id, (x) => this.log({ ...x, status }, note));
     this.menuId.set(null);
     this.dpMenu.set(false);
@@ -224,6 +317,7 @@ export class PermitManagementPage {
   }
 
   protected renew(p: Permit): void {
+    if (LIVE) return this.change(p, (path) => this.api.put(`${path}/renew`), (saved) => `${p.id} renewed until ${dtLabel(saved.to)}`);
     const fromDay = p.from.slice(0, 10);
     const length = Math.max(1, daysBetween(fromDay, p.to.slice(0, 10)));
     const base = daysLeft(p.to.slice(0, 10)) < 0 ? REF_TODAY : p.to.slice(0, 10);
@@ -235,6 +329,18 @@ export class PermitManagementPage {
   }
 
   protected remove(p: Permit): void {
+    if (LIVE) {
+      this.menuId.set(null);
+      this.dpMenu.set(false);
+      if (!confirm(`Delete ${p.id} – ${p.title}?`)) return;
+      void this.api.run(async () => {
+        await this.api.delete(pathOf(p));
+        this.permits.update((rows) => rows.filter((x) => x.id !== p.id));
+        this.toggleCheck(p.id, false);
+        return `${p.id} deleted`;
+      });
+      return;
+    }
     this.permits.update((rows) => rows.filter((x) => x.id !== p.id));
     this.menuId.set(null);
     this.dpMenu.set(false);
@@ -245,12 +351,17 @@ export class PermitManagementPage {
   protected toggleCompliance(i: number): void {
     const p = this.selected();
     if (!p) return;
+    if (LIVE) {
+      if (p.loaded) this.change(p, (path) => this.api.put(`${path}/checks/${i}`, { done: !p.checks[i] }), () => undefined);
+      return;
+    }
     this.update(p.id, (x) => ({ ...x, checks: x.checks.map((c, j) => (j === i ? !c : c)) }));
   }
 
   protected toggleCondition(i: number): void {
     const p = this.selected();
     if (!p) return;
+    if (LIVE) return this.change(p, (path) => this.api.put(`${path}/conditions/${i}`, { done: !p.conditions[i]!.done }), () => undefined);
     this.update(p.id, (x) => ({ ...x, conditions: x.conditions.map((c, j) => (j === i ? { ...c, done: !c.done } : c)) }));
   }
 
@@ -258,6 +369,13 @@ export class PermitManagementPage {
     const p = this.selected();
     const text = this.newCondition.trim();
     if (!p || !text) return;
+    if (LIVE) {
+      this.change(p, (path) => this.api.post(`${path}/conditions`, { text }), () => {
+        this.newCondition = '';
+        return 'Condition added';
+      });
+      return;
+    }
     this.update(p.id, (x) => ({ ...x, conditions: [...x.conditions, { text, done: false }] }));
     this.newCondition = '';
     this.toast.show('Condition added');
@@ -268,6 +386,13 @@ export class PermitManagementPage {
     if (!p) return;
     const d = this.decision();
     const note = this.decisionNote.trim();
+    if (LIVE) {
+      this.change(p, (path) => this.api.post(`${path}/decision`, { decision: d, note }), () => {
+        this.decisionNote = '';
+        return `${p.id} ${d === 'approve' ? 'approved and issued' : d === 'reject' ? 'rejected' : 'put on hold'}`;
+      });
+      return;
+    }
     if (d === 'approve') {
       this.update(p.id, (x) => this.log({
         ...x,
@@ -294,13 +419,18 @@ export class PermitManagementPage {
   }
 
   /* ----- documents ----- */
-  protected downloadDoc(name: string): void {
+  protected downloadDoc(name: string, url?: string): void {
+    if (LIVE) return openDoc(this.api, name, url);
     const p = this.selected();
     downloadText(name.replace(/\.\w+$/, '') + '.txt', `${name}\nPermit: ${p?.id ?? ''}\nExported from Asset360 Permit Management`);
     this.toast.show(`Downloading ${name}`);
   }
 
   protected downloadPermit(p: Permit): void {
+    if (LIVE && !p.loaded) {
+      void this.api.read(async () => this.downloadPermit(await this.load(p)));
+      return;
+    }
     downloadText(`${p.id}_permit.txt`, [
       `${p.title.toUpperCase()}`, `Permit No.: ${p.id}`, `Type: ${p.type}`, `Asset / Location: ${p.asset} (${p.location})`, `Contractor: ${p.contractor}`,
       `Valid From: ${dtLabel(p.from)}`, `Valid To: ${dtLabel(p.to)}`, `Issued By: ${p.issuedBy}`, `Status: ${p.status}`,
@@ -319,6 +449,15 @@ export class PermitManagementPage {
     const p = this.selected();
     const files = Array.from(input.files ?? []);
     if (!p || !files.length) return;
+    if (LIVE) {
+      input.value = '';
+      void this.api.run(async () => {
+        await attachFiles(this.api, pathOf(p), files);
+        await this.load(p);
+        return `${files.length} document${files.length > 1 ? 's' : ''} attached to ${p.id}`;
+      });
+      return;
+    }
     this.update(p.id, (x) => ({ ...x, documents: [...x.documents, ...files.map((f) => ({ name: f.name, size: fileSize(f.size), date: REF_TODAY }))] }));
     input.value = '';
     this.toast.show(`${files.length} document${files.length > 1 ? 's' : ''} attached to ${p.id}`);
@@ -363,6 +502,21 @@ export class PermitManagementPage {
     const required: (keyof PermitForm)[] = ['title', 'type', 'asset', 'location', 'from', 'to', 'risk'];
     if (required.some((k) => !String(f[k]).trim()) || f.to < f.from) return;
     const id = this.editing();
+    if (LIVE) {
+      const old = this.permits().find((p) => p.id === id);
+      void this.api.run(async () => {
+        const saved = detailOf(old ? await this.api.put<PermitDetail>(pathOf(old), f) : await this.api.post<PermitDetail>(PERMITS, f));
+        this.permits.update((rows) => (old ? rows.map((p) => (p.id === old.id ? saved : p)) : [saved, ...rows]));
+        this.fillLists();
+        this.selectedId.set(saved.id);
+        this.formOpen.set(false);
+        if (old) return `${saved.id} updated`;
+        this.tab.set('permits');
+        this.page.set(1);
+        return `${saved.id} created and sent for approval`;
+      });
+      return;
+    }
     const values = {
       title: f.title.trim(), type: f.type as PermitType, asset: f.asset.trim(), location: f.location.trim(), contractor: f.contractor || 'In-house Team',
       from: f.from, to: f.to, risk: f.risk as Permit['risk'], description: f.description.trim() || '–', safety: f.safety.trim() || '–', workOrder: f.workOrder.trim() || '–'
@@ -384,20 +538,44 @@ export class PermitManagementPage {
 
   protected exportCsv(): void {
     const rows = this.checked().size ? this.filtered().filter((p) => this.checked().has(p.id)) : this.filtered();
+    if (LIVE) {
+      void this.api.run(async () => {
+        await this.api.exportRows(`${PERMITS}/export`, 'permits.csv', rows.map((p) => p.id));
+        return `${rows.length} permits exported`;
+      });
+      return;
+    }
     downloadCsv('permits', ['Permit No.', 'Permit Title', 'Permit Type', 'Asset', 'Location', 'Contractor', 'Valid From', 'Valid To', 'Status', 'Risk'],
       rows.map((p) => [p.id, p.title, p.type, p.asset, p.location, p.contractor, dtLabel(p.from), dtLabel(p.to), this.statusText(p), p.risk]));
     this.toast.show(`${rows.length} permits exported`);
   }
 
   protected bulkImport(): void {
+    if (LIVE) {
+      chooseImportFile((file) => void this.api.run(async () => {
+        const result = await this.api.sendFile<ImportResult>(`${PERMITS}/import`, file);
+        await this.reload();
+        return importNote(file.name, result);
+      }));
+      return;
+    }
     this.toast.show('Bulk import: upload a permit CSV using the import template (coming soon)');
   }
 
   protected settings(): void {
+    if (LIVE) return this.toast.show('Permit settings are not available yet');
     this.toast.show('Permit settings: approval workflow and validity rules are managed by the HSE administrator');
   }
 
+  /** The demo derives it from the permit; the service doesn't know the work order's own status */
+  protected workOrderStatus(p: Permit): { text: string; tone: Tone } {
+    if (LIVE) return { text: '–', tone: 'grey' };
+    if (p.status === 'Closed') return { text: 'Completed', tone: 'green' };
+    return p.status === 'Pending Approval' || p.status === 'On Hold' ? { text: 'Awaiting Permit', tone: 'amber' } : { text: 'In Progress', tone: 'blue' };
+  }
+
   protected openWorkOrder(p: Permit): void {
+    if (LIVE) return this.toast.show('Opening a work order from here is not available yet');
     this.toast.show(`Opening work order ${p.workOrder}`);
   }
 }
