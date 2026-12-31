@@ -225,6 +225,48 @@
     }
     @case ('schedule') { <ne-schedules /> }
     @case ('logs') { <ne-delivery-logs /> }
+    @case ('alerts') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="20" />Escalation Alerts</h2>
+          <select class="select-sm" aria-label="Status" [ngModel]="alertStatus()" (ngModelChange)="pickAlertStatus($event)">
+            <option value="Open">Open</option><option value="Acknowledged">Acknowledged</option><option value="Resolved">Resolved</option><option value="">All</option>
+          </select>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Alert</th><th>Title</th><th>Severity</th><th>Module</th><th>Rule</th><th>Level</th><th>Raised</th><th>Next Escalation</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (a of store.alerts(); track a.id) {
+                <tr>
+                  <td class="strong">{{ a.number }}</td>
+                  <td>{{ a.title }}@if (a.reference) { <span class="cell-sub">{{ a.reference }}</span> }</td>
+                  <td>{{ a.severity }}</td><td>{{ a.sourceModule }}</td><td>{{ a.ruleName }}</td><td>{{ a.level }} / {{ a.levels }}</td>
+                  <td class="nowrap">{{ when(a.raisedAt) }}</td><td class="nowrap">{{ a.nextEscalationAt ? when(a.nextEscalationAt) : '—' }}</td>
+                  <td><span [class]="alertPill(a.status)">{{ a.status }}</span>
+                    @if (a.resolvedBy) { <span class="cell-sub">by {{ a.resolvedBy }}</span> } @else if (a.acknowledgedBy) { <span class="cell-sub">by {{ a.acknowledgedBy }}</span> }</td>
+                  <td class="nowrap">
+                    @if (a.status !== 'Resolved') {
+                      @if (alertAct()?.id === a.id) {
+                        <input class="control" [attr.aria-label]="alertAct()?.action === 'resolve' ? 'How was it resolved?' : 'Remarks'"
+                          [placeholder]="alertAct()?.action === 'resolve' ? 'How was it resolved? *' : 'Remarks (optional)'" [ngModel]="alertRemarks()" (ngModelChange)="alertRemarks.set($event)" />
+                        <button type="button" class="btn btn-sm btn-primary" [disabled]="store.saving()" (click)="doAlertAction(a)">{{ alertAct()?.action === 'resolve' ? 'Resolve' : 'Acknowledge' }}</button>
+                        <button type="button" class="btn btn-sm btn-outline" (click)="alertAct.set(null)">Cancel</button>
+                      } @else {
+                        @if (a.status === 'Open') { <button type="button" class="btn btn-sm btn-outline" (click)="startAlertAction(a, 'acknowledge')">Acknowledge</button> }
+                        <button type="button" class="btn btn-sm btn-outline" (click)="startAlertAction(a, 'resolve')">Resolve</button>
+                      }
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="10" class="empty">{{ store.alertsLoading() ? 'Loading…' : store.alertsError() ?? 'No alerts.' }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
   }
 
   <!-- ===== Create / edit drawer ===== -->

@@ -176,6 +176,20 @@
                       </li>
                     } @empty { <li class="empty">No approvals are needed.</li> }
                   </ul>
+                  @if (store.api && c.status !== 'Closed') {
+                    @if (rejectOpen()) {
+                      <div class="field top-gap">
+                        <label class="field-label" for="cl-reject">Why is the closure rejected? <span class="req">*</span></label>
+                        <textarea id="cl-reject" class="control" rows="2" [ngModel]="rejectComment()" (ngModelChange)="rejectComment.set($event)"></textarea>
+                      </div>
+                      <div class="inline form-actions top-gap">
+                        <button type="button" class="btn btn-sm btn-outline" (click)="rejectOpen.set(false); rejectComment.set('')">Cancel</button>
+                        <button type="button" class="btn btn-sm btn-primary" [disabled]="!rejectComment().trim()" (click)="reject()">Reject Closure</button>
+                      </div>
+                    } @else {
+                      <div class="inline form-actions top-gap"><button type="button" class="btn btn-sm btn-outline" (click)="rejectOpen.set(true)">Reject Closure</button></div>
+                    }
+                  }
                 }
                 @case ('info') {
                   <dl class="kvs">

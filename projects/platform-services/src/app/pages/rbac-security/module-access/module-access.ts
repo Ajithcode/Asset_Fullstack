@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
-  Box, ChevronDown, ChevronRight, CircleCheck, EllipsisVertical, Eye, FileText, Folder, KeyRound, LayoutGrid, Layers, Lock, LucideAngularModule,
+  Box, ChevronDown, ChevronRight, CircleCheck, EllipsisVertical, Eye, FileText, Folder, KeyRound, LayoutGrid, Layers, Lock, LucideAngularModule, Power,
   Pencil, Plus, RotateCcw, Save, Settings, ShieldCheck, ShieldUser, Target, Trash2, Users, X
 } from 'lucide-angular';
 import { Kpi, MkKpis, MkPageHead, MkToast, Toast, dateLabel, num } from '../../../kit';
@@ -22,6 +22,8 @@ interface Assignment { id?: string; username: string; department: string; status
 /* What the server answers (api mode) */
 interface ApiAccessRow { key: string; name: string; parentKey: string | null; moduleEnabled: boolean; actions: string[]; available: string[] }
 interface ApiRoleUser { id: string; userName: string; department: string | null; status: string; assignedAt: string | null }
+/** GET modules/tree: a module of the catalogue */
+interface ApiCatalogueModule { id: string; key: string; name: string; description: string | null; category: string | null; actions: string[]; isSystem: boolean; enabled: boolean; parentKey: string | null }
 interface ApiModuleSummary { totalModules: number; subModules: number; configuredPercent: number; rolesWithAccess: number; restrictedModules: number; policyRules: number }
 /** A line of the grid: its columns, and how many other actions (export, special rights) come with it */
 interface Line { key: string; name: string; off: boolean; available: boolean[]; others: number }
@@ -66,6 +68,7 @@ export class ModuleAccessPage {
   protected readonly store = inject(RbacStore);
   protected readonly api = this.store.api;
   protected readonly I = {
+    Power,
     ShieldUser, LayoutGrid, Save, RotateCcw, ChevronDown, ChevronRight, Box, Target, Folder, ShieldCheck, Users, Plus, EllipsisVertical, CircleCheck,
     Layers, KeyRound, X, Lock
   };
@@ -91,6 +94,7 @@ export class ModuleAccessPage {
   constructor() {
     if (!this.api) return;
     this.loadSummary();
+    this.loadTree();
     this.store.readSites();
     this.store.readRoles((roles) => {
       if (!roles.some((r) => r.id === this.roleId())) this.setRole((roles.find((r) => !r.fullAccess) ?? roles[0])?.id ?? '');
@@ -104,6 +108,17 @@ export class ModuleAccessPage {
       const search = this.pickSearch().trim();
       if (this.assignOpen()) untracked(() => this.store.read<ApiPage<ApiUserRow>>('candidates', 'users', (p) => this.found.set(p.items), { pageSize: 100, ...(search ? { search } : {}) }));
     });
+  }
+
+  /** Api mode: the module catalogue with sub-modules; a module switched off opens nothing for anybody */
+  protected readonly moduleTree = signal<{ module: ApiCatalogueModule; subModules: ApiCatalogueModule[] }[]>([]);
+  private loadTree(): void {
+    this.store.read<{ module: ApiCatalogueModule; subModules: ApiCatalogueModule[] }[]>('module-tree', 'modules/tree', (t) => this.moduleTree.set(t));
+  }
+  protected switchModule(m: ApiCatalogueModule): void {
+    const on = !m.enabled;
+    this.store.save(this.store.post(`modules/${m.id}/${on ? 'enable' : 'disable'}`), () => this.toast.show(`${m.name} ${on ? 'enabled' : 'disabled'}`),
+      () => { this.loadTree(); this.loadSummary(); if (this.roleId() && !this.dirty()) this.loadAccess(); });
   }
 
   private loadSummary(): void { this.store.read<ApiModuleSummary>('module-summary', 'modules/summary', (s) => this.summary.set(s)); }

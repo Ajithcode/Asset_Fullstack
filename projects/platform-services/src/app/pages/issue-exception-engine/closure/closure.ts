@@ -76,6 +76,9 @@ export class ClosurePage {
   /** Reopening needs a reason (api mode) */
   protected readonly reopening = signal<string | null>(null);
   protected readonly reason = signal('');
+  /** Api mode: rejecting the closure sends it back to verification and needs a comment */
+  protected readonly rejectOpen = signal(false);
+  protected readonly rejectComment = signal('');
 
   protected readonly withClosure = computed(() => this.store.lifecycle().filter((r) => !!r.closure && this.dateScope.matches(r.createdOn)));
   protected readonly filtered = computed(() => {
@@ -285,6 +288,17 @@ export class ClosurePage {
     const approvals = r.closure.approvals.map((a, i) => (i === index ? { ...a, state: 'Approved' as const, on: dateTimeLabel().replace(',', '') } : a));
     this.patchClosure(r.ref, { approvals }, `Approved by ${approvals[index]!.name}`);
     this.toast.show(`Approval recorded for ${approvals[index]!.role}`);
+  }
+
+  protected reject(): void {
+    const r = this.selected();
+    const comment = this.rejectComment().trim();
+    if (!this.store.api || !r?.id || !comment) return;
+    this.store.create('closures', `/${r.id}/reject`, r.id, { comment }, () => {
+      this.rejectOpen.set(false);
+      this.rejectComment.set('');
+      this.toast.show(`Closure of ${r.ref} rejected – back to verification`);
+    });
   }
 
   protected upload(event: Event): void {

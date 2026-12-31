@@ -2,6 +2,7 @@ import { Component, EventEmitter, Input, Output, computed, effect, inject, signa
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Download, Lock, LockOpen, LucideAngularModule, Plus, RotateCcw, Search, SkipForward, Trash2 } from 'lucide-angular';
+import { isMockMode } from 'shared-ui';
 import { MkCard, Toast, dateTimeLabel, downloadCsv, num, pct, toneOf } from '../../kit';
 import {
   NUMBERING_AUDIT, NUMBERING_RULES, NUMBERING_TABS, NUMBER_SERIES, NumberingRule, NumberingSettings, PREFIXES, PrefixRow, SEQUENCES, SequenceRow
@@ -54,7 +55,8 @@ export function savedNext(r: NumberingRule): string {
 export class NumberingTabs {
   @Input({ required: true }) active = '';
   @Output() readonly select = new EventEmitter<string>();
-  protected readonly tabs = NUMBERING_TABS;
+  /** Issued Numbers lists what the server issued: api mode only */
+  protected readonly tabs = isMockMode() ? NUMBERING_TABS.filter((t) => t.key !== 'issued') : NUMBERING_TABS;
 }
 
 /** Content of the in-page tabs (Numbering Rules, Number Series, Sequence Control, Prefixes & Suffixes, Reset & Audit, Settings) */
@@ -171,6 +173,25 @@ export class NumberingExtra {
     if (this.store.api) { this.store.removePrefix(row, () => this.toast.show(`Prefix ${row.prefix} removed`)); return; }
     this.prefixes.update((list) => list.filter((p) => p !== row));
     this.toast.show(`Prefix ${row.prefix} removed`);
+  }
+
+  // Issued Numbers (api mode)
+  protected readonly issuedQuery = signal('');
+  protected readonly issuedStatus = signal('');
+  protected readonly voiding = signal<string | null>(null);
+  protected readonly voidReason = signal('');
+  protected readonly issuedWhen = (iso: string | null): string => (iso ? dateTimeLabel(new Date(iso)) : '—');
+  protected readIssued(): void {
+    this.store.loadIssued({ search: this.issuedQuery().trim(), status: this.issuedStatus() });
+  }
+  /** The Issued Numbers tab reads its list each time it is opened */
+  ngOnChanges(): void {
+    if (this.tab === 'issued' && this.store.api) this.readIssued();
+  }
+  protected confirmVoid(id: string): void {
+    const reason = this.voidReason().trim();
+    if (!reason) { this.toast.show('Give the reason for voiding the number'); return; }
+    this.store.voidNumber(id, reason, () => { this.voiding.set(null); this.voidReason.set(''); this.toast.show('Number voided'); this.readIssued(); });
   }
 
   // Reset & Audit

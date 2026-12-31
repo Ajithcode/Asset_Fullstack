@@ -57,6 +57,7 @@
                           <button type="button" (click)="openReport(r)">Open in Builder</button>
                           @if (r.canRun !== false) { <button type="button" (click)="runReport(r); menuFor.set(null)">Run Now</button> }
                           @if (r.canRun !== false) { <button type="button" (click)="duplicate(r)">Duplicate as Custom</button> }
+                          @if (api && r.canRun !== false) { <button type="button" (click)="saveAsTemplate(r)">Save as Template</button> }
                           @if (r.type === 'Custom' && r.canEdit !== false) { <button type="button" class="c-bad" (click)="remove(r)">Delete</button> }
                         </div>
                       }
@@ -218,7 +219,13 @@
                     @if (confirming() === s.id) {
                       <button type="button" class="btn btn-outline btn-sm" (click)="confirming.set(null)">Keep</button>
                       <button type="button" class="btn btn-primary btn-sm" (click)="removeSchedule(s)">Delete Schedule</button>
-                    } @else { <button type="button" class="icon-btn" title="Delete" (click)="removeSchedule(s)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button> }
+                    } @else {
+                      @if (api && s.active) {
+                        <button type="button" class="link" [disabled]="store.saving()" (click)="subscribe(s, true)">Subscribe me</button> ·
+                        <button type="button" class="link" [disabled]="store.saving()" (click)="subscribe(s, false)">Unsubscribe</button>
+                      }
+                      <button type="button" class="icon-btn" title="Delete" (click)="removeSchedule(s)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                    }
                   </td>
                 </tr>
               } @empty {
@@ -334,6 +341,7 @@
       <div class="inline">
         <button type="button" class="btn btn-outline btn-sm" (click)="resetBuilder()">Reset</button>
         <button type="button" class="btn btn-accent-outline" (click)="saveTemplate()"><lucide-icon [img]="icons.Save" [size]="16" />Save as Template</button>
+        @if (api) { <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="exportDesign()"><lucide-icon [img]="icons.Download" [size]="15" />Export Excel</button> }
         @if (api) { <button type="button" class="btn btn-accent-outline" [disabled]="store.saving()" (click)="saveReport()"><lucide-icon [img]="icons.Save" [size]="16" />Save Report</button> }
         <button type="button" class="btn btn-primary" [disabled]="store.saving()" (click)="generate()"><lucide-icon [img]="icons.Play" [size]="16" />Generate Report</button>
       </div>

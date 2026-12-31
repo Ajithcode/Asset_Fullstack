@@ -297,6 +297,25 @@ export class AuditLogPage {
 
   /** api mode: the policy in force */
   protected readonly inForce = signal<ApiRetention | null>(null);
+
+  /** Api mode: the audit trail's integrity check (every entry present, in order and unchanged) */
+  protected readonly integrity = signal<{ valid: boolean; entries: number; brokenAtSequence: number | null; problem: string | null; fromSequence: number } | null>(null);
+
+  protected verifyIntegrity(): void {
+    this.store.read<{ valid: boolean; entries: number; brokenAtSequence: number | null; problem: string | null; fromSequence: number }>('verify', 'audit-log/verify', (v) => {
+      this.integrity.set(v);
+      this.toast.show(v.valid ? `Audit trail intact – ${num(v.entries)} entries checked` : `Audit trail broken: ${v.problem ?? 'see the note'}`);
+    });
+  }
+
+  /** Removes entries older than the saved retention period now (needs the delete permission) */
+  protected applyRetentionNow(): void {
+    this.store.save(this.store.post<{ removed: number; throughSequence: number | null; cutoff: string }>('audit-log/retention/apply'), (r) => {
+      this.toast.show(r.removed ? `${num(r.removed)} entries older than ${when(r.cutoff)} removed` : 'No entries were old enough to remove');
+      this.retentionOpen.set(false);
+    }, () => this.store.read<ApiPage<ApiAuditRow>>('logs', 'audit-log', (p) => { this.total.set(p.total); this.logs.set(p.items.map(toEntry)); },
+      { ...this.query(), page: this.page(), pageSize: LOG_PAGE_SIZE }));
+  }
   protected readonly when = when;
 
   private showRetention(r: ApiRetention): void {

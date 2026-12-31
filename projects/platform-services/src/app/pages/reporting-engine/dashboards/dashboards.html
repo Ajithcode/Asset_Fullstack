@@ -74,6 +74,7 @@
                   <td>{{ d.updated }}</td>
                   <td class="center nowrap">
                     <button type="button" class="btn btn-accent-outline btn-sm" (click)="openDashboard(d)">Open</button>
+                    @if (api && confirmDelete() !== d.id) { <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="copyDashboard(d)">Duplicate</button> }
                     @if (confirmDelete() === d.id) {
                       <button type="button" class="btn btn-outline btn-sm" (click)="confirmDelete.set(null)">Keep</button>
                       <button type="button" class="btn btn-primary btn-sm" (click)="removeDashboard(d)">Delete Dashboard</button>

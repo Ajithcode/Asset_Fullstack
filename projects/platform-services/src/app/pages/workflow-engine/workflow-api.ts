@@ -228,6 +228,11 @@ export interface ApiDefinitionRow {
 export interface ApiDefinition extends Omit<ApiDefinitionRow, 'instances'> {
   description: string | null; recordType: string | null; triggerEvent: string | null; priority: string | null; draft: ApiGraph; issues: ApiIssue[];
 }
+/** A published version of a workflow (GET definitions/{id}/versions[/{version}]); `live` is the one new runs use */
+export interface ApiVersion {
+  id: string; definitionId: string; code: string; name: string; version: number; module: string | null; recordType: string | null; triggerEvent: string | null;
+  graph: ApiGraph; notes: string | null; publishedBy: string | null; publishedAt: string; live: boolean;
+}
 export interface ApiSetup {
   saved: boolean; defaultSla: string | null; defaultSlaHours: number | null; calendarCode: string | null; numberPrefix: string; retainDays: number; allowParallelVersions: boolean;
   autoArchive: boolean; notifyOnStart: boolean; notifyOnComplete: boolean; auditTrail: boolean;

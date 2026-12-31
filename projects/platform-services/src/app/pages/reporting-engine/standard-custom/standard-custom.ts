@@ -459,6 +459,12 @@ export class StandardCustomPage {
     this.resultView.set({ chart: this.builder.chart, showTable: this.builder.showTable });
   }
 
+  /** The design as it stands (not saved) as an Excel file of the server */
+  exportDesign(): void {
+    const name = `${(this.builder.name.trim() || 'report').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'report'}.xlsx`;
+    this.store.file('exports/query', name, { report: this.command(), format: 'xlsx' });
+  }
+
   private runPreview(ok?: () => void): void {
     this.store.save(this.store.post<ApiResult>('reports/preview', { report: this.command(), includeTotal: true }), (r) => { this.showResult(r); ok?.(); });
   }
@@ -566,6 +572,12 @@ export class StandardCustomPage {
     const copy: ReportRow = { ...r, id: nextId(this.reports().map((x) => x.id), 'RPT-', 4), name: `${r.name} (Copy)`, type: 'Custom', owner: 'Demo Admin', updated: '01 Dec 2026', runs: 0 };
     this.reports.update((list) => [copy, ...list]);
     this.toast.show(`Custom copy created: ${copy.name}`);
+  }
+
+  /** A template of the saved report, for the Report Templates tab (api mode) */
+  saveAsTemplate(r: ReportRow): void {
+    this.menuFor.set(null);
+    this.store.save(this.store.post(`report-templates/from-report/${encodeURIComponent(r.id)}`, { name: r.name }), () => { this.toast.show(`Template saved: ${r.name}`); this.readTemplates(); });
   }
 
   remove(r: ReportRow): void {
@@ -765,6 +777,12 @@ export class StandardCustomPage {
     }
     this.schedules.update((list) => list.map((x) => (x.id === s.id ? { ...x, active: !x.active } : x)));
     this.toast.show(`${s.id} ${s.active ? 'paused' : 'resumed'}`);
+  }
+
+  /** Adds me to (or takes me off) the schedule's recipients (api mode) */
+  subscribe(s: Schedule, on: boolean): void {
+    this.store.save(this.store.post(`schedules/${s.id}/${on ? 'subscribe' : 'unsubscribe'}`), () => this.toast.show(`${on ? 'Subscribed to' : 'Unsubscribed from'} ${s.code ?? s.report}`),
+      () => { this.readSchedules(); this.readSummary(); });
   }
 
   removeSchedule(s: Schedule): void {

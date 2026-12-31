@@ -14,6 +14,7 @@
           <button type="button" (click)="duplicate()">Duplicate workflow</button>
           <button type="button" (click)="exportDefinition()">Export definition (CSV)</button>
           <button type="button" (click)="resetChanges()">Discard unsaved changes</button>
+          @if (api) { <button type="button" (click)="openVersions()">Version history</button> }
         </div>
       }
     </span>
@@ -393,6 +394,38 @@
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
       <button type="button" class="btn btn-primary" (click)="createWorkflow()" [disabled]="store.saving()">Create Workflow</button>
+    </div>
+  </aside>
+}
+
+@if (versions(); as list) {
+  <div class="backdrop" (click)="versions.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-label="Version history">
+    <div class="drawer-head">
+      <h2 class="grow">Version History</h2>
+      <button type="button" class="icon-btn" (click)="versions.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <table class="tbl">
+        <thead><tr><th>Version</th><th>Published</th><th>By</th><th>Steps</th><th></th></tr></thead>
+        <tbody>
+          @for (v of list; track v.id) {
+            <tr>
+              <td>v{{ v.version }}.0 @if (v.live) { <span class="pill pill--green">Live</span> }</td>
+              <td>{{ publishedAt(v) }}</td>
+              <td>{{ v.publishedBy || '—' }}</td>
+              <td>{{ v.graph.steps.length }}</td>
+              <td><button type="button" class="btn btn-outline btn-sm" (click)="useVersion(v)">Load design</button></td>
+            </tr>
+            @if (v.notes) { <tr><td colspan="5" class="cell-sub">{{ v.notes }}</td></tr> }
+          } @empty {
+            <tr><td colspan="5" class="empty">{{ versionsLoading() ? 'Loading…' : 'Not published yet' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="versions.set(null)">Close</button>
     </div>
   </aside>
 }

@@ -11,7 +11,7 @@ import {
 } from '../common/sla-common.data';
 import { batchText } from '../../../shared/platform-api';
 import { SlaConfig } from '../common/sla-config';
-import { LIST_LIMIT, SlaStore } from '../common/sla-store';
+import { LIST_LIMIT, SlaStore, TrackerAction } from '../common/sla-store';
 import { AGING, AVG_RESOLUTION, COMPLIANCE, LiveRecord, LiveStatus, SERVICE_COMPLIANCE, SLA_TARGET, buildLiveRecords } from './monitoring.data';
 
 const PAGE_SIZE = 5;
@@ -204,6 +204,7 @@ export class MonitoringPage {
   open(r: LiveRecord): void {
     this.menuFor.set(null);
     this.detail.set(r);
+    this.clockReason.set('');
     this.ownerDraft.set(this.owners().some((o) => o.key === r.ownerKey) ? r.ownerKey : '');
   }
 
@@ -217,6 +218,23 @@ export class MonitoringPage {
     if (this.store.api) return this.store.reassign(d, owner.key, done);
     this.records.update((list) => list.map((r) => (r.id === d.id ? { ...r, owner: owner.name, ownerKey: owner.key } : r)));
     done();
+  }
+
+  // ===== SLA clock (api mode): pause / resume, targets met, complete, cancel =====
+  protected readonly clockReason = signal('');
+  private static readonly CLOCK_DONE: Record<TrackerAction, string> = {
+    pause: 'SLA clock paused', resume: 'SLA clock resumed', meet: 'running targets marked met', complete: 'SLA completed', cancel: 'SLA cancelled'
+  };
+
+  clockAction(action: TrackerAction): void {
+    const d = this.detail();
+    if (!d) return;
+    if ((action === 'pause' || action === 'cancel') && !this.clockReason().trim()) return this.toast.show('Enter a reason first');
+    this.store.trackerAction(d, action, this.clockReason(), () => {
+      this.toast.show(`${d.ref}: ${MonitoringPage.CLOCK_DONE[action]}`);
+      this.clockReason.set('');
+      this.detail.set(null);
+    });
   }
 
   constructor() {

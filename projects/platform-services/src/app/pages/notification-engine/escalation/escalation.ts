@@ -12,14 +12,14 @@ import {
 } from '../common/notification-common';
 import { NeDeliveryLogs } from '../common/delivery-logs';
 import { NeSchedules } from '../common/schedule-rules';
-import { escalationToApi } from '../notification-api';
-import { NotificationStore } from '../notification-store';
+import { escalationToApi, when } from '../notification-api';
+import { ApiAlert, NotificationStore } from '../notification-store';
 import {
   ESCALATE_TO, ESCALATION_MODULES, ESCALATION_RULES, ESCALATION_TYPES, EscalationLevel, EscalationPriority, EscalationRule, EscalationSettings,
   EscalationStatus, HEADLINE, RESET_ON, WORK_HOURS, WaitUnit
 } from './escalation.data';
 
-type PageTab = 'escalation' | 'schedule' | 'logs';
+type PageTab = 'escalation' | 'schedule' | 'logs' | 'alerts';
 
 interface RuleForm {
   name: string;
@@ -68,7 +68,13 @@ export class EscalationPage {
   protected readonly api = this.store.api;
 
   protected readonly crumbs = neCrumbs('Escalation');
-  protected readonly tabs = ENGINE_TABS;
+  /** Api mode adds the Alerts tab: the alerts the rules escalate, to acknowledge or resolve */
+  protected readonly tabs = this.api ? [...ENGINE_TABS, { key: 'alerts', label: 'Alerts', icon: Bell }] : ENGINE_TABS;
+  protected readonly alertStatus = signal('Open');
+  /** The alert being acknowledged or resolved, and the remarks typed for it */
+  protected readonly alertAct = signal<{ id: string; action: 'acknowledge' | 'resolve' } | null>(null);
+  protected readonly alertRemarks = signal('');
+  protected readonly when = when;
   protected readonly icons = {
     Workflow, Search, List, LayoutGrid, Pencil, EllipsisVertical, Plus, Download, Upload, Trash2, Info, Bell, ArrowDown, Layers, Settings, X, Check
   };
@@ -183,6 +189,32 @@ export class EscalationPage {
 
   protected selectTab(key: string): void {
     this.tab.set(key as PageTab);
+    if (key === 'alerts') this.store.loadAlerts(this.alertStatus());
+  }
+
+  protected pickAlertStatus(status: string): void {
+    this.alertStatus.set(status);
+    this.alertAct.set(null);
+    this.store.loadAlerts(status);
+  }
+
+  protected startAlertAction(a: ApiAlert, action: 'acknowledge' | 'resolve'): void {
+    this.alertAct.set({ id: a.id, action });
+    this.alertRemarks.set('');
+  }
+
+  protected doAlertAction(a: ApiAlert): void {
+    const act = this.alertAct();
+    if (!act || act.id !== a.id) return;
+    if (act.action === 'resolve' && !this.alertRemarks().trim()) { this.toast.show('Say how it was resolved'); return; }
+    this.store.alertAction(a, act.action, this.alertRemarks(), () => {
+      this.alertAct.set(null);
+      this.toast.show(`${a.number} ${act.action === 'resolve' ? 'resolved' : 'acknowledged'}`);
+    });
+  }
+
+  protected alertPill(status: string): string {
+    return 'pill pill--' + (status === 'Open' ? 'red' : status === 'Acknowledged' ? 'amber' : 'green');
   }
 
   protected setFilter(sig: 'query' | 'module' | 'priority' | 'status', value: string): void {

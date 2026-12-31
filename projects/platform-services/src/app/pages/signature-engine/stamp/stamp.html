@@ -93,7 +93,22 @@
         @if (doc(); as d) {
           <sps-doc-preview [doc]="d.id" [name]="d.fileName" [bytes]="d.size" [from]="fileFrom()" />
           <ul class="stamped">
-            @for (i of impressions(); track i.id) { <li>{{ stampedLine(i) }}</li> } @empty { <li class="muted">{{ store.emptyText('impressions', 'No stamps on this document yet') }}</li> }
+            @for (i of impressions(); track i.id) {
+              <li>
+                {{ stampedLine(i) }}
+                @if (api) {
+                  <button type="button" class="link" (click)="verifyImpression(i)">Verify</button> ·
+                  <button type="button" class="link" (click)="startRevoke(i)">Revoke</button>
+                  @if (checks()[i.id]; as c) { <span class="muted"> – {{ c }}</span> }
+                  @if (revokingId() === i.id) {
+                    <span class="inline">
+                      <input class="control" maxlength="500" placeholder="Reason" [ngModel]="revokeReason()" (ngModelChange)="revokeReason.set($event)" aria-label="Reason to revoke" />
+                      <button type="button" class="btn btn-outline btn-sm" [disabled]="store.saving()" (click)="revokeImpression(i)">Revoke stamp</button>
+                    </span>
+                  }
+                }
+              </li>
+            } @empty { <li class="muted">{{ store.emptyText('impressions', 'No stamps on this document yet') }}</li> }
           </ul>
         } @else if (api) {
           <p class="empty">{{ store.emptyText('documents', store.documents().length ? 'Choose a document of the Document Engine to stamp it' : 'There are no documents in the Document Engine yet') }}</p>

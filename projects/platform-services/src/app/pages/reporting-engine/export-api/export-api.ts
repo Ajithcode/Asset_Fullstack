@@ -445,6 +445,19 @@ export class ExportApiPage {
     this.toast.show(`API key created: ${key.name}`);
   }
 
+  /** Name of the key whose new secret the drawer shows after a rotate */
+  protected readonly rotated = signal('');
+
+  /** A new secret for the key; the old one stops working at once */
+  rotateKey(k: ApiKey): void {
+    this.store.save(this.store.post<{ key: ApiKeyRow; apiKey: string }>(`api-keys/${k.id}/rotate`), (r) => {
+      this.rotated.set(r.key.name);
+      this.newSecret.set(r.apiKey);
+      this.keyDrawer.set(true);
+      this.toast.show(`${r.key.name}: new key made – the old one no longer works`);
+    }, () => this.readKeys());
+  }
+
   copySecret(): void {
     const s = this.newSecret();
     if (s) this.copy(s, 'API key copied – store it securely');
@@ -452,6 +465,7 @@ export class ExportApiPage {
 
   closeKeyDrawer(): void {
     this.keyDrawer.set(false);
+    this.rotated.set('');
     this.newSecret.set(null);
   }
 

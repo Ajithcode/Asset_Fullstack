@@ -20,6 +20,8 @@ const BLANK: StampDef = {
 interface ApiSummary { totalStamps: number; activeStamps: number; usedThisMonth: number; documentsStamped: number; lastUsedAt: string | null }
 interface ApiOptions { categories: string[]; fonts: string[]; fontSizes: number[] }
 interface ApiImpression { id: string; number: string; text: string; page: number | null; appliedBy: string; appliedAt: string; status: string }
+/** GET stamp-impressions/{id}/verify */
+interface ApiSealCheck { id: string; number: string; valid: boolean; status: string; sealIntact: boolean; keyAvailable: boolean; content: string; notes: string[] }
 const MAX_IMAGE_KB = 200;
 
 @Component({
@@ -133,6 +135,26 @@ export class StampPage {
     return `${i.text} on page ${i.page ?? 1} by ${i.appliedBy}, ${at(i.appliedAt)}`;
   }
 
+  /** Seal check of each stamp on the document, by impression id */
+  protected readonly checks = signal<Record<string, string>>({});
+  protected verifyImpression(i: ApiImpression): void {
+    this.store.read<ApiSealCheck>('verify', `stamp-impressions/${i.id}/verify`, (v) =>
+      this.checks.update((all) => ({ ...all, [i.id]: (v.valid ? 'Seal valid' : 'Not valid') + (v.notes.length ? ` – ${v.notes.join('; ')}` : '') })));
+  }
+
+  /** The impression being revoked (its reason is asked for in line) */
+  protected readonly revokingId = signal('');
+  protected readonly revokeReason = signal('');
+  protected startRevoke(i: ApiImpression): void {
+    this.revokingId.set(this.revokingId() === i.id ? '' : i.id);
+    this.revokeReason.set('');
+  }
+  protected revokeImpression(i: ApiImpression): void {
+    const reason = this.revokeReason().trim();
+    if (!reason || reason.length > 500) { this.toast.show('Give the reason (at most 500 characters)'); return; }
+    this.store.save(this.store.post(`stamp-impressions/${i.id}/revoke`, { reason }), () => { this.revokingId.set(''); this.toast.show(`${i.number} revoked`); }, () => this.readImpressions());
+  }
+
   // ===== KPIs =====
   protected readonly used = signal(STAMP_FIGURES.usedThisMonth);
   protected readonly stamped = signal(STAMP_FIGURES.documentsStamped);
@@ -188,6 +210,7 @@ export class StampPage {
   protected goPage(p: number): void { this.page.set(Math.min(Math.max(1, p), this.pageCount())); }
 
   protected exportCsv(): void {
+    if (this.api) { const params: Record<string, string> = { search: this.query().trim() }; if (this.category()) params['category'] = this.category(); this.store.download('stamps/export', 'stamps.csv', params); return; }
     downloadCsv('stamp-library', ['Stamp Name', 'Category', 'Type', 'Text', 'Text Color', 'Border Color', 'Border Style', 'Font', 'Font Size', 'Status'],
       this.filtered().map((s) => [s.name, s.category, s.type, s.text, s.textColor, s.borderColor, s.borderStyle, s.font, s.fontSize, s.status]));
   }

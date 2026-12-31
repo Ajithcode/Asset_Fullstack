@@ -23,6 +23,9 @@ export interface BreachAlert {
   assignedTo: string;
   description: string;
   escalationLevel: number;
+  /** Left out of the compliance figures (api mode), with the reason given */
+  excluded?: boolean;
+  exclusionReason?: string | null;
 }
 
 export interface BreachNotice {
