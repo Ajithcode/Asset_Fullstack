@@ -12,7 +12,7 @@ import { NodeConfigPanel } from './node-config/node-config';
 import { WorkflowCanvas } from './workflow-canvas/workflow-canvas';
 import { blankConfig, defaultConfig, NODE_TYPES, WORKFLOW_CATEGORIES, WORKFLOW_TEMPLATES } from './workflow-builder.data';
 import { NODE_LABELS, NODE_SIZE, NodeType, WfGraph, WfNode, Workflow, WorkflowStatus } from './workflow-builder.model';
-import { WorkflowService, workflowApiError } from './workflow-builder.service';
+import { ApprovalTaskDto, WorkflowInstanceDto, WorkflowService, instanceRunning, workflowApiError } from './workflow-builder.service';
 
 interface DetailsForm {
   id: string | null;
@@ -82,13 +82,137 @@ export class WorkflowBuilderPage extends AdminPage {
   /** True while a save / publish / delete is on its way to the Workflows service. */
   busy = false;
 
+  // Pending approvals drawer (api/workflow-approval-tasks/mine)
+  approvalsOpen = false;
+  tasks: ApprovalTaskDto[] | null = null;
+  tasksError = '';
+  deciding: { task: ApprovalTaskDto; status: 'Approved' | 'Rejected' } | null = null;
+
+  // Instances of the selected workflow (api/workflow-instances)
+  instancesOpen = false;
+  instances: WorkflowInstanceDto[] | null = null;
+  instancesError = '';
+  instanceDetail: WorkflowInstanceDto | null = null;
+  readonly instanceRunning = instanceRunning;
+
   constructor() {
     super();
     this.service.load().subscribe({
       next: () => {
         const first = this.service.all()[0];
         if (first) this.load(first.id);
+        this.loadActivity();
       },
+      error: (err) => this.notify(workflowApiError(err), 'error')
+    });
+  }
+
+  /** Instance and approval counts from the Workflows service; the working copy keeps its unsaved edits. */
+  private loadActivity(): void {
+    let reported = false;
+    this.service
+      .loadActivity((err) => {
+        if (!reported) this.notify(`Workflow activity could not be loaded: ${workflowApiError(err)}`, 'error');
+        reported = true;
+      })
+      .subscribe(() => {
+        const stored = this.wf && this.service.get(this.wf.id);
+        if (this.wf && stored) {
+          this.wf.runningInstances = stored.runningInstances;
+          this.wf.pendingApprovals = stored.pendingApprovals;
+        }
+      });
+  }
+
+  /** Approval and instance figures of the selected workflow (workflow-insights), if the service has them. */
+  get insight() {
+    return this.wf ? this.service.insightOf(this.wf.name) : undefined;
+  }
+
+  // ===== Pending approvals =====
+
+  openApprovals(): void {
+    this.approvalsOpen = true;
+    this.tasks = null;
+    this.tasksError = '';
+    this.service.myTasks().subscribe({
+      next: (list) => (this.tasks = list),
+      error: (err) => {
+        this.tasks = [];
+        this.tasksError = workflowApiError(err);
+      }
+    });
+  }
+
+  /** Only tasks that no module owns are decided here; a module's task follows its own record and would be overwritten. */
+  canDecide(t: ApprovalTaskDto): boolean {
+    return !t.sourceModule && !!t.requestedBy;
+  }
+
+  /** Reads the task again first, so a task decided elsewhere meanwhile is not decided twice. */
+  askDecide(t: ApprovalTaskDto, status: 'Approved' | 'Rejected'): void {
+    if (this.busy) return;
+    this.busy = true;
+    this.service.task(t.id).subscribe({
+      next: (fresh) => {
+        this.busy = false;
+        if ((fresh.status ?? '') !== 'Pending') {
+          this.notify(`This task is already ${fresh.status || 'closed'}.`);
+          this.openApprovals();
+          return;
+        }
+        this.deciding = { task: fresh, status };
+      },
+      error: (err) => {
+        this.busy = false;
+        this.notify(workflowApiError(err), 'error');
+      }
+    });
+  }
+
+  confirmDecide(): void {
+    const d = this.deciding;
+    if (!d || this.busy) return;
+    this.busy = true;
+    this.service.decide(d.task, d.status).subscribe({
+      next: () => {
+        this.busy = false;
+        this.deciding = null;
+        this.tasks = (this.tasks ?? []).filter((t) => t.id !== d.task.id);
+        this.notify(`${d.task.workflowName}: ${d.status.toLowerCase()}.`, 'success');
+        this.loadActivity();
+      },
+      error: (err) => {
+        this.busy = false;
+        this.notify(workflowApiError(err), 'error');
+      }
+    });
+  }
+
+  // ===== Instances =====
+
+  openInstances(): void {
+    this.headMenuOpen = false;
+    if (!this.wf) {
+      this.notify('Select a workflow to see its instances.');
+      return;
+    }
+    this.instancesOpen = true;
+    this.instances = null;
+    this.instancesError = '';
+    this.instanceDetail = null;
+    this.service.instancesOf(this.wf.name).subscribe({
+      next: (list) => (this.instances = list),
+      error: (err) => {
+        this.instances = [];
+        this.instancesError = workflowApiError(err);
+      }
+    });
+  }
+
+  openInstance(i: WorkflowInstanceDto): void {
+    this.service.instance(i.id).subscribe({
+      next: (fresh) => (this.instanceDetail = fresh),
       error: (err) => this.notify(workflowApiError(err), 'error')
     });
   }
@@ -176,6 +300,20 @@ export class WorkflowBuilderPage extends AdminPage {
     this.selectedNodeId = null;
     this.dirty = false;
     this.headMenuOpen = false;
+    this.refreshSelected(id);
+  }
+
+  /** GET workflow-builders/{id}: shows the stored copy in case someone else changed it, unless editing has begun. */
+  private refreshSelected(id: string): void {
+    if (id.startsWith('NEW-')) return;
+    this.service.fetch(id).subscribe({
+      next: (stored) => {
+        if (this.wf?.id !== id || this.dirty) return;
+        this.wf = structuredClone(stored);
+        this.viewVersion = this.wf.version;
+      },
+      error: () => undefined
+    });
   }
 
   // ===== Versions =====

@@ -37,22 +37,23 @@
     </div>
     <span class="spark" aria-hidden="true">@for (h of sparks.draft; track $index) { <i [style.height.%]="h"></i> }</span>
   </div>
-  <div class="stat">
+  <!-- Running Instances / Pending Approvals: counts from workflow-instances and workflow-insights (Active workflows) -->
+  <button type="button" class="stat wb-stat-link" (click)="openInstances()" title="Instances of the selected workflow">
     <span class="stat__icon" data-tone="blue"><lucide-icon [img]="icons.Play" [size]="24"></lucide-icon></span>
     <div class="stat__body">
       <span class="stat__label">Running Instances</span>
-      <span class="stat__value">{{ runningInstances }} <span class="stat__trend"><lucide-icon [img]="icons.ArrowUp" [size]="12"></lucide-icon> 12%</span></span>
+      <span class="stat__value">{{ runningInstances }}</span>
     </div>
     <span class="spark" data-tone="blue" aria-hidden="true">@for (h of sparks.running; track $index) { <i [style.height.%]="h"></i> }</span>
-  </div>
-  <div class="stat">
+  </button>
+  <button type="button" class="stat wb-stat-link" (click)="openApprovals()" title="Your pending approval tasks">
     <span class="stat__icon" data-tone="pink"><lucide-icon [img]="icons.Clock" [size]="24"></lucide-icon></span>
     <div class="stat__body">
       <span class="stat__label">Pending Approvals</span>
-      <span class="stat__value">{{ pendingApprovals }} <span class="stat__trend stat__trend--down"><lucide-icon [img]="icons.ArrowDown" [size]="12"></lucide-icon> 18%</span></span>
+      <span class="stat__value">{{ pendingApprovals }}</span>
     </div>
     <span class="spark" data-tone="pink" aria-hidden="true">@for (h of sparks.pending; track $index) { <i [style.height.%]="h"></i> }</span>
-  </div>
+  </button>
 </section>
 
 <!-- Toolbar -->
@@ -153,6 +154,12 @@
             <span>Category <b>{{ wf.category }}</b></span>
             <span>Owner <b>{{ wf.owner }}</b></span>
             <span>Nodes <b>{{ wf.graph.nodes.length }}</b></span>
+            <span>Running <b>{{ wf.runningInstances }}</b></span>
+            <span>Pending approvals <b>{{ wf.pendingApprovals }}</b></span>
+            @if (insight; as ins) {
+              <span>Total instances <b>{{ ins.totalInstances }}</b></span>
+              <span>Avg approval <b>{{ ins.avgApprovalTimeHrs.toFixed(1) }} h</b></span>
+            }
           </div>
         </div>
         <div class="detail-head__actions">
@@ -164,6 +171,7 @@
             @if (headMenuOpen) {
               <div class="menu">
                 <button type="button" (click)="openEditDetails()">Edit details</button>
+                <button type="button" (click)="openInstances()">View instances</button>
                 <button type="button" (click)="duplicate()">Duplicate</button>
                 <button type="button" (click)="toggleStatus()">{{ wf.status === 'Inactive' ? 'Activate' : 'Deactivate' }}</button>
                 <button type="button" (click)="exportCurrent()">Export JSON</button>
@@ -292,6 +300,114 @@
         }
       </div>
       <div class="confirm__actions"><button type="button" class="btn" (click)="templatesOpen = false">Close</button></div>
+    </div>
+  </div>
+}
+
+<!-- Pending approvals: GET api/workflow-approval-tasks/mine -->
+@if (approvalsOpen) {
+  <div class="overlay" (click)="approvalsOpen = false">
+    <div class="confirm wb-modal wb-modal--wide" (click)="$event.stopPropagation()">
+      <h2>Pending Approvals</h2>
+      <p>Approval tasks waiting for you or one of your roles, from every module.</p>
+      @if (tasksError) { <p class="note note--warn">{{ tasksError }}</p> }
+      @if (tasks === null) {
+        <p class="muted">Loading…</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Workflow</th><th>Request</th><th>Requested By</th><th>Assigned To</th><th>Due</th><th>Priority</th><th>Action</th></tr></thead>
+            <tbody>
+              @for (t of tasks; track t.id) {
+                <tr>
+                  <td>{{ t.workflowName }}@if (t.level) { <span class="muted"> · Level {{ t.level }}</span> }</td>
+                  <td>{{ t.assetRequest || t.sourceNumber || '—' }}</td>
+                  <td>{{ t.requestedBy || '—' }}</td>
+                  <td>{{ t.assignedTo || t.assignedRole || '—' }}</td>
+                  <td>{{ t.dueDate ? formatDate(t.dueDate.slice(0, 10)) : '—' }}</td>
+                  <td>{{ t.priority || '—' }}</td>
+                  <td>
+                    @if (canDecide(t)) {
+                      <span class="wb-task-actions">
+                        <button type="button" class="btn btn--sm btn--primary" [disabled]="busy" (click)="askDecide(t, 'Approved')">Approve</button>
+                        <button type="button" class="btn btn--sm" [disabled]="busy" (click)="askDecide(t, 'Rejected')">Reject</button>
+                      </span>
+                    } @else if (t.sourceModule) {
+                      <span class="muted">Decide in {{ t.sourceModule }}</span>
+                    } @else {
+                      <span class="muted">No requester recorded</span>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="center muted">No pending approvals.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      <div class="confirm__actions"><button type="button" class="btn" (click)="approvalsOpen = false">Close</button></div>
+    </div>
+  </div>
+}
+
+@if (deciding; as d) {
+  <div class="overlay" (click)="deciding = null">
+    <div class="confirm" role="alertdialog" (click)="$event.stopPropagation()">
+      <h2>{{ d.status === 'Approved' ? 'Approve' : 'Reject' }} this request?</h2>
+      <p>{{ d.task.workflowName }}{{ d.task.assetRequest ? ' · ' + d.task.assetRequest : '' }}, requested by {{ d.task.requestedBy }}.</p>
+      <div class="confirm__actions">
+        <button type="button" class="btn" (click)="deciding = null">Cancel</button>
+        <button type="button" class="btn" [class.btn--primary]="d.status === 'Approved'" [class.btn--danger]="d.status === 'Rejected'" [disabled]="busy" (click)="confirmDecide()">
+          {{ d.status === 'Approved' ? 'Approve' : 'Reject' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Instances: GET api/workflow-instances/workflow/{name} and /{id} -->
+@if (instancesOpen && wf) {
+  <div class="overlay" (click)="instancesOpen = false">
+    <div class="confirm wb-modal wb-modal--wide" (click)="$event.stopPropagation()">
+      <h2>Instances · {{ wf.name }}</h2>
+      @if (instancesError) { <p class="note note--warn">{{ instancesError }}</p> }
+      @if (instances === null) {
+        <p class="muted">Loading…</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Request</th><th>Requested By</th><th>Current Step</th><th>Started On</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (i of instances; track i.id) {
+                <tr class="clickable" [class.is-selected]="instanceDetail?.id === i.id" (click)="openInstance(i)">
+                  <td>{{ i.relatedAssetRequest || '—' }}</td>
+                  <td>{{ i.requestedBy || '—' }}</td>
+                  <td>{{ i.currentStep || '—' }}</td>
+                  <td>{{ i.startedOn ? formatDate(i.startedOn.slice(0, 10)) : '—' }}</td>
+                  <td><span class="pill" [attr.data-tone]="instanceRunning(i) ? 'blue' : 'grey'">{{ i.status || 'Running' }}</span></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="center muted">No instances of this workflow yet.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (instanceDetail; as x) {
+          <div class="sub-panel">
+            <h3>Instance details</h3>
+            <dl class="kv">
+              <dt>Request</dt><dd>{{ x.relatedAssetRequest || '—' }}</dd>
+              <dt>Requested by</dt><dd>{{ x.requestedBy || '—' }}</dd>
+              <dt>Current step</dt><dd>{{ x.currentStep || '—' }}</dd>
+              <dt>Status</dt><dd>{{ x.status || '—' }}</dd>
+              <dt>Started on</dt><dd>{{ x.startedOn ? formatDate(x.startedOn.slice(0, 10)) : '—' }}</dd>
+              <dt>Last updated</dt><dd>{{ (x.updatedAt || x.createdAt) ? formatDate((x.updatedAt || x.createdAt)!.slice(0, 10)) : '—' }}{{ x.updatedBy ? ' by ' + x.updatedBy : '' }}</dd>
+            </dl>
+          </div>
+        }
+      }
+      <div class="confirm__actions"><button type="button" class="btn" (click)="instancesOpen = false">Close</button></div>
     </div>
   </div>
 }
