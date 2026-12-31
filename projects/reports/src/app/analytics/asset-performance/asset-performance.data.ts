@@ -34,6 +34,22 @@ export interface ApAssetDto {
   status: string;
 }
 
+/** AssetComparison: one asset of POST /compare, with its monthly series */
+export interface ApComparisonDto {
+  asset: ApAssetDto;
+  months: string[];
+  healthScore: (number | null)[];
+  availability: (number | null)[];
+  utilization: (number | null)[];
+  downtimeHours: (number | null)[];
+}
+
+/** AssetComparisonResponse (POST /compare) */
+export interface ApCompareResponse {
+  assets: ApComparisonDto[];
+  notFound: string[];
+}
+
 export interface ApLocationDto {
   location: string;
   assetCount: number;

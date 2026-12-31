@@ -297,6 +297,11 @@ export class AnalyticsApiService {
     return this.http.get<T>(`${this.base}${group}/${path}`, { params: this.params(query) });
   }
 
+  /** POST api/{group}/{path} with the filter bar as query parameters */
+  post<T>(group: AnalyticsGroup, path: string, body: unknown, query: AnalyticsQuery = {}): Observable<T> {
+    return this.http.post<T>(`${this.base}${group}/${path}`, body, { params: this.params(query) });
+  }
+
   /** GET api/{group}/filters: the values the filter bar can choose from. */
   filters<T>(group: AnalyticsGroup): Observable<T> {
     return this.get<T>(group, 'filters');
