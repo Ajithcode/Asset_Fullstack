@@ -14,7 +14,7 @@ import {
 import { CellValue, Column, FinPageConfig, KvField, LayoutRow, Register, Row, TableCol, Tone, Widget, WidgetDef } from '../fin.models';
 import { FinStore, ReportRun, ReportSchedule } from '../fin-store';
 import {
-  ApiDepreciationSchedule, ApiGroups, ApiHistory, ApiReportRun, FIN_LIVE, FinApi, displayRow, finApiError, finBlobError, isoDay, liveKpis, saveBlob, stampOf
+  ApiDepreciationSchedule, ApiGroups, ApiHistory, ApiReportRun, FIN_LIVE, FIN_SETTINGS_SLUG, FinApi, displayRow, finApiError, finBlobError, isoDay, liveKpis, saveBlob, stampOf
 } from '../fin-api';
 import { fillLiveWidget } from '../fin-live-widgets';
 import { FIN_PAGES, finPage } from '../../pages';
@@ -424,15 +424,15 @@ export class FinPage implements OnInit {
 
   /** Api builds: buttons stay hidden where the service refuses the change */
   get canAdd(): boolean {
-    return !this.live || !this.refusals.add;
+    return !this.reg?.readOnly && (!this.live || !this.refusals.add);
   }
 
   get canEdit(): boolean {
-    return !this.live || !this.refusals.edit;
+    return !this.reg?.readOnly && (!this.live || !this.refusals.edit);
   }
 
   get canRemove(): boolean {
-    return !this.live || !this.refusals.remove;
+    return !this.reg?.readOnly && (!this.live || !this.refusals.remove);
   }
 
   /** Register rows are kept per page and site */
@@ -1140,7 +1140,7 @@ export class FinPage implements OnInit {
 
   get reportNames(): string[] {
     const fromWidgets = this.allWidgets().flatMap((w) => (w.type === 'reports' ? w.items.map((i) => i.title) : []));
-    return fromWidgets.length ? fromWidgets : FINANCIAL_MENU.map((m) => `${m.label} Report`);
+    return fromWidgets.length ? fromWidgets : FINANCIAL_MENU.filter((m) => m.slug !== FIN_SETTINGS_SLUG).map((m) => `${m.label} Report`);
   }
 
   saveSchedule(): void {

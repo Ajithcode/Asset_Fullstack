@@ -394,6 +394,91 @@ export function fillLiveWidget(w: Widget, ctx: LiveContext): Widget {
       }
       return w;
     }
+
+    // ----- Registers with no sample page (api builds only)
+    case 'opex-budgets': {
+      if (w.type === 'combo' && id === 'monthly') {
+        const m = arr<{ month: string; budget: number | null; actual: number | null }>(s['monthly']);
+        return combo(w, m.map((x) => monthLabel(x.month)), [m.map((x) => num(x.budget)), m.map((x) => num(x.actual))]);
+      }
+      if (w.type === 'table' && id === 'annual') {
+        // OPEX of each category for the planned years; "(projected)" where a year has no budget and is grown from last year's spend
+        const annual = arr<{ category: string; years: { year: string; opex: number; opexProjected: boolean }[] }>(s['annual']);
+        const fys = annual[0]?.years.map((y) => y.year) ?? [];
+        const columns = [w.columns[0], ...fys.map((fy) => ({ label: `${fy} OPEX`, type: 'money' as const }))];
+        const rows = annual.map((a) => [a.category, ...a.years.map((y) => (y.opexProjected ? `${formatCell(Math.round(num(y.opex)), 'money')} (projected)` : num(y.opex)))] as CellValue[]);
+        const total = rows.length ? ['Total', ...fys.map((_, i) => annual.reduce((t, a) => t + num(a.years[i]?.opex), 0))] : undefined;
+        return { ...w, columns, rows, total };
+      }
+      return w;
+    }
+
+    case 'revaluation': {
+      if (w.type === 'combo' && id === 'trend') {
+        const m = arr<Named>(s['monthly']);
+        return combo(w, m.map((x) => monthLabel(x.name)), [m.map((x) => num(x.amount)), m.map((x) => num(x.count))]);
+      }
+      if (w.type === 'donut' && id === 'byStatus') {
+        const items = [
+          { name: 'Approved', value: num(s['approved']) }, { name: 'Waiting', value: num(s['waiting']) }, { name: 'Rejected', value: num(s['rejected']) }
+        ];
+        return donut(w, items, formatCell(num(s['revaluations']), 'int'));
+      }
+      if (w.type === 'table' && (id === 'byCategory' || id === 'byMethod')) {
+        const list = arr<Named>(s[id]);
+        return { ...w, rows: list.map((x) => [x.name, num(x.count), numOrNull(x.amount)]), total: list.length ? ['Total', list.reduce((t, x) => t + num(x.count), 0), num(s['netChange'])] : undefined };
+      }
+      return w;
+    }
+
+    case 'impairment': {
+      if (w.type === 'combo' && id === 'trend') {
+        const m = arr<Named>(s['monthly']);
+        return combo(w, m.map((x) => monthLabel(x.name)), [m.map((x) => num(x.amount)), m.map((x) => num(x.count))]);
+      }
+      if (w.type === 'donut' && id === 'byIndicator') return donut(w, byNamed('byIndicator'), money(s['impairmentLoss']));
+      if (w.type === 'table' && id === 'byCategory') {
+        const list = arr<Named>(s['byCategory']);
+        return { ...w, rows: list.map((x) => [x.name, num(x.count), numOrNull(x.amount)]), total: list.length ? ['Total', list.reduce((t, x) => t + num(x.count), 0), num(s['impairmentLoss'])] : undefined };
+      }
+      return w;
+    }
+
+    case 'disposal-gain-loss': {
+      if (w.type === 'combo' && id === 'trend') {
+        const m = arr<Named>(s['monthly']);
+        return combo(w, m.map((x) => monthLabel(x.name)), [m.map((x) => num(x.amount)), m.map((x) => num(x.count))]);
+      }
+      if (w.type === 'donut' && id === 'byResult') {
+        const items = [
+          { name: 'Gain', value: num(s['assetsWithGain']) }, { name: 'Loss', value: num(s['assetsWithLoss']) }, { name: 'No disposal value', value: num(s['withoutValue']) }
+        ];
+        return donut(w, items, formatCell(num(s['assetsDisposed']), 'int'));
+      }
+      if (w.type === 'table' && (id === 'byType' || id === 'byCategory')) {
+        const list = arr<Named>(s[id]);
+        return { ...w, rows: list.map((x) => [x.name, num(x.count), numOrNull(x.amount)]), total: list.length ? ['Total', list.reduce((t, x) => t + num(x.count), 0), numOrNull(s['netGainLoss'])] : undefined };
+      }
+      return w;
+    }
+
+    case 'part-consumptions': {
+      if (w.type === 'combo' && id === 'monthly') {
+        const m = arr<{ month: string; cost: number; quantity: number }>(s['monthly']);
+        return combo(w, m.map((x) => monthLabel(x.month)), [m.map((x) => num(x.cost)), m.map((x) => num(x.quantity))]);
+      }
+      if (w.type === 'donut' && id === 'byCategory') return donut(w, byNamed('byCategory'), money(s['consumed']));
+      return w;
+    }
+
+    case 'energy-readings': {
+      if (w.type === 'combo' && id === 'monthly') {
+        const m = arr<{ month: string; cost: number; consumption: number }>(s['monthly']);
+        return combo(w, m.map((x) => monthLabel(x.month)), [m.map((x) => num(x.cost)), m.map((x) => num(x.consumption))]);
+      }
+      if (w.type === 'donut' && id === 'byCategory') return donut(w, byNamed('byCategory'), money(s['totalCost']));
+      return w;
+    }
   }
   return w;
 }

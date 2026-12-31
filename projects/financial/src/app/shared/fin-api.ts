@@ -8,6 +8,33 @@ import { CellValue, Column, Kpi, Row } from './fin.models';
 /** Api builds: every Financial screen reads the Financial service (no sample ledger). Mock builds keep the sample data. */
 export const FIN_LIVE = !isMockMode();
 
+/** Menu slug of the Financial settings screen (api builds; FINANCIAL_MENU in shared-ui) */
+export const FIN_SETTINGS_SLUG = 'settings';
+
+/** GET / PUT /api/financial/settings: the reporting currency and the rates no other module keeps (keys of the rate maps as stored) */
+export interface ApiFinSettings {
+  currency: string;
+  exchangeRates: Record<string, number>;
+  energyRates: Record<string, number>;
+  emissionFactors: Record<string, number>;
+  downtimeCostPerHour: Record<string, number>;
+  opexGrowthPercent: number;
+  replacementUpliftPercent: number;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+/** PUT body: null keeps a setting as it is, an empty map clears it */
+export interface FinSettingsBody {
+  currency?: string | null;
+  exchangeRates?: Record<string, number> | null;
+  energyRates?: Record<string, number> | null;
+  emissionFactors?: Record<string, number> | null;
+  downtimeCostPerHour?: Record<string, number> | null;
+  opexGrowthPercent?: number | null;
+  replacementUpliftPercent?: number | null;
+}
+
 type Query = Record<string, string | number | boolean | null | undefined | string[]>;
 
 export interface ApiField {
@@ -196,6 +223,14 @@ export class FinApi {
   removeSchedule(id: string): Observable<void> {
     return this.http.delete<void>(`${this.base}/reports/schedules/${encodeURIComponent(id)}`);
   }
+
+  settings(): Observable<ApiFinSettings> {
+    return this.http.get<ApiFinSettings>(`${this.base}/settings`);
+  }
+
+  saveSettings(body: FinSettingsBody): Observable<ApiFinSettings> {
+    return this.http.put<ApiFinSettings>(`${this.base}/settings`, body);
+  }
 }
 
 function params(q: Query): HttpParams {
@@ -301,6 +336,8 @@ export function liveKpis(slug: string, summary: Sum | null | undefined, currency
   const count = (v: number | null) => (v === null ? '0' : formatCell(Math.round(v), 'int'));
   const pct = (v: number | null) => (v === null ? '-' : `${v.toFixed(1)}%`);
   const signed = (v: number | null) => (v === null ? '-' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
+  /** A money amount with its sign: '+INR 1,200' / '-INR 300' */
+  const signedMoney = (v: number) => `${v > 0 ? '+' : v < 0 ? '-' : ''}${money(Math.abs(v))}`;
   const day = (v: unknown) => (typeof v === 'string' && v ? finDate(v.slice(0, 10)) : undefined);
   const m = (k: string) => money(num(s, k));
   const c = (k: string) => count(num(s, k));
@@ -383,6 +420,46 @@ export function liveKpis(slug: string, summary: Sum | null | undefined, currency
       const year = typeof s['year'] === 'string' ? (s['year'] as string) : '';
       values = [m('totalBudget'), m('capex'), m('opex'), m('committed'), p('utilizationPercent'), m('remaining')];
       if (year) patch[0] = { label: `Total Budget (${year})` };
+      break;
+    }
+    case 'opex-budgets': {
+      const year = typeof s['year'] === 'string' ? (s['year'] as string) : '';
+      values = [m('opex'), m('capex'), m('totalBudget'), m('committed'), p('utilizationPercent'), m('remaining')];
+      if (year) patch[0] = { label: `OPEX Budget (${year})` };
+      break;
+    }
+    // Revaluation / impairment: only approved records are in the amounts
+    case 'revaluation': {
+      const net = num(s, 'netChange');
+      const change = num(s, 'changePercent');
+      values = [c('revaluations'), c('assetsRevalued'), m('carryingAmount'), m('fairValue'), net === null ? '-' : signedMoney(net), m('reserveEffect')];
+      patch[0] = { sub: `${count(num(s, 'approved'))} approved · ${count(num(s, 'waiting'))} waiting · ${count(num(s, 'rejected'))} rejected` };
+      if (net !== null) patch[4] = change === null ? { valueTone: net >= 0 ? 'good' : 'bad' } : { valueTone: net >= 0 ? 'good' : 'bad', suffix: `(${signed(change)})` };
+      break;
+    }
+    case 'impairment':
+      values = [c('tests'), c('assetsImpaired'), m('carryingAmount'), m('recoverableAmount'), m('impairmentLoss'), p('lossPercent')];
+      patch[0] = { sub: `${count(num(s, 'approved'))} approved · ${count(num(s, 'waiting'))} waiting · ${count(num(s, 'rejected'))} rejected` };
+      break;
+    case 'disposal-gain-loss': {
+      const net = num(s, 'netGainLoss');
+      values = [c('assetsDisposed'), m('bookValue'), m('disposalValue'), m('gain'), m('loss'), net === null ? '-' : signedMoney(net)];
+      patch[0] = { sub: `${count(num(s, 'inProgress'))} in progress` };
+      patch[3] = { sub: `${count(num(s, 'assetsWithGain'))} assets` };
+      patch[4] = { sub: `${count(num(s, 'assetsWithLoss'))} assets` };
+      if (net !== null) patch[5] = { valueTone: net >= 0 ? 'good' : 'bad' };
+      break;
+    }
+    case 'part-consumptions':
+      values = [m('consumed'), c('transactions'), m('averagePerWorkOrder'), m('inStock'), m('totalCost'), c('atOrBelowReorderLevel')];
+      break;
+    case 'energy-readings': {
+      const unit = num(s, 'averageUnitCost');
+      const co2 = num(s, 'emissionsTonnes');
+      values = [
+        m('totalCost'), `${c('consumption')} kWh`, `${c('fuelLitres')} L`, unit === null ? '-' : `${cur} ${unit.toFixed(2)} /kWh`,
+        co2 === null ? '-' : `${formatCell(co2, 'decimal')} tCO₂e`, p('percentOfOpex')
+      ];
       break;
     }
   }

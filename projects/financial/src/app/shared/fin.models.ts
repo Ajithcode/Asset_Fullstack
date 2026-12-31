@@ -65,6 +65,8 @@ export interface Register {
   filters: Filter[];
   /** Show the pencil (edit) action next to the row menu */
   editable?: boolean;
+  /** No add / edit / delete here (the records are entered on another screen) */
+  readOnly?: boolean;
   /** Hide the list / grid toggle */
   noGrid?: boolean;
   /** Fills calculated columns after an add, edit or import */
